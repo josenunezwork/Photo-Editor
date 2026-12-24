@@ -278,7 +278,7 @@ So is one that the tool broke on. A tool's own count of `held` is therefore `hel
 | `catalogue:fix`, what was done | | corrected-fully, corrected-partly | skipped | |
 | `catalogue:release` | released | | held | |
 | Release person check | clear, set-aside | | person, unavailable | |
-| Paid outline | admitted | | refused, not-sent | failed |
+| Paid outline | admitted | | refused, not-sent, kept-here | failed |
 | `method run` | written | | needs-check | |
 | `catalogue:tone` | ok | | held | error |
 | `automation:run` | released | | held | |

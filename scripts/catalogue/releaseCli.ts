@@ -1,3 +1,4 @@
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
 import { exitIfStillHeld, exitLoudlyIfUnsettled, trackStderrStage } from './cliExit';
 import { RELEASE_USAGE } from './releaseUsage';
 
@@ -7,7 +8,7 @@ else {
   // The release's own progress lines name its stage; anything printed before the first named stage is Prepare's.
   const lastStage = trackStderrStage(line => /^Method\b/u.test(line) ? 'Method'
     : /^Person check\b/u.test(line) ? 'Person check'
-      : /^Paid outline\b/u.test(line) ? 'Paid outline'
+      : /^(?:Paid outline|Google:)/u.test(line) ? 'Paid outline'
         : undefined, 'Prepare');
   const main = async () => {
     const { parseReleaseArgs, planCatalogueRelease, RELEASE_TREE_REPORT, releaseSummaryText, releaseTreeSummaryText, runCatalogueRelease } = await import('./release');
@@ -15,6 +16,9 @@ else {
     const { message } = await import('./storage');
     try {
       const options = parseReleaseArgs(args);
+      const quality = QUALITY_CHOICE_ON ? await import('./releaseQuality') : null;
+      if (quality && options.dryRun) options.plannedQuality = await quality.plannedReleaseQuality(options);
+      else if (quality) options.quality = await quality.chooseReleaseQuality(options);
       if (options.dryRun) {
         const plan = await planCatalogueRelease(options);
         console.log(JSON.stringify(plan));
@@ -32,6 +36,7 @@ else {
           const result = await runCatalogueRelease({ ...options, recursive: false });
           console.log(JSON.stringify(result));
           console.error(releaseSummaryText(result, join(options.out, 'report.json')));
+          if (options.quality?.sending && result.paidOutline) for (const line of quality!.releaseQualityLines(result.paidOutline, result.rows, result.quality)) console.error(line);
           process.exitCode = result.exitCode;
         }
       }

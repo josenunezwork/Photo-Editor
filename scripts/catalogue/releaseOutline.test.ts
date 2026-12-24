@@ -2,6 +2,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { hash } from './identity';
+import { holdThenSend } from '../quality/paidDoor';
 import { runPaidOutline } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING } from './paidOutlineSpend';
 import { runCatalogueRelease } from './release';
@@ -16,7 +17,7 @@ async function world(photos: readonly string[], provider = drawnProvider()) {
   const run = async (capMicros?: number) => {
     provider.sent.length = release.made.length = 0;
     const report = await runCatalogueRelease({ input: release.input, out: release.out, recursive: false, ...(capMicros === undefined ? {} : { paidOutlineCapMicros: capMicros }) },
-      { ...release.ports, outline: options => runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, send: provider.send, concurrency: 1 }) });
+      { ...release.ports, outline: options => runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, door: holdThenSend(provider.send), concurrency: 1 }) });
     return { report, draft: (source: string) => report.rows.find(row => row.source === source)?.draft?.outputs[0] };
   };
   return { ...release, run };

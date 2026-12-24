@@ -18,6 +18,9 @@ import { finishCleanPlate, prepareCleanPlate, registerCleanPlate, type CleanPlat
 import { cleanPlateDigest } from './generatedCleanPlateReview';
 import { PaidBatch, batchLedgerSpend, collectBatchJob, createAiKeysBatchRunner, pendingBatchJobs, type BatchJobRunner, type PaidBatchOutcome } from '../generalImageWorker/geminiBatchImageService';
 import { cleanPlateSpendCap, openCleanPlateLedger, isRetryableCleanPlateEmptyReply } from './generatedCleanPlateSpend';
+import { QUALITY_REFUSED } from '@/lib/run/quality/words';
+import type { RunQuality } from '../quality/choose';
+import { cropRecord, type CropDoor, type CropLeaves } from '../quality/cropDoor';
 import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubric';
 import { checkThroughInkPrint, readThroughInkPrint, type ThroughInkPrint } from './throughInkPrint';
 
@@ -198,18 +201,18 @@ export async function tryCleanPlate(id: string, { ground, support, atlas, matte 
   atlas: Pick<Removal['atlas'], 'limit' | 'work' | 'workProtected'>;
   matte: Removal['matte'];
 },
-  ledger: () => Promise<SpendLedger>, route: CleanPlateRouteChoice = 'auto'): Promise<Attempt> {
+  ledger: () => Promise<SpendLedger>, route: CleanPlateRouteChoice = 'auto', leaves?: CropLeaves): Promise<Attempt> {
   const { native } = ground;
   const plan = prepareCleanPlate(native, atlas.limit, { ...support, route });
   if (!plan) return { reason: 'no-admitted-clean-plate-crop' };
   const opened = await ledger();
-  const first = await opened.generate(id, plan.quote, plan.payload);
-  if (!first) return { reason: 'clean-plate-reservation-denied' };
+  const first = await (leaves ? opened.generate(id, plan.quote, plan.payload, undefined, { leaves }) : opened.generate(id, plan.quote, plan.payload));
+  if (!first) return { reason: leaves?.why ? 'clean-plate-' + leaves.why : 'clean-plate-reservation-denied' };
   const firstSpend = { micros: first.micros, status: first.status, durationMs: first.durationMs };
   let call = first;
   let spend: typeof firstSpend & { attempts?: readonly typeof firstSpend[]; retryDenied?: 'cap-or-ledger' } = firstSpend;
   if (isRetryableCleanPlateEmptyReply(first.reply, plan.quote)) {
-    const retry = await opened.generate(id, plan.quote, plan.payload, undefined, { attempt: 2 });
+    const retry = await opened.generate(id, plan.quote, plan.payload, undefined, { attempt: 2, ...(leaves ? { leaves } : {}) });
     if (retry) {
       call = retry;
       const retrySpend = { micros: retry.micros, status: retry.status, durationMs: retry.durationMs };
@@ -248,11 +251,16 @@ export async function composeCleanPlate({ ground, support, atlas, matte }: Clean
 
 export async function removeCatalogueClassCascade(input: string, output: string, census: string, artwork: string,
   image: string, spendCap?: string, options: { readonly paidBatch?: boolean; readonly batchRunner?: BatchJobRunner; readonly batchWaitMs?: number;
-    readonly cleanPlateRoute?: CleanPlateRouteChoice } = {}) {
+    readonly cleanPlateRoute?: CleanPlateRouteChoice;
+    /** With the quality choice on: every crop leaves through it. */
+    readonly door?: (out: string) => Promise<CropDoor & { close(): Promise<void> }>; readonly quality?: RunQuality['record'] } = {}) {
   const route = options.cleanPlateRoute ?? 'auto';
   const cap = spendCap === undefined ? undefined : cleanPlateSpendCap(spendCap);
+  // A batch job leaves whole, so nothing could be asked before each photo.
+  if (options.paidBatch && options.door) throw new Error(QUALITY_REFUSED.batch);
   if (options.paidBatch && cap === undefined) throw new Error('--paid-batch needs paid clean plates: remove --no-paid.');
   const [root, out, labels] = await Promise.all([developmentPath(input), developmentPath(output, true), developmentPath(census)]);
+  const door = cap === undefined ? undefined : await options.door?.(out);
   const args = ['--input', root, '--out', out, '--class-cascade'];
   await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
   const { rows, cohorts } = await readJson<Plan>(join(out, 'mask-plan.json'));
@@ -337,7 +345,8 @@ export async function removeCatalogueClassCascade(input: string, output: string,
           return { reason: 'clean-plate-batch-pending' };
         }
         return tryCleanPlate(id, removal,
-          async () => ledger ??= await openCleanPlateLedger(await developmentPath(join(out, 'spend-ledger.jsonl'), true), cap!), route);
+          async () => ledger ??= await openCleanPlateLedger(await developmentPath(join(out, 'spend-ledger.jsonl'), true), cap!), route,
+          door?.photo({ name: row.path, path: join(root, row.path), sha256: row.sha }));
       };
       const { decision, draft } = await routeCatalogueRemoval(feasibility, {
         sibling: async () => guardProductPrint(await reviewSibling(out, row, siblings.get(id), removal), print),
@@ -387,15 +396,19 @@ export async function removeCatalogueClassCascade(input: string, output: string,
       await sandbox?.close();
     } finally {
       await ledger?.close();
+      await door?.close();
     }
   }
-  const spend = batch?.snapshot() ?? ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };
+  const spent = batch?.snapshot() ?? ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };
+  // A call that never left was held and given back; under the choice only what left counts.
+  const spend = door ? { ...spent, attempted: spent.attempted - door.refusals.filter(reason => reason === 'missing-gemini-key').length } : spent;
   const maxPackedCharacters = sandbox?.maxPackedCharacters() ?? 0;
+  const quality = options.quality && (door ? cropRecord(options.quality, door, spend, Object.values(cases).filter(row => row.reason === 'clean-plate-reservation-denied').length) : options.quality);
   await saveJson(join(out, 'cascade-routing.json'), { cases, feasibilityCounts, maxPackedCharacters, spend, providerRequests: spend.attempted,
-    ...(batch ? { paidBatch: batch.job } : {}) });
+    ...(batch ? { paidBatch: batch.job } : {}), ...(quality ? { quality } : {}) });
   const totals = JSON.parse(await cohortMaskPython(['publish', ...args])) as { held: number; needsCleanSource: number };
   await writeCascadeTriage(root, out, spend);
-  return { ...totals, feasibilityCounts, maxPackedCharacters, providerRequests: spend.attempted, spend,
+  return { ...totals, ...(quality ? { quality } : {}), feasibilityCounts, maxPackedCharacters, providerRequests: spend.attempted, spend,
     ...(batch?.job.jobName && batch.job.state !== 'succeeded' ? { pendingBatchJob: batch.job.jobName } : {}) };
 }
 

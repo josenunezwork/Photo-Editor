@@ -1,7 +1,10 @@
-// Kept free of imports so `--help` answers before the heavy import graph loads.
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
+
+// Kept free of heavy imports so `--help` answers before the import graph loads.
+const CHOICE = QUALITY_CHOICE_ON;
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--baseline FRACTION] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
-    [--brand-marks FILE | --save-brand-marks FILE] [--paid-outline --spend-cap USD [--paid-outline-max N]]
-Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given.
+    [--brand-marks FILE | --save-brand-marks FILE] [--paid-outline --spend-cap USD [--paid-outline-max N]]${CHOICE ? ' [--quality ask|mac]' : ''}
+Runs Prepare, then Method on the held originals, entirely on device unless --paid-outline is given${CHOICE ? ' or a person\n  chose Best quality for this folder' : ''}.
 Input is a flat folder of PNG, JPEG, WebP, HEIC or DNG originals. --recursive also reads subfolders: each folder that holds
   originals is released into the same relative folder under --out (with its own report.json), all with one canvas
   size, and release-tree.json sums them up. --recursive cannot be combined with --paid-outline. Without --look the fallback Look is a white square, 7.5% margin, keep shadow,
@@ -42,7 +45,16 @@ Method learns shared marks and captions from every original in the folder; relea
   run sends (a call usually costs less than its reservation, so the dollar cap alone is not a photo count). Answers are saved, so a rerun sends nothing twice,
   and a rerun without --paid-outline sends nothing and still shows the drafts they made. A cost that cannot be read from a
   reply is counted in full and ends the sending for that run.
---help, -h  Print this text from anywhere on the command line.
+${CHOICE ? `  Type it only when the person asked for it in this session. Where they saved a choice for the folder, --spend-cap can lower
+  their limit and cannot raise it, and "On this Mac only" refuses it. Photos that may show a person are never sent.
+--quality ask|mac  The first run in a terminal asks a person how photos in --in should be finished: Best quality sends the
+  photos this device could not finish to Google within a limit for each --out, or nothing is ever sent. The answer is
+  saved for that folder on this computer, and also covers the crops of catalogue:fix --class-cascade. ask: choose again.
+  mac: send nothing in this run. A run without a person at a terminal (a script, a schedule, a coding agent) never asks. It
+  uses a saved Best quality as it is, sends one photo at a time and only photos that never left before, and its report says
+  so. Without a saved answer, and with --recursive, nothing is sent. An agent must not answer the question for the person.
+  --dry-run says what was chosen.
+` : ''}--help, -h  Print this text from anywhere on the command line.
 Rerun the same command to verify and resume; a finished release with nothing changed only checks its files. Replace, add
   or remove photos in --in and rerun: only those are made again, and answers about a replaced photo no longer count.
   A changed Look or setting needs a fresh --out. When this tool itself changed, every photo is made again.

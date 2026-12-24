@@ -4,7 +4,7 @@ import { PNG } from 'pngjs';
 import { buildGeminiOutlineBody, planGeminiOutlineCanvas, renderGeminiOutlineCarrier, type GeminiOutlineBody } from '../generalImageWorker/geminiOutlineRequest';
 import { hash } from './identity';
 import type { MethodRunOptions, MethodRunRow } from './methodRun';
-import type { PaidOutlineWire } from './paidOutline';
+import type { PaidReply } from '../quality/paidDoor';
 import type { runCatalogueRelease } from './release';
 
 const SIZE = 640;
@@ -37,7 +37,7 @@ export function drawnProvider(usage: unknown = USAGE) {
       }
       replies.set(buildGeminiOutlineBody({ carrier, plan }).input[0].data, { name, reply });
     },
-    async send(body: GeminiOutlineBody): Promise<PaidOutlineWire> {
+    async send(body: GeminiOutlineBody): Promise<PaidReply> {
       const known = replies.get(body.input[0].data);
       sent.push(known?.name ?? 'unknown');
       if (!known) return { httpStatus: 400, body: null };

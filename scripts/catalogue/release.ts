@@ -5,6 +5,7 @@ import { resolveLocalMethodInvocation } from '@/lib/automation/generalImage/meth
 import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodLocalCompatibility';
 import { GENERAL_IMAGE_METHOD_MARK_LIMITS } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { batchInput, batchLock, batchRead, missing, refuseHeldOutPath, verifyBatchArtifacts } from './batchJournal';
 import { fileHeaderLongEdge, folderCanvasEdge, headerLongEdge, skippedEntries } from './auditSet';
@@ -18,6 +19,8 @@ import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLoc
 import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome } from './paidOutline';
 import { releasePaidOutlines, type ReleasePaidOutline } from './releaseOutline';
+import type { FinishedQuality, RunQuality } from '../quality/choose';
+import { photosThatStay, runReleaseOutlines, type plannedReleaseQuality } from './releaseQuality';
 import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
 import { MODEL_OUTLINE_NOTE } from './releaseDecisions';
@@ -46,7 +49,13 @@ export interface ReleaseOptions {
   saveBrandMarks?: string;
   /** `--baseline`: align product ground lines at this fraction of output height (0 < fraction <= 1). */
   baseline?: number;
+  /** `--quality ask|mac`, and what came of the person's choice. With `quality`, it alone says what may be sent. */
+  qualityFlag?: 'ask' | 'mac';
+  quality?: RunQuality;
+  plannedQuality?: Awaited<ReturnType<typeof plannedReleaseQuality>>;
 }
+/** The most this run may spend on sending photos; undefined when it sends none. */
+const sendingCap = (options: ReleaseOptions) => options.quality ? options.quality.sending?.capMicros : options.paidOutlineCapMicros;
 
 /**
  * Prepare checks that hold a photo for Method. `components` is here because a corner logo Prepare did not recognise
@@ -133,7 +142,7 @@ interface ReleaseDependencies {
   prepare: (options: Options) => Promise<readonly PrepareRow[]>;
   method: (options: MethodRunOptions) => Promise<readonly MethodRunRow[]>;
   /** Called with `--paid-outline`, and without a cap when an earlier run left paid answers to read. */
-  outline?: (options: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros?: number; maxPhotos?: number }) => Promise<PaidOutlineOutcome>;
+  outline?: (options: Parameters<typeof runReleaseOutlines>[0]) => Promise<PaidOutlineOutcome>;
   /** The person check over the originals about to be released, whatever stage released them. */
   personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
   /** The version of the code and models that make the pictures; without it no work of an earlier run is proven or recorded. */
@@ -155,10 +164,7 @@ const dependencies: ReleaseDependencies = {
     console.error(`Method: ${options.sources?.length ?? 0} held original(s), ${options.jobs ?? 'default'} worker(s).`);
     return (await runMethodFiles({ ...options, onProgress: methodProgressLine })).rows;
   },
-  outline: async options => {
-    const [{ runPaidOutline, sendPaidOutlineViaAiKeys }, { NANO_BANANA_3_OUTLINE_PRICING }] = await Promise.all([import('./paidOutline'), import('./paidOutlineSpend')]);
-    return runPaidOutline({ ...options, pricing: NANO_BANANA_3_OUTLINE_PRICING, send: sendPaidOutlineViaAiKeys, log: line => console.error(line) });
-  },
+  outline: options => runReleaseOutlines(options),
   personCheck: async options => {
     const { runReleasePersonCheck, releasePersonWorkerCount } = await import('./releasePersonCheck');
     const started = performance.now();
@@ -168,7 +174,7 @@ const dependencies: ReleaseDependencies = {
   },
 };
 
-export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
+export function parseReleaseArgs(args: readonly string[], qualityChoice = QUALITY_CHOICE_ON): ReleaseOptions {
   const values = new Map<string, string>();
   for (let i = 0; i < args.length; i++) {
     const key = args[i]!;
@@ -179,7 +185,7 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
       continue;
     }
     const value = args[++i];
-    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max', '--brand-marks', '--save-brand-marks', '--baseline'].includes(key) || values.has(key) || !value || value.startsWith('--')) {
+    if (!['--in', '--out', '--look', '--concurrency', '--jobs', '--spend-cap', '--paid-outline-max', '--brand-marks', '--save-brand-marks', '--baseline', ...(qualityChoice ? ['--quality'] : [])].includes(key) || values.has(key) || !value || value.startsWith('--')) {
       throw new Error('Unknown, repeated or missing argument: ' + key);
     }
     if (key === '--concurrency' || key === '--jobs' || key === '--paid-outline-max') {
@@ -191,10 +197,15 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
         throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
       }
       values.set(key, value);
+    } else if (key === '--quality') {
+      // There is no `best`: a yes is given to the words, not typed by whoever starts the command.
+      if (value !== 'ask' && value !== 'mac') throw new Error('--quality is ask (choose again, in a terminal) or mac (send nothing in this run).');
+      values.set(key, value);
     } else values.set(key, key === '--spend-cap' ? value : refuseHeldOutPath(resolve(value)));
   }
   if (!values.has('--in') || !values.has('--out')) throw new Error('--in and --out are required.');
   if ((values.has('--spend-cap') || values.has('--paid-outline-max')) && !values.has('--paid-outline')) throw new Error('--spend-cap and --paid-outline-max are only for --paid-outline.');
+  if (values.has('--quality') && (values.has('--paid-outline') || values.has('--recursive'))) throw new Error('--quality cannot be combined with --paid-outline or --recursive.');
   // Each folder keeps its own spend ledger, so one cap could not bound a recursive run.
   if (values.has('--paid-outline') && values.has('--recursive')) throw new Error('--paid-outline cannot be combined with --recursive; release each folder on its own.');
   if (values.has('--brand-marks') && values.has('--save-brand-marks')) throw new Error('--save-brand-marks saves marks learned from this run and cannot be combined with --brand-marks.');
@@ -207,7 +218,8 @@ export function parseReleaseArgs(args: readonly string[]): ReleaseOptions {
     ...(values.has('--recursive') ? { recursive: true } : {}), ...(values.has('--no-smaller') ? { noSmaller: true } : {}),
     ...(values.has('--brand-marks') ? { brandMarks: values.get('--brand-marks')! } : {}),
     ...(values.has('--save-brand-marks') ? { saveBrandMarks: values.get('--save-brand-marks')! } : {}),
-    ...(values.has('--baseline') ? { baseline: Number(values.get('--baseline')) } : {}) };
+    ...(values.has('--baseline') ? { baseline: Number(values.get('--baseline')) } : {}),
+    ...(values.has('--quality') ? { qualityFlag: values.get('--quality') as 'ask' | 'mac' } : {}) };
 }
 
 function sourceName(source: string): string {
@@ -392,7 +404,7 @@ function holdGroupsOf(row: ReleaseRow, method: MethodRunRow | undefined): string
 
 export function combineReleaseReport(prepared: readonly PrepareRow[], method: readonly ReleaseMethodRow[], error?: string,
   skipped: readonly ReleaseSkipped[] = [], outline?: ReleasePaidOutline, frame?: ReleaseFrame,
-  person?: ReadonlyMap<string, ReleasePersonReading>) {
+  person?: ReadonlyMap<string, ReleasePersonReading>, quality?: RunQuality['record']) {
   const expected = heldReleaseSources(prepared);
   const actual = method.map(row => sourceName(row.source));
   if (new Set(actual).size !== actual.length || actual.some(source => !expected.includes(source))
@@ -476,7 +488,8 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,
     exitCode: error ? 1 : held || skippedPhotos ? 2 : 0, ...(error ? { error } : {}), skipped: [...skipped],
     holdGroups: [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([reason, photos]) => ({ reason, count: photos.length, photos })), rows,
-    ...(outline ? { paidOutline: outline.summary } : {}) };
+    ...(outline ? { paidOutline: outline.summary } : {}), ...(quality ? { quality: { ...quality, ...(outline && quality.choice !== 'this-mac' ? { sent: outline.summary.photos.filter(photo => photo.left).map(photo => photo.source),
+      spentMicros: outline.summary.spend.thisRunMicros } : {}) } satisfies FinishedQuality } : {}) };
 }
 
 /** A few plain lines for the terminal; stdout keeps the full JSON report. */
@@ -486,15 +499,17 @@ export function releaseSummaryText(report: ReturnType<typeof combineReleaseRepor
     + (report.releasedForReview ? `, ${report.releasedForReview} of them to review for size` : '') + `, ${report.held} held`
     + (report.skippedPhotos ? `, ${report.skippedPhotos} not read` : '') + (report.logoKeptUnsafe ? `, ${report.logoKeptUnsafe} with a logo kept` : '')
     + (report.productCutOff ? `, ${report.productCutOff} to check because the photo cuts the product off` : '') + '.'];
-  for (const group of [...report.holdGroups].sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
+  // A run under the quality choice says in its own sentences what was sent and why not (`releaseQualityLines`).
+  const groups = report.holdGroups.filter(group => !report.quality || !group.reason.startsWith('paid-outline-'));
+  for (const group of groups.sort((a, b) => b.count - a.count).slice(0, 6)) lines.push(`  held ${group.count}: ${group.reason}`);
   for (const entry of report.skipped.filter(item => item.photo)) lines.push(`  not read: ${entry.source} (${entry.reason})`);
   if (report.paidOutline) {
     const paid = report.paidOutline;
     const dollars = (micros: number, digits: number) => '$' + (micros / 1_000_000).toFixed(digits);
-    lines.push(`  paid outline: ${paid.sent} sent, ${paid.admitted} admitted, ${paid.refused} refused, ${paid.cached} reused, ${paid.notSent} not sent; `
+    if (!report.quality) lines.push(`  paid outline: ${paid.sent} sent, ${paid.admitted} admitted, ${paid.refused} refused, ${paid.cached} reused, ${paid.notSent} not sent; `
       + `${dollars(paid.spend.thisRunMicros, 4)} this run, ${dollars(paid.spend.ledgerMicros, 4)} of the ${dollars(paid.spend.capMicros, 2)} cap in all.`);
     const drafts = report.rows.filter(row => row.paidOutline).length;
-    if (drafts) lines.push(`  ${drafts} held with a draft cut out this way: look at each with catalogue:review. Only one you accept is packaged.`);
+    if (drafts && (!report.quality || report.quality.choice === 'this-mac')) lines.push(`  ${drafts} held with a draft cut out this way: look at each with catalogue:review. Only one you accept is packaged.`);
   }
   if (report.error) lines.push('  ' + report.error);
   lines.push(`Report: ${path} (exit ${report.exitCode})`);
@@ -754,15 +769,16 @@ async function planReleaseFolder(options: ReleaseOptions, tree?: ReleaseFolder) 
     } else await refuseForeignRelease(run.out, tree?.nested ?? null);
   }
   const bytes = (await Promise.all(run.sources.map(async ({ source }) => (await lstat(join(run.input, source))).size))).reduce((a, b) => a + b, 0);
-  const paid = options.paidOutlineCapMicros !== undefined;
+  const paid = options.paidOutlineCapMicros !== undefined, { plannedQuality } = options;
   const skippedPhotos = run.skipped.filter(entry => entry.photo).length;
   // How many photos would be sent is known only after Method has run; the run prints it before the first call.
-  return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !paid, providerRequests: 0, providerSpend: 0,
+  return { schema: 'catalogue-release-plan-v1', dryRun: true, localOnly: !(paid || plannedQuality?.mayBeSent), providerRequests: 0, providerSpend: 0,
     count: run.sources.length, skipped: run.skipped, skippedPhotos,
     frame: run.frame, look: run.look, sourceBytes: bytes, resumesExistingRun: resumes, ...(changes ? { changedPhotos: changes } : {}),
     stages: paid ? ['prepare', 'method', 'paid-outline', 'method'] : ['prepare', 'method'],
     ...(await folderWorkers(options, run.input, run.sources)), report: join(run.out, 'report.json'),
     ...(run.importedMarks ? { brandMarks: { source: run.importedMarks.source, digest: run.importedMarks.digest, templates: run.importedMarks.markSet.templates.length } } : {}),
+    ...(plannedQuality ? { quality: plannedQuality } : {}),
     ...(paid ? { paidOutline: { spendCapMicros: options.paidOutlineCapMicros, sends: 'held photos with no on-device outline, one 1K copy each' } } : {}) };
 }
 
@@ -785,7 +801,7 @@ async function finishedReport(out: string, sha256: string | undefined, skipped: 
 
 /** Whether running again could change nothing: no failed photo, no hold worth another try, no check that could not answer. */
 async function settled(report: ReturnType<typeof combineReleaseReport>, prepared: readonly PrepareRow[], method: readonly MethodRunRow[]): Promise<boolean> {
-  if (!report.complete || report.paidOutline || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
+  if (!report.complete || report.paidOutline?.photos.length || prepared.some(row => row.status === 'error' && PREPARE_READS.test(row.sourceImage))
     || report.rows.some(row => row.personCheck && !decisiveReading(row.personCheck))) return false;
   const { retryMethodHold } = await import('./methodRun');
   return !method.some(row => retryMethodHold(row, false));
@@ -817,12 +833,15 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
     } else if (changes) {
       console.error(`Continuing this release: ${changes.modified.length} photo(s) replaced, ${changes.added.length} added, ${changes.removed.length} removed. The others are kept.`);
     }
-    if (work && saved && !changes && options.paidOutlineCapMicros === undefined && !saveBrandMarksPath) {
+    const cap = sendingCap(options);
+    if (work && saved && !changes && !saveBrandMarksPath) {
       const finished = await finishedReport(out, work.finished, skipped);
-      if (finished) {
+      // A photo that is still held could be sent now, whatever was chosen when the release finished.
+      if (finished && (cap === undefined || !finished.held)) {
         console.error('Nothing changed since this release finished; every photo is kept.');
         await mark('complete');
-        return finished;
+        // What an earlier run was allowed and sent is not said of this one.
+        return options.quality ? { ...finished, quality: { ...options.quality.record, ...(options.quality.sending ? { sent: [], spentMicros: 0 } : {}) } } : finished;
       }
     }
     let prepared: readonly PrepareRow[] = sources.map(({ source, sha256 }, i) => ({ sourceImage: source, listingId: listings.listings[i]!.id,
@@ -866,13 +885,14 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       else if (saveBrandMarksPath) {
         console.error('--save-brand-marks: Prepare released every photo, so Method did not run and no brand-mark file was written.');
       }
-      const cap = options.paidOutlineCapMicros;
       if (cap !== undefined && !ports.outline) throw new Error('Paid outline is not available.');
       if (ports.outline) {
         const enlargementOnly = new Set(prepared.filter(heldForEnlargementOnly).map(row => sourceName(row.sourceImage)));
         outline = await releasePaidOutlines({ out, engine, sources, sending: cap !== undefined,
           bought: summary => { outline = { summary, rows: [] }; },
-          outline: () => ports.outline!({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), ...(cap !== undefined ? { capMicros: cap } : {}),
+          outline: () => ports.outline!({ input, out, rows: method.filter(row => !enlargementOnly.has(sourceName(row.source))), ...(cap !== undefined ? { capMicros: cap } : {}), chosen: options.quality !== undefined,
+            ...(options.quality?.sending ? { quality: options.quality.sending,
+              stay: photosThatStay(combineReleaseReport(prepared, method, undefined, skipped, undefined, frame).rows) } : {}),
             ...(options.paidOutlineMaxPhotos !== undefined ? { maxPhotos: options.paidOutlineMaxPhotos } : {}) }),
           method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
             catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
@@ -901,8 +921,8 @@ async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependenc
       }
     }
     let report: ReturnType<typeof combineReleaseReport>;
-    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person); }
-    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame); }
+    try { report = combineReleaseReport(prepared, method, failure, skipped, outline, frame, person, options.quality?.record); }
+    catch (error) { report = combineReleaseReport(prepared, [], message(error), skipped, undefined, frame, undefined, options.quality?.record); }
     await atomic(out, 'report.json', report);
     if (work) {
       delete work.finished;
