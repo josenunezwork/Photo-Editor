@@ -1,16 +1,17 @@
 {
-  "base": "4f236549908666c61b86cef07823fadcde0f9335d9bb8220c002013214292f52",
-  "result": "da952904d5680c30e5ad90ea31ec5e9238ab83ffb7a679635eed40b10dae3ee8",
+  "base": "da952904d5680c30e5ad90ea31ec5e9238ab83ffb7a679635eed40b10dae3ee8",
+  "result": "f9e4b5dbce26b310f19fce155d7c04fe313b3560ec6410f7c25794418e224992",
   "declarations": [
     {
-      "lane": "mb-er-speed-batchstart",
+      "lane": "mb-er-limits-personmodels",
       "files": [
+        "scripts/catalogue/methodRun.ts",
         "scripts/catalogue/methodWorker.ts",
         "scripts/catalogue/methodWorkerRecovery.ts",
         "scripts/catalogue/sharedObjectModel.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the program a worker is started with changes: vite-node's own runner given the module code its own server made from the same source, instead of making it again. No line that decides pixels, mattes, tones or holds is touched, and a build is used only for an unchanged checkout of the commit it was made from (scripts/batchBuild/checkout.test.ts, manifest.test.ts). A saved Look run over 24 photos wrote the same 10 pictures and the same rows both ways, and releases of 24 photos on main and on this branch gave equal reports and all 99 picture files byte for byte."
+      "reason": "Only the release's person check changed: after a run ends its workers can stay open and answer a new 'person' request on the models already loaded. A group's second shared model starts only for that check, never while photos are made. The execute, prepare and caption paths run the same steps in the same order; opening the subject support moved into a function of its own with the same arguments. Releases of 24 photos on main and on this branch gave equal report rows and byte-equal pictures."
     }
   ]
 }
