@@ -8,7 +8,7 @@ import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
-import { canvasTable, GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox } from '@/lib/automation/generalImage/paidImagePlan';
+import { GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox, planGeminiRequest } from '@/lib/automation/generalImage/paidImagePlan';
 import { detectPaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
@@ -124,11 +124,17 @@ function keepsOwnDetail({ prompt, patchKind, mask }: GeneralImageServiceRequest)
   const intent = classifyDetailRestorationIntent(prompt);
   return mask === null || !isNoSourceRestoreIntent(intent) && !isContourColourSeamIntent(prompt, intent);
 }
-/** Whether the marked area alone is larger than every canvas a crop may use (up to 16:9); the shared plan then has none for it. */
-function areaExceedsCanvas({ mask }: GeneralImageServiceRequest): boolean {
-  const pixels = mask && decodeGeneralImagePixels(mask), box = pixels && geminiMaskBox(pixels, mask.width, mask.height);
-  return !!box && canvasTable(GEMINI_IMAGE_DEFAULT_MODEL).oneK.every(canvas => Math.max(canvas.width, canvas.height) >= 2 * Math.min(canvas.width, canvas.height)
-    || canvas.width < box.width || canvas.height < box.height);
+/** Whether size is why a marked area has no crop: the shared plan has one for the middle of the same area. */
+function areaTooLarge({ source: photo, mask, prompt, patchKind }: GeneralImageServiceRequest): boolean {
+  const { width, height } = photo, source = decodeGeneralImagePixels(photo), marked = mask && decodeGeneralImagePixels(mask), box = marked && geminiMaskBox(marked, width, height);
+  if (!source || !box) return false;
+  const middle = new Uint8Array(marked.length), across = Math.min(box.width, 256), down = Math.min(box.height, 256);
+  const left = box.x + ((box.width - across) >> 1), top = box.y + ((box.height - down) >> 1);
+  for (let y = top; y < top + down; y++) middle.fill(255, (y * width + left) * 4, (y * width + left + across) * 4);
+  return !!planGeminiRequest({
+    width, height, source, mask: middle, prompt, imageSize: '1K', focusMode: 'auto', canvasModel: GEMINI_IMAGE_DEFAULT_MODEL, cropOnly: true,
+    patchKind: patchKind ?? detectPaidPatchKind(prompt), graphicPrint: false, hardMask: false,
+  }).envelope?.focus;
 }
 
 export function createAgyImageService(options: AgyImageServiceOptions = {}): GeneralImageImageService {
@@ -213,7 +219,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     } catch (error) {
       if (ended instanceof AgyImageFailure) throw processFailure(ended);
       if (ended instanceof ImageServiceFailure) throw ended;
-      if (!sent && request.cropOnly && error instanceof ImageServiceFailure && error.reason === 'local-mask-required' && areaExceedsCanvas(request)) throw tooSoft();
+      if (!sent && request.cropOnly && error instanceof ImageServiceFailure && error.reason === 'local-mask-required' && areaTooLarge(request)) throw tooSoft();
       if (!sent) throw error instanceof ImageServiceFailure ? new ImageServiceFailure(error.kind, 'notSent', error.message, error.diagnostic, error.reason) : new ImageServiceFailure('unknown', 'notSent');
       const failure = error instanceof ImageServiceFailure ? error : null;
       throw notBilled(new ImageServiceFailure(failure?.kind ?? 'unknown', 'sent', failure?.message, failure?.diagnostic, failure?.reason, receiptOf(failure?.receipt?.disclosure)));

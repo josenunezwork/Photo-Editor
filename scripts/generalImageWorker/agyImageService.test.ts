@@ -175,6 +175,31 @@ describe('agy image service', () => {
     }
   });
 
+  it('gives the real reason at every size of a marked area around what a crop can hold', async () => {
+    const crop = { cropOnly: true as const, quality: 'low' as const, patchKind: 'remove' as const }, agy = await fakeAgy(`reply('no');`), imageService = await agy.service.status(never());
+    const outcome = async (w: number, h: number, width = 1600, height = 1600, x = 100, y = 100) => {
+      const failure = await failureOf(agy.service.imageEdit({ ...plain(width, height, 'the red mark', { x, y, w, h }, crop), imageService }, never()));
+      return failure.dispatch === 'sent' ? 'sent' : failure.reason;
+    };
+    const squares: [number, unknown][] = [], wide: [number, unknown][] = [];
+    for (const side of [800, 850, 870, 890, 900, 950, 1000, 1020, 1024, 1025, 1030, 1100, 1300]) squares.push([side, await outcome(side, side)]);
+    for (const side of [1100, 1200, 1280, 1300, 1340, 1344, 1350, 1500]) wide.push([side, await outcome(side, 300, 2000, 1500)]);
+    // Once an area is too large, every larger one is too, and nothing else is ever said.
+    for (const outcomes of [squares, wide]) {
+      const words = outcomes.map(([, said]) => said), from = words.indexOf('agy-too-soft');
+      expect({ outcomes, ok: from > 0 && words.every((said, at) => said === (at < from ? 'sent' : 'agy-too-soft')) }).toEqual({ outcomes, ok: true });
+    }
+    expect(new Map(squares).get(850)).toBe('sent');
+    expect(new Map(squares).get(900)).toBe('agy-too-soft');
+    // Other shapes, places and photo sizes, some with the area filling most of the photo: a marked area is never told to be missing.
+    for (const [w, h, width, height, x, y] of [[1000, 1000, 1100, 1100, 50, 50], [1000, 1050, 1100, 1100, 50, 25], [1000, 1000, 1200, 1200, 0, 0], [880, 880, 1600, 1600, 0, 0], [940, 940, 1600, 1600, 0, 0], [960, 960, 1600, 1600, 640, 640],
+      [300, 1250, 1500, 2000, 600, 400], [1000, 700, 2000, 1500, 500, 400], [1080, 640, 2000, 1500, 400, 400], [1150, 620, 2000, 1500, 400, 400], [900, 760, 1600, 1200, 300, 200], [1180, 560, 1500, 700, 160, 70], [760, 900, 1200, 1600, 200, 300]] as const) {
+      expect({ w, h, width, height, x, y, said: ['sent', 'agy-too-soft'].includes(String(await outcome(w, h, width, height, x, y))) }).toEqual({ w, h, width, height, x, y, said: true });
+    }
+    // No area at all is still told as that.
+    expect(await outcome(0, 0)).toBe('local-mask-required');
+  }, 60_000);
+
   it('refuses before anything is sent when agy is missing, changed or signed out, or the request is not for it', async () => {
     const { request } = photo();
     await expect(createAgyImageService({ executablePath: '/nonexistent/agy' }).status(never())).rejects.toMatchObject({ dispatch: 'notSent', message: 'agy is not installed.' });
