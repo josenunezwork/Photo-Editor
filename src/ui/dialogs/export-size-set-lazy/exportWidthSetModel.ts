@@ -3,7 +3,7 @@ import { exportFileNamePreview } from '@/lib/export/summary';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import {
   exportTargetDimensions, MAX_EXPORT_QUEUE_ITEMS, MIN_EXPORT_SCALE, MAX_EXPORT_SCALE, type ExportSizeTarget,
-} from '@/lib/export/workspace';
+} from '@/lib/export/exportSizePresets';
 import { sameExportWidthSetContext, type ExportWidthSetContext } from '@/ui/dialogs/ExportWidthSetOwner';
 import { projectExportQueue, type ExportQueueRow } from '@/ui/dialogs/exportWorkspaceModel';
 import {

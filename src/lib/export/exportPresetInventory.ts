@@ -2,7 +2,7 @@ import { isRecord } from '@/lib/guards';
 import {
   createExportWorkspacePreset, EXPORT_WORKSPACE_PRESETS_STORAGE_KEY, MAX_EXPORT_PRESETS,
   MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset,
-} from './workspace';
+} from './exportSizePresets';
 import { topLevelElementTexts } from '@/lib/library/unreadableStoredRows';
 import { parseExportDeliveryPreset } from './exportDeliveryPreset';
 

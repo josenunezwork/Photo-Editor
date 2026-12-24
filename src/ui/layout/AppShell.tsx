@@ -42,7 +42,7 @@ import { TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
 import { TwoUpSeat } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
-import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
+import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -151,7 +151,7 @@ const AutomationRoot = retryableSurface(async () => ({
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
 }), 'Automation', 'corner', false, { catches: 'loads' });
 
-// All five lazy seats share the EditorChrome barrel. Hub actions that open the
+// All five lazy seats share the lazyEditorSurfaces barrel. Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
 // document, and once the Hub has painted one idle callback starts it too
 // (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
@@ -164,32 +164,32 @@ const AutomationRoot = retryableSurface(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-let editorChromeImport: Promise<typeof import('@/ui/layout/EditorChrome')> | null = null;
-const importEditorChrome = () => {
-  editorChromeImport ??= import('@/ui/layout/EditorChrome').catch((error: unknown) => {
-    editorChromeImport = null;
+let editorSurfacesImport: Promise<typeof import('@/ui/layout/lazyEditorSurfaces')> | null = null;
+const importEditorSurfaces = () => {
+  editorSurfacesImport ??= import('@/ui/layout/lazyEditorSurfaces').catch((error: unknown) => {
+    editorSurfacesImport = null;
     throw error;
   });
-  return editorChromeImport;
+  return editorSurfacesImport;
 };
 // One file holds all five, so a missing file is one notice with one Try Again, not five.
 const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).ToolOptionsBar,
+  default: (await importEditorSurfaces()).ToolOptionsBar,
 }), 'Tool Options', 'seat-below', false, { group: editingTools });
 const Toolbar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).Toolbar,
+  default: (await importEditorSurfaces()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorChrome()).DocumentTabStrip,
+  default: (await importEditorSurfaces()).DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).StatusBar,
+  default: (await importEditorSurfaces()).StatusBar,
 }), 'Status Bar', 'seat-above', false, { group: editingTools });
 const PanelDock = retryableSurface(async () => ({
-  default: (await importEditorChrome()).PanelDock,
+  default: (await importEditorSurfaces()).PanelDock,
 }), 'Panels', 'inline', false, { group: editingTools });
-const warmEditorChromeSurfaces = (): void => {
+const warmEditorSurfaces = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
     Toolbar.preload(),
@@ -919,7 +919,7 @@ export function AppShell() {
   }, [retireAutomationShow]);
 
   const automationRootReady = useAfterFirstScreen(hubOpen);
-  useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
+  useEffect(() => registerEditorEntryWarmup(warmEditorSurfaces), []);
   const idleEditorWarmupSettledRef = useRef(false);
   useEffect(() => {
     if (idleEditorWarmupSettledRef.current) return;
@@ -1368,7 +1368,7 @@ export function AppShell() {
                 </LazySurfaceBoundary>
               </div>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
+                <Suspense fallback={<EditorSurfacesSkeleton seat="options" />}>
                   <ToolOptionsBar />
                 </Suspense>
               )}
@@ -1410,13 +1410,13 @@ export function AppShell() {
                 }}
               >
                 {creativeStudioOpen ? null : zenMode || hubOpen ? null : (
-                  <Suspense fallback={<EditorChromeSkeleton seat="rail" />}>
+                  <Suspense fallback={<EditorSurfacesSkeleton seat="rail" />}>
                     <Toolbar />
                   </Suspense>
                 )}
                 <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : `flex min-h-0 min-w-0 flex-col overflow-hidden${hubOpen ? ' relative' : ''}`} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
-                    <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
+                    <Suspense fallback={<EditorSurfacesSkeleton seat="tabs" />}>
                       <DocumentTabStrip />
                     </Suspense>
                   )}
@@ -1539,7 +1539,7 @@ export function AppShell() {
                         : setPanelWidth}
                       panelWidth={panelWidth}
                     />
-                    <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
+                    <Suspense fallback={<EditorSurfacesSkeleton seat="dock" />}>
                       <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
@@ -1548,7 +1548,7 @@ export function AppShell() {
                 )}
               </main>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorChromeSkeleton seat="status" />}>
+                <Suspense fallback={<EditorSurfacesSkeleton seat="status" />}>
                   <StatusBar />
                 </Suspense>
               )}

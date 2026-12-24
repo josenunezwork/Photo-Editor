@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 
-import { formatExportBytes } from '@/lib/export/workspace';
+import { formatExportBytes } from '@/lib/export/exportSizePresets';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export interface MeasuredSize { readonly bytes: number; readonly estimated: boolean }

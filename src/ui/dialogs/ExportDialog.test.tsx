@@ -64,7 +64,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
-import { exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
+import { exportTargetValidationError, formatExportBytes } from '@/lib/export/exportSizePresets';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
