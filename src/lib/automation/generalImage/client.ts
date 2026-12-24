@@ -1,4 +1,5 @@
-import { parseQualityChoiceAnswer, parseQualityChoiceRequest, QUALITY_CHOICE_PATH, type QualityChoiceAnswer, type QualityChoiceRequest } from '@/lib/run/quality/engine';
+import type { QualityChoiceAnswer, QualityChoiceRequest } from '@/lib/run/quality/engine';
+import { parseQualityChoiceAnswer, parseQualityChoiceRequest, QUALITY_CHOICE_PATH } from './qualityChoiceProtocol';
 import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, parseGeneralImageEngineProblemHeader } from './engineProblem';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
@@ -673,7 +674,7 @@ export function createGeneralImageWorkerCapsClient(pairingUri: string) {
   };
 }
 
-/** Reads or saves the quality choice of one project (`lib/run/quality/engine.ts`). An older engine, or one with the choice off, refuses. */
+/** Reads or saves the quality choice of one project (`qualityChoiceProtocol.ts`). An older engine, or one with the choice off, refuses. */
 export function createQualityChoiceClient(pairingUri: string) {
   const { request, admitted, sendable } = createTransport(pairingUri);
   return async (asked: QualityChoiceRequest, signal: AbortSignal): Promise<QualityChoiceAnswer> =>

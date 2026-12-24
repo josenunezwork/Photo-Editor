@@ -1,6 +1,6 @@
 import { parseGeneralImageWorkerSpendCapsRequest } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
-import { QUALITY_CHOICE_PATH } from '@/lib/run/quality/engine';
+import { QUALITY_CHOICE_PATH } from '@/lib/automation/generalImage/qualityChoiceProtocol';
 import { answerQualityChoice } from '../quality/projectChoice';
 import type { ImageReservationLedger } from './imageReservationLedger';
 

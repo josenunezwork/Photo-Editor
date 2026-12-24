@@ -1,5 +1,6 @@
 import { PAID_CUTOUT, type QualityPlace } from '@/lib/run/quality/choice';
-import { parseQualityChoiceRequest, type QualityChoiceAnswer } from '@/lib/run/quality/engine';
+import type { QualityChoiceAnswer } from '@/lib/run/quality/engine';
+import { parseQualityChoiceRequest } from '@/lib/automation/generalImage/qualityChoiceProtocol';
 import { qualityWordsDigest } from '@/lib/run/quality/words';
 import { qualityChoiceDirectory, readQualityStanding, saveQualityChoice } from './choiceStore';
 
