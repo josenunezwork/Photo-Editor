@@ -7,7 +7,7 @@ export function EffectSettingsReuseLauncher(context: EffectSettingsReuseContext)
   const Body = review.visit && (!review.visit.retired || review.visit.presented) ? review.Body : null;
   return <div className="space-y-2">
     <button aria-disabled={review.visit !== null || undefined}
-      className="btn btn-quiet focus-ring mo-press min-h-9 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+      className="btn btn-quiet focus-ring mo-press min-h-7 w-full rounded border border-transparent px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11"
       disabled={!context.active} onClick={(event) => {
         if (review.visit) return;
         event.currentTarget.focus({ preventScroll: true });
