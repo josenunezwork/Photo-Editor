@@ -1,4 +1,4 @@
-# Draft: folders Chromium blocks in the Mac app, and Apply after the model question
+# ADR 2078 — Draft: folders Chromium blocks in the Mac app, and Apply after the model question
 
 Date: 2026-12-23. Decided by the lane (product and design decisions are delegated).
 

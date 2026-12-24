@@ -400,3 +400,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2075 | [ADR draft (mb-er-second-outline): a second outline is a draft, never a release](2075-adr-draft-mb-er-second-outline-a-second-outline-is-a-draft.md) |
 | 2076 | [Draft ADR: a named reviewer may answer for stuck batch photos](2076-draft-adr-a-named-reviewer-may-answer-for-stuck-batch-photos.md) |
 | 2077 | [ADR draft (mb-er-quality-choice): one answer per folder or project says whether its photos may be sent](2077-adr-draft-mb-er-quality-choice-one-answer-per-folder-or.md) |
+| 2078 | [Draft: folders Chromium blocks in the Mac app, and Apply after the model question](2078-draft-folders-chromium-blocks-in-the-mac-app-and-apply-after.md) |
