@@ -84,7 +84,11 @@ describe('desktop package plan', () => {
     expect(parts).toContain('node scripts/buildEngine.mjs');
     expect(ids.indexOf('shell-build')).toBeLessThan(ids.indexOf('electron-builder'));
     const smoke = steps.find(step => step.id === 'smoke');
-    const required = ['section:engine:bundled-engine-smoke', 'linked-folder-look', 'engine-panel-opens'];
+    const required = [
+      'section:engine:bundled-engine-smoke',
+      'dropped-file-readable', 'second-page-stops-file-access',
+      'linked-folder-look', 'engine-panel-opens',
+    ];
     expect(smoke?.requireChecks).toEqual(required);
     const passing = Object.fromEntries(required.map(name => [name, true]));
     expect(missingChecks({ ok: true, checks: passing }, smoke?.requireChecks)).toEqual([]);
@@ -92,6 +96,7 @@ describe('desktop package plan', () => {
       expect(missingChecks({ ok: true, checks: { ...passing, [name]: false } }, smoke?.requireChecks)).toEqual([name]);
     }
     expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(required);
+    expect(steps.find(step => step.id === 'report')?.engine).toMatch(/GIMPshop\.app\/Contents\/Resources\/engine$/);
   });
 
   it('builds the web app with Vite by package path, never through the shared `vite` bin rolldown-vite also claims', () => {
