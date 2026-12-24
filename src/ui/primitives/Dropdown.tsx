@@ -18,6 +18,8 @@ import { useSubmenu } from './useSubmenu';
 
 export interface DropdownItem {
   label: string;
+  /** Drawn in a 16 px slot before the label, in place of the tick column; the tick then follows the label. Give one to every row of a menu or to none. */
+  icon?: ReactNode;
   children?: DropdownItem[];
   shortcut?: string;
   checked?: boolean;
@@ -137,8 +139,10 @@ function DropdownItemContent({ item, previewing = false, ticks }: { item: Dropdo
         available. Only the label and the chord dim, so the menu stays readable.
       */}
       <span className="flex min-w-0 flex-1 items-center gap-2 group-data-[disabled]:opacity-dim">
-        {ticks ? <MenuCheck on={item.checked === true} /> : null}
+        {ticks && !item.icon ? <MenuCheck on={item.checked === true} /> : null}
+        {item.icon ? <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center">{item.icon}</span> : null}
         <span className="min-w-0 truncate">{item.label}</span>
+        {item.icon && item.checked ? <MenuCheck on /> : null}
       </span>
       <span className="flex shrink-0 items-center gap-2">
         {previewing ? <span aria-hidden="true" className="text-[11px] text-secondary">{MENU_PREVIEW_COPY.hint}</span> : null}
