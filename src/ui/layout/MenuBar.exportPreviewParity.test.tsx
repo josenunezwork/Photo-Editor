@@ -142,6 +142,8 @@ describe.each([['in the worker', true], ['without a worker', false]])('export pr
     await user.click(screen.getByRole('menuitem', { name: 'File' }));
     await user.click(await screen.findByRole('menuitem', { name: new RegExp('^' + EXPORT_IMAGE_COPY.menu) }));
     const presets = await screen.findByRole('group', { name: EXPORT_FLOW_COPY.presets }, { timeout: 10_000 });
+    // The File menu locks the page's pointer until it has finished closing.
+    await waitFor(() => expect(getComputedStyle(presets).pointerEvents).not.toBe('none'), { timeout: 10_000 });
     await user.click(presets.querySelector(`[data-export-preset="${presetId}"]`)!);
     const details = presetId !== 'webp'; // WebP files carry no author.
     if (details) {
