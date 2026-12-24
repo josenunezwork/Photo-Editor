@@ -18,7 +18,7 @@ export const DENOISE_FILTER_COPY = {
  * The `name` keys are the automation contract and never change; only these labels are shown.
  * `wholeLayerFilterParams.test.ts` asserts every declared param has an entry here.
  */
-const PHOTO_ACTION_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string, string>> | undefined>> = {
+const FILTER_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string, string>> | undefined>> = {
   adaptiveEqualize: { tiles: 'Tiles', clipLimit: 'Contrast limit' },
   anisotropicSmooth: { iterations: 'Passes', kappa: 'Edge threshold', lambda: 'Step size' },
   cannyEdges: { sigma: 'Blur', highPercentile: 'Edge threshold', lowRatio: 'Edge linking' },
@@ -43,7 +43,7 @@ const PHOTO_ACTION_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string,
 };
 
 export function filterParamLabel(method: string, name: string): string {
-  return PHOTO_ACTION_PARAM_LABELS[method]?.[name] ?? name;
+  return FILTER_PARAM_LABELS[method]?.[name] ?? name;
 }
 
 /** How a number parameter is shown: a whole percent of a 0-1 fraction, a pixel count, or a bare number. */
