@@ -1188,7 +1188,8 @@ when the canvas retains at least 640 px. The row uses its own persisted Ask widt
 default) without rewriting the ordinary column preference. `src/ui/layout/AppShell.tsx`
 composes rail, canvas, Ask and dock; Show Editor Panels can hide Ask explicitly. Below that
 space threshold the existing replacement-column or narrow-sheet presentation remains.
-The Pro toolbar in `src/ui/layout/Toolbar.tsx` uses two columns when one would not fit vertically.
+The Pro toolbar in `src/ui/layout/Toolbar.tsx` is one column; tools marked `sharesSlot` in
+`src/model/toolRegistry.ts` share the button before them.
 Layers places lock and clipping controls on the Layer Tools row and removes the repeated
 selected-layer name above the list; group names remain accessible without an extra visible header row.
 

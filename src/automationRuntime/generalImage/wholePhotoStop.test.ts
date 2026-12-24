@@ -18,6 +18,7 @@ import {
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { usePictureRest } from '@/lib/shell/pictureRest';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { wholePhotoRoute } from './imageRouteAvailability';
 import { createWholePhotoConsent, WholePhotoConsentRequiredError } from './wholePhotoStop';
@@ -442,7 +443,25 @@ it.each([
   const view = controller.getSnapshot();
   expect(sent()).toEqual(['crop']);
   expect(view.notice).toMatchObject({ kind: 'image-provider-refused', text: expect.stringContaining(GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason]) as string });
+  // The Power screen says the same sentence while it stands.
+  expect(usePictureRest.getState().rest).toEqual({ provider: 'agy', text: GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason] });
   expect(JSON.stringify(view)).not.toContain('The image service could not complete the request.');
+});
+
+it('a picture from a service ends what the Power screen says it answered last', async () => {
+  const f = fixture({ cap: 150_000, provider: 'gemini' }, [CROP_EDIT], 4);
+  vi.mocked(f.worker.imageEdit).mockImplementationOnce(async () => {
+    throw new GeneralImageImageServiceError('rate', 'sent', undefined, undefined, { chargedMicros: 0, costStatus: 'reported', reservedMicros: 150_000, usageStatus: 'not-billed-provider-docs' }, { provider: 'gemini', reason: 'quota' });
+  });
+  const refused = f.makeController();
+  await refused.start(f.input);
+  await settled(refused);
+  expect(usePictureRest.getState().rest).toMatchObject({ provider: 'gemini' });
+  const next = f.makeController();
+  await next.start(f.input);
+  await settled(next);
+  expect(f.sent()).not.toHaveLength(0);
+  expect(usePictureRest.getState().rest).toBeNull();
 });
 
 it.each([['agy-no-picture', 'sent'], ['agy-too-soft', 'notSent']] as const)('says why in the turn’s own words, with no refusal by the service (%s)', async (reason, dispatch) => {

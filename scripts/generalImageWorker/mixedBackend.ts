@@ -21,9 +21,11 @@ export function createGeneralImageMixedBackend(options: Readonly<{
   providerRefusal?: (activeProvider: string | undefined) => GeneralImageProviderRefusal | undefined;
   /** A newer, unpriced image model seen in the Gemini list; told only while Gemini is the image recipient. */
   newerGeminiImageModel?: () => string | null;
+  picturesInUse?: GeneralImageWorkerBackend['picturesInUse'];
 }>): GeneralImageWorkerBackend {
   return {
     ...(options.providerRefusal ? { orderedImageProviders: true } : {}),
+    ...(options.picturesInUse ? { picturesInUse: options.picturesInUse } : {}),
     async status(signal, approvedService) {
       const status = await options.planner.status(signal);
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');

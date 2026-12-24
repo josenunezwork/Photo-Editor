@@ -195,6 +195,27 @@ describe('the start command copied for an engine set to one fixed version', () =
     }
   });
 
+  it('images through agy beside another planner use the agy that is installed, and one that cannot be read never stops the start', async () => {
+    const saved = (path: string): EngineSettings => ({ 'planner-provider': 'claude-cli', 'planner-executable': tool('claude'), 'planner-executable-profile': 'installed', 'image-provider': 'agy', 'agy-image-executable': path, 'agy-image-choice-file': '/nonexistent/engine-preferences.json' });
+    const start = async (path: string) => {
+      const launch = await prepareEngineLaunch(mergeEngineSettings([], saved(path)), testPorts(), []);
+      const { args, notes } = await resolveInstalledProfiles(launch.args);
+      return { notes, detail: launch.checks.find(check => check.name === 'Image service')!.detail, setup: generalImageLauncherBackendConfiguration(args) };
+    };
+    const good = await start(tool('agy'));
+    expect(good.setup).toMatchObject({ plannerProvider: 'claude-cli', imageProvider: 'agy', imageCost: 1, agyImageChoiceFile: '/nonexistent/engine-preferences.json', agyImageExecutable: tool('agy'), agyImageExecutableProfile: { versionLine: '1.0.0', followsInstall: true } });
+    // The stand-in calls itself 1.0.0, which was never tried: the start says so by name, and the image service refuses it.
+    expect(good.notes.at(-1)).toBe('Antigravity 1.0.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4.');
+    expect(good.detail).toMatch(/your own Antigravity plan\. This app charges nothing for it and cannot see whether Google counts it/u);
+    expect(good.detail).not.toMatch(/not billed|free/iu);
+    const bad = await start(tool('no-such-agy'));
+    expect(bad.setup).toMatchObject({ imageProvider: 'agy', agyImageExecutable: tool('no-such-agy') });
+    expect(bad.setup).not.toHaveProperty('agyImageExecutableProfile');
+    expect(bad.notes.at(-1)).toMatch(/could not be checked/u);
+    // Another image service, or none, never carries it.
+    for (const other of [['--image-provider', 'none'], ['--image-provider', 'gemini'], ['--image-providers', 'gemini,openai']]) expect(mergeEngineSettings(other, saved(tool('agy'))).join(' ')).not.toContain('--agy-image');
+  });
+
   const agyPlans = (): EngineSettings => ({ 'planner-provider': 'agy-cli', 'planner-executable': tool('agy') });
   it.each([
     ['a time limit', ['--planner-turn-timeout-sec', '60'], true, undefined],
@@ -419,6 +440,7 @@ describe('the start command copied for an engine set to one fixed version', () =
       ['image-provider gemini + cost', ['--image-provider', 'gemini', '--image-cost-micros', '1700000'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1700000' }],
       ['image-provider lower cost', ['--image-provider', 'gemini', '--image-cost-micros', '1000000'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1000000' }],
       ['image-providers order', ['--image-providers', 'openai,gemini', '--image-cost-micros', '1500000'], { ...agyBase, 'image-providers': 'gemini,openai', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-providers': 'openai,gemini', 'image-cost-micros': '1500000' }],
+      ['agy-image-executable', ['--agy-image-executable', tool('agy2')], { ...splitBase, 'image-provider': 'agy' }, { ...splitBase, 'image-provider': 'agy', 'agy-image-executable': tool('agy2') }],
       ['image-provider openai over automatic', ['--image-provider', 'openai', '--image-cost-micros', '500000'], agyBase, { ...agyBase, 'image-provider': 'openai', 'image-cost-micros': '500000' }],
       ['gemini-image-model', ['--gemini-image-model', 'lite-first'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }],
       ['gemini-regional-mask', ['--gemini-regional-mask', 'hard-mask'], { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }, { ...agyBase, 'image-provider': 'gemini', 'image-cost-micros': '1500000' }],
