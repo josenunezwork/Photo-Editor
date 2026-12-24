@@ -1280,8 +1280,9 @@ export function LayersPanel() {
         boxMotionRef.current?.cancel();
         const motion = box.animate([{ height: `${drawn}px` }, { height: `${next}px` }], { duration: MOTION_MS.move, easing: MOTION_EASE.out });
         boxMotionRef.current = motion;
-        // Snapping while the box is still short would scroll the first rows out of it.
-        if (next > drawn && listHeight <= snappedHeight) scroll.scrollTop = 0;
+        // A box that grows held every row before, so it was at the top; snapping in the short box scrolled the first rows out.
+        const picked = list.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (next > drawn && (!picked || picked.offsetTop + picked.offsetHeight <= snappedHeight + 1)) scroll.scrollTop = 0;
         const rest = () => { if (boxMotionRef.current === motion) { boxMotionRef.current = null; scroll.style.scrollSnapType = 'y mandatory'; } };
         motion.addEventListener('finish', rest);
         motion.addEventListener('cancel', rest);
