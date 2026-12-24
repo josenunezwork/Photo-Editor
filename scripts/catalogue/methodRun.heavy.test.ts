@@ -22,6 +22,7 @@ import { executeMethodWork } from './methodWorker';
 import * as methodRecurringCaptions from './methodRecurringCaptions';
 import { openCompletedMethodRun, planMethodFiles, runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON } from './report';
+import { SOURCE_WORKERS } from '../batchBuild/sourceWorkers';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
 const roots: string[] = [];
@@ -469,7 +470,7 @@ it('validates a saved mark file and a save path in a CLI dry run without writing
   const look = join(fixture.root, 'shop.look.json');
   await writeFile(look, JSON.stringify(fixture.method));
   const cli = (args: readonly string[]) => promisify(execFile)(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts',
-    'run', '--method', look, ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 30_000 });
+    'run', '--method', look, ...args], { env: { ...SOURCE_WORKERS, PATH: process.env.PATH, HOME: process.env.HOME, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' }, timeout: 30_000 });
   const plan = await cli(['--in', fixture.folders.sku, '--out', join(fixture.root, 'plan-sku'), '--dry-run', '--brand-marks', fixture.marks]);
   expect(JSON.parse(plan.stdout)).toMatchObject({ type: 'dry-run', count: 1, planned: 1, providerRequests: 0 });
   const save = join(fixture.root, 'next-marks.json');
@@ -845,7 +846,7 @@ it('reports own-size writes through the worker, journal, completed run and CLI',
     '--in', fixture.input, '--out', join(fixture.root, 'cli-output'), '--brand-marks', 'off', '--parameters', '{"margin":0.075}', '--json'];
   let stdout = '', stderr = '';
   try {
-    await promisify(execFile)(process.execPath, command, { env: { PATH: process.env.PATH, HOME: process.env.HOME }, timeout: 20_000 });
+    await promisify(execFile)(process.execPath, command, { env: { ...SOURCE_WORKERS, PATH: process.env.PATH, HOME: process.env.HOME }, timeout: 20_000 });
     throw new Error('A held photo must exit with status 2.');
   } catch (error) {
     ({ stdout, stderr } = error as { stdout: string; stderr: string });

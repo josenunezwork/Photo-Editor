@@ -12,6 +12,7 @@ import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/proje
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { localMethodFixture } from '@/test/localMethodFixture';
+import { SOURCE_WORKERS } from '../batchBuild/sourceWorkers';
 import { createMethodFile } from './methodCreate';
 import { runMethodFiles, type MethodRunRow } from './methodRun';
 import { executeMethodWork } from './methodWorker';
@@ -190,7 +191,7 @@ const execFileAsync = promisify(execFile);
 
 function spawnMethodCli(args: readonly string[], settings?: string) {
   return execFileAsync(process.execPath, ['./node_modules/vite-node/vite-node.mjs', 'scripts/method.ts', ...args], {
-    env: { PATH: process.env.PATH, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' },
+    env: { ...SOURCE_WORKERS, PATH: process.env.PATH, GIMPSHOP_ENGINE_SETTINGS: settings, GIMPSHOP_LOCAL_OBJECT_MODEL: 'off' },
     timeout: 30_000,
   });
 }
