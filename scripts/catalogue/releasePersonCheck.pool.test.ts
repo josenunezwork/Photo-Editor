@@ -3,7 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { forkReleasePersonReader, RELEASE_PERSON_WORKER_EXITS, runReleasePersonPool,
+import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
+import { forkReleasePersonReader, RELEASE_PERSON_WORKER_EXITS, runReleasePersonPool, samSeesPersonOrAnimal,
   type ReleasePersonReader, type ReleasePersonReading } from './releasePersonCheck';
 
 const reading = (source: string): ReleasePersonReading =>
@@ -68,4 +70,28 @@ describe('release person check pool', () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe('an animal in the photo', () => {
+  const SIZE = 64;
+  const source = { width: SIZE, height: SIZE, rgba: new Uint8Array(SIZE * SIZE * 4).fill(255) };
+  /** One detection over columns `x0` to `x1` of the top half. */
+  const seen = (x0: number, x1: number, score = 0.9) => ({ score, alpha8Base64: bytesToBase64(Uint8Array.from({ length: SIZE * SIZE },
+    (_, i) => i < SIZE * SIZE / 2 && i % SIZE >= x0 && i % SIZE < x1 ? 255 : 0)) });
+  const sees = (byNoun: Record<string, ReturnType<typeof seen>[]>) =>
+    samSeesPersonOrAnimal({ segment: async (request: { text?: string }) => ({ masks: byNoun[request.text ?? ''] ?? [] }) } as unknown as MethodSamPort, source);
+
+  it.each(['toy', 'sculpture'])('is the product when it is wholly a %s', async noun => {
+    expect(await sees({ animal: [seen(0, 32)], [noun]: [seen(0, 31)] })).toBe(false);
+  });
+
+  it.each([
+    ['nothing else is seen', {}],
+    ['the toy is unsure', { toy: [seen(0, 32, 0.4)] }],
+    ['the toy covers part of it', { toy: [seen(0, 16)] }],
+    ['a live pet is beside its toy', { animal: [seen(0, 32), seen(40, 60)], toy: [seen(0, 32)] }],
+    ['there is a person too', { person: [seen(0, 32)], toy: [seen(0, 32)] }],
+  ])('still holds the photo when %s', async (_, others) => {
+    expect(await sees({ animal: [seen(0, 32)], ...others })).toBe(true);
+  });
 });
