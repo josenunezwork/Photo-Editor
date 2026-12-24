@@ -50,8 +50,25 @@ Only module-level code above the `CanvasView` component moves: no hook, ref, sta
 | `overlay/CanvasZoomReadout.tsx` | The zoom percentage shown while zooming |
 | `overlay/rectMeasurementPlacement.ts` | Where the size chip goes, and the size of a transformed quad |
 
-`CanvasView.tsx` re-exports the names tests import from it today. Later steps (the overlay painters, then three
-JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed as first planned.
+`CanvasView.tsx` re-exports the names tests import from it today.
+
+## `src/ui/canvas/CanvasView.tsx`, second landing: the overlay's painters
+
+The painters were functions inside the overlay effect. Each moves out with its body unchanged but for the effect's
+indent, and takes the loop's `OverlayPaintFrame` for what it used to read from the effect. The loop itself, its
+listener, its dependency list and the quick mask tint stay, so no hook or repaint moves.
+
+| Part | Holds |
+|---|---|
+| `overlay/overlayPaintFrame.ts` | `OverlayPaintFrame`, what the loop hands its painters; the values the loop replaces are getters |
+| `overlay/guidePainters.ts` | `drawGuides` (with the layout frames) and `drawSymmetryAxes` |
+| `overlay/pickerSamplePainters.ts` | `drawPickerSampleFootprint` and `drawLastPickMark` |
+| `overlay/transformFramePainter.ts` | `drawTransformQuad`, the outline and handles of the frame in hand |
+| `overlay/cropFramePainters.ts` (existing) | Also `drawCropShield`, the shade over what a crop drops |
+| `overlay/rectMeasurementPainters.ts` | `drawRect`, `drawSizeChip` and `drawRectMeasurement`: a dragged rectangle and the chip with its size |
+
+Later steps (three JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed
+as first planned.
 
 ## `MenuBar.tsx`
 

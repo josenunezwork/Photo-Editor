@@ -238,9 +238,22 @@ export const HISTORY_NO_EDITS_TITLE = 'No edits yet';
 export const HISTORY_NO_EDITS_BODY = 'Each change you make appears here. Click a step to go back to it, or drag along the list.';
 export const HISTORY_RUN_KEYS_HINT = 'Right Arrow shows each step';
 
-/** Under the list while it holds undone steps: what the dimmed rows are, and when they go away. */
+/** Under the list while it holds undone steps: how to get the dimmed rows back, and when they go away. */
 export function historyUndoneNote(count: number): string {
-  return count === 1 ? 'Your next edit removes the undone step.' : `Your next edit removes the ${countNoun(count, 'undone step')}.`;
+  return count === 1 ? 'Click the dimmed step to bring it back. Your next edit removes it.'
+    : 'Click a dimmed step to bring it back. Your next edit removes them.';
+}
+
+// The names a row shows where the stored label is wordier than the screen.
+export const HISTORY_STEP_OPACITY_NAME = 'Opacity';
+export const HISTORY_STEP_BLEND_NAME = 'Blend mode';
+const HISTORY_STEP_TEXT_MAX = 24;
+
+export function historyAddedTextName(content: string): string {
+  const words = content.trim().replace(/\s+/g, ' ');
+  if (!words) return 'Add text';
+  const shown = words.length > HISTORY_STEP_TEXT_MAX ? words.slice(0, HISTORY_STEP_TEXT_MAX).trimEnd() + '…' : words;
+  return 'Add text “' + shown + '”';
 }
 
 export function historyRunToggleLabel(folded: boolean, count: number): string {
