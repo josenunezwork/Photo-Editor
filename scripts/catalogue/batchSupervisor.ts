@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { workerProgram } from '../batchBuild/built';
 
 export const PHOTO_TIMEOUT_MS = 60_000;
 /** How long a worker whose IPC channel closed mid-photo may take to exit on its own before it is killed. */
@@ -166,7 +167,7 @@ export class PersistentPhotoWorker<Work, Result> {
 
   private start(): ChildProcess {
     const mark = randomUUID();
-    const child = spawn(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), this.workerScript], {
+    const child = spawn(process.execPath, workerProgram(this.workerScript), {
       serialization: 'advanced', detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       env: { ...process.env, [WORKER_MARK_ENV]: mark },
     });

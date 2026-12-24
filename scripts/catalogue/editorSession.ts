@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { createServer } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
 import type {
   AnalyzeSourceResponse,
@@ -26,6 +26,8 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
 
 import { PersistentPhotoWorker, type WorkerLosses } from './batchSupervisor';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
+import { builtEditorPage } from '../batchBuild/built';
+import { serveBuiltPage, type PageServer } from '../batchBuild/pageServer';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 
 export interface CatalogueEditorSession {
@@ -123,15 +125,9 @@ export async function verifyHeadlessEditorAvailable(): Promise<void> {
   await stat(executable);
 }
 
-export async function startCatalogueEditorSession(): Promise<CatalogueEditorSession> {
-  const tStart = performance.now();
-  const cacheRoot = resolve('node_modules/.cache/catalogue-editor');
-  await mkdir(cacheRoot, { recursive: true });
-  const cacheDir = await mkdtemp(resolve(cacheRoot, 'run-'));
-
-  const sourceBlobs = new Map<string, { bytes: Uint8Array; mimeType: string }>();
-  const outputBlobs = new Map<string, readonly [Uint8Array, Uint8Array, Uint8Array]>();
-
+/** The editor page straight from the source, translated by Vite as the browser asks for it. */
+async function serveSourcePage(cacheDir: string, handle: (req: IncomingMessage, res: ServerResponse) => boolean): Promise<PageServer> {
+  const { createServer } = await import('vite');
   const server = await createServer({
     configFile: false,
     root: process.cwd(),
@@ -142,55 +138,82 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
     plugins: [{
       name: 'catalogue-editor-loopback',
       configureServer(vite) {
-        vite.middlewares.use((req, res, next) => {
-          const url = req.url ?? '';
-          if (url === '/catalogue-editor.html') {
-            res.setHeader('Content-Type', 'text/html');
-            res.end('<!doctype html><title>Catalogue editor</title>');
-            return;
-          }
-          if (url.startsWith('/__catalogue/blob/')) {
-            const key = url.slice('/__catalogue/blob/'.length);
-            if (req.method === 'GET') {
-              const entry = sourceBlobs.get(key);
-              if (!entry) {
-                res.statusCode = 404;
-                res.end('missing');
-                return;
-              }
-              res.statusCode = 200;
-              res.setHeader('Content-Type', entry.mimeType);
-              res.setHeader('Content-Length', String(entry.bytes.byteLength));
-              res.end(Buffer.from(entry.bytes.buffer, entry.bytes.byteOffset, entry.bytes.byteLength));
-              return;
-            }
-            if (req.method === 'POST') {
-              const chunks: Buffer[] = [];
-              req.on('data', (chunk: Buffer) => chunks.push(chunk));
-              req.on('end', () => {
-                const parts = splitRenderedOutput(Buffer.concat(chunks), req.headers[OUTPUT_PART_LENGTHS_HEADER]);
-                if (!parts) {
-                  res.statusCode = 400;
-                  res.end('bad parts');
-                  return;
-                }
-                transferStats.renderedSizePosts += 1;
-                outputBlobs.set(key, parts);
-                res.statusCode = 200;
-                res.end('ok');
-              });
-              req.on('error', () => {
-                res.statusCode = 500;
-                res.end('err');
-              });
-              return;
-            }
-          }
-          next();
-        });
+        vite.middlewares.use((req, res, next) => { if (!handle(req, res)) next(); });
       },
     }],
   });
+  try {
+    await server.listen();
+    const origin = server.resolvedUrls?.local[0];
+    if (!origin) throw new Error('Local Vite loopback server unavailable.');
+    return { origin, close: () => server.close() };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
+export async function startCatalogueEditorSession(): Promise<CatalogueEditorSession> {
+  const tStart = performance.now();
+  const cacheRoot = resolve('node_modules/.cache/catalogue-editor');
+  await mkdir(cacheRoot, { recursive: true });
+  const cacheDir = await mkdtemp(resolve(cacheRoot, 'run-'));
+
+  const sourceBlobs = new Map<string, { bytes: Uint8Array; mimeType: string }>();
+  const outputBlobs = new Map<string, readonly [Uint8Array, Uint8Array, Uint8Array]>();
+
+  /** The empty page and the photo and pixel transfers; false for anything else. */
+  const handle = (req: IncomingMessage, res: ServerResponse): boolean => {
+    const url = req.url ?? '';
+    if (url === '/catalogue-editor.html') {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<!doctype html><title>Catalogue editor</title>');
+      return true;
+    }
+    if (url.startsWith('/__catalogue/blob/')) {
+      const key = url.slice('/__catalogue/blob/'.length);
+      if (req.method === 'GET') {
+        const entry = sourceBlobs.get(key);
+        if (!entry) {
+          res.statusCode = 404;
+          res.end('missing');
+          return true;
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', entry.mimeType);
+        res.setHeader('Content-Length', String(entry.bytes.byteLength));
+        res.end(Buffer.from(entry.bytes.buffer, entry.bytes.byteOffset, entry.bytes.byteLength));
+        return true;
+      }
+      if (req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const parts = splitRenderedOutput(Buffer.concat(chunks), req.headers[OUTPUT_PART_LENGTHS_HEADER]);
+          if (!parts) {
+            res.statusCode = 400;
+            res.end('bad parts');
+            return;
+          }
+          transferStats.renderedSizePosts += 1;
+          outputBlobs.set(key, parts);
+          res.statusCode = 200;
+          res.end('ok');
+        });
+        req.on('error', () => {
+          res.statusCode = 500;
+          res.end('err');
+        });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const built = builtEditorPage();
+  const server = built
+    ? await serveBuiltPage({ page: built, publicFolder: resolve('public'), moduleAddress: '/scripts/catalogue/editorRuntime.ts', handle })
+    : await serveSourcePage(cacheDir, handle);
 
   let browser: Browser | undefined;
   let egressSink: EgressSink | undefined;
@@ -198,12 +221,9 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   let origin = '';
 
   try {
-    await server.listen();
-    const resolvedOrigin = server.resolvedUrls?.local[0];
-    if (!resolvedOrigin) throw new Error('Local Vite loopback server unavailable.');
-    origin = resolvedOrigin;
+    origin = server.origin;
 
-    // Only the Vite origin is reachable: everything else goes to a proxy that drops it. No request
+    // Only this origin is reachable: everything else goes to a proxy that drops it. No request
     // interception, so the rendered-pixel POSTs are not copied through CDP as base64 (scripts/cli/loopbackEgress.ts).
     egressSink = await startEgressSink();
     browser = await chromium.launch({

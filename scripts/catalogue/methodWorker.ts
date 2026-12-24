@@ -22,6 +22,7 @@ import {
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openLocalObjectModel, type LocalModelName } from '../marketplaceBatch/localObjectModel';
+import { workerProgram } from '../batchBuild/built';
 import { OWN_PROCESS_GROUP, SHARED_OBJECT_MODEL_UNAVAILABLE, type SharedObjectModelPort } from './sharedObjectModel';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
@@ -419,8 +420,9 @@ export interface MethodWorkerOptions {
 }
 
 function forkMethodWorker(): MethodWorkerChild {
-  return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-    [fileURLToPath(import.meta.url), '--method-worker'], { ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
+  const [program, ...args] = workerProgram(fileURLToPath(import.meta.url));
+  return fork(program,
+    [...args, '--method-worker'], { ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
       // Workers share the parent's decoded-source cache, so a photo decoded in one pass is read back in the next.
       env: { ...process.env, ...decodedSourceCacheForkEnv() } }) as MethodWorkerChild;
 }
