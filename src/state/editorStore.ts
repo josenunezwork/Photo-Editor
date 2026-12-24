@@ -235,6 +235,7 @@ import {
   type HistoryTrimSignal,
 } from './history';
 import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { createLayerCropReplay } from './layerCropReplay';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { publishCanvasPointer } from './canvasPointerStore';
 
@@ -6678,36 +6679,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           maskProperties: Object.keys(restMaskProperties).length > 0 ? restMaskProperties : undefined,
         };
       });
-      const redo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        try {
-          currentBridge.replaceLayer(layerBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'layer', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
-
-          if (maskBackup) {
-            currentBridge.replaceMask(maskBackup, layer.id);
-            currentBridge.resampleDrawable(layer.id, 'mask', maskSourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
-          }
-        } catch (error) {
-          // The layer may be cropped and its mask not; the document still says neither is.
-          undo();
-          throw error;
-        }
-      };
-      const undo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id, maskBackup ?? undefined);
-      };
+      const { redo, undo } = createLayerCropReplay(() => get().resourceBridge, {
+        layerId: layer.id, layerBackup, maskBackup, sourceRect: cropped.sourceRect, maskSourceRect, size: cropped.sourceSize,
+      });
 
       executeCommand({
         label: LAYER_CROP_LABELS[target],

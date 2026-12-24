@@ -1284,7 +1284,6 @@ export class ResourceManager {
   }
 
   /** The storage every layer mask, mask backup and legacy selection snapshot uses. */
-  /** The storage every layer mask has. */
   createRgba8Texture(width: number, height: number): Texture {
     return new Texture(this.gl, {
       width,
