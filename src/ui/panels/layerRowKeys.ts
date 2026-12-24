@@ -5,7 +5,7 @@ import type { KeyboardEvent } from 'react';
  * mask and its link exist only on some rows. The name and chevron are not marked: Enter and the arrows on
  * the row itself already do what they do.
  */
-export type LayerRowCell = 'visibility' | 'pixels' | 'link' | 'mask' | 'delete' | 'solo' | 'lock';
+export type LayerRowCell = 'visibility' | 'pixels' | 'link' | 'mask' | 'undo-hide' | 'delete' | 'solo' | 'lock';
 
 const CELL_SELECTOR = 'button[data-layer-cell]';
 

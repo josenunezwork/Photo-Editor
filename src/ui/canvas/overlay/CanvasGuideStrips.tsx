@@ -9,6 +9,7 @@ import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
+import { GuideDragMarks } from './GuideDragMarks';
 import { guideAccessibleLabel } from './overlayPainters';
 import { PhotoPlate } from './PhotoPlate';
 
@@ -25,7 +26,7 @@ const KEYBOARD_PLATE_INSET = 40;
 interface GuideStripsProps {
   canvasSize: CanvasSize;
   document: Document;
-  draft: Pick<GuideDragSession, 'guideId' | 'position'> | null;
+  draft: GuideDragSession | null;
   /** Only Move takes hold of a guide; under any other tool the strips let the press through. */
   grabbable: boolean;
   select: Dispatch<SetStateAction<string | null>>;
@@ -149,6 +150,7 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
         );
       })}
       {plate}
+      <GuideDragMarks canvasSize={canvasSize} document={document} draft={draft} span={span} viewport={viewport} />
     </>
   );
 }
