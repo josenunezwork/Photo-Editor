@@ -6029,11 +6029,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setViewport(panWithinReach(written, wanted, live.document, live.canvasSize));
       written = useEditorStore.getState().viewport;
       return true;
-    }, (press) => {
-      const workspace = containerRef.current;
-      // The Hand takes hold of the moving photo; for any other tool the press only stops it.
-      return workspace !== null && isCanvasToolTarget({ target: press.target, currentTarget: workspace })
-        && press.button === 0 && !spacePressedRef.current && useEditorStore.getState().activeTool !== 'hand';
     });
   };
   /** One view change per frame: each one re-renders the canvas, and two fingers send two events per frame. */
