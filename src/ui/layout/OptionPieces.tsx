@@ -1,7 +1,10 @@
+import { useEffect, useRef, useState } from 'react';
+
 import type { GradientShape } from '@/model/ToolValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 
+import type { OneStepLayerEdit } from './oneStepLayerEdit';
 import { toolOptionsBarCopy } from './toolOptionsBarCopy';
 
 const GRADIENT_SHAPE_IMAGES: Record<GradientShape, string> = {
@@ -28,4 +31,38 @@ export function VectorPaintSwatch({ color, paint }: { color: string; paint: 'fil
     else state.setBackgroundColor(next, false);
   };
   return <ColorSwatch hideLabel label={label} onChange={pick} tooltip={{ content: tooltip, side: 'top' }} value={color} />;
+}
+
+/**
+ * A color of the layer in hand, live on the photo while the picker is open. `edit` ends as the picker closes, so one
+ * pick is one Undo step and Escape leaves none.
+ */
+export function LayerColorSwatch({ color, edit, label, mixed = false, onPick, tooltip }: {
+  color: string; edit: OneStepLayerEdit; label: string; mixed?: boolean; onPick: (color: string) => void; tooltip?: string;
+}) {
+  const [picking, setPicking] = useState(false);
+  const editRef = useRef(edit);
+  // A press on the canvas starts its own edit before the picker hears the press and closes. Capture on the window ends
+  // this one first, so nothing of it is taken back or kept under the new edit.
+  useEffect(() => {
+    if (!picking) return undefined;
+    const owner = editRef.current;
+    const onPress = (event: Event) => {
+      if (!(event.target instanceof Element && event.target.closest('[data-radix-popper-content-wrapper]'))) owner.end();
+    };
+    window.addEventListener('pointerdown', onPress, true);
+    return () => { window.removeEventListener('pointerdown', onPress, true); owner.end(); };
+  }, [picking]);
+  return (
+    <ColorSwatch
+      hideLabel
+      label={label}
+      mixed={mixed}
+      onCancel={edit.cancel}
+      onChange={onPick}
+      onOpenChange={(open) => { edit.end(); setPicking(open); }}
+      {...(tooltip ? { tooltip: { content: tooltip, side: 'top' as const } } : {})}
+      value={color}
+    />
+  );
 }

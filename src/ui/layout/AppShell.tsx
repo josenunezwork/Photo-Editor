@@ -6,6 +6,7 @@ import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
+import { usePhotoPressFocus } from './usePhotoPressFocus';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
@@ -819,6 +820,7 @@ export function AppShell() {
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const menuSeatRef = useRef<HTMLDivElement | null>(null);
   useLostFocusReturn(appChromeRef);
+  usePhotoPressFocus();
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
   const outsideNotice = useContext(EditorNoticeContentContext);
