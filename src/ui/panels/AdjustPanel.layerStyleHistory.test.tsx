@@ -25,6 +25,7 @@ import {
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { TooltipProvider } from '@/ui/primitives';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
 
 import { AdjustPanel } from './AdjustPanel';
 import { STYLE_PRESET_COPY } from './adjust/stylePresetCopy';
@@ -158,8 +159,13 @@ function closePicker(swatch: HTMLElement): void {
 describe('Inspector layer-style colour history', () => {
   it('leaves no entry when Escape cancels the pick or it ends on the color it started from', () => {
     renderInspectorWithDropShadow();
-    pickTicks(colorInput(), ['#110000', '#220000']);
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' });
+    // Tried on the square, not typed and entered: Enter would confirm it.
+    fireEvent.click(colorInput());
+    const square = screen.getByRole('slider', { name: colorPickerCopy.square });
+    fireEvent.keyDown(square, { key: 'PageUp' });
+    fireEvent.keyDown(square, { key: 'PageUp' });
+    expect(shadowColor()).not.toBe('#000000');
+    fireEvent.keyDown(square, { key: 'Escape' });
     expect(colorInput().getAttribute('aria-expanded')).toBe('false');
     expect(shadowColor()).toBe('#000000');
     expect(styleHistoryLabels()).toEqual([]);

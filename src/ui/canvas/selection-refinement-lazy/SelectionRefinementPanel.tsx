@@ -43,7 +43,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
     radiusInputRef.current?.blur();
     workflow.apply(view.token, view.decision);
   };
-  const saveReason = !view.bounds ? COPY.saveEmpty : !view.ready ? COPY.saveReview : null;
+  const saveReason = view.ready && !view.bounds ? COPY.saveEmpty : null;
   const previewFailed = !view.previewBusy && !view.preview && view.ready;
   // The workflow reports a failed preview as its message too; the line below already says it.
   const message = view.message === COPY.previewFailed && previewFailed ? null : view.message;
@@ -86,12 +86,11 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
         </div>
         {previewFailed ? <p id={previewStatusId} className="text-[11px] text-secondary">{COPY.previewFailed}</p> : null}
         {view.ready && blocked ? <p id={reasonId} className="text-[11px] text-secondary">{blocked}</p> : null}
-        {/* An interrupted review already says to review again; Save's own reason is then for its description only. */}
         {saveReason ? <p id={saveReasonId} className={message ? 'sr-only' : 'text-[11px] text-secondary'}>{saveReason}</p> : null}
         <p role="status" aria-live="polite" aria-atomic="true" className="text-[11px] text-secondary empty:hidden">{message ?? ''}</p>
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline bg-dialog-footer px-3.5 py-2.5">
-        <button
+      <div className={`flex shrink-0 items-center gap-2 border-t border-hairline bg-dialog-footer px-3.5 py-2.5 ${view.ready ? 'justify-between' : 'justify-end'}`}>
+        {view.ready ? <button
           type="button"
           className={`${DIALOG_CANCEL_BUTTON_CLASS} ${QUIET_ARIA_DISABLED} whitespace-nowrap px-2`}
           aria-disabled={saveReason ? 'true' : undefined}
@@ -100,7 +99,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           onClick={() => {
             if (!saveReason) workflow.save(view.token, view.decision);
           }}
-        >{COPY.save}</button>
+        >{COPY.save}</button> : null}
         {view.ready ? (<div className="flex shrink-0 items-center gap-1.5">
           {/* One element for Apply and Repeat, so focus stays put while the panel moves between them. */}
           <button

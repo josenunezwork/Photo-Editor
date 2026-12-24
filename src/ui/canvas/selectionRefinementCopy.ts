@@ -9,6 +9,7 @@ export const SELECTION_REFINEMENT_COPY = {
   review: 'Review Current Selection',
   refused: 'Open a document with a selection to refine it. Finish any pending edit first.',
   retired: 'The selection changed. Review it before making another change.',
+  busy: 'Another change is still finishing. Try again in a moment.',
   uncertain: 'Could not confirm the change. Check History, then try again.',
   unchanged: 'Nothing changed. Review the selection, then try again.',
   publishedWithError: 'Done, but cleanup did not finish. Check the selection and History.',

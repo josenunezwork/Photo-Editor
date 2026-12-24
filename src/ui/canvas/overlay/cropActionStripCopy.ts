@@ -45,4 +45,6 @@ export const cropActionStripCopy = {
   cancelText: 'Cancel',
   cancelHint: 'Cancel crop (Esc)',
   finishFields: 'Fill in every field to apply the crop.',
+  /** After Enter in a size field that was just typed in. */
+  frameSet: 'Frame set. Press Enter again to crop.',
 } as const;

@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Type } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolOptionControls';
-import type { TextContent } from '@/model/Layer';
+import { startingTextFontSize, type TextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ColorSwatch, Dialog, DraftNumberInput, ToggleGroup, Tooltip } from '@/ui/primitives';
@@ -156,6 +156,11 @@ export function TextLayerDialog({
   // instead of adding a layer at a size never on screen; the next Enter adds.
   const [clampNotice, setClampNotice] = useState<string | null>(null);
   useEffect(() => setClampNotice(null), [open]);
+  // Until the person picks a size, words start at the Text tool's size for this photo; the remembered one is for a small canvas.
+  useLayoutEffect(() => {
+    const { document, textFontSizeAutomatic } = useEditorStore.getState();
+    if (open && document && textFontSizeAutomatic) onFontSizeChange(startingTextFontSize(document.width, document.height));
+  }, [onFontSizeChange, open]);
   const commitWith = (commit: (value: number) => void) => (value: number) => {
     setClampNotice(null);
     commit(value);

@@ -183,15 +183,15 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
   const subtitle = loadDialogSubtitle(session.request) ?? session.subtitle;
   const footer = (
     <div className="contents" data-saved-selection-load-review="true">
-      {/* The primary sits last: Done (or Close) first, then the body's Apply.
-          With nothing stored the body offers no Apply, and Done is the primary. */}
+      {/* The primary sits last: Cancel (or Close) first, then the body's Load Selection.
+          With nothing stored the body offers no Load, and Close is the primary. */}
       <button
         className={nothingStored ? DIALOG_SUBMIT_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS}
         onClick={close}
         ref={closeRef}
         type="button"
       >
-        {session.phase === 'ready' ? COPY.done : COPY.close}
+        {session.phase === 'ready' && !nothingStored ? COPY.cancel : COPY.close}
       </button>
       <div className="contents" ref={setActionsNode} />
       {session.phase === 'failed' ? (
@@ -230,7 +230,8 @@ export function SavedSelectionLoadWorkflowHost({ compact }: { compact: ReactNode
           sessionRef.current.request = fresh;
           sessionRef.current.subtitle = loadDialogSubtitle(fresh) ?? sessionRef.current.subtitle;
           setSession({ ...sessionRef.current });
-        }} /> : (
+        }}
+        loaded={close} /> : (
         <div
           className={
             session.phase === 'loading'

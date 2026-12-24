@@ -17,7 +17,8 @@ export const EXPORT_FLOW_COPY = {
   compareHandle: 'Drag to compare the original with the export',
   compareValue: (percent: number) => `Original on the left ${percent.toString()}%, export on the right`,
   originalNeedsActual: 'Choose 100% to compare with the original',
-  lossless: 'Keeps every pixel exactly as it is.',
+  /** Beside a format without a quality setting. */
+  lossless: (resized: boolean) => resized ? 'Only the size changes; nothing is lost to compression.' : 'Keeps every pixel exactly as it is.',
   wholeSourcePreview: 'Whole image source preview',
   samplePreview: 'Part of the photo as the file will show it',
   regionEstimate: 'Estimated from parts of the photo; the final size may differ.',

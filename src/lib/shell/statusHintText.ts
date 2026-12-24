@@ -46,10 +46,9 @@ function effectBrushAction(tool: ToolIdInFamily<'effect-brush'>, platform: strin
     case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
   }
 }
-/** The `maskState` of a layer's own mask. Off wins: a disabled mask shows no stroke, inverted or not. */
-
-export function maskHintState(layer: { maskEnabled: boolean; maskProperties?: { inverted?: boolean; }; } | null): StatusHintContext['maskState'] {
-  return !layer ? undefined : !layer.maskEnabled ? 'off' : layer.maskProperties?.inverted ? 'inverted' : undefined;
+/** The `maskState` of a layer's own mask: a disabled mask shows no stroke. */
+export function maskHintState(layer: { maskEnabled: boolean } | null): StatusHintContext['maskState'] {
+  return layer && !layer.maskEnabled ? 'off' : undefined;
 }
 function canEditRasterLayer(context: StatusHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
@@ -167,10 +166,9 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
       if (context.maskState === 'off') {
         return 'This mask is off: strokes change it, but show only once you enable it.';
       }
-      const inverted = context.maskState === 'inverted';
       const result = activeTool === 'eraser'
-        ? 'Drag to ' + (inverted ? 'reveal' : 'hide')
-        : inverted ? 'Black reveals, white hides, ' + SHORTCUTS.swapColors + ' swaps' : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps';
+        ? 'Drag to hide'
+        : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps';
       return result + '; Shift-click draws a line, Esc resets it; ' + sizes;
     }
 

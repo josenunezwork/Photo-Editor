@@ -6,8 +6,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
-import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
-import { installFilmCursor } from './cursor';
+import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
 import { seedLocalModels } from './models';
 
 export interface StageOptions {
@@ -38,8 +37,7 @@ export class Stage {
 
   static async open(options: StageOptions): Promise<Stage> {
     const events = emptyRunEvents();
-    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: 2, scheme: options.scheme, profile: null, cursor: false, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
-    await browser.context.addInitScript(installFilmCursor);
+    const browser = await launchDriveBrowser({ width: options.width, height: options.height, scale: 2, scheme: options.scheme, profile: null, cursor: true, headed: false, browser: 'chromium' }, events, new URL(options.url).origin, () => undefined);
     const stage = new Stage(browser, events, options);
     if (options.models) await seedLocalModels(stage.page, new URL(options.url).origin);
     await stage.page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -131,7 +129,7 @@ export class Stage {
   /** One finished 2x picture without the pointer. */
   async still(path: string): Promise<void> {
     await this.pointer.to(this.options.width - 1, this.options.height - 1, 0);
-    await this.page.evaluate(() => { document.getElementById('__film-cursor')?.remove(); });
+    await this.page.evaluate(() => { document.getElementById('__drive-cursor')?.remove(); });
     await sleep(800);
     await this.browser.drivePage.screenshot(path, null);
   }
@@ -200,8 +198,7 @@ export class Stage {
   /** Drags a slider from its current value through fractions of its range, pausing at each. */
   async slide(slider: Locator, fractions: readonly number[], each = 900, hold = 250): Promise<void> {
     const own = await this.box(slider);
-    // A bar slider is its own track; a thumb's track is the nearest sized ancestor.
-    const track = own.width > 60 ? own : await this.box(slider.locator('xpath=ancestor::*[@data-orientation][1]'));
+    const track = await sliderTrackBox(slider, own);
     const value = await slider.evaluate((element) => {
       const read = (name: string) => Number(element.getAttribute(`aria-value${name}`));
       return (read('now') - read('min')) / (read('max') - read('min'));

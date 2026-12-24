@@ -21,6 +21,8 @@ interface BackdropChoice {
 
 interface Props {
   existingMask: boolean;
+  /** The photo is several layers, which go into a group together. */
+  grouped: boolean;
   keep: (color: string | null) => boolean;
   close: () => void;
   onPreviewChange?: (color: string | null) => void;
@@ -40,7 +42,7 @@ const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
   backgroundSize: '14px 14px',
 };
 
-export function BackgroundReplacementDialog({ existingMask, keep, close, onPreviewChange }: Props) {
+export function BackgroundReplacementDialog({ existingMask, grouped, keep, close, onPreviewChange }: Props) {
   const [backdrop, setBackdrop] = useState<BackdropMode>('white');
   const [color, setColor] = useState(DEFAULT_CUSTOM_BACKDROP);
   const [error, setError] = useState(false);
@@ -106,7 +108,7 @@ export function BackgroundReplacementDialog({ existingMask, keep, close, onPrevi
       icon={PaintBucket}
       tone="tool"
       title={COPY.title}
-      subtitle={existingMask ? COPY.existingMaskInfo : COPY.maskInfo}
+      subtitle={existingMask ? COPY.existingMaskInfo : grouped ? COPY.groupInfo : COPY.maskInfo}
       initialFocusRef={choiceFocusRef}
       overlayClassName="!bg-transparent"
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
