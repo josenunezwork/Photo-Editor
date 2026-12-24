@@ -16,6 +16,7 @@ interface Pulse {
 const pulses = new Map<string, Pulse>();
 let frameAt = 0;
 let motionStill = false;
+let repaints = 0;
 
 /** Called once per overlay frame, before anything reads a level. `still` is reduce motion: every pulse is over at once. */
 export function beginOverlayFrame(nowMs: number, still: boolean): void {
@@ -43,7 +44,12 @@ export function overlayPulseLevel(key: string): number {
   return pulse.startedAt === null ? 1 : 1 - (frameAt - pulse.startedAt) / pulse.ms;
 }
 
-/** For the overlay's repaint fence: 0 with no pulse running, otherwise a number that differs every frame. */
+/** Paints the next frame once, for a mark that changed while the pointer stood still; it works under reduce motion too. */
+export function overlayRepaint(): void {
+  repaints -= 1;
+}
+
+/** For the overlay's repaint fence: the same number while no pulse runs, otherwise one that differs every frame. */
 export function overlayMotionStep(): number {
-  return pulses.size === 0 ? 0 : Math.max(1, frameAt);
+  return pulses.size === 0 ? repaints : Math.max(1, frameAt);
 }
