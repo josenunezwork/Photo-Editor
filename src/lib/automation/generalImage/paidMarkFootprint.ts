@@ -250,6 +250,8 @@ export interface PaidRemovalZone {
   readonly haloPx: number;
   /** Relight band width actually added beyond the halo, in working pixels (0 when none). */
   readonly relightPx?: number;
+  /** The target's measured cast shadow inside `zone`, past `core`; absent when none was measured, which is not proof of none. */
+  readonly shadow?: Uint8Array;
   /** Where a reply's lifted shadow may take the zone further (`removalFollowPlane`); absent when it may not grow. */
   readonly follow?: Uint8Array;
   /**
@@ -715,11 +717,12 @@ export function buildRemovalZone(input: RemovalZoneInput): PaidRemovalZone | nul
     return out;
   };
   const zoneCrop = crop(zone, value => value > 0), protectCrop = crop(protect, value => value > 0);
+  const shadowCrop = castShadow ? crop(Uint8Array.from(castShadow, (value, i) => value && !core[i] && zone[i] ? 1 : 0), value => value > 0) : null;
   // A zone that already fell back for covering the photo may not grow again behind that limit.
   const follow = input.followShadow && grownPx > 0 ? removalFollowPlane(zoneCrop, protectCrop, roi) : null;
   return Object.freeze({
     roi, frameSize: Object.freeze({ width, height }), bounds, haloPx, ...(grownPx > 0 ? { relightPx: grownPx } : {}),
-    core: crop(core, value => value > 0), zone: zoneCrop, protect: protectCrop, ...(follow?.some(Boolean) ? { follow } : {}),
+    core: crop(core, value => value > 0), zone: zoneCrop, protect: protectCrop, ...(shadowCrop?.some(Boolean) ? { shadow: shadowCrop } : {}), ...(follow?.some(Boolean) ? { follow } : {}),
   });
 }
 
