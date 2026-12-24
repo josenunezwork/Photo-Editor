@@ -251,7 +251,7 @@ interface ColorPickerPanelProps {
   onChange: (value: string) => void;
   /** Enter applied a typed value: that colour is kept, though the picker stays open. Runs after its `onChange`. */
   onConfirm?: (value: string) => void;
-  /** Enter in a value field with nothing left to apply: the host closes. */
+  /** Enter with nothing left to apply, in a value field or on the square or a strip: the host closes and keeps the color. */
   onDone?: () => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
   alpha?: boolean;
@@ -401,7 +401,18 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onCon
   };
 
   return (
-    <div className="flex w-[272px] flex-col gap-3" data-color-picker="" onPaste={onPaste} ref={root}>
+    <div
+      className="flex w-[272px] flex-col gap-3"
+      data-color-picker=""
+      onKeyDown={(event) => {
+        // Enter keeps the color from the square and the strips too; the value fields read their own Enter first.
+        if (event.key !== 'Enter' || !(event.target instanceof Element) || event.target.getAttribute('role') !== 'slider') return;
+        event.preventDefault();
+        if (!event.repeat) onDone?.();
+      }}
+      onPaste={onPaste}
+      ref={root}
+    >
       <div
         aria-label={colorPickerCopy.square}
         aria-valuemax={100}

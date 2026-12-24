@@ -18,6 +18,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+import { DEFAULT_COLOR_RANGE_SETTINGS } from './colorRangeDialogStore';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { selectionPreviewInk } from './selectionPreviewInk';
 
@@ -174,6 +175,7 @@ function MatchPreview({ height, match, onPick, photo, width }: {
  * full-width kit Slider underneath. Preserves exact keyboard clamping and Enter commit.
  */
 function SliderFieldRow({
+  defaultValue,
   inputRef,
   label,
   max,
@@ -181,6 +183,7 @@ function SliderFieldRow({
   unit,
   value,
 }: {
+  defaultValue: number;
   inputRef?: Ref<HTMLInputElement>;
   label: string;
   max: number;
@@ -240,6 +243,7 @@ function SliderFieldRow({
           {value}{unit ? ` ${unit}` : ''}
         </span>
         <Slider
+          defaultValue={defaultValue}
           label={label}
           max={max}
           min={0}
@@ -478,6 +482,7 @@ export function ColorRangeDialog({
             />
           </div>
           <SliderFieldRow
+            defaultValue={DEFAULT_COLOR_RANGE_SETTINGS.threshold}
             inputRef={thresholdInputRef}
             label={COPY.threshold}
             max={255}
@@ -485,6 +490,7 @@ export function ColorRangeDialog({
             value={settings.threshold}
           />
           <SliderFieldRow
+            defaultValue={DEFAULT_COLOR_RANGE_SETTINGS.feather}
             label={COPY.feather}
             max={256}
             onChange={(feather) => onSettingsChange({ feather })}

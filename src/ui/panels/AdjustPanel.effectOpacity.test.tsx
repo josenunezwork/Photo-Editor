@@ -10,6 +10,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OP_PRESETS } from '@/engine/ops/presets';
+import { putLookOn, undoLookStrengthRun } from '@/lib/effect/putLookOn';
+import { endStepKeyRun, pressStepKey, releaseStepKey } from '@/lib/history/stepKeyRun';
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectOpacityPercent } from '@/lib/effect/effectMeta';
@@ -248,4 +251,23 @@ describe('AdjustPanel effect opacity native history gestures', () => {
     expect(historySize()).toBe(1);
     expect(useEditorStore.getState().effectDraft).toBeNull();
   });
+});
+
+it('Look strength tapped back to where it began leaves only the Look in History', () => {
+  useEditorStore.getState().newDocument(40, 30, 'transparent');
+  const look = OP_PRESETS[0]!;
+  putLookOn(look);
+  const applied = useEditorStore.getState().document!.layers[0]!.effects;
+  pressStepKey(window, 'ArrowLeft');
+  expect(undoLookStrengthRun(look.id, 1)).toBe(false);
+  putLookOn(look, 0.99);
+  releaseStepKey(window, 'ArrowLeft');
+  const size = historySize();
+  pressStepKey(window, 'ArrowRight');
+  expect(undoLookStrengthRun(look.id, 0.98)).toBe(false);
+  expect(undoLookStrengthRun(look.id, 1)).toBe(true);
+  endStepKeyRun(window);
+  expect(historySize()).toBe(size - 1);
+  expect(lastHistoryLabel()).toBe('Apply ' + look.label);
+  expect(useEditorStore.getState().document!.layers[0]!.effects).toEqual(applied);
 });

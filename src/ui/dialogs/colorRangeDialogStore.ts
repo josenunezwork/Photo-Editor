@@ -6,7 +6,7 @@ import {
 import type { SelectionBounds } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
-const DEFAULT_COLOR_RANGE_SETTINGS: ColorRangeSettings = {
+export const DEFAULT_COLOR_RANGE_SETTINGS: ColorRangeSettings = {
   antialias: true,
   color: '#808080',
   criterion: 'composite',
