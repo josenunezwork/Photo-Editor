@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { layerStyleSliderRange } from '@/lib/shell/propertiesPanelNotes';
 import { useEditorStore } from '@/state/editorStore';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { Dial } from '@/ui/primitives/Dial';
 
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, sliderOrigin } from './ParameterSliderControls';
@@ -28,11 +29,13 @@ interface LayerStyleSliderControlProps {
   styleId: string;
   value: number;
   defaultValue?: number;
+  /** Set for an angle, which is a dial beside its figure: which way a growing value turns on the photo. */
+  turns?: 'clockwise' | 'counterclockwise';
   onSet: (value: number) => void;
 }
 
 /** A layer-style number, drawn and driven as an adjustment row: one figure to drag or type, a name that drags and resets. */
-export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, value: storedValue, defaultValue: storedDefault, onSet: setStored }: LayerStyleSliderControlProps) {
+export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, value: storedValue, defaultValue: storedDefault, turns, onSet: setStored }: LayerStyleSliderControlProps) {
   // Every control below works in display units; only the write divides back to the stored value.
   const scale = spec.scale ?? 1;
   const toDisplay = (stored: number) => (scale === 1 ? stored : Number((stored * scale).toFixed(6)));
@@ -69,19 +72,20 @@ export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styl
 
   return (
     <div className="space-y-1" data-layer-style-param={spec.name}>
-      <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
+      <div className={'flex justify-between gap-2 text-[11px] text-muted ' + (turns ? 'items-center' : 'items-baseline')}>
         <EffectParameterLabel accessibleLabel={accessibleLabel} createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
           scrub={{ min, max, step }} value={value} />
-        <span className="flex min-w-0 items-baseline gap-0.5">
+        <span className={'flex min-w-0 gap-0.5 ' + (turns ? 'items-center' : 'items-baseline')}>
+          {turns ? <span className="mr-1.5 flex"><Dial createGesture={createGesture} defaultValue={defaultValue} label={accessibleLabel} max={max} min={min} size="row" step={step} turns={turns} value={value} /></span> : null}
           <EffectNumberInput createGesture={createGesture} flush={!suffix} inline label={accessibleLabel} max={max} min={min}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
             onSet={(next) => { setClampNotice(null); if (admitEdit()) setStored(toStored(next)); }} step={step} value={value} />
-          {suffix ? <span aria-hidden="true">{suffix}</span> : null}
+          {suffix ? <span aria-hidden="true" className={turns ? '-ml-1' : undefined}>{suffix}</span> : null}
         </span>
       </div>
-      <EffectDraftSlider createGesture={createGesture} label={accessibleLabel} max={max} min={min} step={step} value={value}
+      {turns ? null : <EffectDraftSlider createGesture={createGesture} label={accessibleLabel} max={max} min={min} step={step} value={value}
         origin={sliderOrigin({ min, max })} valueText={formatNumber(value, step) + (suffix ? ' ' + suffix : '')}
-        onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />
+        onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />}
       <ClampNotice text={clampNotice} />
     </div>
   );

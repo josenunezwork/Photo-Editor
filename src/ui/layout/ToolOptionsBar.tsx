@@ -135,6 +135,7 @@ import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 // ── 1. Option Vocabularies ────────────────────────────────────────────────────
 
 const GradientStopHandles = retryableSurface(async () => ({ default: (await import('./GradientStopHandles')).GradientStopHandles }), 'Gradient Stops', 'inline');
+const BrushTipAngleDial = retryableSurface(async () => ({ default: (await import('./BrushTipAngleDial')).BrushTipAngleDial }), 'Tip Angle', 'inline');
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
 const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
@@ -2415,7 +2416,7 @@ function BrushTipAngleControls({ activeTool, options, updateToolOptions }: {
   const followsDirection = activeTool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection;
   return (
     <div className="flex items-center gap-4">
-      <SliderField ariaLabel="Brush tip angle" unit="°" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Turn the tip" value={angle} />
+      <Suspense fallback={<div className="h-7 w-[132px]" />}><BrushTipAngleDial onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} value={angle} /></Suspense>
       <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the tip at the angle you set' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Turn the tip to follow the stroke' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
     </div>
   );

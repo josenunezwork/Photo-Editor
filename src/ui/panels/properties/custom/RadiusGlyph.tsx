@@ -199,7 +199,7 @@ export function RadiusGlyph({ createGesture, label, value, min, max, step, defau
     <div className="flex items-center gap-2">
       <div aria-label={label} aria-valuemax={max} aria-valuemin={min} aria-valuenow={value} aria-valuetext={readout}
         className={'focus-ring relative grid h-8 w-8 shrink-0 cursor-ns-resize touch-none select-none place-items-center rounded-floating bg-inset p-1 text-accent [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11'
-          + (still ? '' : ' transition-shadow duration-150 ease-pro hover:shadow-[0_0_0_3px_var(--accent-veil)]')
+          + (still ? '' : ' transition-shadow duration-[var(--mo-hover)] ease-pro hover:shadow-[0_0_0_3px_var(--accent-veil)]')
           + (dragging ? ' shadow-[0_0_0_3px_var(--accent-veil)]' : '')}
         data-dragging={dragging ? '' : undefined}
         data-motion={still ? 'still' : 'eased'}

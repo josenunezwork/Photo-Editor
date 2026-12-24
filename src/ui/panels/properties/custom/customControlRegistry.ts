@@ -13,11 +13,13 @@ import type { RadiusGlyphVariant } from './RadiusGlyph';
 
 type ScalarSlider = SliderParamSpec;
 
-export type SingleControl = 'angle' | 'seed' | 'threshold';
+export type SingleControl = 'seed' | 'threshold';
 
 export type CustomControlItem =
   | { id: string; control: 'plain'; spec: ParamSpec }
   | { id: string; control: SingleControl; spec: ScalarSlider }
+  /** The dial. `amount`: how far something is turned or reaches, so its ring fills from 0; the rest point somewhere. */
+  | { id: string; control: 'angle'; spec: ScalarSlider; amount?: boolean }
   /**
    * The shared slider row, which every other amount uses. `tint`: a channel amount in its channel's colour. `mark`: a
    * live picture of a radius, blur or size beside its name. `bands`: a preview of that many tones.
@@ -84,11 +86,14 @@ function sameRange(a: ScalarSlider, b: ScalarSlider): boolean {
   return a.min === b.min && a.max === b.max && a.step === b.step && a.suffix === b.suffix;
 }
 
-function singleControl(spec: ParamSpec): CustomControlItem | null {
+function singleControl(opType: string, spec: ParamSpec): CustomControlItem | null {
   if (!isScalarSlider(spec)) return null;
   const id = spec.name;
   if (spec.name === 'seed') return { id, control: 'seed', spec };
-  if ((spec.kind === 'angle' || spec.name === 'angle' || spec.name === 'azimuth') && spec.max - spec.min <= 360) return { id, control: 'angle', spec };
+  // RGB-HSV noise's Hue is how far hues may stray: an amount, so a slider.
+  if (((spec.kind === 'angle' && spec.name !== 'hueDistance') || spec.name === 'angle' || spec.name === 'azimuth') && spec.max - spec.min <= 360) {
+    return { id, control: 'angle', spec, ...(opType === 'kaleidoscope' ? { amount: true } : null) };
+  }
   if (spec.name === 'threshold' && spec.min === 0 && spec.max === 1) return { id, control: 'threshold', spec };
   return {
     id, control: 'row', spec,
@@ -164,7 +169,7 @@ export function planCustomControls(opType: string, listed: readonly ParamSpec[])
     if (group) { plan.push(group); continue; }
     if (consumed.has(spec.name)) continue;
     if (isHueRangeSpec(spec)) plan.push({ id: spec.name + ':ring', control: 'hueRing', spec });
-    plan.push(singleControl(spec) ?? { id: spec.name, control: 'plain', spec });
+    plan.push(singleControl(opType, spec) ?? { id: spec.name, control: 'plain', spec });
   }
   return plan;
 }

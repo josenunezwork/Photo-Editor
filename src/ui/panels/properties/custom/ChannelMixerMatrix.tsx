@@ -173,8 +173,8 @@ function MixerCell({ name, output, source, value, min, max, step, defaultValue, 
           editing ? 'invisible' : 'cursor-ew-resize',
           diagonal ? 'border-strong bg-control-fill' : 'border-control bg-inset',
           active ? 'border-accent shadow-[0_0_0_3px_var(--accent-surface)]' : '',
-          reduced ? '' : 'transition-[transform,box-shadow,border-color] duration-150 ease-pro motion-reduce:transition-none',
-          reduced || active ? '' : 'hover:-translate-y-px hover:shadow-[0_2px_8px_var(--accent-surface)] motion-reduce:hover:translate-y-0',
+          reduced ? '' : 'transition-[box-shadow,border-color] duration-[var(--mo-hover)] ease-pro motion-reduce:transition-none',
+          reduced || active ? '' : 'hover:border-secondary',
         )}
         data-cell={name}
         data-active={active ? '' : undefined}
@@ -209,9 +209,9 @@ function MixerCell({ name, output, source, value, min, max, step, defaultValue, 
         role="slider"
         tabIndex={0}
       >
-        <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-0 origin-left', source.wash, reduced ? '' : 'transition-transform duration-150 ease-pro motion-reduce:transition-none')}
+        <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-0 origin-left', source.wash, reduced ? '' : 'transition-transform duration-[var(--mo-move)] ease-pro motion-reduce:transition-none')}
           style={{ ...barStyle, opacity: 0.2 }} />
-        <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left', source.wash, reduced ? '' : 'transition-transform duration-150 ease-pro motion-reduce:transition-none')}
+        <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left', source.wash, reduced ? '' : 'transition-transform duration-[var(--mo-move)] ease-pro motion-reduce:transition-none')}
           data-fill={name} style={barStyle} />
         <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-strong opacity-60" style={{ left: `${fill.zero * 100}%` }} />
         <span aria-hidden="true" className="numeric pointer-events-none relative text-primary">{text}%</span>

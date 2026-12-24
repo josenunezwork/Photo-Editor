@@ -313,7 +313,7 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
               <path d={`M${CENTER} 4V${PAD - 4}M4 ${CENTER}H${PAD - 4}`} vectorEffect="non-scaling-stroke" />
             </g>
             {dragStart ? <g style={{ transform: `translate(${CENTER}px, ${CENTER}px)` }}>
-              <ellipse className={'stroke-muted ' + (reduced ? '' : 'transition-opacity duration-150 ease-pro')} cx="0" cy="0" fill="none" rx="1" ry="1" strokeDasharray="3 3" strokeWidth="1"
+              <ellipse className={'stroke-muted ' + (reduced ? '' : 'transition-opacity duration-[var(--mo-hover)] ease-pro')} cx="0" cy="0" fill="none" rx="1" ry="1" strokeDasharray="3 3" strokeWidth="1"
                 style={{ opacity: dragging ? 0.3 : 0, transform: `scale(${half(dragStart.x)}, ${half(dragStart.y)})`, ...still }} vectorEffect="non-scaling-stroke" />
             </g> : null}
             <g style={{ transform: `translate(${CENTER}px, ${CENTER}px)` }}>
@@ -321,10 +321,10 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
               <g filter={`url(#${filterId})`}>
                 <ellipse className={'fill-accent ' + motion} cx="0" cy="0" fillOpacity="0.35" rx="1" ry="1" style={{ transform: `scale(${rx}, ${ry})`, ...still }} />
               </g>
-              <ellipse className={'fill-none stroke-accent ' + motion} cx="0" cy="0" rx="1" ry="1" strokeWidth="1" style={{ transform: `scale(${rx}, ${ry})`, ...still }} vectorEffect="non-scaling-stroke" />
+              <ellipse className={'fill-none stroke-accent ' + motion} cx="0" cy="0" rx="1" ry="1" strokeWidth="1.5" style={{ transform: `scale(${rx}, ${ry})`, ...still }} vectorEffect="non-scaling-stroke" />
             </g>
             <g className={motion} data-testid="size-pair-handle" style={{ transform: `translate(${CENTER + rx}px, ${CENTER - ry}px)`, ...still }}>
-              <circle className={'fill-accent transition-opacity duration-150 ease-pro ' + (dragging ? 'opacity-30' : 'opacity-0 group-hover:opacity-20')} cx="0" cy="0" r="11" />
+              <circle className={'fill-accent transition-opacity duration-[var(--mo-hover)] ease-pro ' + (dragging ? 'opacity-30' : 'opacity-0 group-hover:opacity-20')} cx="0" cy="0" r="11" />
               <circle className="fill-panel stroke-accent" cx="0" cy="0" r={dragging ? 5.5 : 4.5} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
             </g>
           </svg>
