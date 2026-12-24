@@ -5,7 +5,9 @@ import { useCallback } from 'react';
 
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import type { Document } from '@/model/Document';
-import type { ActiveEditTarget } from '@/state/editorStore';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
+import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
+import { graphicsMemoryNotice } from '@/state/graphicsMemoryNotice';
 
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { warmRegionTileCodec } from '@/ui/canvas/pixelOps/regionTileCodec';
@@ -50,15 +52,44 @@ export interface DrawableBackupPort {
   readonly restoreMask: (backupId: string, layerId: string) => void;
 }
 
+/**
+ * Keeps what a gesture is about to change. When the graphics card has no room for that, the person is told and this
+ * throws, so the gesture must take its copy before it writes a pixel.
+ */
 export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
-  if (target.kind === 'mask') {
-    // A mask gesture is starting: its undo tiles are stored deflated, so fetch the codec now.
-    warmRegionTileCodec();
-    if (bridge?.beginLazyMaskBackup) bridge.beginLazyMaskBackup(target.layer.id, backupId);
-    else bridge?.copyMask(target.layer.id, backupId);
-  } else if (bridge?.beginLazyLayerBackup) bridge.beginLazyLayerBackup(target.layer.id, backupId);
-  else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
-  else bridge?.copyLayer(target.layer.id, backupId);
+  try {
+    if (target.kind === 'mask') {
+      // A mask gesture is starting: its undo tiles are stored deflated, so fetch the codec now.
+      warmRegionTileCodec();
+      if (bridge?.beginLazyMaskBackup) bridge.beginLazyMaskBackup(target.layer.id, backupId);
+      else bridge?.copyMask(target.layer.id, backupId);
+    } else if (bridge?.beginLazyLayerBackup) bridge.beginLazyLayerBackup(target.layer.id, backupId);
+    else if (bridge?.stageLayerBackup) bridge.stageLayerBackup(target.layer.id, backupId);
+    else bridge?.copyLayer(target.layer.id, backupId);
+  } catch (error) {
+    const historyMemoryWarning = copyingForRedo ? null : graphicsMemoryNotice(error, 'edit');
+    if (historyMemoryWarning) useEditorStore.setState({ historyMemoryWarning });
+    throw error;
+  }
+}
+
+let copyingForRedo = false;
+
+/**
+ * Runs the copy Redo needs of an edit that is already made. Without room for it only Redo is lost; Undo has its own copy.
+ * False when there was no room.
+ */
+export function copyForRedo(copy: () => void): boolean {
+  copyingForRedo = true;
+  try {
+    copy();
+    return true;
+  } catch (error) {
+    if (!(error instanceof TextureRefusedError)) throw error;
+    return false;
+  } finally {
+    copyingForRedo = false;
+  }
 }
 
 export function restoreDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {

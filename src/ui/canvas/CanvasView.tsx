@@ -30,6 +30,7 @@ import { useTransformSelectionOpen } from './transformSelectionState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
+import { copyForRedo } from './hooks/useDrawableTarget';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
@@ -2638,13 +2639,14 @@ export function CanvasView() {
           compositor.installLayerMaskCheckedAsync(layer, width, height, alpha8, options),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         maskPixelToken: (layerId) => compositor.getMaskPixelRevisionToken(layerId),
-        copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
+        copyLayer: (sourceId, targetId) => compositor.copyLayerForUndo(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
-        restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
+        restoreLayer: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
-        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
-        replaceLayer: (sourceId, targetId) => compositor.replaceLayerTexture(sourceId, targetId),
+        // An edit refused after it wrote the layer rolls back through this, on the very card that had no room.
+        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
+        replaceLayer: (sourceId, targetId, maskSourceId) => compositor.replaceLayerTexture(sourceId, targetId, maskSourceId),
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         beginLazyMaskBackup: (layerId, targetId) => compositor.beginLazyMaskBackup(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
@@ -6214,7 +6216,7 @@ export function CanvasView() {
           // A byte-identical result keeps the existing full-layer command so the
           // action still publishes exactly one history state and commit witness.
           const finalId = createId('fill-final');
-          resourceBridge.copyLayer(layer.id, finalId);
+          copyForRedo(() => resourceBridge.copyLayer(layer.id, finalId));
           witness = commitCompletedResourceCommand(
             label,
             () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),

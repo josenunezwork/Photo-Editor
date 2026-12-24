@@ -260,6 +260,7 @@ describe('ResourceManager raw recovery snapshots', () => {
     manager.uploadMaskData('photo', 8, 8, new Float32Array(64).fill(0.25));
     const rects = [{ x: 0, y: 0, width: 2, height: 2 }];
     const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      gl,
       resources: manager,
       copyTexture: (source: Texture, destination: Texture) => {
         const [tile] = manager.captureDrawableTiles('photo', 'mask', 'photo', [{ x: 0, y: 0, width: 8, height: 8 }]);

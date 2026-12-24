@@ -113,7 +113,7 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
     restoreLayer: (s, t) => compositor.restoreLayerTexture(s, t),
     copyLayerChecked: (s, t) => compositor.copyLayerTexture(s, t),
     restoreLayerChecked: (s, t) => compositor.restoreLayerTexture(s, t),
-    replaceLayer: (s, t) => compositor.replaceLayerTexture(s, t),
+    replaceLayer: (s, t, mask) => compositor.replaceLayerTexture(s, t, mask),
     copyMask: (id, t) => compositor.copyMaskTexture(id, t),
     restoreMask: (s, id) => compositor.restoreMaskTexture(s, id),
     replaceMask: (s, id) => compositor.replaceMaskTexture(s, id),

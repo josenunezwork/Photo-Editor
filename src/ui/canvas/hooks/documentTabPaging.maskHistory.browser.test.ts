@@ -34,7 +34,7 @@ async function walk(page: Page, command: string, damagedCopy = ''): Promise<Walk
         createMask: (layer, fill) => gpu.createMask(layer, fill), deleteMask: (id) => gpu.deleteMaskResource(id),
         copyLayer: (from, to) => gpu.copyLayerTexture(from, to), restoreLayer: (from, to) => gpu.restoreLayerTexture(from, to),
         copyLayerChecked: (from, to) => gpu.copyLayerTexture(from, to), restoreLayerChecked: (from, to) => gpu.restoreLayerTexture(from, to),
-        replaceLayer: (from, to) => gpu.replaceLayerTexture(from, to), copyMask: (from, to) => gpu.copyMaskTexture(from, to),
+        replaceLayer: (from, to, mask) => gpu.replaceLayerTexture(from, to, mask), copyMask: (from, to) => gpu.copyMaskTexture(from, to),
         restoreMask: (from, to) => gpu.restoreMaskTexture(from, to), replaceMask: (from, to) => gpu.replaceMaskTexture(from, to),
         uploadMaskTopDown: (id, w, h, data) => gpu.uploadMaskDataTopDown(id, w, h, data), uploadMask: (id, w, h, data) => gpu.uploadMaskData(id, w, h, data),
         readMaskPixels: (layer) => gpu.readMaskPixelsSrgb(layer), readLayerPixels: (layer) => gpu.readLayerPixelsSrgb(layer),
