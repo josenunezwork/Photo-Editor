@@ -16,7 +16,7 @@ interface Box { left: number; top: number; right: number; bottom: number }
 
 /**
  * The caller's side, unless the bubble would lie over a control beside the trigger: then past that control on the same
- * side, else on another side, if that covers no control at all; in a dense grid it stays where it was asked. In a vertical toolbar every bubble starts at the bar's edge, so
+ * side, else on the opposite one, if that covers no control at all; in a dense grid it stays where it was asked. In a vertical toolbar every bubble starts at the bar's edge, so
  * neither column of a two-column rail is ever covered and the bubbles line up on the way down.
  */
 export function placeTooltip(trigger: HTMLElement, bubble: HTMLElement, side: TooltipSide): TooltipPlacement {
@@ -45,9 +45,8 @@ export function placeTooltip(trigger: HTMLElement, bubble: HTMLElement, side: To
   const everywhere = controlBoxes(document.body, trigger);
   const clear = Math.max(...beside.map(past)) + TOOLTIP_GAP;
   const candidates: TooltipPlacement[] = clear > TOOLTIP_GAP && clear <= MAX_OFFSET ? [{ side, offset: clear }] : [];
-  for (const other of [OPPOSITE[side], 'top', 'bottom', 'right', 'left'] as const) {
-    if (other !== side) candidates.push({ side: other, offset: TOOLTIP_GAP });
-  }
+  // Never the other axis: along one row the bubbles would jump from below to beside.
+  candidates.push({ side: OPPOSITE[side], offset: TOOLTIP_GAP });
   return candidates.find((at) => covers(at, everywhere) === false) ?? preferred;
 }
 

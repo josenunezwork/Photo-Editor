@@ -14,9 +14,11 @@ export function splitTooltipShortcut(text: string, letters = false): { text: str
   return match ? { text: match[1], shortcut: match[2] } : null;
 }
 
+interface KeyCap { text: string; cap: boolean }
+
 /** The keys of "⇧⌘N", "Ctrl+Shift+N" or "Enter or Esc", one cap each, with the words between chords left bare. */
-export function keyCaps(keys: string): { text: string; cap: boolean }[] {
-  return keys.split(/( or | \/ )/).flatMap((chord, index) => {
+export function keyCaps(keys: string): KeyCap[] {
+  return keys.split(/( or | \/ )/).flatMap((chord, index): KeyCap[] => {
     if (index % 2 === 1) return [{ text: chord, cap: false }];
     const [, glyphs, key] = /^([⌃⌥⇧⌘]*)(.*)$/s.exec(chord)!;
     return [...glyphs, ...key.split(/\+(?!$)/)].filter(Boolean).map((text) => ({ text, cap: true }));
