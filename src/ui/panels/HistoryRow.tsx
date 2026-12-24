@@ -54,6 +54,8 @@ interface HistoryRowProps {
   last?: boolean;
   /** Where the row leads when that is not the step it shows: a folded run's last step. */
   jumpIndex?: number;
+  /** "40%": what the step set, shown after its name and never cut. */
+  figure?: string;
   /** "12 strokes": set on a folded run, whose `label` is then the action alone. */
   runDetail?: string;
   /** The first step of the run this row can open or close. */
@@ -81,24 +83,26 @@ function HistoryRowBase({
   jumpIndex = index,
   runDetail,
   runStart,
+  figure,
 }: HistoryRowProps) {
   const ask = isAskStepLabel(label);
   const Icon = ask ? Sparkles : iconComponentForHistoryIcon(historyIconForCommand(command));
   const phase = historyEntryPhase(index, currentIndex);
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
+  const spoken = figure ? label + ' ' + figure : label;
 
   return (
     <Tooltip
       // Every other row says this on its card (HistoryHoverCard), beside its picture.
-      content={current ? historyTimelineRowTooltip(index, runDetail ? label + ', ' + runDetail : (command && historyCommandTitle(command)) ?? label, actionLabel)
+      content={current ? historyTimelineRowTooltip(index, runDetail ? spoken + ', ' + runDetail : (command && historyCommandTitle(command)) ?? spoken, actionLabel)
         + (timeLabel ? ' · ' + timeLabel : '') : null}
       side="left"
     >
       <button
         aria-current={current ? 'step' : undefined}
         aria-description={runDetail ? HISTORY_RUN_KEYS_HINT : undefined}
-        aria-label={actionLabel + ': ' + label + (runDetail ? ', ' + runDetail : '') + (annotation ? '. ' + annotation.accessibleSuffix : '')}
+        aria-label={actionLabel + ': ' + spoken + (runDetail ? ', ' + runDetail : '') + (annotation ? '. ' + annotation.accessibleSuffix : '')}
         aria-selected={current}
         className={clsx(
           'focus-ring group/step relative flex min-h-9 w-full items-center gap-2 rounded pl-6 text-left [@media(pointer:coarse)]:min-h-11',
@@ -142,6 +146,7 @@ function HistoryRowBase({
         />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[12px]">
           <span className={clsx('min-w-0 truncate', current && 'font-medium')}>{label}</span>
+          {figure ? <span className={clsx('numeric shrink-0', current && 'font-medium')} data-history-figure="">{figure}</span> : null}
           {runDetail ? <span className={clsx('numeric shrink-0 text-[11px]', current ? 'text-secondary' : 'text-muted')}>{runDetail}</span> : null}
         </span>
         {bookmarked ? <Bookmark aria-hidden="true" className="h-3 w-3 shrink-0 fill-current text-secondary" data-history-row-bookmark="" /> : null}
@@ -183,6 +188,7 @@ export function historyRowPropsAreEqual(previous: HistoryRowProps, next: History
     && previous.jumpIndex === next.jumpIndex
     && previous.runDetail === next.runDetail
     && previous.runStart === next.runStart
+    && previous.figure === next.figure
     && previous.onJump === next.onJump
     && previous.onFocus === next.onFocus
     && previous.onKeyDown === next.onKeyDown
