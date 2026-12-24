@@ -68,7 +68,7 @@ Neither command changes an editor document, approves an output or publishes to a
 Both commands accept `--concurrency` from 1 to 16. Without it the count follows the
 machine: the cores that are idle, less a quarter of all cores kept free, and only as many workers as free memory holds
 for the largest photo, with an eighth of the RAM kept back. A machine busy with other work, or a Mac that has
-moved more than an eighth of its RAM to swap, gets at most four, and fewer where memory is short.
+moved more than a quarter of its RAM to swap, gets at most four, and fewer where memory is short.
 The count never changes a picture. Choose `--concurrency 1` to process one image at a time.
 
 ## Never change light or color

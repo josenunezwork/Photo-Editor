@@ -34,7 +34,7 @@ it('never starts more workers than free memory holds, less an eighth of the RAM'
 
 it('never goes above the old four on a Mac deep in swap, however roomy the available figure looks', () => {
   expect(machineWorkerCount(mac(18, 18, 34, 64, 49.6), 2 * GIB, 16)).toBe(4);
-  expect(machineWorkerCount(mac(18, 18, 34, 64, 2), 2 * GIB, 16)).toBe(13);
+  expect(machineWorkerCount(mac(18, 18, 34, 64, 10), 2 * GIB, 16)).toBe(13);
   expect(machineWorkerCount(mac(18, 18, 13, 64, 49.6), 2 * GIB, 16)).toBe(2);
   expect(parseSwapUsed('total = 52428.80M  used = 50790.40M  free = 1638.40M  (encrypted)\n')).toBe(50790.4 * 1024 ** 2);
   expect(parseSwapUsed('')).toBe(0);

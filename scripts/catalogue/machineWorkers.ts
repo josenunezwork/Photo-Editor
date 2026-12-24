@@ -51,13 +51,14 @@ export async function readMachine(): Promise<Machine> {
 /**
  * Leaves a quarter of the cores and an eighth of the RAM (the share the Mac app's project work takes, never under
  * 1 GiB) to everything else on the machine. The available memory is a hard limit. A machine busy with other
- * work keeps the old four, and one with more than that eighth in swap never gets above them.
+ * work keeps the old four, and one with more than a quarter of its RAM in swap (an idle
+ * Mac keeps some there for days) never gets above them.
  */
 export function machineWorkerCount(machine: Machine, bytesPerWorker: number, maxWorkers: number): number {
-  const reserve = Math.max(GIB, machine.totalBytes / 8), kept = Math.max(1, Math.ceil(machine.cores / 4));
+  const kept = Math.max(1, Math.ceil(machine.cores / 4));
   const byCores = Math.max(Math.min(BUSY_WORKERS, machine.cores - 1), Math.floor(machine.idleCores) - kept);
-  const byMemory = Math.floor((machine.availableBytes - reserve) / bytesPerWorker);
-  const bySwap = machine.swappedBytes > reserve ? BUSY_WORKERS : maxWorkers;
+  const byMemory = Math.floor((machine.availableBytes - Math.max(GIB, machine.totalBytes / 8)) / bytesPerWorker);
+  const bySwap = machine.swappedBytes > machine.totalBytes / 4 ? BUSY_WORKERS : maxWorkers;
   return Math.max(1, Math.min(maxWorkers, byCores, byMemory, bySwap));
 }
 
