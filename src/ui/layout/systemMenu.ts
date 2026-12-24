@@ -1,6 +1,6 @@
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import type { DesktopMenu, DesktopMenuCommand } from '@/lib/platform/host/desktopBridgeContract';
+import type { DesktopEditCommand, DesktopEditing, DesktopMenu, DesktopMenuCommand } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformWindowSection } from '@/lib/platform/host/platformHost';
 import {
   canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft,
@@ -8,7 +8,6 @@ import {
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { PLAIN_MENU_LABEL_WORDS } from '@/lib/shell/plainMenuLabels';
 import { openProjectHub } from '@/lib/shell/projectHub';
-import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { SYSTEM_MENU_LAYOUT, SYSTEM_MENU_OMITS } from './systemMenuLayout';
@@ -27,22 +26,11 @@ type MenuCommand = EditorCommandSource & { readonly menuPath?: string };
 const MENUS = Object.keys(SYSTEM_MENU_LAYOUT) as DesktopMenu[];
 const LABEL_LENGTH = 80;
 
-/** While a text field has the keyboard, Edit opens with the system's own text editing; desktop/src/appMenu.ts knows these ids. */
-const TEXT_ROWS: readonly Row[] = [
-  { id: 'text.undo', label: 'Undo', enabled: true, shortcut: 'Cmd+Z' },
-  { id: 'text.redo', label: 'Redo', enabled: true, shortcut: 'Shift+Cmd+Z' },
-  null,
-  { id: 'text.cut', label: 'Cut', enabled: true, shortcut: 'Cmd+X' },
-  { id: 'text.copy', label: 'Copy', enabled: true, shortcut: 'Cmd+C' },
-  { id: 'text.paste', label: 'Paste', enabled: true, shortcut: 'Cmd+V' },
-  { id: 'text.paste-plain', label: 'Paste and Match Style', enabled: true, shortcut: 'Alt+Shift+Cmd+V' },
-  { id: 'text.delete', label: 'Delete', enabled: true },
-  { id: 'text.select-all', label: 'Select All', enabled: true, shortcut: 'Cmd+A' },
-  null,
-];
-const REPLACED_BY_TEXT_ROWS = new Set([
-  'editor.edit.undo', 'editor.edit.redo', 'editor.edit.cut-pixels', 'editor.edit.copy-composite', 'editor.edit.paste-place-image',
-]);
+/** Edit's own rows are the system's; it hears only which of these would act on the photo. The types keep the list whole. */
+const EDIT_COMMANDS = Object.keys({
+  'editor.edit.undo': 1, 'editor.edit.redo': 1, 'editor.edit.cut-pixels': 1, 'editor.edit.copy-composite': 1,
+  'editor.edit.paste-place-image': 1, 'editor.select.all': 1,
+} satisfies Record<DesktopEditCommand, 1>) as DesktopEditCommand[];
 
 /**
  * The registry's list is written for agents, and a few of its commands act differently there. A person's choice does
@@ -71,8 +59,6 @@ function menuWords(words: string): string {
 function rowLabel(command: MenuCommand): string {
   const own = PERSON_LABELS[command.id];
   if (own) return own;
-  const draft = command.id === 'editor.edit.undo' ? canvasDraftUndoLabel() : command.id === 'editor.edit.redo' ? canvasDraftRedoLabel() : null;
-  if (draft !== null) return menuWords(`${command.id === 'editor.edit.undo' ? 'Undo' : 'Redo'} ${draft}`);
   const asks = `${command.title}…`;
   return menuWords(PLAIN_MENU_LABEL_WORDS[asks] ?? PLAIN_MENU_LABEL_WORDS[command.title] ?? (command.automation?.requiresInput ? asks : command.title));
 }
@@ -88,14 +74,23 @@ function menusAreCovered(): boolean {
   return hasOpenModalLayer() || document.querySelector('[data-editor-menu-bar]')?.closest('[inert]') != null;
 }
 
+const NO_TEXT_INPUT = /^(?:checkbox|radio|range|color|button|submit|reset|file|image)$/u;
+
 function textHasKeyboard(): boolean {
-  const focused = document.activeElement;
-  if (isTextEntryTarget(focused) && !(focused instanceof HTMLInputElement && /^(?:checkbox|radio|range|color|button|submit|reset|file|image)$/u.test(focused.type))) return true;
-  return document.getSelection()?.isCollapsed === false;
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  if (focused instanceof HTMLInputElement) return !NO_TEXT_INPUT.test(focused.type);
+  return focused instanceof HTMLTextAreaElement || focused instanceof HTMLIFrameElement
+    || (focused instanceof HTMLElement && focused.isContentEditable) || document.getSelection()?.isCollapsed === false;
+}
+
+function editingNow(commands: readonly MenuCommand[], covered: boolean): DesktopEditing {
+  const on = covered ? [] : EDIT_COMMANDS.filter(id => commands.some(command => command.id === id && rowEnabled(command)));
+  return { typing: textHasKeyboard(), on };
 }
 
 /** The rows of every system menu, in the layout's order; a command the layout does not name goes last. */
-function systemMenus(commands: readonly MenuCommand[], covered: boolean, text: boolean): Map<DesktopMenu, Row[]> {
+function systemMenus(commands: readonly MenuCommand[], covered: boolean): Map<DesktopMenu, Row[]> {
   const menus = new Map<DesktopMenu, Row[]>();
   for (const menu of MENUS) {
     const groups = SYSTEM_MENU_LAYOUT[menu].map((): Row[] => []);
@@ -104,7 +99,7 @@ function systemMenus(commands: readonly MenuCommand[], covered: boolean, text: b
     const placed = [] as { readonly at: number; readonly seat: number; readonly row: Row }[];
     for (const command of commands) {
       if (command.group !== menu || !command.menuPath || SYSTEM_MENU_OMITS.has(command.id)) continue;
-      if (text && REPLACED_BY_TEXT_ROWS.has(command.id)) continue;
+      if (menu === 'Edit' && EDIT_COMMANDS.some(id => id === command.id)) continue;
       const folder = command.menuPath.split(' › ').slice(1);
       const shortcut = command.shortcut?.includes('Cmd+') ? command.shortcut : undefined;
       const row: Row = {
@@ -119,7 +114,7 @@ function systemMenus(commands: readonly MenuCommand[], covered: boolean, text: b
     placed.sort((a, b) => a.at - b.at || a.seat - b.seat);
     for (const { at, row } of placed) groups[at]!.push(row);
     const rows = [...groups, last].filter(group => group.length > 0).flatMap((group, at) => (at === 0 ? group : [null, ...group]));
-    menus.set(menu, menu === 'Edit' && text && rows.length > 0 ? [...TEXT_ROWS, ...rows] : rows);
+    menus.set(menu, rows);
   }
   return menus;
 }
@@ -143,10 +138,20 @@ export function startSystemMenu(
   readActions: () => CanvasActions | null,
 ): () => void {
   const sent = new Map<DesktopMenu, string>();
+  let sentEditing = '';
   let timer = undefined as number | undefined;
+  // Sent at once when the keyboard moves, so the first Cmd+V in a field already finds the row that pastes there.
+  const sendEditing = () => {
+    const editing = editingNow(registry.getCommands(), menusAreCovered());
+    const wanted = JSON.stringify(editing);
+    if (wanted === sentEditing) return;
+    sentEditing = wanted;
+    void systemMenu.editing(editing).then((reply) => { if (!reply.ok && sentEditing === wanted) sentEditing = ''; });
+  };
   const send = () => {
     timer = undefined;
-    for (const [menu, rows] of systemMenus(registry.getCommands(), menusAreCovered(), textHasKeyboard())) {
+    sendEditing();
+    for (const [menu, rows] of systemMenus(registry.getCommands(), menusAreCovered())) {
       const wanted = JSON.stringify(rows);
       if ((sent.get(menu) ?? '[]') === wanted) continue;
       sent.set(menu, wanted);
@@ -169,8 +174,10 @@ export function startSystemMenu(
   // A dialog that opens or closes shows as `inert` or `aria-hidden` on what it covers.
   const covers = new MutationObserver(sendSoon);
   covers.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['inert', 'aria-hidden'] });
-  const focusMoves = ['focusin', 'focusout', 'selectionchange'] as const;
-  for (const event of focusMoves) document.addEventListener(event, sendSoon);
+  // `focusout` waits: between two fields the keyboard belongs to neither for a moment.
+  document.addEventListener('focusin', sendEditing);
+  document.addEventListener('focusout', sendSoon);
+  document.addEventListener('selectionchange', sendSoon);
   sendSoon();
 
   return () => {
@@ -179,6 +186,8 @@ export function startSystemMenu(
     offRegistry();
     offDraft();
     covers.disconnect();
-    for (const event of focusMoves) document.removeEventListener(event, sendSoon);
+    document.removeEventListener('focusin', sendEditing);
+    document.removeEventListener('focusout', sendSoon);
+    document.removeEventListener('selectionchange', sendSoon);
   };
 }

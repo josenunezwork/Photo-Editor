@@ -51,9 +51,11 @@ room back. The window reopens where it was, from `window-state.json` in the app'
 
 The system menu bar shows the editor's own commands (`src/appMenu.ts`). The page sends each menu's rows as ids, words, keys
 and on or off (`window.menu`); a choice goes back as one id (`window.menuCommand`), which the page runs only if its command
-list has it switched on. Keys stay the page's: a row chosen by its key does nothing here, except that the six text-editing keys
-the page leaves alone reach the system's own editing. The window is named after the photo, its red button carries macOS's
-unsaved dot, and the top row dims while another window is in front.
+list has it switched on. Keys stay the page's: a row chosen by its key does nothing here. Undo to Select All are the shell's own
+rows and the only ones that edit text or paste; the page says only whether a text field has the keyboard (`window.editing`).
+The shell refuses rows that use the system's keys or words, and redraws the bar for at most a tenth of its time. The window is
+named after the photo and the top row dims while another window is in front. The unsaved dot is the page's word and only a
+picture: closing and quitting ask the page itself.
 
 ## Files the page may use
 

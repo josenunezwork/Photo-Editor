@@ -404,7 +404,7 @@ async function run(): Promise<void> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- sections are optional CommonJS bundles found at run time.
     load: path => require(path) as unknown,
     context,
-    windowSection: createWindowSection({ getWindow, focusApp: () => app.focus({ steal: true }), showMenu: request => appMenu.show(request) }),
+    windowSection: createWindowSection({ getWindow, focusApp: () => app.focus({ steal: true }), menu: { show: request => appMenu.show(request), setEditing: editing => appMenu.setEditing(editing) } }),
     onLoadFailed: name => process.stderr.write(`desktop: section ${name} failed to load\n`),
   });
   const route = createRoute({ getWindow, sections });
@@ -430,9 +430,9 @@ async function run(): Promise<void> {
     void dialog.showMessageBox({ message: end.stopped ? 'Stopped. Finished photos are saved.' : `The batch ended (exit ${String(end.exitCode)}).`, detail: out });
   };
 
-  /** The window's page, brought back into view first: a hidden or minimised window still has its menus. */
+  /** The window's page if it is the app's own, brought back into view first: a hidden or minimised window still has its menus. */
   const pageInView = () => {
-    if (window === null || window.isDestroyed()) return null;
+    if (window === null || window.isDestroyed() || window.webContents.isCrashed() || !isAppUrl(window.webContents.mainFrame.url)) return null;
     if (window.isMinimized()) window.restore();
     showHiddenWindow(window);
     return window.webContents;
@@ -442,7 +442,10 @@ async function run(): Promise<void> {
     openSettings: () => { void pageInView()?.executeJavaScript(openSettingsScript(), true).catch(() => undefined); },
     choose: (id) => {
       // The empty script carries the person's click to the page: a file panel or the clipboard opens only for one.
-      void pageInView()?.executeJavaScript('true', true).then(() => { context.emit('window.menuCommand', { id }); }).catch(() => undefined);
+      if (!appMenu.offers(id)) return;
+      void pageInView()?.executeJavaScript('true', true).then(() => {
+        if (appMenu.offers(id)) context.emit('window.menuCommand', { id });
+      }).catch(() => undefined);
     },
     editText: (action) => { pageInView()?.[action](); },
     ...(existsSync(batchFolder) ? {

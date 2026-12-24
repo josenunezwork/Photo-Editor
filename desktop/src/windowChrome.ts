@@ -139,14 +139,20 @@ export function attachWindowChrome(window: ChromeWindow): (look: WindowLook) => 
 
 // The page's title is `• photo — GIMPshop Web` (src/lib/shell/windowTitle.ts); a run puts its progress in front.
 const PAGE_APP_NAME = 'GIMPshop Web';
+const MAX_TITLE_LENGTH = 120;
+/** Control characters, line ends and the marks that turn text around: a photo's name could otherwise rewrite the title. */
+const TITLE_NOISE = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 const UNSAVED_MARK = /^((?:● Ready — )?(?:\d{1,3}% · )?)• /u;
 
 /** What the window is called and whether its red button carries the unsaved dot. */
 export function windowTitleParts(pageTitle: string, appName: string): { readonly title: string; readonly edited: boolean } {
-  const named = pageTitle.replace(UNSAVED_MARK, '$1');
+  const clean = pageTitle.replace(TITLE_NOISE, '');
+  const named = clean.replace(UNSAVED_MARK, '$1');
   const suffix = ` — ${PAGE_APP_NAME}`;
   const title = named.endsWith(suffix) ? named.slice(0, -suffix.length) : named.replace(PAGE_APP_NAME, appName);
-  return { title: title.trim() || appName, edited: named !== pageTitle };
+  const letters = [...title.trim()];
+  const short = letters.length > MAX_TITLE_LENGTH ? `${letters.slice(0, MAX_TITLE_LENGTH - 1).join('')}…` : letters.join('');
+  return { title: short || appName, edited: named !== clean };
 }
 
 export interface FullScreenWindow {
@@ -167,15 +173,20 @@ export function keepFullScreenKey(window: FullScreenWindow): void {
 }
 
 export interface TitledWindow {
+  isDestroyed(): boolean;
   setTitle(title: string): void;
   setDocumentEdited(edited: boolean): void;
   on(event: 'page-title-updated', listener: (event: { preventDefault: () => void }, title: string) => void): unknown;
 }
 
-/** The photo's name alone, as Mac windows are named in the Window menu, the Dock and Mission Control. */
+/**
+ * The photo's name alone, as Mac windows are named in the Window menu, the Dock and Mission Control. The unsaved dot is the
+ * page's word and only a picture: closing and quitting ask the page itself (`will-prevent-unload`), never this mark.
+ */
 export function attachWindowTitle(window: TitledWindow, appName: string): void {
   window.on('page-title-updated', (event, pageTitle) => {
     event.preventDefault();
+    if (window.isDestroyed()) return;
     const { title, edited } = windowTitleParts(pageTitle, appName);
     window.setTitle(title);
     window.setDocumentEdited(edited);

@@ -3,6 +3,7 @@
 // when a bridge of the expected version is present, so browsers never download it.
 
 import {
+  isMenuShortcut,
   parseEvent,
   parseRequest,
   parseResponse,
@@ -62,7 +63,12 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       ? Object.freeze({
         focus: () => { void callDesktop(bridge, 'window.focus', {}); },
         systemMenu: Object.freeze({
-          show: call('window.menu'),
+          show: ({ menu, rows }: DesktopRequest<'window.menu'>) => callDesktop(bridge, 'window.menu', { menu, rows: rows.map((row) => {
+            if (row === null || row.shortcut === undefined || isMenuShortcut(row.shortcut)) return row;
+            const { shortcut: _kept, ...rest } = row;
+            return rest;
+          }) }),
+          editing: call('window.editing'),
           onCommand: (listener: (chosen: DesktopEventTable['window.menuCommand']) => void) => subscribe(bridge, 'window.menuCommand', listener),
         }),
       })

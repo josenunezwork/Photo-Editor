@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_SECTIONS } from '../../src/lib/platform/host/desktopBridgeContract';
-import { menuItems } from './appMenu';
+import { createAppMenu } from './appMenu';
 import {
   createEmitter,
   createRoute,
@@ -30,6 +30,7 @@ import {
   type SectionContext,
 } from './ipcRouter';
 import { createSection as createAccountsSection } from './sections/accounts';
+import { windowTitleParts } from './windowChrome';
 import {
   ALLOWED_PERMISSIONS,
   appPathSegments,
@@ -753,21 +754,64 @@ describe('IPC router', () => {
 });
 
 describe('the system menu', () => {
-  it('sends a chosen row as its id, and leaves a key to the page that already had it', () => {
+  const setUp = () => {
     const calls: string[] = [];
-    const items = menuItems([
-      { id: 'editor.layer.layer-via-copy', label: 'Layer via Copy', enabled: true, shortcut: 'Cmd+J' },
-      { id: 'editor.edit.undo', label: 'Undo Crop', enabled: true, shortcut: 'Cmd+Z' },
-      { id: 'text.copy', label: 'Copy', enabled: true, shortcut: 'Cmd+C' },
-    ], { openSettings: () => undefined, isPackaged: true, choose: id => calls.push(id), editText: action => calls.push(`text ${action}`) });
-    const choose = (byKey: boolean) => {
+    const clock = { now: 0 };
+    interface Item { id?: string; label?: string; role?: string; accelerator?: string; enabled?: boolean; submenu?: Item[]; click?: (item: unknown, window: unknown, event: { metaKey: boolean }) => void }
+    const all = (items: Item[]): Item[] => items.flatMap(item => [item, ...all(item.submenu ?? [])]);
+    const built: Item[][] = [];
+    const menu = createAppMenu(
+      { openSettings: () => undefined, isPackaged: true, choose: id => calls.push(id), editText: action => calls.push(`text ${action}`) },
+      {
+        buildFromTemplate: template => { built.push(all(template as Item[])); return { getMenuItemById: (id: string) => built.at(-1)!.find(item => item.id === id) } as never; },
+        setApplicationMenu: () => undefined,
+      },
+      () => clock.now,
+    );
+    const press = (label: string, byKey: boolean) => {
       calls.length = 0;
-      for (const item of items) item.click?.(null as never, undefined, { metaKey: byKey, triggeredByAccelerator: byKey });
+      built.at(-1)!.find(item => item.label === label)!.click!(undefined, undefined, { metaKey: byKey });
       return [...calls];
     };
-    expect(choose(false)).toEqual(['editor.layer.layer-via-copy', 'editor.edit.undo', 'text copy']);
-    // In a text field the page leaves Cmd+Z and Cmd+C alone, and the system's own editing answers.
-    expect(choose(true)).toEqual(['text undo', 'text copy']);
+    return { menu, built, clock, press };
+  };
+
+  it('edits text from its own rows only, and leaves a key to the page that already had it', () => {
+    const { menu, clock, press } = setUp();
+    expect(press('Paste', false)).toEqual(['text paste']);
+    clock.now += 100;
+    menu.show({ menu: 'Layer', rows: [{ id: 'editor.layer.layer-via-copy', label: 'Layer via Copy', enabled: true, shortcut: 'Cmd+J' }] });
+    clock.now += 100;
+    menu.setEditing({ typing: false, on: ['editor.edit.paste-place-image'] });
+    expect(press('Layer via Copy', false)).toEqual(['editor.layer.layer-via-copy']);
+    expect(press('Layer via Copy', true)).toEqual([]);
+    expect(press('Paste', false)).toEqual(['editor.edit.paste-place-image']);
+    expect(press('Paste', true)).toEqual(['text paste']);
+    menu.clear();
+    expect(menu.offers('editor.layer.layer-via-copy')).toBe(false);
+  });
+
+  it('keeps every system row whatever the page sends, and holds a flood to one redraw at a time', () => {
+    vi.useFakeTimers();
+    try {
+      const { menu, built, clock } = setUp();
+      const system = () => built.at(-1)!.filter(item => item.role !== undefined || item.id?.startsWith('text.')).map(item => [item.role, item.id, item.accelerator]);
+      const before = system();
+      clock.now += 100;
+      const drawn = built.length;
+      for (let at = 0; at < 1000; at += 1) menu.show({ menu: 'Edit', rows: at % 2 ? [null] : [{ id: 'editor.edit.x', label: `x${at}`, enabled: true }] });
+      expect(built.length - drawn).toBe(1);
+      vi.runAllTimers();
+      expect(built.length - drawn).toBe(2);
+      expect(system()).toEqual(before);
+      const rows = (name: string) => Array.from({ length: 250 }, (_, at) => ({ id: `editor.${name}.a${at}`, label: 'x', enabled: true }));
+      expect([menu.show({ menu: 'File', rows: rows('file') }), menu.show({ menu: 'Layer', rows: rows('layer') }), menu.show({ menu: 'Image', rows: rows('image') })]).toEqual([true, true, false]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cleans and shortens the window title a photo name makes', () => {
+    expect(windowTitleParts('• a\u202egnp.\u0007b — GIMPshop Web', 'GIMPshop')).toEqual({ title: 'agnp.b', edited: true });
+    expect([...windowTitleParts('x'.repeat(5000), 'GIMPshop').title]).toHaveLength(120);
   });
 });
 

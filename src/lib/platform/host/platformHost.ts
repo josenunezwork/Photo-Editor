@@ -28,9 +28,13 @@ type Unsubscribe = () => void;
 export interface PlatformWindowSection {
   /** Brings the editor window forward; never throws. */
   focus(): void;
-  /** Only where the system has a menu bar of its own: shows one menu's rows there, and hears which row a person chose. */
+  /**
+   * Only where the system has a menu bar of its own: shows one menu's rows there, and hears which row a person chose. A key
+   * the system keeps for itself is left off its row. `editing` tells the Edit menu whether a text field has the keyboard.
+   */
   readonly systemMenu?: {
     readonly show: Call<'window.menu'>;
+    readonly editing: Call<'window.editing'>;
     onCommand(listener: (chosen: DesktopEventTable['window.menuCommand']) => void): Unsubscribe;
   };
 }

@@ -371,11 +371,22 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
       { menu: 'Services', rows: [] },
       ...[
         { id: 'quit' }, { id: 'editor.x; rm' }, { label: '/etc/passwd' }, { label: 'gimpshop://app' }, { label: '' }, { label: 'x'.repeat(81) },
-        { shortcut: 'Q' }, { shortcut: 'Cmd+Tab' }, { folder: 'a/b' }, { folder: 'a › b › c › d' }, { role: 'quit' }, { enabled: 1 },
+        { shortcut: 'Q' }, { shortcut: 'Cmd+Tab' }, { shortcut: 'Cmd+Cmd+K' }, { shortcut: 'Cmd+Q' }, { shortcut: 'Shift+Cmd+Q' },
+        { shortcut: 'Cmd+Alt+H' }, { shortcut: 'Cmd+M' }, { shortcut: 'Cmd+,' }, { shortcut: 'Cmd+V' }, { shortcut: 'Alt+Shift+Cmd+V' }, { shortcut: 'Ctrl+Cmd+F' },
+        { id: 'text.paste' }, { id: 'editor.edit.paste-place-image' }, { id: 'editor.select.all' }, { label: 'Quit GIMPshop' }, { label: 'Settings…' }, { label: 'Paste' },
+        { folder: 'Services' }, { shortcut: undefined, folder: 1 }, { folder: 'a/b' }, { folder: 'a › b › c › d' }, { role: 'quit' }, { enabled: 1 },
       ].map(wrong => ({ menu: 'File', rows: [{ id: 'editor.file.open', label: 'Open…', enabled: true, ...wrong }] })),
       { menu: 'File', rows: [1, 2].map(() => ({ id: 'editor.file.open', label: 'Open…', enabled: true })) },
       { menu: 'File', rows: new Array(251).fill(null) },
+      { menu: 'File', rows: new Array(3) },
+      { menu: 'File', rows: Array.from({ length: 41 }, (_, at) => ({ id: `editor.a.b${at}`, label: 'x', enabled: true, folder: `f${at}` })) },
+      { menu: 'File', rows: [Object.defineProperty({ label: 'x', enabled: true }, 'id', { enumerable: true, get: () => 'editor.file.open' })] },
     ],
+    goodReply: null, badReplies: [{}, false],
+  },
+  'window.editing': {
+    good: { typing: false, on: ['editor.edit.undo', 'editor.select.all'] },
+    badRequests: [{ typing: 1, on: [] }, { typing: true }, { typing: true, on: ['editor.file.open'] }, { typing: true, on: ['editor.edit.undo', 'editor.edit.undo'] }, { typing: true, on: new Array(1) }, { typing: true, on: [], label: 'x' }],
     goodReply: null, badReplies: [{}, false],
   },
   'folders.pick': {

@@ -26,6 +26,7 @@ import {
   type DesktopError,
   type DesktopErrorCode,
   type DesktopEvent,
+  type DesktopEditing,
   type DesktopEventTable,
   type DesktopMenuRequest,
   type DesktopRequest,
@@ -272,16 +273,22 @@ export interface WindowSectionDeps {
   readonly getWindow: () => AppWindowLike | null;
   /** `app.focus({ steal: true })`: macOS ignores a plain focus from a background app. */
   readonly focusApp: () => void;
-  /** Shows one menu's rows in the system menu bar (appMenu.ts). */
-  readonly showMenu?: (request: DesktopMenuRequest) => void;
+  /** The system menu bar (appMenu.ts): one menu's rows, and what its own editing rows act on. `show` is false when it has no room. */
+  readonly menu?: { show(request: DesktopMenuRequest): boolean; setEditing(editing: DesktopEditing): void };
 }
 
 /** Built in: brings the app window forward (restore, show, focus, then steal app focus), and fills the system menu bar. */
 export function createWindowSection(deps: WindowSectionDeps): DesktopSection {
-  const { showMenu } = deps;
+  const { menu } = deps;
   return {
     handlers: {
-      ...(showMenu ? { 'window.menu': (request: DesktopMenuRequest) => { showMenu(request); return null; } } : {}),
+      ...(menu ? {
+        'window.menu': (request: DesktopMenuRequest) => {
+          if (!menu.show(request)) throw new DesktopSectionError('too-large');
+          return null;
+        },
+        'window.editing': (request: DesktopEditing) => { menu.setEditing(request); return null; },
+      } : {}),
       'window.focus': () => {
         const window = deps.getWindow();
         if (window === null || window.isDestroyed()) throw new DesktopSectionError('unavailable');
