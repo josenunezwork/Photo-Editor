@@ -304,7 +304,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
-import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
+import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
@@ -8128,7 +8128,7 @@ export function CanvasView() {
       const { noLayerMsg, successMsg } = entry;
       // The History entry names the parameters the operator actually chose (IMP32). At defaults
       // this is byte-identical to the catalogue label, so nothing existing changes.
-      const label = photoActionHistoryLabel(method, entry.label, params);
+      const label = filterHistoryLabel(method, entry.label, params);
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);

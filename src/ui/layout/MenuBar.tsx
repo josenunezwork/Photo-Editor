@@ -21,7 +21,7 @@ import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { NO_MENU_ICON, useMenuIcons } from '@/ui/layout/menuBar/useMenuIcons';
 import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
-import { photoActionTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
+import { filterTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -102,7 +102,7 @@ import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext'
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
-import { endPhotoActionApply, rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
+import { endFilterApply, rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
@@ -162,10 +162,10 @@ import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { TopBar } from '@/ui/layout/TopBar';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { menuPhotoActionCommand } from './menuPhotoActionCommand';
+import { menuFilterCommand } from './menuFilterCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -287,8 +287,8 @@ const RotateImageDialog = retryableSurface(async () => ({ default: (await import
 const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
-const PhotoActionDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionDialog')).PhotoActionDialog }), 'Photo Action', 'dialog', { title: null });
-const PhotoActionPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionPreviewHost')).PhotoActionPreviewHost }), 'Photo Action Preview', 'inline');
+const FilterDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterDialog')).FilterDialog }), 'Photo Action', 'dialog', { title: null });
+const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
 const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
 const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
@@ -891,13 +891,13 @@ export function MenuBar() {
    * dialog is descriptor-driven, so there is nothing filter-specific to hold here beyond which
    * filter it is and the values the operator has moved so far.
    */
-  const [photoAction, setPhotoAction] = useState<{ method: string; label: string } | null>(null);
-  const [photoActionValues, setPhotoActionValues] = useState<EditorCommandParameters>({});
+  const [filterDialog, setFilterDialog] = useState<{ method: string; label: string } | null>(null);
+  const [filterDialogValues, setFilterDialogValues] = useState<EditorCommandParameters>({});
 
   /** Opens the parameter dialog for one photo action, seeded with what was last applied for it this session, else its defaults. */
-  const openPhotoAction = useCallback((method: string, label: string) => {
-    setPhotoActionValues(rememberedPhotoActionValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
-    setPhotoAction({ method, label });
+  const openFilterDialog = useCallback((method: string, label: string) => {
+    setFilterDialogValues(rememberedFilterDialogValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
+    setFilterDialog({ method, label });
   }, []);
 
   /**
@@ -907,17 +907,17 @@ export function MenuBar() {
    * leaving the dialog mounted would freeze it visibly mid-dismiss rather than handing the canvas
    * its spinner.
    */
-  const submitPhotoAction = useCallback(() => {
-    const open = photoAction;
+  const submitFilterDialog = useCallback(() => {
+    const open = filterDialog;
     if (!open) return;
-    const values = photoActionValues;
-    setPhotoAction(null);
+    const values = filterDialogValues;
+    setFilterDialog(null);
     const filterActions = actions as Partial<WholeLayerFilterActions> | null;
     const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
     void Promise.resolve(run?.(undefined, values, 'selection')).then((outcome) => {
-      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
-    }).finally(endPhotoActionApply);
-  }, [actions, photoAction, photoActionValues]);
+      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, filterTitle(open.label), values);
+    }).finally(endFilterApply);
+  }, [actions, filterDialog, filterDialogValues]);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -982,7 +982,7 @@ export function MenuBar() {
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
-    || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
+    || colorRangeDialogOpen || recentDialogOpen || filterDialog !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
@@ -2688,11 +2688,11 @@ export function MenuBar() {
       disabledReason: bakedFilterRefusal,
     };
     const denoiseItem: DropdownItem = {
-      label: DENOISE_PHOTO_ACTION_COPY.title + '…',
+      label: DENOISE_FILTER_COPY.title + '…',
       opensDialog: true,
       ...bakedFilterAvailability,
-      disabledReason: bakedFilterRefusal ?? (canCutPixels ? undefined : paletteDisabledReason('Image', DENOISE_PHOTO_ACTION_COPY.title)),
-      onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
+      disabledReason: bakedFilterRefusal ?? (canCutPixels ? undefined : paletteDisabledReason('Image', DENOISE_FILTER_COPY.title)),
+      onSelect: menuFilterCommand(actions, openFilterDialog, 'denoiseImage', DENOISE_FILTER_COPY.title),
     };
 
     const allPanelsItem: DropdownItem = { commandId: 'editor.view.toggle-panels', label: 'All Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels };
@@ -3198,38 +3198,38 @@ export function MenuBar() {
           {
             label: 'Repair & Detail',
             children: [
-              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
-              { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'dehazeImage', 'Dehaze') },
+              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
+              { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
               { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
                 disabled: !canCutPixels || !hasMatchColorReference,
                 disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
                 onSelect: () => actions?.openMatchColorReference() },
               { label: 'Match Color to Layer Below', ...bakedFilterAvailability, disabled: bakedFilterAvailability.disabled || !hasRasterBelow, onSelect: () => actions?.matchColorToBelow() },
-              { label: 'Surface Blur…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'surfaceBlur', 'Surface Blur') },
+              { label: 'Surface Blur…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'surfaceBlur', 'Surface Blur') },
               denoiseItem,
-              { label: 'Retinex (MSRCR)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'retinexImage', 'Retinex (MSRCR)') },
-              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
-              { label: 'Total Variation Denoise…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'tvDenoise', 'Total Variation Denoise') },
-              { label: 'Median Filter…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'medianDenoise', 'Median Filter') },
+              { label: 'Retinex (MSRCR)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'retinexImage', 'Retinex (MSRCR)') },
+              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
+              { label: 'Total Variation Denoise…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'tvDenoise', 'Total Variation Denoise') },
+              { label: 'Median Filter…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'medianDenoise', 'Median Filter') },
               { label: 'Equalize', ...bakedFilterAvailability, onSelect: () => actions?.equalizeImage() },
             ],
           },
           {
             label: 'Artistic',
             children: [
-              { label: 'Pixel Sort…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelSortImage', 'Pixel Sort') },
-              { label: 'Quantize Colors…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'quantizeColors', 'Quantize Colors') },
-              { label: 'Superpixel Mosaic…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'superpixelMosaic', 'Superpixel Mosaic') },
-              { label: 'Low Poly…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'lowPolyImage', 'Low Poly') },
-              { label: 'Ink Sketch (XDoG)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'inkSketch', 'Ink Sketch (XDoG)') },
-              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'stippleImage', 'Stipple (Weighted Voronoi)') },
-              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
-              { label: 'CMYK Halftone…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'halftoneImage', 'CMYK Halftone') },
-              { label: 'Crosshatch Sketch…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'crosshatchImage', 'Crosshatch Sketch') },
-              { label: 'Pixel Art…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelArtImage', 'Pixel Art') },
+              { label: 'Pixel Sort…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'pixelSortImage', 'Pixel Sort') },
+              { label: 'Quantize Colors…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'quantizeColors', 'Quantize Colors') },
+              { label: 'Superpixel Mosaic…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'superpixelMosaic', 'Superpixel Mosaic') },
+              { label: 'Low Poly…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'lowPolyImage', 'Low Poly') },
+              { label: 'Ink Sketch (XDoG)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'inkSketch', 'Ink Sketch (XDoG)') },
+              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'stippleImage', 'Stipple (Weighted Voronoi)') },
+              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
+              { label: 'CMYK Halftone…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'halftoneImage', 'CMYK Halftone') },
+              { label: 'Crosshatch Sketch…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'crosshatchImage', 'Crosshatch Sketch') },
+              { label: 'Pixel Art…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'pixelArtImage', 'Pixel Art') },
               { label: '-' },
-              { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'cannyEdges', 'Canny Edges') },
-              { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'generateNormalMap', 'Normal Map') },
+              { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'cannyEdges', 'Canny Edges') },
+              { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'generateNormalMap', 'Normal Map') },
             ],
           },
           { label: '-' },
@@ -3257,7 +3257,7 @@ export function MenuBar() {
         paletteOnly: [
           // Filter ▸ Stylize ▸ Dither is the one Dither row in the menus; the baked Floyd–Steinberg
           // pass keeps its command id for the palette, search and saved recipes.
-          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'ditherImage', 'Dither (Floyd–Steinberg)') },
+          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'ditherImage', 'Dither (Floyd–Steinberg)') },
         ],
       },
       {
@@ -4239,7 +4239,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
+    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openFilterDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     openDocumentNavigator,
@@ -4967,22 +4967,22 @@ export function MenuBar() {
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
           <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
           <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />
-          <PhotoActionDialog
-            label={photoAction?.label ?? ''}
-            method={photoAction?.method ?? ''}
-            onOpenChange={(next) => { if (!next) setPhotoAction(null); }}
-            onSubmit={submitPhotoAction}
-            onValuesChange={setPhotoActionValues}
-            open={photoAction !== null}
-            preview={photoAction ? (
-              <PhotoActionPreviewHost
-                label={photoActionTitle(photoAction.label)}
-                method={photoAction.method}
-                values={photoActionValues}
+          <FilterDialog
+            label={filterDialog?.label ?? ''}
+            method={filterDialog?.method ?? ''}
+            onOpenChange={(next) => { if (!next) setFilterDialog(null); }}
+            onSubmit={submitFilterDialog}
+            onValuesChange={setFilterDialogValues}
+            open={filterDialog !== null}
+            preview={filterDialog ? (
+              <FilterPreviewHost
+                label={filterTitle(filterDialog.label)}
+                method={filterDialog.method}
+                values={filterDialogValues}
               />
             ) : null}
-            title={photoAction ? photoActionTitle(photoAction.label) : undefined}
-            values={photoActionValues}
+            title={filterDialog ? filterTitle(filterDialog.label) : undefined}
+            values={filterDialogValues}
           />
           <NewGuideDialog
             documentHeight={document?.height ?? null}

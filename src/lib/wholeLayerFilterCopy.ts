@@ -4,7 +4,7 @@ export const BAKED_FILTER_SOURCE_COPY = {
   smartObject: 'Use Rasterize Smart Object first',
 };
 
-export const DENOISE_PHOTO_ACTION_COPY = {
+export const DENOISE_FILTER_COPY = {
   title: 'Denoise (Non-Local Means)',
   params: {
     patchRadius: 'Patch radius',
@@ -24,7 +24,7 @@ const PHOTO_ACTION_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string,
   cannyEdges: { sigma: 'Blur', highPercentile: 'Edge threshold', lowRatio: 'Edge linking' },
   crosshatchImage: { spacing: 'Line spacing', lineWidth: 'Line width' },
   dehazeImage: { patchRadius: 'Patch radius', omega: 'Haze removal', smoothRadius: 'Smoothing' },
-  denoiseImage: DENOISE_PHOTO_ACTION_COPY.params,
+  denoiseImage: DENOISE_FILTER_COPY.params,
   ditherImage: { colors: 'Colors' },
   generateNormalMap: { strength: 'Strength' },
   halftoneImage: { cellSize: 'Dot spacing' },
@@ -42,12 +42,12 @@ const PHOTO_ACTION_PARAM_LABELS: Readonly<Record<string, Readonly<Record<string,
   tvDenoise: { lambda: 'Strength', iterations: 'Passes' },
 };
 
-export function photoActionParamLabel(method: string, name: string): string {
+export function filterParamLabel(method: string, name: string): string {
   return PHOTO_ACTION_PARAM_LABELS[method]?.[name] ?? name;
 }
 
 /** How a number parameter is shown: a whole percent of a 0-1 fraction, a pixel count, or a bare number. */
-export type PhotoActionParamUnit = 'percent' | 'px';
+export type FilterParamUnit = 'percent' | 'px';
 
 /**
  * Display units, opted in per method and param `name`. NEVER inferred from a range:
@@ -55,7 +55,7 @@ export type PhotoActionParamUnit = 'percent' | 'px';
  * and `inkSketch.k` is labelled 'Line width' but is a ratio between two blurs. Stored values,
  * defaults and automation names are unchanged; a percent param is only shown and typed x100.
  */
-const PHOTO_ACTION_PARAM_UNITS: Readonly<Record<string, Readonly<Record<string, PhotoActionParamUnit>> | undefined>> = {
+const FILTER_PARAM_UNITS: Readonly<Record<string, Readonly<Record<string, FilterParamUnit>> | undefined>> = {
   cannyEdges: { highPercentile: 'percent', lowRatio: 'percent' },
   crosshatchImage: { spacing: 'px', lineWidth: 'px' },
   dehazeImage: { patchRadius: 'px', omega: 'percent', smoothRadius: 'px' },
@@ -70,25 +70,25 @@ const PHOTO_ACTION_PARAM_UNITS: Readonly<Record<string, Readonly<Record<string, 
   surfaceBlur: { radius: 'px' },
 };
 
-export function photoActionParamUnit(method: string, name: string): PhotoActionParamUnit | null {
-  return PHOTO_ACTION_PARAM_UNITS[method]?.[name] ?? null;
+export function filterParamUnit(method: string, name: string): FilterParamUnit | null {
+  return FILTER_PARAM_UNITS[method]?.[name] ?? null;
 }
 
 /** The short suffix shown after a number field: '%', 'px', or '' for a bare number. */
-export function photoActionUnitSuffix(unit: PhotoActionParamUnit | null): string {
+export function filterUnitSuffix(unit: FilterParamUnit | null): string {
   if (unit === 'percent') return '%';
   if (unit === 'px') return 'px';
   return '';
 }
 
 /** A stored value as the number the field shows: a percent param reads as a whole percent. */
-export function photoActionDisplayNumber(unit: PhotoActionParamUnit | null, value: number, integer: boolean): number {
+export function filterDisplayNumber(unit: FilterParamUnit | null, value: number, integer: boolean): number {
   if (unit === 'percent') return Math.round(value * 100);
   return integer ? Math.round(value) : parseFloat(value.toFixed(2));
 }
 
 /** A typed display number back to the stored value: a whole percent becomes its fraction. */
-export function photoActionStoredNumber(unit: PhotoActionParamUnit | null, typed: number, integer: boolean): number {
+export function filterStoredNumber(unit: FilterParamUnit | null, typed: number, integer: boolean): number {
   if (unit === 'percent') return Math.round(typed) / 100;
   return integer ? Math.round(typed) : typed;
 }
@@ -98,15 +98,15 @@ export function photoActionStoredNumber(unit: PhotoActionParamUnit | null, typed
  * the History entry itself: 'Haze removal 80%', 'Radius 6 px', 'Strength 48'. An integer
  * descriptor never prints a decimal point; a float prints at most two places.
  */
-export function formatPhotoActionParamValue(method: string, name: string, value: number, integer: boolean): string {
-  const unit = photoActionParamUnit(method, name);
-  const shown = photoActionDisplayNumber(unit, value, integer).toString();
+export function formatFilterParamValue(method: string, name: string, value: number, integer: boolean): string {
+  const unit = filterParamUnit(method, name);
+  const shown = filterDisplayNumber(unit, value, integer).toString();
   if (unit === 'percent') return `${shown}%`;
   if (unit === 'px') return `${shown} px`;
   return shown;
 }
 
 /** Label for one enum option; unknown options read capitalised rather than as raw values. */
-export function photoActionOptionLabel(option: string): string {
+export function filterOptionLabel(option: string): string {
   return option.length === 0 ? option : option.charAt(0).toUpperCase() + option.slice(1);
 }

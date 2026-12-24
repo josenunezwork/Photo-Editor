@@ -11,8 +11,8 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import {
   containsRect, cropPixels, loupeCropIsRefused, LOUPE_FILTERS, LOUPE_HEIGHT, loupeKernelInput, loupeRegion, loupeResult, LOUPE_WIDTH,
   planLoupe, type PixelRect, type PixelSize,
-} from './photoActionLoupePlan';
-import { paintPreviewPixels } from './photoActionPreviewParams';
+} from './filterDialogLoupePlan';
+import { paintPreviewPixels } from './filterDialogPreviewParams';
 
 const VALUES_DEBOUNCE_MS = 80;
 /** How long the shown pixels may lag before the loupe says it is working. */
@@ -143,7 +143,7 @@ function startLoupeSession(ports: LoupeSessionPorts) {
 }
 
 /** A small window on the photo at 100%: its own pixels, filtered at the real settings, exactly as Apply writes them. */
-export function PhotoActionLoupe({ before, center, coverage, createWorkerHost, label, method, photo, read, values }: {
+export function FilterLoupe({ before, center, coverage, createWorkerHost, label, method, photo, read, values }: {
   readonly before: boolean;
   readonly center: { readonly x: number; readonly y: number };
   /** The selection's coverage of the full-size layer; asked for once, with the first result. */

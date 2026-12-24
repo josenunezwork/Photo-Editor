@@ -29,24 +29,24 @@ function ownValues(method: string, values: EditorCommandParameters): EditorComma
 }
 
 /** The values a filter dialog opens with: its defaults, overlaid with what was last applied for it. */
-export function resolveInitialPhotoActionValues(method: string, remembered: EditorCommandParameters | undefined): EditorCommandParameters {
+export function resolveInitialFilterDialogValues(method: string, remembered: EditorCommandParameters | undefined): EditorCommandParameters {
   return { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}), ...(remembered ? ownValues(method, remembered) : {}) };
 }
 
 /** Records the values a filter was just applied with. Cancel never calls this. */
-export function rememberPhotoActionValues(method: string, values: EditorCommandParameters): void {
+export function rememberFilterDialogValues(method: string, values: EditorCommandParameters): void {
   if (!WHOLE_LAYER_FILTER_PARAMS[method]) return;
   applied.set(method, ownValues(method, values));
 }
 
 /** What was last applied for this filter, merged over its defaults; null when nothing was applied yet. */
-export function rememberedPhotoActionValues(method: string): EditorCommandParameters | null {
+export function rememberedFilterDialogValues(method: string): EditorCommandParameters | null {
   const remembered = applied.get(method);
-  return remembered ? resolveInitialPhotoActionValues(method, remembered) : null;
+  return remembered ? resolveInitialFilterDialogValues(method, remembered) : null;
 }
 
 /** Forgets every remembered filter value (tests). */
-export function forgetPhotoActionValues(): void {
+export function forgetFilterDialogValues(): void {
   applied.clear();
 }
 
@@ -57,18 +57,18 @@ export function forgetPhotoActionValues(): void {
 let applying = false;
 const applyEnds = new Set<() => void>();
 
-export function beginPhotoActionApply(): void {
+export function beginFilterApply(): void {
   applying = true;
 }
 
-export function endPhotoActionApply(): void {
+export function endFilterApply(): void {
   applying = false;
   for (const settle of [...applyEnds]) settle();
   applyEnds.clear();
 }
 
 /** Runs `settle` once when the apply in progress ends; false, and never, when none is in progress. */
-export function whenPhotoActionApplyEnds(settle: () => void): boolean {
+export function whenFilterApplyEnds(settle: () => void): boolean {
   if (applying) applyEnds.add(settle);
   return applying;
 }

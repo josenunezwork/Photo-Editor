@@ -355,7 +355,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
-import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { BAKED_FILTER_SOURCE_COPY, DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -1671,7 +1671,7 @@ describe('menu information architecture', () => {
     expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
     // The rows that left a menu still register, under their old ids, for the palette and recipes.
     const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
-    expect(byTitle(DENOISE_PHOTO_ACTION_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
+    expect(byTitle(DENOISE_FILTER_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
     expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
   });
 
