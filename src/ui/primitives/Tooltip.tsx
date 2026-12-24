@@ -89,8 +89,12 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
 
   useLayoutEffect(() => {
     if (!trigger) return;
+    let wasExpanded = false;
     const syncMenu = () => {
       const expanded = hasExpandedMenu(trigger);
+      // A menu used from the keyboard hands focus back just as an Escape does, and the bubble would then stay until the next click.
+      if (wasExpanded && !expanded) escapedAt = performance.now();
+      wasExpanded = expanded;
       setMenuExpanded(expanded);
       if (expanded) setInternalOpen(false);
     };

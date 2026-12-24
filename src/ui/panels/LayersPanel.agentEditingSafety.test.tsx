@@ -82,9 +82,6 @@ describe('Layers panel editing safety', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
 
     await user.click(screen.getByRole('button', { name: 'Delete layer Logo' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
-    expect(dialog.textContent).toContain('Logo');
-    await user.click(within(dialog).getByRole('button', { name: 'Delete Layer' }));
     expect(layers().map((layer) => layer.id)).toEqual([bottom.id]);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount + 1);
 
@@ -98,20 +95,12 @@ describe('Layers panel editing safety', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
   });
 
-  it('cancels deletion without history, then restores the confirmed layer through undo', async () => {
+  it('deletes at once as one History step, and one Undo restores the layer', async () => {
     const user = userEvent.setup();
     renderPanel();
     const historyCount = useEditorStore.getState().history.undoStack.length;
 
     await user.click(screen.getByRole('button', { name: 'Delete layer Logo' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(layers().map((layer) => layer.id)).toEqual([bottom.id, top.id]);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
-    expect(screen.getByRole('row', { name: 'Logo' })).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'Delete layer Logo' }));
-    await user.click(within(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).getByRole('button', { name: 'Delete Layer' }));
     expect(layers().map((layer) => layer.id)).toEqual([bottom.id]);
     expect(screen.queryByRole('row', { name: 'Logo' })).toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount + 1);

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 
-import { beginOverlayFrame, overlayMotionStep, overlayPulse, overlayPulseLevel } from './overlayMotion';
+import { beginOverlayFrame, overlayMotionStep, overlayPulse, overlayPulseLevel, overlayRepaint } from './overlayMotion';
 
 beforeEach(() => {
   beginOverlayFrame(0, true);
@@ -46,4 +46,14 @@ it('is over the moment it starts under reduced motion, also when that is switche
   beginOverlayFrame(1000, true);
   overlayPulse('late', 100);
   expect([overlayPulseLevel('running'), overlayPulseLevel('late'), overlayMotionStep()]).toEqual([0, 0, 0]);
+});
+
+it('repaints once for a mark that changed, also under reduce motion', () => {
+  beginOverlayFrame(1000, true);
+  const before = overlayMotionStep();
+  overlayRepaint();
+  const after = overlayMotionStep();
+  expect(after).not.toBe(before);
+  beginOverlayFrame(1016, true);
+  expect(overlayMotionStep()).toBe(after);
 });

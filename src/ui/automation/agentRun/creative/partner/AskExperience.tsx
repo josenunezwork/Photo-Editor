@@ -39,7 +39,7 @@ import { provideAskAreaMenuHandlers, type AskAreaMenuHandlers } from './area/ask
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { AskComposer, preloadAskReferenceSurfaces } from './AskComposer';
 import { ASK_KEEP_WORDS, readAskDiscardWords } from './askDiscardWords';
-import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
+import { AskEnginePausedLine, useAskEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
@@ -647,7 +647,7 @@ export function AskExperience(props: AskExperienceProps) {
   /** A held hand-off answers instead of the engine reply: its paused line and button replace Ask's own. */
   const engineHeld = props.enginePaused != null;
   const engineReplyShown = engineReply && !engineHeld && engineNeededPlan === null;
-  const heldReply = askEngineHeldReply(props.enginePaused);
+  const heldReply = useAskEngineHeldReply(props.enginePaused);
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
   // the engine's panel opens with the person's words on its Send card, which sends nothing until they press Send there

@@ -54,7 +54,6 @@ import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFi
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { croppedLayerRefusal, layerAlignTargetBounds, type LayerAlignTarget } from '@/lib/layer/layerAlign';
-import { clippingReleaseNoteForRemoval, layerDeleteSummary } from '@/lib/layer/layerDelete';
 import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
@@ -88,7 +87,7 @@ import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
 } from '@/lib/shell/propertiesPanelState';
-import { type Document, getLayerAndDescendantIds, type LayerColorFilter } from '@/model/Document';
+import type { Document, LayerColorFilter } from '@/model/Document';
 import { filterLayerTreeTopDown } from '@/lib/layer/layerSearch';
 import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -104,6 +103,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { hiddenTextLayerEditRefusalMessage, lockedTextLayerEditRefusalMessage, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 import { MenuCheck, MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
@@ -135,7 +135,8 @@ import { LAYER_MOVE_COPY, layerMovedByKeyText, layerMoveTitle } from './layerMov
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
 import { useSpringOpenGroups } from './useSpringOpenGroups';
 import { useLayerDragWorkflow, type LayerDropAction } from './useLayerDragWorkflow';
-import { LAYER_DRAG_COPY, layerClipLineText } from './layerDragCopy';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { LAYER_DRAG_COPY, layerClipLineText, layerClipPlateText, layerDropPlateText, layersDeletedText } from './layerDragCopy';
 import { useLayerEyeSwipe } from './useLayerEyeSwipe';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
 import { useMaskReuseWorkflow } from './useMaskReuseWorkflow';
@@ -1072,6 +1073,8 @@ const LAYER_MASK_MENU_LABEL = 'Masks';
 /** How long a finished or canceled drag keeps its sentence on screen; it stays readable to a screen reader. */
 const MOVE_NOTICE_MS = 3500;
 const MASK_HINT_MS = 5000;
+/** The plate that says what a drop or press will do, drawn where the pointer is. */
+const DROP_WORDS_CLASS = 'pointer-events-none absolute z-20 w-max truncate rounded bg-action px-1.5 text-[11px] font-medium leading-[18px] text-on-action';
 /** Where a group's name and gray line start, past the chevron that hangs in the gutter: level with its children's names. */
 const GROUP_META_INSET_PX = 14;
 /** The edge is painted over the picture; a ring on the button itself sits under an opaque thumbnail. */
@@ -1135,8 +1138,6 @@ export function LayersPanel() {
   const renameValueRef = useRef('');
   const renameCancelledRef = useRef(false);
   const renameExitFocusRef = useRef<RenameExitFocusClaim | null>(null);
-  const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
-  const deleteConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const mergeConfirmationOwnerRef = useRef<LayerConfirmationOwner | null>(null);
   const moveOwnerRef = useRef<LayerMoveOwner | null>(null);
@@ -1164,10 +1165,6 @@ export function LayersPanel() {
   }, [moveDialogOpen]);
   useEffect(() => {
     const unsubscribe = useEditorStore.subscribe((state) => {
-      if (deleteConfirmationOwnerRef.current && !layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, state)) {
-        deleteConfirmationOwnerRef.current = null;
-        setDeleteLayerId(null);
-      }
       if (mergeConfirmationOwnerRef.current && !layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, state)) {
         mergeConfirmationOwnerRef.current = null;
         setMergeDownLayerId(null);
@@ -1186,7 +1183,6 @@ export function LayersPanel() {
 
     return () => {
       unsubscribe();
-      deleteConfirmationOwnerRef.current = null;
       mergeConfirmationOwnerRef.current = null;
       moveOwnerRef.current = null;
       moveNoticeWitnessRef.current = null;
@@ -1230,6 +1226,8 @@ export function LayersPanel() {
   }, []);
   const layerListRef = useRef<HTMLDivElement | null>(null);
   const layerScrollRef = useRef<HTMLDivElement | null>(null);
+  const settledListRef = useRef<{ documentId: string | undefined; listHeight: number } | null>(null);
+  const boxMotionRef = useRef<Animation | null>(null);
   const initialRevealRef = useRef({ documentId: document?.id, pending: true });
   const activeLayerHasMask = Boolean(findLayerById(document?.layers, activeLayerId)?.hasMask);
   const hasDocumentSelection = Boolean(document?.selection?.bounds);
@@ -1270,12 +1268,30 @@ export function LayersPanel() {
       const rowHeight = row.getBoundingClientRect().height;
       const snappedHeight = Math.max(rowHeight, wholeLayerListHeight(available, rowHeight));
       box.style.maxHeight = `${2 + snappedHeight}px`;
-      box.style.height = `${2 + Math.min(list.getBoundingClientRect().height, snappedHeight)}px`;
+      const listHeight = list.getBoundingClientRect().height;
+      const drawn = box.getBoundingClientRect().height;
+      const next = 2 + Math.min(listHeight, snappedHeight);
+      box.style.height = `${next}px`;
+      const settled = settledListRef.current;
+      settledListRef.current = { documentId: document?.id, listHeight };
+      // Rows came or went: the edge travels with the rows ListMotion is sliding, or it would cut the last one off.
+      if (settled && settled.documentId === document?.id && settled.listHeight !== listHeight
+        && Math.abs(next - drawn) >= 1 && !motionStill() && typeof box.animate === 'function') {
+        boxMotionRef.current?.cancel();
+        const motion = box.animate([{ height: `${drawn}px` }, { height: `${next}px` }], { duration: MOTION_MS.move, easing: MOTION_EASE.out });
+        boxMotionRef.current = motion;
+        // A box that grows held every row before, so it was at the top; snapping in the short box scrolled the first rows out.
+        const picked = list.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (next > drawn && (!picked || picked.offsetTop + picked.offsetHeight <= snappedHeight + 1)) scroll.scrollTop = 0;
+        const rest = () => { if (boxMotionRef.current === motion) { boxMotionRef.current = null; scroll.style.scrollSnapType = 'y mandatory'; } };
+        motion.addEventListener('finish', rest);
+        motion.addEventListener('cancel', rest);
+      }
       box.style.flex = '0 0 auto';
       // Radix measures overflow while rows are still sliding into place and keeps that answer, so a list that fits
       // could wear a scrollbar over its rows.
-      box.dataset.listOverflows = String(list.getBoundingClientRect().height > snappedHeight + 1);
-      scroll.style.scrollSnapType = 'y mandatory';
+      box.dataset.listOverflows = String(listHeight > snappedHeight + 1);
+      scroll.style.scrollSnapType = boxMotionRef.current ? 'none' : 'y mandatory';
       // The default split and this list settle in separate resize observations.
       // Reveal once after both have laid out, without following later manual scrolling.
       if (initialRevealRef.current.pending) {
@@ -1377,11 +1393,19 @@ export function LayersPanel() {
   const { runLayerRowAction, retireLayerRowActionFocus } = useLayerRowActionFocus(
     document, layerFilterKey, visibleLayerIds, panelRef, layerListRef, filterDisclosureRef,
   );
+  // The layers that just landed are the selection: a drop selects what it moved, or the copies it made.
+  const [landedIds, setLandedIds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (landedIds.length === 0) return;
+    const timer = window.setTimeout(() => setLandedIds([]), MOTION_MS.glow);
+    return () => window.clearTimeout(timer);
+  }, [landedIds]);
   const publishLayerDragNotice = useCallback((notice: string | null) => {
     moveNoticeWitnessRef.current = notice === null ? null : captureLayerMoveNoticeWitness(useEditorStore.getState());
     setMoveNotice(notice);
+    if (notice === LAYER_MOVE_COPY.applied || notice === LAYER_DRAG_COPY.duplicated) setLandedIds(useEditorStore.getState().selectedLayerIds);
   }, []);
-  const { draggingLayerIds, dropIndicator, dropCopies, dragFeedback, dropAction, startLayerDrag, overLayerDrag, dropLayerDrag,
+  const { draggingLayerIds, dropIndicator, dropCopies, dropRefusedLayerId, dragFeedback, dropAction, startLayerDrag, overLayerDrag, dropLayerDrag,
     overLayerListEnd, dropLayerListEnd, overLayerDropAction, dropOnLayerAction, retireLayerDrag, clearLayerDragHover } = useLayerDragWorkflow(
     document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
     publishLayerDragNotice, reorderLayer, (targetId, position) => useEditorStore.getState().duplicateActiveLayer({ dropAt: { targetId, position } }),
@@ -1389,13 +1413,18 @@ export function LayersPanel() {
   );
   const dropLineRowId = dropIndicator
     ? layerDropLineRowId(layers, layerTreeIndex, dropIndicator.layerId, dropIndicator.position) : null;
+  const dropPlate = dropIndicator
+    ? layerDropPlateText(findLayerById(document?.layers, dropIndicator.layerId)?.name ?? '', dropIndicator.position, dropCopies) : '';
+  // The group the layers would end up in: the one dropped on, or the one the line is inside.
+  const dropGroupId = dropIndicator?.position === 'inside' ? dropIndicator.layerId
+    : dropIndicator ? findLayerById(document?.layers, dropIndicator.layerId)?.parentId ?? null : null;
   const { eyeSwipe, startEyeSwipe, eyeSwipeHolding } = useLayerEyeSwipe(layerListRef, ({ ids, visible }) => {
     setLayerVisibility(ids[0]!, visible, ids);
     announceVisibilityResult(countNoun(ids.length, 'layer') + (visible ? ' shown.' : ' hidden.'));
   });
   const eyeSwipeIds = useMemo(() => new Set(eyeSwipe?.ids), [eyeSwipe]);
   // Alt on the line between two rows clips the upper layer to the lower one, or releases it.
-  const [clipLine, setClipLine] = useState<{ layerId: string; text: string } | null>(null);
+  const [clipLine, setClipLine] = useState<{ layerId: string; plate: string; text: string } | null>(null);
   const clipLineAt = (event: MouseEvent<HTMLElement>): { baseName: string; layer: Layer } | null => {
     const rowElement = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-layer-id]') : null;
     if (!event.altKey || event.shiftKey || event.metaKey || event.ctrlKey || layerFilterActive || !document || !rowElement) return null;
@@ -1412,7 +1441,7 @@ export function LayersPanel() {
     const hit = clipLineAt(event);
     const text = hit ? layerClipLineText(hit.layer.name, hit.baseName, hit.layer.clipToBelow) : '';
     setClipLine((current) => (current?.layerId === hit?.layer.id && (current?.text ?? '') === text ? current
-      : hit ? { layerId: hit.layer.id, text } : null));
+      : hit ? { layerId: hit.layer.id, plate: layerClipPlateText(hit.baseName, hit.layer.clipToBelow), text } : null));
   };
   const clickClipLine = (event: MouseEvent<HTMLElement>) => {
     const hit = clipLineAt(event);
@@ -1620,43 +1649,7 @@ export function LayersPanel() {
       ? 'Clip ' + activeLayer.name + ' to the nearest raster or group below'
       : 'Move this layer above a raster or group in the same parent first';
   const confirmationState = { document, activeLayerId, activeEditTarget, selectedLayerIds };
-  const deleteConfirmationCurrent = deleteLayerId !== null && layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, confirmationState);
   const mergeConfirmationCurrent = mergeDownLayerId !== null && layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, confirmationState);
-  const pendingDelete = useMemo(() => {
-    if (!deleteConfirmationCurrent) return null;
-    const summary = layerDeleteSummary(document, deleteLayerId);
-
-    if (!summary || !document || !deleteLayerId || !selectedLayerIdSet.has(deleteLayerId) || selectedLayerIds.length <= 1) {
-      return summary;
-    }
-
-    const rootIds = normalizeLayerOperationIds(document, selectedLayerIds, 'structural');
-    const affectedIds = new Set<string>();
-
-    for (const rootId of rootIds) {
-      for (const layerId of getLayerAndDescendantIds(document, rootId)) {
-        affectedIds.add(layerId);
-      }
-    }
-
-    const nestedCount = Math.max(0, affectedIds.size - selectedLayerIds.length);
-    // This branch rebuilds the body from scratch, so the clipping consequence
-    // has to be re-appended or a multi-selection delete would be the one route
-    // that stays silent about it. Same formatter as the single-layer summary,
-    // so the two dialogs cannot drift into two sentences for one fact.
-    const clippingReleaseNote = clippingReleaseNoteForRemoval(document, affectedIds);
-    return {
-      ...summary,
-      body: 'Delete ' + countNoun(selectedLayerIds.length, 'selected layer')
-        + (nestedCount > 0 ? ' and ' + countNoun(nestedCount, 'nested layer') : '')
-        + '?' + (clippingReleaseNote ? ' ' + clippingReleaseNote : '')
-        + ' This can be undone from History.',
-      clippingReleaseNote,
-      confirmLabel: 'Delete Layers',
-      title: 'Delete Selected Layers',
-      totalLayerCount: affectedIds.size,
-    };
-  }, [deleteConfirmationCurrent, deleteLayerId, document, selectedLayerIdSet, selectedLayerIds]);
   const pendingMergeDown = useMemo(
     () => mergeConfirmationCurrent ? layerMergeDownSummary(document, mergeDownLayerId) : null,
     [document, mergeConfirmationCurrent, mergeDownLayerId],
@@ -1835,9 +1828,10 @@ export function LayersPanel() {
       && !event.shiftKey
     ) {
       const target = document?.layers.find((candidate) => candidate.id === layerId);
-      if (!target || !admitEdit()) return;
+      if (!target) return;
       event.preventDefault();
-      requestDeleteLayer(target);
+      // A held key would take the next row, and the next: focus follows the stack.
+      if (!event.repeat) requestDeleteLayer(target);
       return;
     }
 
@@ -2052,8 +2046,11 @@ export function LayersPanel() {
   const handlePanelDrop = (event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event.dataTransfer) && belowTheRows(event)) dropLayerListEnd(event);
   };
+  // Over the button, where the pointer is; no tooltip opens during a drag.
+  const dropActionWords = (action: LayerDropAction) => (dropAction === action && dragFeedback
+    ? <span aria-hidden="true" className={clsx(DROP_WORDS_CLASS, 'bottom-full mb-1 max-w-[220px]', action === 'delete' ? 'right-0' : 'left-0')}>{dragFeedback}</span> : null);
   const layerDropActionProps = (action: LayerDropAction, run: (layer: Layer) => void) => ({
-    className: clsx('inline-flex rounded transition-shadow duration-150 ease-pro motion-reduce:transition-none',
+    className: clsx('relative inline-flex rounded transition-shadow duration-150 ease-pro motion-reduce:transition-none',
       dropAction === action && 'bg-accent-surface ring-2 ring-inset ring-accent'),
     'data-layer-drop-action': action,
     onDragOver: (event: DragEvent<HTMLElement>) => overLayerDropAction(event, action),
@@ -2257,17 +2254,12 @@ export function LayersPanel() {
   // The row a confirmation was opened from may be gone when it closes; the keyboard then stays in the panel.
   const layerListSeat = () => layerListRef.current?.querySelector<HTMLElement>('[data-layer-id][tabindex="0"]')
     ?? panelRef.current?.querySelector<HTMLElement>('[data-layer-empty-action]') ?? null;
-  const closeDeleteConfirmation = () => {
-    deleteConfirmationOwnerRef.current = null;
-    setDeleteLayerId(null);
-  };
   const closeMergeConfirmation = () => {
     mergeConfirmationOwnerRef.current = null;
     setMergeDownLayerId(null);
   };
   const requestLayerMove = () => {
     if (layerFilterActive) return;
-    closeDeleteConfirmation();
     closeMergeConfirmation();
     closeLayerMaskReview();
     moveOwnerRef.current = captureLayerMoveOwner();
@@ -2290,16 +2282,21 @@ export function LayersPanel() {
     moveNoticeWitnessRef.current = captureLayerMoveNoticeWitness(useEditorStore.getState());
     setMoveNotice(notice);
   };
+  // Asks nothing: a delete is always the newest History step, which trimming never drops, so one Undo brings it back.
   const requestDeleteLayer = (layer: Layer) => {
+    if (!admitEdit()) return;
     activateLayerForAction(layer.id);
     closeLayerMaskReview();
     closeMergeConfirmation();
-    deleteConfirmationOwnerRef.current = layerConfirmationOwnerFor(layer.id);
-    setDeleteLayerId(deleteConfirmationOwnerRef.current ? layer.id : null);
+    const before = useEditorStore.getState();
+    if (before.document?.activeLayerId !== layer.id) return;
+    const picked = normalizeLayerOperationIds(before.document, before.selectedLayerIds, 'structural').length;
+    deleteActiveLayer();
+    const left = useEditorStore.getState().document?.layers.length ?? 0;
+    showDocumentEditSuccess(actions?.showToast, layersDeletedText(layer.name, picked, before.document.layers.length - left), before);
   };
   const requestMaskReview = (layer: Layer, operation: 'apply' | 'delete') => {
     activateLayerForAction(layer.id);
-    closeDeleteConfirmation();
     closeMergeConfirmation();
     const panel = panelRef.current;
     const row = [...(layerListRef.current?.querySelectorAll<HTMLElement>('[data-layer-id]') ?? [])]
@@ -2313,7 +2310,6 @@ export function LayersPanel() {
   };
   const requestMergeDown = (layer: Layer) => {
     activateLayerForAction(layer.id);
-    closeDeleteConfirmation();
     closeLayerMaskReview();
 
     if (!layerMergeDownSummary(document, layer.id)) {
@@ -2324,15 +2320,6 @@ export function LayersPanel() {
 
     mergeConfirmationOwnerRef.current = layerConfirmationOwnerFor(layer.id);
     setMergeDownLayerId(mergeConfirmationOwnerRef.current ? layer.id : null);
-  };
-  const confirmDeleteLayer = () => {
-    if (!pendingDelete || !layerConfirmationIsCurrent(deleteConfirmationOwnerRef.current, useEditorStore.getState())) {
-      closeDeleteConfirmation();
-      return;
-    }
-
-    deleteActiveLayer();
-    closeDeleteConfirmation();
   };
   const confirmMergeDown = () => {
     if (!pendingMergeDown || !layerConfirmationIsCurrent(mergeConfirmationOwnerRef.current, useEditorStore.getState())) {
@@ -2431,7 +2418,12 @@ export function LayersPanel() {
     if (action === 'merge-layers') actions?.mergeLayers('selected');
     if (action === 'merge-visible') actions?.mergeLayers('visible');
     if (action === 'stamp-visible') actions?.stampVisible();
-    if (action === 'delete') requestDeleteLayer(layer);
+    if (action === 'delete') {
+      requestDeleteLayer(layer);
+      // The menu belonged to the row that just went, so nothing else hands the keyboard back.
+      const next = useEditorStore.getState().activeLayerId;
+      if (next && next !== layer.id) focusLayerRow(next);
+    }
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);
     if (action === 'visibility') {
       setLayerVisibility(layer.id, !layer.visible);
@@ -2686,9 +2678,10 @@ export function LayersPanel() {
   } : null), [document, hasSelection, rowHandlers, selectionCount, selectedLayerIdSet]);
 
   const hoverText = dragFeedback || clipLine?.text || '';
-  const quietNotice = !hoverText && moveNotice !== null && (moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled || moveNotice === LAYER_DRAG_COPY.duplicated
-    || moveNotice === opacityNotice);
-  const maskHint = !hoverText && showMaskBackdropHint && (!moveNotice || (quietNotice && moveNoticeFaded));
+  // Said, not drawn: the plate at the line, or the row itself, already shows it.
+  const spokenOnly = Boolean(hoverText) || moveNotice === LAYER_MOVE_COPY.applied || moveNotice === LAYER_DRAG_COPY.cancelled || moveNotice === LAYER_DRAG_COPY.duplicated;
+  const quietNotice = !spokenOnly && moveNotice !== null && moveNotice === opacityNotice;
+  const maskHint = !hoverText && showMaskBackdropHint && (!moveNotice || ((quietNotice || spokenOnly) && moveNoticeFaded));
   const showTopStripAdjustmentScope = activeLayer?.type === 'adjustment' && selectedLayerIds.length === 1;
 
   return (
@@ -2972,7 +2965,7 @@ export function LayersPanel() {
             aria-label="Layers"
             aria-multiselectable="true"
             aria-rowcount={layers.length}
-            className="min-h-0"
+            className="relative isolate min-h-0"
             onClickCapture={clickClipLine}
             onPointerLeave={() => setClipLine(null)}
             onPointerMove={hoverClipLine}
@@ -2981,7 +2974,7 @@ export function LayersPanel() {
           >
             <ListMotion of={layerListRef} order={visibleLayerIds} />
             <LayerRowMenuContext.Provider value={rowMenuContext}>
-            {layers.map((layer) => {
+            {layers.map((layer, rowIndex) => {
               const blockingGroupName = layerRowBlockingAncestorName(layerTreeIndex, layer.id);
               const selected = selectedLayerIdSet.has(layer.id);
               const thumbnail = thumbnails[layer.id];
@@ -2996,6 +2989,10 @@ export function LayersPanel() {
                   dragging={draggingLayerIds.includes(layer.id)}
                   dropCopies={dropLineRowId === layer.id && dropCopies}
                   dropDepth={dropLineRowId === layer.id && dropIndicator ? layerRowDepth(layerTreeIndex, dropIndicator.layerId) : 0}
+                  dropEdge={rowIndex === 0 ? 'first' : rowIndex === layers.length - 1 ? 'last' : null}
+                  dropGroup={dropGroupId === layer.id}
+                  dropRefused={dropRefusedLayerId === layer.id}
+                  dropWords={dropRefusedLayerId === layer.id ? dragFeedback : dropLineRowId === layer.id ? dropPlate : clipLine?.layerId === layer.id ? clipLine.plate : ''}
                   dropIndicator={dropLineRowId === layer.id && dropIndicator ? dropIndicator.position : clipLine?.layerId === layer.id ? 'below' : null}
                   focusable={layer.id === focusableLayerId}
                   forceExpanded={layerFilterActive}
@@ -3003,6 +3000,7 @@ export function LayersPanel() {
                   eyePreview={eyeSwipe && eyeSwipeIds.has(layer.id) ? eyeSwipe.visible : null}
                   handlers={rowHandlers}
                   key={layer.id}
+                  landed={landedIds.includes(layer.id)}
                   layer={layer}
                   maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
                   matchedSearch={layerSearchResult.matchingLayerIds.has(layer.id)}
@@ -3055,11 +3053,10 @@ export function LayersPanel() {
         <p
           aria-atomic="true"
           className={clsx(
-            'break-words px-1 text-[12px] text-secondary',
-            // Over the tools below the list, so a drag never shifts the panel; it never covers the last row, a drop target.
+            spokenOnly && !maskHint ? 'sr-only' : 'break-words px-1 text-[12px] text-secondary',
+            // Over the tools below the list, so it never shifts the panel or covers the last row.
             // A result that needs a look (a refusal, a failure) keeps its place in the flow and stays.
-            (hoverText || quietNotice || maskHint) && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
-            hoverText && (dropIndicator || dropAction || !dragFeedback ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
+            (quietNotice || maskHint) && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
             (quietNotice || maskHint) && 'border-border bg-panel transition-opacity duration-150 ease-pro motion-reduce:transition-none',
             (maskHint ? maskHintFaded : quietNotice && moveNoticeFaded) && 'opacity-0',
           )}
@@ -3322,6 +3319,7 @@ export function LayersPanel() {
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <span {...layerDropActionProps('group', () => groupActiveLayer())}>
+            {dropActionWords('group')}
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
             {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip} side="bottom">
               <DropdownMenu.Trigger asChild>
@@ -3381,6 +3379,7 @@ export function LayersPanel() {
             triggerTooltip={addMaskMeta.tooltip}
           />
           <span {...layerDropActionProps('duplicate', () => duplicateActiveLayer())}>
+            {dropActionWords('duplicate')}
             <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} tooltip={duplicateLayerMeta.tooltip} />
           </span>
           {showMoveControls ? (
@@ -3415,6 +3414,7 @@ export function LayersPanel() {
         {/* Delete stands alone at the far edge, so a press meant for Duplicate or Move cannot land on it. */}
         <div className="flex items-center">
           <span {...layerDropActionProps('delete', requestDeleteLayer)}>
+            {dropActionWords('delete')}
             <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
           </span>
         </div>
@@ -3438,21 +3438,6 @@ export function LayersPanel() {
       ) : null}
       {moveDialogOpen && moveOwnerRef.current ? (
         <LayerMoveDialog onClose={closeLayerMove} onMove={confirmLayerMove} owner={moveOwnerRef.current} />
-      ) : null}
-      {pendingDelete ? (
-        <ConfirmDialog
-          body={pendingDelete.body}
-          confirmLabel={pendingDelete.confirmLabel}
-          onConfirm={confirmDeleteLayer}
-          onOpenChange={(open) => {
-            if (!open) {
-              closeDeleteConfirmation();
-            }
-          }}
-          open={true}
-          returnFocusFallback={layerListSeat}
-          title={pendingDelete.title}
-        />
       ) : null}
       {pendingMergeDown ? (
         <ConfirmDialog
@@ -3656,7 +3641,14 @@ interface LayerRowProps {
   dragging: boolean;
   /** Depth the dropped layer will have, for the line's start; 0 while no line is drawn here. */
   dropDepth: number;
-  /** The drop makes a copy (Alt), so the line or ring carries a plus. */
+  /** First or last in the list, where a plate centered on the line would hang outside it. */
+  dropEdge: 'first' | 'last' | null;
+  /** The drop would put the layers in this group. */
+  dropGroup: boolean;
+  dropRefused: boolean;
+  /** What the drop or press would do, said on the plate; '' while nothing is over this row. */
+  dropWords: string;
+  /** The drop makes a copy (Alt), so the plate carries a plus. */
   dropCopies: boolean;
   dropIndicator: LayerDropPosition | null;
   /** The visibility an eye being dragged across this row will give it, else null. */
@@ -3665,6 +3657,8 @@ interface LayerRowProps {
   forceExpanded: boolean;
   groupChildCount: number | undefined;
   handlers: LayerRowHandlers;
+  /** Just dropped here: one light, then nothing. */
+  landed: boolean;
   layer: Layer;
   matchedSearch: boolean;
   renaming: boolean;
@@ -3722,12 +3716,17 @@ const LayerRow = memo(function LayerRow({
   dragging,
   dropCopies,
   dropDepth,
+  dropEdge,
+  dropGroup,
   dropIndicator,
+  dropRefused,
+  dropWords,
   eyePreview,
   focusable,
   forceExpanded,
   groupChildCount,
   handlers,
+  landed,
   layer: settledLayer,
   matchedSearch,
   renaming,
@@ -3810,7 +3809,7 @@ const LayerRow = memo(function LayerRow({
             //
             // `group` is load-bearing for the rename button below — do not remove it.
             'group focus-ring relative isolate grid min-h-10 grid-cols-[22px_34px_minmax(0,1fr)_auto_auto] items-center gap-2 px-2 py-0.5 text-left ',
-            'transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover',
+            'transition-[color,background-color] duration-150 ease-pro hover:bg-hover',
             // Inset washes preserve the name track's width while separating selected rows.
             // One selection wash (`bg-accent-surface`) on the active row; the other selected rows sit one step quieter.
             // `before:absolute` is load-bearing: any `before:` utility gives the row a real `::before` box
@@ -3819,6 +3818,9 @@ const LayerRow = memo(function LayerRow({
             active && 'layer-row-active bg-accent-surface text-primary before:pointer-events-none before:absolute before:!bg-accent-surface',
             selected && !active && 'layer-row-selected bg-active text-primary before:pointer-events-none before:absolute before:!bg-hover',
             dragging && 'opacity-45',
+            // The plate hangs over the next row, which is painted later.
+            dropWords && 'z-20',
+            landed && 'mo-glow',
           )}
           style={{ scrollSnapAlign: 'start' }}
           data-layer-id={layer.id}
@@ -3856,14 +3858,16 @@ const LayerRow = memo(function LayerRow({
               style={{ backgroundColor: colorLabel.color }}
             />
           ) : null}
+          {dropGroup ? (
+            <span className={clsx('pointer-events-none absolute inset-x-1 inset-y-0.5 rounded bg-accent-veil', dropIndicator === 'inside' && 'ring-2 ring-inset ring-accent')}
+              data-layer-drop-group="" />
+          ) : null}
           {dropIndicator ? (
             <span
               data-layer-drop-indicator={dropIndicator}
               className={clsx(
                 'pointer-events-none absolute',
-                dropIndicator === 'inside'
-                  ? 'inset-0.5 rounded bg-transparent ring-2 ring-inset ring-accent'
-                  : 'left-1 right-1 h-[2px] rounded-full bg-accent',
+                dropIndicator !== 'inside' && 'left-1 right-1 z-20 h-[2px] rounded-full bg-accent',
                 dropIndicator === 'above' && 'top-0',
                 dropIndicator === 'below' && 'bottom-0',
               )}
@@ -3871,16 +3875,21 @@ const LayerRow = memo(function LayerRow({
               style={dropIndicator !== 'inside' && dropDepth > 0 ? { left: ROW_NAME_START_PX + Math.min(dropDepth, 3) * 10 } : undefined}
             />
           ) : null}
-          {dropIndicator && dropCopies ? (
+          {dropWords ? (
             <span
+              aria-hidden="true"
               className={clsx(
-                'pointer-events-none absolute right-2 z-20 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent',
-                // Inside the row: past the last row's edge it would make a list that fits scroll.
-                dropIndicator === 'inside' ? 'top-1/2 -translate-y-1/2' : dropIndicator === 'above' ? 'top-0' : 'bottom-0',
+                DROP_WORDS_CLASS, 'right-1 flex items-center gap-1', dropRefused ? 'max-w-[90%]' : 'max-w-[60%]',
+                dropRefused && '!bg-warn-surface !text-primary ring-1 ring-inset ring-warn',
+                // On the line; inside the row at the list's ends, where hanging out would make a list that fits scroll.
+                dropRefused || dropIndicator === 'inside' ? 'top-1/2 -translate-y-1/2'
+                  : dropIndicator === 'above' ? (dropEdge === 'first' ? 'top-0' : 'top-px -translate-y-1/2')
+                  : dropEdge === 'last' ? 'bottom-0' : 'bottom-px translate-y-1/2',
               )}
-              data-layer-drop-copy=""
+              data-layer-drop-words=""
             >
-              <Plus aria-hidden="true" className="h-3 w-3" strokeWidth={2.5} />
+              {dropCopies ? <Plus aria-hidden="true" className="h-3 w-3 shrink-0" data-layer-drop-copy="" strokeWidth={2.5} /> : null}
+              <span className="truncate">{dropWords}</span>
             </span>
           ) : null}
           <span className="grid place-items-center" role="gridcell">
@@ -4034,7 +4043,7 @@ const LayerRow = memo(function LayerRow({
                       ) {
                         event.preventDefault();
                         event.stopPropagation();
-                        handlers.onDeleteRequest(layer);
+                        if (!event.repeat) handlers.onDeleteRequest(layer);
                       }
                     }}
                     tabIndex={-1}

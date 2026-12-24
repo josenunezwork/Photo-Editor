@@ -1,5 +1,7 @@
 import type { Selection, SelectionBounds } from '@/model/Selection';
-import { DEFAULT_CANVAS_INK, inkAlpha, inkCasing, type CanvasInk } from './canvasInk';
+import { useEditorStore } from '@/state/editorStore';
+import { DEFAULT_CANVAS_INK, inkAlpha, inkCasing, readCanvasInk, type CanvasInk } from './canvasInk';
+import { overlayPulse, overlayPulseLevel } from './overlayMotion';
 import {
   advanceSelectionBlockSummaryBuilder,
   getOrCreateSelectionBlockSummaryBuilder,
@@ -1780,6 +1782,25 @@ const PREVIEW_DASH = [5, 3] as const;
 const PREVIEW_INK_ALPHA = 0.95;
 const PREVIEW_CASING_ALPHA = 0.7;
 
+const ARRIVAL_PULSE = 'selection-arrived';
+const ARRIVAL_BLURS = [10, 4, 2] as const;
+/** A raster outline is one device pixel wide, so its light needs more passes to match a stroked path's. */
+const ARRIVAL_RASTER_BLURS = [10, 10, 4, 4, 2, 2] as const;
+/**
+ * Selections that have had their glow. By plane, which a pan, a zoom, a rebuilt outline, a tab change and Undo all
+ * keep, and a new or replaced selection never does. A brush that is still growing one draws a preview, not this.
+ */
+const arrivedPlanes = new WeakSet<Float32Array>();
+/** An arrow key steps the selection by 1 or 10 px. The eye is already on it, and a held key would flicker. */
+const NUDGE_REACH = 10;
+let lastArrived: SelectionBounds | null = null;
+
+function onlyNudged(from: SelectionBounds | null, to: SelectionBounds): boolean {
+  return from !== null && from.w === to.w && from.h === to.h
+    && (from.x !== to.x || from.y !== to.y)
+    && Math.abs(from.x - to.x) <= NUDGE_REACH && Math.abs(from.y - to.y) <= NUDGE_REACH;
+}
+
 export function drawMarchingAnts(
   context: CanvasRenderingContext2D,
   boundary: SelectionBoundary,
@@ -1787,8 +1808,33 @@ export function drawMarchingAnts(
   appearance: 'committed' | 'preview' = 'committed',
   ink: CanvasInk = DEFAULT_CANVAS_INK,
 ): void {
+  let glow = 0;
+  if (appearance === 'committed') {
+    const selection = useEditorStore.getState().document?.selection;
+    if (selection?.bounds && !arrivedPlanes.has(selection.data)) {
+      arrivedPlanes.add(selection.data);
+      if (!onlyNudged(lastArrived, selection.bounds)) overlayPulse(ARRIVAL_PULSE);
+      lastArrived = selection.bounds;
+    }
+    glow = overlayPulseLevel(ARRIVAL_PULSE);
+  }
+  /** Light round whatever `draw` paints. A shadow, because it lights a path and a finished raster alike. */
+  const lit = (blurs: readonly number[], draw: () => void) => {
+    if (glow <= 0) return;
+    const { ink: light } = readCanvasInk();
+    const dpr = context.getTransform().a;
+    context.save();
+    context.shadowColor = inkAlpha(light, glow);
+    for (const blur of blurs) {
+      context.shadowBlur = blur * dpr;
+      draw();
+    }
+    context.restore();
+  };
+
   if (boundary.kind === 'animated-raster') {
     paintAnimatedRasterPhase(boundary.state, phase, ink);
+    lit(ARRIVAL_RASTER_BLURS, () => context.drawImage(boundary.state.canvas, 0, 0, boundary.state.drawWidth, boundary.state.drawHeight));
     context.save();
     context.imageSmoothingEnabled = false;
     context.drawImage(boundary.state.canvas, 0, 0, boundary.state.drawWidth, boundary.state.drawHeight);
@@ -1797,12 +1843,20 @@ export function drawMarchingAnts(
   }
 
   if (boundary.kind === 'raster') {
+    lit(ARRIVAL_RASTER_BLURS, () => context.drawImage(boundary.canvas, 0, 0, boundary.drawWidth, boundary.drawHeight));
     context.save();
     context.imageSmoothingEnabled = false;
     context.drawImage(boundary.canvas, 0, 0, boundary.drawWidth, boundary.drawHeight);
     context.restore();
     return;
   }
+
+  lit(ARRIVAL_BLURS, () => {
+    context.setLineDash([]);
+    context.lineWidth = 1.5;
+    context.strokeStyle = inkAlpha(readCanvasInk().ink, glow);
+    context.stroke(boundary.path);
+  });
 
   const drawSegments = (strokeStyle: string, offset: number, dash: readonly [number, number]) => {
     context.save();

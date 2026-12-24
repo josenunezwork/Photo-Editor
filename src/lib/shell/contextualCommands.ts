@@ -3,13 +3,13 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { Selection } from '@/model/Selection';
 
 /** The normalized layer kinds the contextual command surface cares about. */
-export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text';
+export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text' | 'vector';
 
 /**
  * A deliberately small, serializable snapshot of the editor state.
  *
- * Text layers are normalized to `text` by the caller even though the document
- * model stores editable text metadata on a raster layer. Keeping that detail
+ * Text and shape layers are normalized to `text` and `vector` by the caller even
+ * though the document model stores both as metadata on a raster layer. Keeping that detail
  * out of this resolver makes the policy pure and easy to exercise in isolation.
  */
 export interface ContextualEditorContext {
@@ -63,7 +63,9 @@ interface Candidate {
   readonly wouldFail?: (context: ContextualEditorContext) => boolean;
 }
 
+/** The strip's seats. Steps past them are the thing's next ones, for the strip's More menu. */
 export const MAX_CONTEXTUAL_COMMANDS = 3;
+const MAX_CONTEXTUAL_STEPS = 8;
 
 const SAVE_PROJECT: Candidate = {
   id: 'editor.file.save-project',
@@ -102,10 +104,21 @@ const FRESH_BLANK_CANVAS: readonly Candidate[] = [
   },
 ];
 
+/** Most needed first: what sits past the third seat is one press further away, under More. */
 const SELECTION: readonly Candidate[] = [
   {
+    id: 'editor.edit.content-aware-fill',
+    label: 'Content-Aware Fill',
+    historyLabel: 'Content-aware fill',
+    rationale: 'Remove the selection and rebuild its background.',
+    // The fill needs unselected source pixels on an editable raster layer.
+    wouldFail: (context) => context.selectionCoversCanvas === true
+      || context.activeLayerType !== 'raster' || context.activeLayerLocked,
+  },
+  {
     id: 'editor.layer.add-mask-from-selection',
-    rationale: 'Turn the selection into a reversible layer mask.',
+    label: 'Add Mask',
+    rationale: 'Show only the selected area. The rest is hidden, not deleted.',
   },
   {
     id: 'editor.select.feather',
@@ -113,15 +126,21 @@ const SELECTION: readonly Candidate[] = [
     rationale: 'Soften the selection edge.',
   },
   {
-    id: 'editor.edit.content-aware-fill',
-    rationale: 'Remove the selection and rebuild its background.',
-    // The fill needs unselected source pixels on an editable raster layer.
-    wouldFail: (context) => context.selectionCoversCanvas === true
-      || context.activeLayerType !== 'raster' || context.activeLayerLocked,
+    id: 'editor.image.crop-to-selection',
+    label: 'Crop to Selection',
+    rationale: 'Crop the canvas to the selected area.',
+    wouldFail: (context) => context.selectionCoversCanvas === true,
   },
   {
-    id: 'editor.image.crop-to-selection',
-    rationale: 'Crop the canvas to the selected area.',
+    id: 'editor.select.invert',
+    label: 'Invert Selection',
+    rationale: 'Select everything else instead.',
+    wouldFail: (context) => context.selectionCoversCanvas === true,
+  },
+  {
+    id: 'editor.select.none',
+    label: 'Deselect',
+    rationale: 'Drop the selection and keep the photo as it is.',
   },
 ];
 
@@ -181,16 +200,15 @@ const CORRECTIONS = [AUTO_CONTRAST, AUTO_COLOR, AUTO_WHITE_BALANCE, VIVID];
 const RASTER_LAYER: readonly Candidate[] = [
   AUTO_CONTRAST,
   VIVID,
-  { id: 'editor.layer.add-text-layer', rationale: 'Add editable type over the image.' },
+  { id: 'editor.layer.add-text-layer', label: 'Add Text', rationale: 'Add editable type over the image.' },
+  AUTO_COLOR,
+  AUTO_WHITE_BALANCE,
 ];
 
-const FIT_TEXT: Candidate = {
-  id: 'editor.layer.fit-text-to-canvas',
-  rationale: 'Fit the text cleanly inside the canvas.',
-};
-const CENTER_TEXT: Candidate = {
-  id: 'editor.layer.center-text-in-canvas',
-  rationale: 'Center the text for a balanced layout.',
+const DUPLICATE: Candidate = {
+  id: 'editor.layer.duplicate-layer',
+  label: 'Duplicate',
+  rationale: 'Make a second copy to change on its own.',
 };
 
 const TEXT_LAYER: readonly Candidate[] = [
@@ -199,11 +217,44 @@ const TEXT_LAYER: readonly Candidate[] = [
     label: 'Edit Text',
     rationale: 'Edit the text, its font, and its color in the Adjust panel.',
   },
-  FIT_TEXT,
-  CENTER_TEXT,
+  {
+    id: 'editor.layer.fit-text-to-canvas',
+    label: 'Fit to Canvas',
+    rationale: 'Fit the text cleanly inside the canvas.',
+  },
+  {
+    id: 'editor.layer.center-text-in-canvas',
+    label: 'Center',
+    rationale: 'Center the text on the canvas.',
+  },
+  DUPLICATE,
   {
     id: 'editor.layer.copy-text-html-and-css',
     rationale: 'Hand off this editable type for the web.',
+  },
+];
+
+const VECTOR_LAYER: readonly Candidate[] = [
+  {
+    id: 'editor.window.focus-properties-panel',
+    label: 'Fill and Stroke',
+    rationale: 'Change the color and outline of the shape in the Adjust panel.',
+  },
+  {
+    id: 'editor.layer.center-layer-in-canvas',
+    label: 'Center',
+    rationale: 'Center the shape on the canvas.',
+  },
+  {
+    id: 'editor.layer.vector-path-to-selection',
+    label: 'To Selection',
+    rationale: 'Select the area the shape covers.',
+  },
+  DUPLICATE,
+  {
+    id: 'editor.layer.rasterize-vector-layer',
+    label: 'Rasterize',
+    rationale: 'Turn the shape into pixels you can paint on.',
   },
 ];
 
@@ -257,7 +308,6 @@ const CHANGE_RULES: Readonly<Record<string, { readonly follows: readonly Candida
   ...Object.fromEntries(OP_PRESETS.map((preset) => ['Apply ' + preset.label, { follows: CORRECTIONS, layerType: 'raster' as const }])),
   'Crop': { follows: [EXPORT_AS] },
   'Crop to Selection': { follows: [EXPORT_AS] },
-  'Add text layer': { follows: [FIT_TEXT, CENTER_TEXT], layerType: 'text' },
 };
 
 function primaryCandidates(context: ContextualEditorContext): readonly Candidate[] {
@@ -277,6 +327,10 @@ function primaryCandidates(context: ContextualEditorContext): readonly Candidate
     return TEXT_LAYER;
   }
 
+  if (context.activeLayerType === 'vector') {
+    return VECTOR_LAYER;
+  }
+
   if (context.activeLayerType === 'adjustment') {
     return ADJUSTMENT_LAYER;
   }
@@ -284,13 +338,20 @@ function primaryCandidates(context: ContextualEditorContext): readonly Candidate
   return RASTER_LAYER;
 }
 
-function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
+interface CandidatePlan {
+  /** Steps for the thing in hand: the seats first, the rest under More. */
+  readonly steps: readonly Candidate[];
+  /** Takes a seat `steps` left empty, and is never listed under More. */
+  readonly fill: readonly Candidate[];
+}
+
+function candidatePlan(context: ContextualEditorContext): CandidatePlan {
   if (!context.hasDocument) {
-    return NO_DOCUMENT;
+    return { steps: NO_DOCUMENT, fill: [] };
   }
 
   if (context.hasSelection) {
-    return [...SELECTION, ...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS];
+    return { steps: SELECTION, fill: [...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS] };
   }
 
   if (context.isFreshBlankCanvas || context.activeLayerType === null) {
@@ -298,36 +359,33 @@ function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
     // content is a dead-end first step. Keep the launch choices creative and
     // visible until the first authored content is committed.
     return context.activeLayerType === null
-      ? [...NO_ACTIVE_LAYER, ...FRESH_BLANK_CANVAS]
-      : FRESH_BLANK_CANVAS;
+      ? { steps: NO_ACTIVE_LAYER, fill: FRESH_BLANK_CANVAS }
+      : { steps: FRESH_BLANK_CANVAS, fill: [] };
   }
 
   const label = context.newestChangeLabel;
   const rule = label && Object.hasOwn(CHANGE_RULES, label) ? CHANGE_RULES[label] : undefined;
   if (rule && (!rule.layerType || (!context.activeLayerLocked && rule.layerType === context.activeLayerType))) {
-    return rule.follows;
+    return { steps: rule.follows, fill: [] };
   }
 
   const primary = primaryCandidates(context);
 
-  if (!context.dirty) {
-    return [...primary, ...FALLBACKS];
+  // Every step for text or a shape is about that object, so saving never takes one of its seats.
+  if (!context.dirty || (!context.activeLayerLocked && (context.activeLayerType === 'text' || context.activeLayerType === 'vector'))) {
+    return { steps: primary, fill: FALLBACKS };
   }
 
   // Keep two high-signal editing outcomes visible, then reserve the final
   // default slot for protecting unsaved work. Missing/disabled candidates are
   // filtered later, so the remaining primary and fallback actions can fill in.
-  return [
-    ...primary.slice(0, 2),
-    SAVE_PROJECT,
-    ...primary.slice(2),
-    ...FALLBACKS,
-  ];
+  return { steps: [...primary.slice(0, 2), SAVE_PROJECT, ...primary.slice(2)], fill: FALLBACKS };
 }
 
 /**
- * Resolve at most three context-aware actions from the canonical live command
- * list. Candidate identity is matched exclusively by stable command id; titles
+ * Resolve the context-aware actions from the canonical live command list: the
+ * first {@link MAX_CONTEXTUAL_COMMANDS} are the suggestions, and any after them
+ * are further steps for the same thing. Candidate identity is matched exclusively by stable command id; titles
  * and groups are intentionally ignored because their visible copy may change.
  * The returned command objects are the original live objects, and `run` is
  * never invoked while resolving suggestions.
@@ -347,7 +405,13 @@ export function resolveContextualCommands(
   const seenIds = new Set<string>();
   const suggestions: ContextualCommandSuggestion[] = [];
 
-  for (const candidate of candidatePlan(context)) {
+  const { steps, fill } = candidatePlan(context);
+
+  for (const [index, candidate] of [...steps, ...fill].entries()) {
+    if (suggestions.length >= (index < steps.length ? MAX_CONTEXTUAL_STEPS : MAX_CONTEXTUAL_COMMANDS)) {
+      break;
+    }
+
     if (seenIds.has(candidate.id)) {
       continue;
     }
@@ -374,10 +438,6 @@ export function resolveContextualCommands(
       ...(candidate.preview ? { preview: candidate.preview } : {}),
       rationale: candidate.rationale,
     });
-
-    if (suggestions.length === MAX_CONTEXTUAL_COMMANDS) {
-      break;
-    }
   }
 
   return suggestions;

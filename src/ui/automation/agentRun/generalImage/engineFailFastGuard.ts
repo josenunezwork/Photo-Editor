@@ -1,4 +1,5 @@
 import type { GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import type { GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 // Type-only on purpose: Ask imports this file for its copy, and a runtime import of the panel's recovery helpers pulled
 // the image-task chunk into Ask's and broke chunk evaluation (TDZ). The test pins agreement with generalImagePresentedPhase.
@@ -12,11 +13,17 @@ import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 export const ENGINE_FAIL_FAST = { failures: 3, windowMs: 10 * 60_000, pauseMs: 60_000 } as const;
 
 /**
- * The causes that say the model provider itself could not serve: its quota, a rate limit, a sign-out, another model
+ * The causes that say the model provider itself could not serve: a rate limit, a sign-out, another model
  * answering, or a 5xx or network failure on the way to it (`generalImageModelRefusalCauseForStatus`). Everything else (a refusal of the request
- * itself, a turn deadline, a program task's own error, a request the browser never sent) is not counted.
+ * itself, a turn deadline, a program task's own error, a request the browser never sent) is not counted. Nor is a used-up
+ * plan: the engine named it, so its card says when the plan is back, and a minute's pause would promise that too early.
  */
-const PROVIDER_CAUSES: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-quota', 'provider-rate-limited', 'provider-auth', 'provider-unavailable', 'model-replaced']);
+const PROVIDER_CAUSES: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-rate-limited', 'provider-auth', 'provider-unavailable', 'model-replaced']);
+
+/** When a used-up plan's tool says the plan is back; absent when it gave no time. */
+type PlanReset = Readonly<{ until?: number }>;
+/** A used-up plan, by the engine that named it. `reported`: only the engine's status says so, no stop on this page. */
+export type EngineNamedLimit = Readonly<{ engine: string; reported?: true } & PlanReset>;
 
 export type EngineFailFastState = Readonly<{ failures: readonly number[]; paused: boolean }>;
 export type EngineFailFastEvent = Readonly<{ kind: 'failure'; at: number }> | Readonly<{ kind: 'success' }> | Readonly<{ kind: 'clear' }>;
@@ -58,14 +65,29 @@ export function isEngineProviderError(error: unknown): boolean {
   return name === 'GeneralImageModelTurnError' && reason === 'model-provider-unavailable';
 }
 
+const planLimit = (problem: Readonly<{ kind?: unknown } & PlanReset> | null | undefined, cause: unknown): PlanReset | null =>
+  problem?.kind === 'usage-limit' ? problem : cause === 'provider-quota' ? {} : null;
+/** The used-up plan that stopped a request, with the time that stop gave or none; null for any other end. */
+export function engineStopLimit(view: GeneralImageTaskView | null | undefined): PlanReset | null {
+  return view?.terminalReason === 'provider-unavailable' ? planLimit(view.engineProblem, view.modelRefusalCause) : null;
+}
+/** The same for an error a start threw; duck-typed as above. */
+export function engineErrorLimit(error: unknown): PlanReset | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const { refusalCause, problem } = error as { refusalCause?: unknown; problem?: Readonly<{ kind?: unknown } & PlanReset> | null };
+  return planLimit(problem, refusalCause);
+}
+
 /**
- * What one task's latest view says about the model provider: it failed the request (exactly `isEngineProviderFailure`,
- * the one definition), it served it (a result, a candidate or a question of its own: the only thing that clears the
- * streak besides the provider's recovery), or neither (still running, stopped, an on-device task that made no model call, or
- * a result on show after the provider failed: a kept best-effort draft, Original compared, a follow-up that fell back).
+ * What one task's latest view says about the model provider: its plan is used up (`limit`, `engineStopLimit`, also with a
+ * draft on show), it failed the request (exactly `isEngineProviderFailure`, the one definition), it served it (a result, a
+ * candidate or a question of its own: the only thing that clears the streak besides the provider's recovery), or neither
+ * (still running, stopped, an on-device task that made no model call, or a result on show after the provider failed: a kept
+ * best-effort draft, Original compared, a follow-up that fell back).
  */
-export function engineProviderOutcome(view: GeneralImageTaskView | null | undefined, providerLimited = false): 'failure' | 'success' | null {
+export function engineProviderOutcome(view: GeneralImageTaskView | null | undefined, providerLimited = false): 'limit' | 'failure' | 'success' | null {
   if (view == null) return null;
+  if (engineStopLimit(view)) return 'limit';
   if (isEngineProviderFailure(view, providerLimited)) return 'failure';
   if (view.modelCalls <= 0 || view.terminalReason === 'provider-unavailable') return null;
   // Served by the provider: a delivered result, a candidate it made, or a question it asked the person.
@@ -76,6 +98,12 @@ export function engineProviderOutcome(view: GeneralImageTaskView | null | undefi
 }
 
 let current = EMPTY;
+let limit: EngineNamedLimit | null = null;
+/** The used-up plan while it is still out. Once its time has come it is dropped, so a clock set back cannot bring it back. */
+function liveLimit(): EngineNamedLimit | null {
+  if (limit?.until !== undefined && limit.until <= Date.now()) limit = null;
+  return limit;
+}
 /**
  * Each failure's time on the monotonic clock, beside `current.failures`. The window is measured on this clock only, so a
  * wall clock moved either way neither drops a streak nor stretches one.
@@ -86,6 +114,8 @@ let pausedUntil = 0;
 /** When the pause ends on the monotonic clock, fixed when it tripped: a wall clock set back cannot stretch it. */
 let monotonicUntil = 0;
 let expiry: ReturnType<typeof setTimeout> | null = null;
+/** A plan may be out for days and a sleep stops timers, so a long wait looks at the clock again each minute. */
+const RECHECK_MS = 60_000;
 const listeners = new Set<() => void>();
 const monotonicNow = () => globalThis.performance.now();
 /** The paused state readers were last told; a read that derives another one tells them (a clock moved forward). */
@@ -108,6 +138,12 @@ function livePaused(): boolean {
   monotonicUntil = 0;
   return false;
 }
+/** How long until a used-up plan's time or the pause's end, whichever is on (never both); null when neither ends by the clock. */
+function untilChange(): number | null {
+  const until = liveLimit()?.until;
+  if (until !== undefined) return until - Date.now();
+  return livePaused() ? Math.min(pausedUntil - Date.now(), monotonicUntil - monotonicNow()) : null;
+}
 /**
  * The timer is only a nudge for `useSyncExternalStore` readers. It is cleared and set again on each change, and when it
  * runs early (timers and the wall clock drift apart, and sleep stops both) it sets itself again instead of going quiet.
@@ -115,16 +151,20 @@ function livePaused(): boolean {
 function nudge() {
   if (expiry !== null) clearTimeout(expiry);
   expiry = null;
-  if (!livePaused()) return;
+  const left = untilChange();
+  if (left === null) return;
   expiry = setTimeout(() => {
     expiry = null;
-    if (livePaused()) nudge();
+    if (untilChange() !== null) nudge();
     else notify();
-  }, Math.max(1, Math.min(pausedUntil - Date.now(), monotonicUntil - monotonicNow())));
+  }, Math.max(1, Math.min(left, RECHECK_MS)));
 }
-function apply(event: EngineFailFastEvent) {
+/** One change, one notice to readers: the event for the streak and, with it, the used-up plan known from now on. */
+function apply(event: EngineFailFastEvent, named: EngineNamedLimit | null = limit) {
+  const sameLimit = named === limit;
+  limit = named;
   if (event.kind !== 'failure') {
-    if (current.failures.length === 0 && !current.paused) return;
+    if (sameLimit && current.failures.length === 0 && !current.paused) return;
     current = EMPTY;
     failureMonotonic = [];
     pausedUntil = 0;
@@ -151,11 +191,31 @@ function apply(event: EngineFailFastEvent) {
   notify();
 }
 
-/** Session-only memory of recent engine provider failures, read with `useSyncExternalStore`. */
+/**
+ * Session-only memory of recent engine provider failures and of the used-up plan the engine named, read with
+ * `useSyncExternalStore`. While a plan is out nothing is counted or paused, so nothing says the engine is back a minute
+ * later. A plan its tool gave no time for is out until the engine serves a request or another engine answers.
+ */
 export const engineFailFastGuard = {
-  recordFailure(at: number = Date.now()) { apply({ kind: 'failure', at }); },
-  recordSuccess() { apply({ kind: 'success' }); },
+  /** Not counted while a plan is out: whatever else fails then, the plan's own words stand until it is back. */
+  recordFailure(at: number = Date.now()) { if (liveLimit() === null) apply({ kind: 'failure', at }); },
+  recordSuccess() { apply({ kind: 'success' }, null); },
+  /** The provider is ready again. That says nothing about a plan, so a named limit stays. */
   clear() { apply({ kind: 'clear' }); },
+  recordLimit(engine: string, until?: number) { apply({ kind: 'clear' }, Object.freeze({ engine, ...(until === undefined ? {} : { until }) })); },
+  /**
+   * What the connected engine's status says, each time it is read. A used-up plan it reports, as when another tab ran into
+   * it, is out for as long as the status says so. One a stop here named keeps that stop's own time, until another engine
+   * answers: this one was restarted then, perhaps with another model.
+   */
+  hearStatus(engine: string, state: GeneralImageProviderState | null) {
+    const known = liveLimit();
+    if (known?.engine === engine && !known.reported) return;
+    const until = state?.until, out = state?.kind === 'quota' && (until === undefined || until > Date.now());
+    if (!out) { if (known !== null) apply({ kind: 'clear' }, null); return; }
+    if (known?.engine !== engine || known.until !== until) apply({ kind: 'clear' }, Object.freeze({ engine, reported: true, ...(until === undefined ? {} : { until }) }));
+  },
+  limit: liveLimit,
   isPaused(): boolean {
     const paused = livePaused();
     // Readers hear any change on their next read, not only from the timer (a clock set forward lifts the pause at once).

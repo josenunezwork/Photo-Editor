@@ -22,6 +22,7 @@ import {
   AGY_ACP_ID_SET_MODEL,
   admitAgyStream,
   agyCliModelUsage,
+  agyResetWaitMs,
   extractAgyJsonText,
   projectAgyRequest,
 } from './agyCliProtocol';
@@ -351,6 +352,19 @@ describe('Agy ACP protocol projection and admission', () => {
       error: { reason: 'invalid-json', detail: 'agy-cli:binding-refused' },
       usage: { inputTokens: 47_447, outputTokens: 22, cachedInputTokens: 42_583, cacheWriteTokens: 0, estimatedCostMicros: 0 },
     });
+  });
+
+  it('reads how long a used-up quota lasts only from a complete "Resets in" duration', () => {
+    expect(agyResetWaitMs('error: Individual quota reached for this model family. Resets in 4h27m19s')).toBe(16_039_000);
+    expect(agyResetWaitMs('Resets in 9m1s. Resets in 45s.')).toBe(45_000);
+    // A cut line ("4h27m19s" without its end) must not become an earlier time.
+    for (const text of ['Resets in 4h27m', 'Resets in 4h27m1', 'Resets in 3 days', 'Resets in ', 'resets at 4h27m19s', '']) expect(agyResetWaitMs(text), text).toBeNull();
+
+    const notice = admit(acpFrames(['\u26A0 Individual quota reached. Resets in 44h9m1s.'], null));
+    expect(notice).toMatchObject({ error: { refusalCause: 'provider-quota' }, resetWaitMs: 158_941_000 });
+    const failed = acpFrames([]);
+    failed[failed.length - 1] = { jsonrpc: '2.0', id: AGY_ACP_ID_PROMPT, error: { code: -32000, message: 'RESOURCE_EXHAUSTED: Individual quota reached. Resets in 4h27m19s' } };
+    expect(admit(failed)).toMatchObject({ error: { refusalCause: 'provider-quota' }, resetWaitMs: 16_039_000 });
   });
 
   it('pins byte-identical leading prefix across multi-turn planner and critic sequences of one task', () => {
@@ -753,6 +767,56 @@ describe('captured CLI 2.1.314 streams', () => {
   });
 });
 
+describe('a used-up Claude plan', () => {
+  // The recorded limit events are all warnings, and every one also carries overageStatus "rejected".
+  const recorded = ['truck-critic', ...[0, 1, 2, 3, 4, 5].map(index => `retry-s04-${index}`)].flatMap(name => captured(name).filter(frame => frame.type === 'rate_limit_event'));
+  const info = recorded[0].rate_limit_info as Record<string, unknown>;
+  const named = { resetsAtMs: 1_794_366_000_000 };
+  // No refused turn is captured: the refused record follows the CLI's own description of it, and the terminal is the
+  // recorded sign-in failure's envelope with the CLI's limit sentence.
+  const refused = (over: Record<string, unknown> = {}) => ({ type: 'rate_limit_event', rate_limit_info: { ...info, status: 'rejected', ...over } });
+  const errored = (result: string) => ({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, total_cost_usd: 0, modelUsage: {}, result });
+  const classed = { type: 'assistant', error: 'rate_limit', api_error: 'usage_limit_reached', api_error_params: { rate_limit_info: { ...info, status: 'rejected' } }, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Reworded.' }] } };
+  const other = errored('API Error: 529 Overloaded');
+  const sentence = errored('You\u2019ve hit your limit \u00B7 resets 3pm (America/Chicago) \u00B7 /login to switch accounts');
+  const fiveHour = refused({ rateLimitType: 'five_hour', resetsAt: 1_793_924_400 });
+  // Every recorded limit event comes after the answer of the request it is about.
+  const answered = { type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text: 'Here is the plan.' }] } };
+  const outOfTries = { type: 'result', subtype: 'error_max_structured_output_retries', is_error: true, num_turns: 2, total_cost_usd: 0, modelUsage: {} };
+
+  it.each<[string, Record<string, unknown>[], { resetsAtMs: number | null } | undefined]>([
+    ['the seven recorded warnings beside another failure', [...recorded, other], undefined],
+    ['a refused event', [recorded[0], refused(), other], named],
+    ['a refused event after nine others', [...recorded, recorded[0], recorded[0], refused(), other], named],
+    ['a refused event with no result after it', [refused()], named],
+    ['a refused event that extra usage paid for', [refused({ isUsingOverage: true }), other], undefined],
+    ['the CLI\u2019s limit sentence, without the time of a warning', [recorded[0], sentence], { resetsAtMs: null }],
+    ['the CLI\u2019s own error class, whatever its sentence says', [classed, errored('Reworded.')], named],
+    ['a refused event before an answer, then another failure', [refused(), answered, outOfTries], undefined],
+    ['a refused event after an answer, then another failure', [answered, refused(), outOfTries], undefined],
+    ['a refused event with only the CLI\u2019s own words after it', [refused(), { type: 'assistant', message: { ...answered.message, model: '<synthetic>' } }, other], named],
+    ['the CLI\u2019s own error class before an answer, then another failure', [classed, answered, other], undefined],
+    ['a refused event after an answer, then the CLI\u2019s limit sentence', [answered, refused(), sentence], named],
+    ['the CLI\u2019s own error class after an answer', [answered, refused(), classed, errored('Reworded.')], named],
+    ['a refused window, then a warning about another window', [fiveHour, recorded[0], sentence], { resetsAtMs: 1_793_924_400_000 }],
+    ['a refused window that a later event allows again', [refused(), recorded[0], other], undefined],
+    ['two refused windows, back when the later one is', [refused(), fiveHour, other], named],
+    ['two refused windows, one of them without a time', [refused(), refused({ rateLimitType: 'five_hour', resetsAt: undefined }), other], { resetsAtMs: null }],
+    ['a server throttle', [errored('Server is temporarily limiting requests (not your usage limit)')], undefined],
+    ['words that only mention a limit', [errored('The label says: you\u2019ve hit your limit')], undefined],
+  ])('reads %s the same way at exit 1 and at exit 0', (_name, frames, expected) => {
+    expect(recorded.map(frame => (frame.rate_limit_info as Record<string, unknown>).status)).toEqual(Array(7).fill('allowed_warning'));
+    const failure = diagnoseClaudeFailureStream(Buffer.from(frames.map(frame => JSON.stringify(frame)).join('\n')), MODEL);
+    expect(failure.usageLimit).toEqual(expected); expect(failure.cliCause).toBeUndefined();
+    const admission = admit(frames);
+    expect(admission.usageLimit).toEqual(expected); expect(admission.proposal).toBeNull();
+    expect(admission.error?.refusalCause ?? null).toBe(expected ? 'provider-quota' : null);
+  });
+  it('still delivers an answered turn, whatever its limit events say', () => {
+    expect(admit([refused(), ...frames()])).toMatchObject({ error: null, diagnostic: { admission: 'accepted' } });
+  });
+});
+
 /**
  * CLI 2.1.340 shapes, synthesised from live captures (identifiers, timestamps and reply text replaced): a leading
  * system/ui_invalidate frame, a system/post_turn_summary frame, and a schema-retry answer without the <tool_use_error> wrapper.
@@ -913,6 +977,30 @@ it('opts into nonzero terminal diagnostics while preserving discarded stdout and
     captureFailureDiagnostic: true, onStart: pid => { owned.push(pid); } }, new AbortController().signal);
   expect(Buffer.from(success.stdout).toString()).toBe('legacy-success');
   expect(Object.keys(success).sort()).toEqual(['receipt', 'stdout']);
+});
+
+describe('a CLI older than the options this worker passes', () => {
+  const left = (body: string) => fixture(body).then(executable => runClaudeCliProcess({ ...turn, executable, input: 'x'.repeat(2_000_000), system: 'fixture', schemaText: '{}', deadline: performance.now() + 6000,
+    captureFailureDiagnostic: true, onStart: pid => { owned.push(pid); } }, new AbortController().signal));
+  // Wording from the option parser the CLI ships with; no old CLI's exit is captured.
+  const says = (line: string, then: string) => `process.stderr.write(${JSON.stringify(line + '\n(private words)\n')}, () => { ${then} });`;
+  it.each([
+    ['leaves at once', 'process.exit(1)', [null, 'stdin-error']],
+    // Its large request then fails to write before the process is gone, which used to hide the reason.
+    ['stops reading first', "require('node:fs').closeSync(0); setInterval(() => {}, 1000)", ['stdin-error']],
+  ])('is named by a fixed label when it %s, and its words stay in the process', async (_name, then, failures) => {
+    const result = await left(says("error: unknown option '--safe-mode'", then));
+    expect(failures).toContain(result.receipt.failure);
+    expect(result.failureDiagnostic?.cliCause).toBe('too-old');
+    expect(JSON.stringify(result)).not.toMatch(/private|safe-mode/u);
+  });
+  it.each([
+    ['an option this worker never passed', says("error: unknown option '--other'", 'process.exit(1)')],
+    ['a turn that had already answered something', `process.stdout.write('{}\\n'); ${says("error: unknown option '--safe-mode'", 'process.exit(1)')}`],
+  ])('is not named for %s', async (_name, body) => {
+    const result = await left(body);
+    expect(result.receipt.exitCode).toBe(1); expect(result.failureDiagnostic?.cliCause).toBeUndefined();
+  });
 });
 });
 

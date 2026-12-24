@@ -304,7 +304,7 @@ describe('post-start controls share one disclosure rule', () => {
       initialEdit: true,
       viewFor: (input: GeneralImageTaskInput, call: number): GeneralImageTaskView => ({
         ...idle, taskId: `task-${call}`, assignmentId: 'a1', goal: input.goal, source,
-        phase: 'failed', terminalReason: 'provider-unavailable',
+        phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-quota',
         engineProblem: { kind: 'usage-limit', until: Date.now() - 60_000 },
       }),
     },

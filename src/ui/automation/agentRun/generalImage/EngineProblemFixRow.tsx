@@ -1,5 +1,5 @@
 import { AccountsDialogWait } from '@/ui/dialogs/accounts/AccountsDialogWait';
-import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Check, Copy } from 'lucide-react';
 import type { GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
@@ -16,7 +16,7 @@ import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { engineProblemOnDesktop } from './engineProblemCopy';
 import { engineProblemFix, type EngineProblemFixAction } from './engineProblemFix';
 import { ENGINE_FAILURE_COPY, ENGINE_PROBLEM_FIX_COPY as COPY, engineProblemWaitLabel } from './engineProblemFixCopy';
-import { engineFailureView, type EngineFailure, type EngineFailureAction, type EngineFailureActionKind } from './engineFailureView';
+import { engineFailureSends, engineFailureView, type EngineFailure, type EngineFailureAction, type EngineFailureActionKind } from './engineFailureView';
 import { generalImageConnection } from './generalImageConnection';
 import { DESKTOP_ENGINE_COPY, desktopEngineStart, useDesktopEngine } from './desktopEngineStart';
 
@@ -26,11 +26,26 @@ const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAc
 
 /** A re-check that answers at once still shows its busy mark this long, so the button never flickers. */
 export const ENGINE_PROBLEM_CHECK_MIN_MS = 400;
-/** The usage-limit chip re-reads the clock on this beat, aligned to the clock so it never drifts. */
+/** Words that hang on a usage limit re-read the clock on this beat, aligned to the clock so it never drifts. */
 export const ENGINE_PROBLEM_WAIT_TICK_MS = 30_000;
 const COPY_CONFIRM_MS = 2_000;
 /** 14 px glyphs on the 16-unit grid draw a 1.5 px stroke. */
 const STROKE_14 = (1.5 * 16) / 14;
+
+/**
+ * Renders the caller again on each 30-second mark of the clock until `until`, and at that moment itself, so nothing on
+ * screen goes on saying a limit is on once it has reset. The caller reads the clock as it renders, so a slow timer never
+ * drifts the words. Null, or a time that has come, waits for nothing.
+ */
+export function useClockUntil(until: number | null): void {
+  const [woke, wake] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    const at = Date.now();
+    if (until === null || at >= until) return undefined;
+    const timer = window.setTimeout(wake, Math.min(until - at, ENGINE_PROBLEM_WAIT_TICK_MS - (at % ENGINE_PROBLEM_WAIT_TICK_MS)));
+    return () => window.clearTimeout(timer);
+  }, [until, woke]);
+}
 
 export interface EngineProblemFixRowProps {
   readonly problem: GeneralImageEngineProblem;
@@ -125,25 +140,16 @@ function CopyCommand({ className, command, label }: Readonly<{ className: string
 
 /** A still line of text until the usage limit lifts, then Check Again in its place. */
 function WaitUntil({ until }: Readonly<{ until: number }>) {
-  const [now, setNow] = useState(() => Date.now());
-  const passed = now >= until;
-  useEffect(() => {
-    if (passed) return undefined;
-    // Wake on the next 30-second mark of the clock, or at the reset itself if that comes first; each wake reads the
-    // clock afresh, so a slow timer never drifts the words.
-    const at = Date.now();
-    const next = Math.min(until, at + ENGINE_PROBLEM_WAIT_TICK_MS - (at % ENGINE_PROBLEM_WAIT_TICK_MS));
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - at));
-    return () => window.clearTimeout(timer);
-  }, [now, passed, until]);
-  if (passed) return <CheckAgain className={ASK_CONTROL_CLASS} arrived={true} label={COPY.checkAgain} />;
+  useClockUntil(until);
+  const now = Date.now();
+  if (now >= until) return <CheckAgain className={ASK_CONTROL_CLASS} arrived={true} label={COPY.checkAgain} />;
   // Plain words with the clock, not a pill: nothing here can be pressed until the limit lifts.
   return <span data-engine-problem-wait="true" className="numeric inline-flex min-h-7 w-fit items-center gap-1.5 text-[12px] leading-4 text-secondary">
     <ClockGlyph /><span>{engineProblemWaitLabel(until, now)}</span>
   </span>;
 }
 
-function CheckAgain({ className, arrived, label }: Readonly<{ className: string; arrived: boolean; label: string }>) {
+function CheckAgain({ className, arrived, label, primary = false, onChecked }: Readonly<{ className: string; arrived: boolean; label: string; primary?: boolean; onChecked?: () => void }>) {
   const [busy, setBusy] = useState(false);
   const still = usePrefersReducedMotion();
   const live = useRef(true);
@@ -165,9 +171,11 @@ function CheckAgain({ className, arrived, label }: Readonly<{ className: string;
     try { await generalImageConnection.discover(); } catch { /* The connection's own state says what it found. */ }
     const left = ENGINE_PROBLEM_CHECK_MIN_MS - (Date.now() - started);
     if (left > 0) await new Promise(resolve => window.setTimeout(resolve, left));
-    if (live.current) setBusy(false);
+    if (!live.current) return;
+    setBusy(false);
+    onChecked?.();
   };
-  return <button ref={button} type="button" data-engine-problem-fix-action="check-again" data-engine-problem-checking={busy ? 'true' : undefined}
+  return <button ref={button} type="button" data-engine-problem-fix-action="check-again" data-engine-failure-primary={primary ? 'check-again' : undefined} data-engine-problem-checking={busy ? 'true' : undefined}
     aria-busy={busy || undefined} className={`${className} w-fit gap-1.5`} onClick={() => void check()}>
     <span ref={glyph} aria-hidden="true" className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">{busy ? <BusyMark size={14} /> : <AskGlyph name="retry" size={14} />}</span>
     <SteadyLabel busy={busy} rest={label} working={COPY.checking} />
@@ -219,8 +227,12 @@ export interface EngineFailureCardProps extends EngineFailureHandlers {
   readonly reassurance?: string | null;
   /** The request's words have an on-device way to do them (usage limit only). */
   readonly onDevice?: boolean;
+  /** False when the same request cannot be sent again: its choices changed (usage limit only). */
+  readonly resend?: boolean;
   /** A run or a transition is in flight: the primary refuses with aria-disabled. */
   readonly busy?: boolean;
+  /** Starting is refused for now, which refuses only a primary that sends the request. */
+  readonly startRefused?: boolean;
   /** What pressing Try Again or Send Again shares, said beside it (consent); never shown for the other actions. */
   readonly consent?: ReactNode;
   /** Support material, behind a closed "Details". */
@@ -229,25 +241,20 @@ export interface EngineFailureCardProps extends EngineFailureHandlers {
 }
 
 /**
- * Every engine failure as one card: the state mark and one sentence, "Your photo is unchanged.", one primary action, at
- * most one quiet second action, and Details closed. Presentation only: no action fires by itself. A usage limit holds
- * Send Again (shown, refused) beside a live "Back in 47 min"; when the reset passes the words change to "The image
- * engine is back." and Send Again waits for a click.
+ * Every engine failure as one card: the state mark and one sentence, "Your photo is unchanged.", the steps no button can
+ * take when there are any, one primary action where the page has one, at most one quiet second action, and Details closed.
+ * Presentation only: no action fires by itself. A usage limit holds Send Again (shown, refused) beside why and until when;
+ * when the reset passes the words change to "The image engine is back." and Send Again waits for a click.
  */
-export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_COPY.unchanged, onDevice = false, busy = false, consent, details, className, ...handlers }: EngineFailureCardProps) {
+export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_COPY.unchanged, onDevice = false, resend = true, busy = false, startRefused = false, consent, details, className, ...handlers }: EngineFailureCardProps) {
   const consentId = useId();
-  const [now, setNow] = useState(() => Date.now());
+  const waitId = useId();
   const [accountsOpen, setAccountsOpen] = useState(false);
-  const shown = engineFailureView(failure, { now, door: handlers.onOpenEngineDoor !== undefined, onDevice: onDevice && handlers.onOnDevice !== undefined });
-  const changesAt = shown.changesAt;
-  useEffect(() => {
-    if (changesAt === null) return undefined;
-    // Wake on the next 30-second mark or at the reset itself, whichever is first; each wake only re-reads the clock.
-    const at = Date.now();
-    const next = Math.min(changesAt, at + ENGINE_PROBLEM_WAIT_TICK_MS - (at % ENGINE_PROBLEM_WAIT_TICK_MS));
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - at));
-    return () => window.clearTimeout(timer);
-  }, [changesAt, now]);
+  const [checked, setChecked] = useState(false);
+  const desktopEngine = useDesktopEngine();
+  const shown = engineFailureView(failure, { now: Date.now(), door: handlers.onOpenEngineDoor !== undefined, onDevice: onDevice && handlers.onOnDevice !== undefined,
+    desktop: engineProblemOnDesktop(), restarts: desktopEngine !== null, resend });
+  useClockUntil(shown.changesAt);
   const openDoor = () => {
     if (handlers.onOpenEngineDoor) { handlers.onOpenEngineDoor(); return; }
     if (engineProblemOnDesktop()) { setAccountsOpen(true); return; }
@@ -257,28 +264,43 @@ export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_
     switch (kind) {
       case 'try-again': handlers.onTryAgain?.(); return;
       case 'send-again': handlers.onSendAgain?.(); return;
-      case 'reword': handlers.onReword?.(); return;
+      case 'reword':
+      case 'change-request': handlers.onReword?.(); return;
       case 'on-device': handlers.onOnDevice?.(); return;
+      case 'open-power': setAccountsOpen(true); return;
       case 'fix-in-engine':
       case 'engine': openDoor(); return;
+      // Drawn by controls of their own below.
+      case 'check-again':
+      case 'restart-engine': return;
     }
   };
-  const sends = shown.primary.kind === 'try-again' || shown.primary.kind === 'send-again';
-  const refuse = (item: EngineFailureAction, primary: boolean) => !item.enabled || (primary && busy);
+  // Whichever button sends, it is refused while Start is and has the consent beside it.
+  const consentShown = Boolean(consent) && (engineFailureSends(shown.primary) || engineFailureSends(shown.secondary));
+  const consentFor = (item: EngineFailureAction) => (consentShown && engineFailureSends(item) ? consentId : '');
+  const refuse = (item: EngineFailureAction) => !item.enabled || (busy && (item === shown.primary || engineFailureSends(item))) || (startRefused && engineFailureSends(item));
   return <section aria-label={ENGINE_FAILURE_COPY.title} data-engine-failure-card={failure.kind} className={`grid gap-2 ${className ?? ''}`}>
     <div className="grid grid-cols-[20px_1fr] gap-x-2.5 gap-y-1">
       <span className="inline-flex h-5 w-5 items-center justify-center text-secondary">{mark}</span>
       <p role="status" data-engine-failure-sentence="true" className="col-start-2 min-w-0 break-words text-[13px] font-medium leading-5 text-primary">{shown.sentence}</p>
       {reassurance ? <p data-engine-failure-reassurance="true" className="col-start-2 min-w-0 break-words text-[12px] leading-4 text-secondary">{reassurance}</p> : null}
+      {shown.note ? <div data-engine-failure-note="true" className="col-start-2 grid min-w-0 gap-1 break-words text-[12px] leading-4 text-secondary">
+        <p>{shown.note}</p>
+        {shown.command ? <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><code className="select-all rounded bg-panel px-1.5 py-1 text-primary">{shown.command}</code><CopyCommand className={QUIET_CLASS} command={shown.command} label={ENGINE_FAILURE_COPY.actions.copyUpdate} /></p> : null}
+      </div> : null}
     </div>
-    {sends && consent ? <div id={consentId} className="grid gap-1 break-words text-[11px] leading-4 text-secondary">{consent}</div> : null}
+    {consentShown ? <div id={consentId} className="grid gap-1 break-words text-[11px] leading-4 text-secondary">{consent}</div> : null}
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <button type="button" data-engine-failure-primary={shown.primary.kind} className={`${ASK_PRIMARY_CLASS} w-fit`}
-        aria-disabled={refuse(shown.primary, true) || undefined} aria-describedby={sends && consent ? consentId : undefined}
-        onClick={() => { if (!refuse(shown.primary, true)) run(shown.primary.kind); }}>{shown.primary.label}</button>
-      {shown.wait ? <span data-engine-failure-wait="true" className="numeric inline-flex min-h-7 items-center gap-1.5 text-[12px] leading-4 text-secondary"><ClockGlyph /><span>{shown.wait}</span></span> : null}
-      {shown.secondary ? <button type="button" data-engine-failure-secondary={shown.secondary.kind} className={QUIET_CLASS}
-        onClick={() => run(shown.secondary!.kind)}>{shown.secondary.label}</button> : null}
+      {shown.primary?.kind === 'check-again' ? <CheckAgain primary className={ASK_PRIMARY_CLASS} arrived={false} label={shown.primary.label} onChecked={() => setChecked(true)} />
+        : shown.primary ? <button type="button" data-engine-failure-primary={shown.primary.kind} className={`${ASK_PRIMARY_CLASS} w-fit`}
+          aria-disabled={refuse(shown.primary) || undefined} aria-describedby={`${consentFor(shown.primary)} ${shown.wait ? waitId : ''}`.trim() || undefined}
+          onClick={() => { if (!refuse(shown.primary!)) run(shown.primary!.kind); }}>{shown.primary.label}</button> : null}
+      {shown.wait ? <span id={waitId} data-engine-failure-wait="true" className="numeric inline-flex min-h-7 items-center gap-1.5 text-[12px] leading-4 text-secondary"><ClockGlyph /><span>{shown.wait}</span></span> : null}
+      {shown.secondary?.kind === 'restart-engine' ? <RestartEngine className={QUIET_CLASS} runActive={false} />
+        : shown.secondary ? <button type="button" data-engine-failure-secondary={shown.secondary.kind} className={QUIET_CLASS}
+          aria-disabled={refuse(shown.secondary) || undefined} aria-describedby={consentFor(shown.secondary) || undefined}
+          onClick={() => { if (!refuse(shown.secondary!)) run(shown.secondary!.kind); }}>{shown.secondary.label}</button> : null}
+      {checked && failure.kind === 'outdated' ? <span role="status" data-engine-failure-checked="true" className="text-[12px] leading-4 text-secondary">{ENGINE_FAILURE_COPY.notRestarted}</span> : null}
       {details ? <details data-engine-failure-details="true" className="group ml-auto">
         <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1.5 rounded px-1.5 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11">
           <ChevronRight aria-hidden="true" size={14} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />{ENGINE_FAILURE_COPY.details}
