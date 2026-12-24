@@ -189,6 +189,30 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/layeredExportReportReference.ts',
     'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
+  'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  // Opens what fits of a document that is too large to open whole.
+  'menu-rare-oversized-open': [
+    'src/lib/project/oversizedArchive.ts',
+    'src/lib/project/oversizedDocument.ts',
+    'src/lib/project/oversizedPng.ts',
+    'src/ui/canvas/hooks/oversizedOpen.ts',
+    'src/ui/dialogs/OversizedFileDialogHost.tsx',
+    'src/ui/dialogs/oversizedFileCopy.ts',
+  ],
+  'menu-rare-saved-selection': [
+    'src/ui/dialogs/SavedSelectionDialog.tsx',
+    'src/ui/dialogs/SavedSelectionLoadWorkflowHost.tsx',
+    'src/ui/dialogs/SavedSelectionManagementHost.tsx',
+    'src/ui/dialogs/savedSelectionDialogCopy.ts',
+    'src/ui/dialogs/savedSelectionLoadWorkflowCopy.ts',
+    'src/ui/dialogs/savedSelectionReturn.ts',
+  ],
+  'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.tsx'],
+  'menu-rare-match-color': [
+    'src/ui/canvas/overlay/MatchColorDialog.tsx',
+    'src/ui/canvas/pixelOps/matchColorRun.ts',
+  ],
+  'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
 } as const);
 
 /** Small files that start-up reads, and the bridge reads some of: unpinned, Rollup splits them into one more start-up chunk. */
