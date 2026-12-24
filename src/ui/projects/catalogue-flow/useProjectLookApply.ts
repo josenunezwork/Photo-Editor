@@ -15,7 +15,7 @@ import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './usePr
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
 
 // Apply for one project: the saved Look a run is about to use, and the one function that starts that run. Lifted out
-// of ProjectMethodsDialog unchanged so the project page can start the same run with no dialog mounted. The host
+// of ProjectLooksDialog unchanged so the project page can start the same run with no dialog mounted. The host
 // owns which photos the run covers and what happens after the run is submitted.
 export type ProjectLookRunSizeChoice = { readonly photoIds: readonly string[]; readonly choice: NonNullable<SizeScopeChoice> };
 

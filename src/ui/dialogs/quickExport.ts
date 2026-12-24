@@ -1,4 +1,6 @@
+import { exportOperation } from '@/lib/export/exportOperation';
 import { loadLastExportMetadata, loadLastExportPreset, quickExportScale } from '@/lib/export/quickPresets';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { activeLayerOf } from '@/model/Layer';
@@ -19,6 +21,8 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
     const layer = activeLayerOf(document);
     if (!layer || layer.type === 'adjustment') { openSettings(); return; }
   }
+  const fileName = preset.sourceName === document.name ? preset.fileName : undefined;
+  const failed = operationNotificationPolicy(document.id, 'error', exportOperation(document.id, { ...preset, fileName }));
   active = true;
   const controller = new AbortController();
   const timer = window.setTimeout(() => actions.showToast(QUICK_EXPORT_COPY.preparing, 'info', {
@@ -26,7 +30,7 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
   }), 500);
   try {
     const result = await actions.exportCompositeWithMetadata({
-      fileName: preset.sourceName === document.name ? preset.fileName : undefined,
+      fileName,
       maxBytes: preset.maxBytes, format: preset.format, quality: preset.quality, background: preset.background,
       metadataPolicy: preset.metadataPolicy,
       metadata: loadLastExportMetadata({ documentId: document.id, replacementEpoch: documentReplacementEpoch }),
@@ -39,10 +43,11 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
     });
     if (result.status !== 'download-requested') {
       const message = controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : result.reason ?? QUICK_EXPORT_COPY.failed;
-      if (!controller.signal.aborted && result.storageFull) {
-        actions.showToast(message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
-      } else actions.showToast(message, 'error');
+      const room = !controller.signal.aborted && result.storageFull ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage } : undefined;
+      actions.showToast(message, 'error', room, undefined, failed);
     }
-  } catch { actions.showToast(controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : QUICK_EXPORT_COPY.failed, controller.signal.aborted ? 'info' : 'error');
+  } catch {
+    if (controller.signal.aborted) actions.showToast(QUICK_EXPORT_COPY.canceled, 'info');
+    else actions.showToast(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, failed);
   } finally { window.clearTimeout(timer); active = false; }
 }

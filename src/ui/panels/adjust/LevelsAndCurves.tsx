@@ -499,7 +499,7 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
     <div className="space-y-2" data-levels-fields="true" key={channel}>
       <div className="flex items-center justify-between">{INPUT_CELLS.map(field)}{resetRange('input')}</div>
       <div className="mx-1.5 pt-1">
-        <div className="h-2 rounded-full" style={{ background: `linear-gradient(90deg, black, ${channel === 'value' || channel === 'alpha' ? 'white' : graphColorForChannel(channel)})` }} />
+        <div className="h-2 rounded-full shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ background: `linear-gradient(90deg, black, ${channel === 'value' || channel === 'alpha' ? 'white' : graphColorForChannel(channel)})` }} />
         <LevelsHandles channel={channel} createGesture={createGesture} levels={levels} order={OUTPUT_MARKERS} />
       </div>
       <div className="flex items-center justify-between">{OUTPUT_MARKERS.map(field)}{resetRange('output')}</div>
@@ -817,10 +817,10 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         <g transform={`scale(${width / 256} ${height / 178})`}>
         <g aria-label={CURVE_EDIT_COPY.inputHistogram} role="img"><HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : steady} height={178} fit /></g>
         <path d="M64 0V178M128 0V178M192 0V178M0 44.5H256M0 89H256M0 133.5H256" stroke="var(--graph-guide)" strokeOpacity="0.16" vectorEffect="non-scaling-stroke" />
-        <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="3 4" strokeOpacity="0.7" vectorEffect="non-scaling-stroke" />
+        <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
         {references.map(({ entry, d }) => (
           <path className="tone-line" key={entry} data-curve-reference={entry} d={d} vectorEffect="non-scaling-stroke"
-            fill="none" stroke={graphColorForChannel(entry)} strokeOpacity="0.55" strokeWidth="1.4" pointerEvents="none" />
+            fill="none" stroke={graphColorForChannel(entry)} strokeOpacity="0.7" strokeWidth="1.4" pointerEvents="none" />
         ))}
         <path className="tone-line" d={path} fill="none" stroke={graphStroke} strokeLinecap="round" strokeWidth="2.25" vectorEffect="non-scaling-stroke" />
         </g>

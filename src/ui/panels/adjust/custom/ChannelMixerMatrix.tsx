@@ -213,7 +213,7 @@ function MixerCell({ name, output, source, value, min, max, step, defaultValue, 
           style={{ ...barStyle, opacity: 0.2 }} />
         <span aria-hidden="true" className={clsx('pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left', source.wash, reduced ? '' : 'transition-transform duration-[var(--mo-move)] ease-pro motion-reduce:transition-none')}
           data-fill={name} style={barStyle} />
-        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-strong opacity-60" style={{ left: `${fill.zero * 100}%` }} />
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-primary opacity-50" style={{ left: `${fill.zero * 100}%` }} />
         <span aria-hidden="true" className="numeric pointer-events-none relative text-primary">{text}%</span>
       </div>
       {editing ? (

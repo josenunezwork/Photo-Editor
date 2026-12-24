@@ -15,6 +15,7 @@ const READING_MS_PER_CHARACTER = 60;
 export function notificationAutoDismissDelay(
   notification: Pick<EditorNotification, 'action' | 'details' | 'ending' | 'message'>
 ): number | null {
+  if (notification.ending.kind === 'over') return NOTICE_MS;
   if (notification.ending.kind !== 'timed') return null;
   return Math.max(
     notification.ending.delayMs,

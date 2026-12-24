@@ -87,7 +87,7 @@ import {
 } from '@/ui/automation/shared/EditorCommandRegistry';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectMission/projectAutomationModel';
+import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
 /**
  * The three doors onto the on-demand provider seat (`agent-provider-lazy/`,

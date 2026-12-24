@@ -900,13 +900,13 @@ describe('evaluateBundleBudget', () => {
       'src/ui/projects/batch-export-review-lazy/',
       'src/ui/projects/project-methods-lazy/',
       'src/ui/projects/duplicates-lazy/',
-      'src/ui/projects/deliverables-lazy/',
+      'src/ui/projects/destinations/',
       'src/ui/projects/home-lazy/',
       'src/ui/projects/families-lazy/',
       'src/ui/projects/overview-lazy/',
       'src/ui/projects/products-lazy/',
       'src/lib/library/products-lazy/',
-      'src/ui/projects/catalogue-check-lazy/',
+      'src/ui/projects/consistency/',
       'src/lib/library/batchExportSettings.',
       'src/lib/library/batchExportNamePlanner.',
       // `f2882f3d` gave Library maintenance its own `library-maintenance` chunk
@@ -946,7 +946,7 @@ describe('evaluateBundleBudget', () => {
       // cr-precache-evict: the single door onto the project automation
       // workspace graph, banned from the boot set as the second arm beside the
       // `project-automation-lazy` chunk-name ban.
-      'src/ui/automation/projectMission/ProjectAutomationWorkspace.',
+      'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.',
     ]);
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
     expect([...ENTRY_FORBIDDEN_SOURCE_PREFIXES]).not.toContain('src/lib/project/projectFileKinds.');
