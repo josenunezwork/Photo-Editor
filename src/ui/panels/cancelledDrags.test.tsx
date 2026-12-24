@@ -16,11 +16,11 @@ import { DraftNumberInput, TooltipProvider } from '@/ui/primitives';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { MASK_PROPERTIES_COPY } from './maskPropertiesCopy';
 import { MaskProperties } from './MaskProperties';
-import { BlendIfWidget } from './properties/BlendIfWidget';
-import { ParamControlList } from './properties/ParamControl';
-import { EffectDraftSlider } from './properties/ParameterSliderControls';
-import { useEffectDraftGesture } from './properties/useEffectDraftGesture';
-import { PropertiesPanel } from './PropertiesPanel';
+import { BlendIfWidget } from './adjust/BlendIfWidget';
+import { ParamControlList } from './adjust/ParamControl';
+import { EffectDraftSlider } from './adjust/ParameterSliderControls';
+import { useEffectDraftGesture } from './adjust/useEffectDraftGesture';
+import { AdjustPanel } from './AdjustPanel';
 
 const SIZE = 200;
 
@@ -204,7 +204,7 @@ describe('Escape during a layer-style drag', () => {
   beforeEach(() => {
     useEditorStore.getState().newDocument(160, 90, 'transparent');
     useEditorStore.getState().addLayerStyle('drop-shadow');
-    render(<CanvasActionsProvider><TooltipProvider><PropertiesPanel /></TooltipProvider></CanvasActionsProvider>);
+    render(<CanvasActionsProvider><TooltipProvider><AdjustPanel /></TooltipProvider></CanvasActionsProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Layer styles 1 style' }));
     seedRedoStep();
   });

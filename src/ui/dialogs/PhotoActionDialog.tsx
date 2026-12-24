@@ -23,9 +23,9 @@ import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNod
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
-import { ParamControlList } from '@/ui/panels/properties/ParamControl';
-import { EffectDraftSlider, EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { ParamControlList } from '@/ui/panels/adjust/ParamControl';
+import { EffectDraftSlider, EffectParameterLabel } from '@/ui/panels/adjust/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { Dialog, DraftNumberInput, Select, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';

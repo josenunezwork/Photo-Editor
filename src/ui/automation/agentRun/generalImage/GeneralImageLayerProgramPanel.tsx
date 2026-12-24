@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
-import { FillBar } from '@/ui/panels/properties/custom/FillBar';
-import { RadiusGlyph, type RadiusGlyphVariant } from '@/ui/panels/properties/custom/RadiusGlyph';
-import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { FillBar } from '@/ui/panels/adjust/custom/FillBar';
+import { RadiusGlyph, type RadiusGlyphVariant } from '@/ui/panels/adjust/custom/RadiusGlyph';
+import type { EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { AskStatusGlyph, type AskStatusState } from '@/ui/primitives/askStatusGlyphs';
 import { PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';

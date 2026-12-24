@@ -1,6 +1,6 @@
 import type { BlendIfBand } from '@/lib/shell/blendIfMeta';
 import { BLEND_IF_CHANNELS, OPEN_BLEND_IF_RANGE, type BlendIf, type BlendIfChannel, type BlendIfRange } from '@/model/Layer';
-import { BLEND_IF_RANGE_FIELDS } from '@/ui/panels/properties/blendIfReviewOwner';
+import { BLEND_IF_RANGE_FIELDS } from '@/ui/panels/adjust/blendIfReviewOwner';
 
 export type BlendIfFields = Record<keyof BlendIfRange, string>;
 export interface BlendIfDraft {

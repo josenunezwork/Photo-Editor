@@ -20,9 +20,9 @@ import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
-import { FillBar } from './properties/custom/FillBar';
-import { RadiusGlyph } from './properties/custom/RadiusGlyph';
-import type { EffectGesture } from './properties/useEffectDraftGesture';
+import { FillBar } from './adjust/custom/FillBar';
+import { RadiusGlyph } from './adjust/custom/RadiusGlyph';
+import type { EffectGesture } from './adjust/useEffectDraftGesture';
 
 /** React 18 passes `inert` through only as a string attribute. */
 const INERT = { inert: '' } as Record<string, string>;

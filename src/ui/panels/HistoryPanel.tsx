@@ -126,9 +126,9 @@ import {
   HISTORY_COPY_SUMMARY_FAILED,
   HISTORY_COPY_SUMMARY_LABEL,
   HISTORY_KIND_FILTERS_LABEL,
-  HISTORY_RECIPE_EDIT_FIRST_HINT,
-  HISTORY_RECIPE_READY_HINT,
-  HISTORY_RECIPE_REDO_FIRST_HINT,
+  SAVE_STEPS_EDIT_FIRST_HINT,
+  SAVE_STEPS_READY_HINT,
+  SAVE_STEPS_REDO_FIRST_HINT,
   HISTORY_RECORD_HINT,
   HISTORY_RECORD_LABEL,
   HISTORY_RECORDING_BAR_LABEL,
@@ -151,10 +151,10 @@ import {
   historyRecordingStatusLabel,
   historyRecordingStepCount,
   historyShowRecordingTabLabel,
-  historySnapshotCreatedToast,
-  historySnapshotDeletedToast,
-  historySnapshotJumpedToast,
-  historySnapshotRenamedToast,
+  historyBookmarkCreatedToast,
+  historyBookmarkDeletedToast,
+  historyBookmarkJumpedToast,
+  historyBookmarkRenamedToast,
   HISTORY_CURRENT_STATE_HIDDEN_NOTICE,
   HISTORY_FIND_CLOSE_TOOLTIP,
   HISTORY_FIND_LABEL,
@@ -166,23 +166,23 @@ import {
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_PLACEHOLDER,
   HISTORY_SEARCH_TOOLTIP,
-  HISTORY_SNAPSHOT_BOUNDARY,
-  HISTORY_SNAPSHOT_CREATE_LABEL,
-  HISTORY_SNAPSHOT_EMPTY_BODY,
-  HISTORY_SNAPSHOT_NO_MATCHES_BODY,
-  HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE,
-  HISTORY_SNAPSHOT_EXPLAINER,
-  HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
-  HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
-  HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
-  HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE,
-  HISTORY_SNAPSHOT_REFRESH_LABEL,
-  HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE,
-  HISTORY_SNAPSHOT_SHOW_STATE_LABEL,
-  HISTORY_SNAPSHOT_STATE_LABEL,
-  HISTORY_SNAPSHOT_STATE_HEADING,
-  HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL,
-  HISTORY_SNAPSHOT_CHOICE_BOUNDARY,
+  HISTORY_BOOKMARK_BOUNDARY,
+  HISTORY_BOOKMARK_CREATE_LABEL,
+  HISTORY_BOOKMARK_EMPTY_BODY,
+  HISTORY_BOOKMARK_NO_MATCHES_BODY,
+  HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE,
+  HISTORY_BOOKMARK_EXPLAINER,
+  HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE,
+  HISTORY_BOOKMARK_RENAME_UNAVAILABLE_NOTICE,
+  HISTORY_BOOKMARK_REVIEW_STALE_NOTICE,
+  HISTORY_BOOKMARK_REVIEW_RETIRED_NOTICE,
+  HISTORY_BOOKMARK_REFRESH_LABEL,
+  HISTORY_BOOKMARK_TARGET_MISSING_NOTICE,
+  HISTORY_BOOKMARK_SHOW_STATE_LABEL,
+  HISTORY_BOOKMARK_STATE_LABEL,
+  HISTORY_BOOKMARK_STATE_HEADING,
+  HISTORY_BOOKMARK_CHOOSE_STATE_LABEL,
+  HISTORY_BOOKMARK_CHOICE_BOUNDARY,
   historyCurrentStateReadout,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
@@ -191,29 +191,29 @@ import {
   historyFooterRedoTitle,
   historyFooterUndoTitle,
   historyStepLimitNote,
-  historySnapshotLimitLabel,
-  historySnapshotMatchCount,
-  historySnapshotRetentionCount,
-  historySnapshotRevealLabel,
-  historySnapshotRevealTooltip,
+  historyBookmarkLimitLabel,
+  historyBookmarkMatchCount,
+  historyBookmarkRetentionCount,
+  historyBookmarkRevealLabel,
+  historyBookmarkRevealTooltip,
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
 import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
 import { HistoryRow, historyRowPropsAreEqual, HistoryRunToggle, iconComponentForHistoryIcon, type HistoryRowAnnotationV1 } from './HistoryRow';
 import { groupHistoryRuns, historyRunText, historyTimelineRows, type HistoryRun } from './historyRuns';
 import { useHistoryScrub } from './useHistoryScrub';
-import { historySnapshotDiscovery } from './historySnapshotDiscovery';
+import { historyBookmarkSearch } from './historyBookmarkSearch';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
-import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
+import { useHistoryBookmarkWorkflow, type HistoryBookmarkReview } from './useHistoryBookmarkWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
 import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
-import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
+import { useSaveSteps } from './useSaveSteps';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_CHIP_TOGGLE, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
-import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
+import { SAVE_STEPS_COPY } from './saveStepsCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
 import {
   HISTORY_BOOKMARK_RETURN_REVIEW_COPY,
@@ -234,7 +234,7 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 
 const BOOKMARK_ROW_STOPS = ['jump', 'menu'] as const;
 /** Shared by the enabled and the refused menu item so the accessible name cannot drift. */
-const RECIPE_RECORDER_LABEL = HISTORY_RECIPE_WORKFLOW_COPY.title;
+const SAVE_STEPS_LABEL = SAVE_STEPS_COPY.title;
 
 /**
  * Below this many timeline entries, with no search or kind filter active, the search box and the
@@ -401,7 +401,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   }, [recordedSession]);
   // Actions admit by what the panel renders from: document id, replacement epoch and History.
   // A layer switch rewraps the document object without changing any of them, so it must not
-  // refuse them. See useHistorySnapshotWorkflow for the mutation review.
+  // refuse them. See useHistoryBookmarkWorkflow for the mutation review.
   const renderedReplacementEpoch = useEditorStore.getState().documentReplacementEpoch;
   const thumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
   // Subscribe to cache completion/eviction without making encoded image bytes
@@ -440,8 +440,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const clearHistoryWorkflow = useHistoryClearWorkflow();
-  const recipeWorkflow = useHistoryRecipeWorkflow();
-  const RecipeRecorder = recipeWorkflow.Recorder;
+  const saveSteps = useSaveSteps();
+  const SaveStepsDialog = saveSteps.Dialog;
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
   // Sticky once a person opens Find or types into it: clearing a filter never hides the box they
@@ -474,7 +474,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const [bookmarkDraftName, setBookmarkDraftName] = useState('');
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
   const [bookmarkStorageState, setBookmarkStorageState] = useState<HistoryBookmarkStorageState>('persistent');
-  const snapshotWorkflow = useHistorySnapshotWorkflow();
+  const bookmarkWorkflow = useHistoryBookmarkWorkflow();
   const bookmarkFocusRequestRef = useRef<{
     bookmarkId: string | null;
     documentId: string;
@@ -490,8 +490,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     () => (hasDocument ? reconcileHistoryBookmarks(activeBookmarks, history).resolved : []),
     [activeBookmarks, hasDocument, history],
   );
-  const snapshotDiscovery = useMemo(
-    () => historySnapshotDiscovery(entries, resolvedBookmarks, historySearch, historyKindFilter),
+  const bookmarkSearch = useMemo(
+    () => historyBookmarkSearch(entries, resolvedBookmarks, historySearch, historyKindFilter),
     [entries, historyKindFilter, historySearch, resolvedBookmarks],
   );
   // While this document records, rows the recorder will keep as one step show as one row (finding 15).
@@ -508,9 +508,9 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     : null;
   const filteredEntries = useMemo(
     () => (recordingFolds
-      ? snapshotDiscovery.entries.filter((entry) => !recordingFolds.hidden.has(entry.index))
-      : snapshotDiscovery.entries),
-    [recordingFolds, snapshotDiscovery.entries],
+      ? bookmarkSearch.entries.filter((entry) => !recordingFolds.hidden.has(entry.index))
+      : bookmarkSearch.entries),
+    [recordingFolds, bookmarkSearch.entries],
   );
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
   const recordingHere = recordedSession !== null && recordedSession.documentId === documentId;
@@ -580,12 +580,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // A refused button stays focusable, so its tooltip and name can say why it waits.
   const recipeRecorderDisabled = !hasDocument || history.undoStack.length === 0;
   const recipeRecorderTooltip = history.undoStack.length > 0
-    ? HISTORY_RECIPE_READY_HINT
+    ? SAVE_STEPS_READY_HINT
     : history.redoStack.length > 0
-      ? HISTORY_RECIPE_REDO_FIRST_HINT
-      : HISTORY_RECIPE_EDIT_FIRST_HINT;
+      ? SAVE_STEPS_REDO_FIRST_HINT
+      : SAVE_STEPS_EDIT_FIRST_HINT;
   const createBookmarkRefusal = !hasDocument || entries.length === 1 ? HISTORY_BOOKMARK_EDIT_FIRST_HINT
-    : activeBookmarks.length >= MAX_HISTORY_BOOKMARKS ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS) : null;
+    : activeBookmarks.length >= MAX_HISTORY_BOOKMARKS ? historyBookmarkLimitLabel(MAX_HISTORY_BOOKMARKS) : null;
   const recordHint = documentId === null ? HISTORY_RECORD_NO_DOCUMENT_HINT : HISTORY_RECORD_HINT;
   const clearHistoryFilters = (event: MouseEvent<HTMLButtonElement>) => {
     const origin = event.currentTarget;
@@ -876,7 +876,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   }, [previewHistorySnapshot]);
 
   useEffect(() => {
-    snapshotWorkflow.close();
+    bookmarkWorkflow.close();
     if (documentId === null) {
       setBookmarkState({ documentId: null, bookmarks: [] });
       setBookmarkDialog(null);
@@ -969,8 +969,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 
   const openCreateBookmarkDialog = () => {
     bookmarkReturnReview.close();
-    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
-    const review = snapshotWorkflow.begin(history, documentId, renderedReplacementEpoch);
+    if (saveSteps.review) saveSteps.close(saveSteps.review.visit);
+    const review = bookmarkWorkflow.begin(history, documentId, renderedReplacementEpoch);
     if (!review) return;
     setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
     setBookmarkDialog({ kind: 'create', visit: review.visit });
@@ -978,8 +978,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 
   const openRenameBookmarkDialog = (bookmark: HistoryBookmark) => {
     bookmarkReturnReview.close();
-    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
-    snapshotWorkflow.close();
+    if (saveSteps.review) saveSteps.close(saveSteps.review.visit);
+    bookmarkWorkflow.close();
     setBookmarkDraftName(bookmark.name);
     setBookmarkDialog({ kind: 'rename', bookmarkId: bookmark.id });
   };
@@ -990,7 +990,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     }
 
     if (bookmarkDialog.kind === 'create') {
-      const reviewedTarget = snapshotWorkflow.read(bookmarkDialog.visit);
+      const reviewedTarget = bookmarkWorkflow.read(bookmarkDialog.visit);
       if (!reviewedTarget) return;
       const result = createHistoryBookmarkAtTarget(
         activeBookmarks, reviewedTarget.history, bookmarkDraftName, reviewedTarget.target,
@@ -1007,15 +1007,15 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         return;
       }
 
-      if (!snapshotWorkflow.consume(bookmarkDialog.visit)) return;
+      if (!bookmarkWorkflow.consume(bookmarkDialog.visit)) return;
       commitBookmarks(result.bookmarks);
       setBookmarkDialog(null);
       setBookmarkNotice(null);
       const createdId = result.bookmark.id;
       // The new row is the confirmation unless the search or kind filter hides it.
-      if (!historySnapshotDiscovery(entries, reconcileHistoryBookmarks(result.bookmarks, history).resolved, historySearch, historyKindFilter)
+      if (!historyBookmarkSearch(entries, reconcileHistoryBookmarks(result.bookmarks, history).resolved, historySearch, historyKindFilter)
         .bookmarks.some((bookmark) => bookmark.id === createdId)) {
-        actions?.showToast(historySnapshotCreatedToast(result.bookmark.name), 'success');
+        actions?.showToast(historyBookmarkCreatedToast(result.bookmark.name), 'success');
       }
       return;
     }
@@ -1026,12 +1026,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         commitBookmarks(reconciliation.bookmarks);
       }
       bookmarkFocusRequestRef.current = {
-        bookmarkId: snapshotDiscovery.bookmarks[snapshotDiscovery.bookmarks.length - 1]?.id ?? null,
+        bookmarkId: bookmarkSearch.bookmarks[bookmarkSearch.bookmarks.length - 1]?.id ?? null,
         documentId,
         afterDialogClose: true,
       };
       setBookmarkDialog(null);
-      setBookmarkNotice(HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_RENAME_UNAVAILABLE_NOTICE);
       return;
     }
 
@@ -1042,7 +1042,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     }
 
     const renamed = renameHistoryBookmark(activeBookmarks, bookmarkDialog.bookmarkId, normalizedName);
-    const renamedDiscovery = historySnapshotDiscovery(
+    const renamedDiscovery = historyBookmarkSearch(
       entries,
       reconcileHistoryBookmarks(renamed, history).resolved,
       historySearch,
@@ -1059,7 +1059,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     commitBookmarks(renamed);
     setBookmarkDialog(null);
     setBookmarkNotice(null);
-    if (!renamedShown) actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
+    if (!renamedShown) actions?.showToast(historyBookmarkRenamedToast(normalizedName), 'success');
   };
 
   /** `showInReview` is the return review's own report; when it says the review has closed, the panel reports instead. */
@@ -1071,14 +1071,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       if (present) setBookmarkNotice(textPlacementCopy.finishCanvasDraft);
       return { status: 'refused', notice: textPlacementCopy.finishCanvasDraft };
     }
-    const outcome = snapshotWorkflow.jump(bookmark, documentId, (loaded) => {
+    const outcome = bookmarkWorkflow.jump(bookmark, documentId, (loaded) => {
       if (showInReview?.(loaded)) return;
       // A photo switched to during the load has its own notices.
       if (useEditorStore.getState().document?.id !== documentId) return;
       if (loaded.status !== 'confirmed') { setBookmarkNotice(loaded.notice); return; }
       setBookmarkNotice(null);
       // The preview was closed mid-load, so say why the photo changed. After a row's own click the timeline shows it.
-      if (showInReview) actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
+      if (showInReview) actions?.showToast(historyBookmarkJumpedToast(loaded.name), 'success');
     });
 
     if (outcome.status === 'loading') {
@@ -1102,16 +1102,16 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   };
 
   const reviewBookmarkReturn = (bookmark: HistoryBookmark, origin: HTMLButtonElement) => {
-    snapshotWorkflow.close();
+    bookmarkWorkflow.close();
     setBookmarkDialog(null);
-    if (recipeWorkflow.review) recipeWorkflow.close(recipeWorkflow.review.visit);
+    if (saveSteps.review) saveSteps.close(saveSteps.review.visit);
     bookmarkReturnReview.begin(bookmark, origin);
   };
   const openRecipeReview = (origin: HTMLButtonElement) => {
     bookmarkReturnReview.close();
-    snapshotWorkflow.close();
+    bookmarkWorkflow.close();
     setBookmarkDialog(null);
-    recipeWorkflow.begin(origin);
+    saveSteps.begin(origin);
   };
 
   const showBookmarkInTimeline = (bookmark: HistoryBookmark, origin: HTMLButtonElement) => {
@@ -1127,7 +1127,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       timeline.ownerDocument !== ownerDocument || timeline.closest('[data-history-document-id]') !== panel ||
       panel.dataset.historyDocumentId !== documentId
     ) {
-      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
 
@@ -1137,7 +1137,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     const shownIndex = resolved ? recordingFolds?.keptOf.get(resolved.entryIndex) ?? resolved.entryIndex : null;
     const entry = shownIndex !== null ? filteredEntries.find((candidate) => candidate.index === shownIndex) : null;
     if (!entry) {
-      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
     // A bookmark on a step inside a folded run opens the run: the step needs a row of its own to be shown.
@@ -1163,14 +1163,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       row.dataset.historyIndex !== entry.index.toString() || row.getAttribute('role') !== 'option' ||
       !visible(origin) || !visible(timeline) || !visible(row)
     ) {
-      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
 
     try {
       row.focus({ preventScroll: true });
     } catch {
-      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
     // Focus listeners can publish synchronously; a different live state must not receive this scroll.
@@ -1185,28 +1185,28 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       afterFocus.document?.id !== documentId ||
       afterFocus.documentReplacementEpoch !== renderedReplacementEpoch || afterFocus.history !== history
     ) {
-      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
     try {
       // The dock's scroll padding clears its sticky header across the row's scroll ancestors.
       row.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
     } catch {
-      setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
+      setBookmarkNotice(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
     setBookmarkNotice(null);
   };
 
   const removeBookmark = (bookmark: HistoryBookmark) => {
-    const removedIndex = snapshotDiscovery.bookmarks.findIndex((candidate) => candidate.id === bookmark.id);
-    const fallback = snapshotDiscovery.bookmarks[removedIndex - 1] ?? snapshotDiscovery.bookmarks[removedIndex + 1] ?? null;
+    const removedIndex = bookmarkSearch.bookmarks.findIndex((candidate) => candidate.id === bookmark.id);
+    const fallback = bookmarkSearch.bookmarks[removedIndex - 1] ?? bookmarkSearch.bookmarks[removedIndex + 1] ?? null;
     if (documentId !== null) {
       bookmarkFocusRequestRef.current = { bookmarkId: fallback?.id ?? null, documentId };
     }
     commitBookmarks(deleteHistoryBookmark(activeBookmarks, bookmark.id));
     setBookmarkNotice(null);
-    actions?.showToast(historySnapshotDeletedToast(bookmark.name), 'success');
+    actions?.showToast(historyBookmarkDeletedToast(bookmark.name), 'success');
   };
   const copyHistorySummary = async () => {
     if (documentId === null) {
@@ -1349,7 +1349,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             detail={createBookmarkRefusal ?? HISTORY_BOOKMARK_CREATE_DETAIL}
             disabled={createBookmarkRefusal !== null}
             icon={AddBookmark}
-            meta={{ ariaLabel: createBookmarkRefusal ? HISTORY_SNAPSHOT_CREATE_LABEL + ': ' + createBookmarkRefusal : HISTORY_SNAPSHOT_CREATE_LABEL, tooltip: HISTORY_SNAPSHOT_CREATE_LABEL }}
+            meta={{ ariaLabel: createBookmarkRefusal ? HISTORY_BOOKMARK_CREATE_LABEL + ': ' + createBookmarkRefusal : HISTORY_BOOKMARK_CREATE_LABEL, tooltip: HISTORY_BOOKMARK_CREATE_LABEL }}
             onClick={openCreateBookmarkDialog}
           />
           <HistoryActionButton
@@ -1357,7 +1357,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             detail={recipeRecorderTooltip}
             disabled={recipeRecorderDisabled}
             icon={SaveSteps}
-            meta={{ ariaLabel: recipeRecorderDisabled ? RECIPE_RECORDER_LABEL + ': ' + recipeRecorderTooltip : RECIPE_RECORDER_LABEL, tooltip: RECIPE_RECORDER_LABEL }}
+            meta={{ ariaLabel: recipeRecorderDisabled ? SAVE_STEPS_LABEL + ': ' + recipeRecorderTooltip : SAVE_STEPS_LABEL, tooltip: SAVE_STEPS_LABEL }}
             onClick={(event) => {
               // The recorder opens only from a focused opener, and a click does not focus a button in Safari.
               event.currentTarget.focus({ preventScroll: true });
@@ -1431,8 +1431,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <DropdownMenu.Item
                   {...(recipeRecorderDisabled ? REFUSED_ROW_PROPS : {})}
                   aria-label={recipeRecorderDisabled
-                    ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
-                    : RECIPE_RECORDER_LABEL}
+                    ? dropdownItemDisabledMeta(SAVE_STEPS_LABEL, true, recipeRecorderTooltip).ariaLabel
+                    : SAVE_STEPS_LABEL}
                   className={HISTORY_MORE_MENU_ITEM_CLASS}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
@@ -1443,7 +1443,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                     recipeSelectionPendingRef.current = 'recipe';
                   }}
                 >
-                  <span className={MENU_ROW_DIM_CLASS}>{RECIPE_RECORDER_LABEL}</span>
+                  <span className={MENU_ROW_DIM_CLASS}>{SAVE_STEPS_LABEL}</span>
                   <span className="text-[11px] leading-4 text-secondary">{recipeRecorderTooltip}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
@@ -1685,7 +1685,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       ) : null}
       {hasDocument && (resolvedBookmarks.length > 0 || bookmarkNotice || bookmarkStorageState !== 'persistent') ? (
         <HistoryBookmarks
-          bookmarks={snapshotDiscovery.bookmarks}
+          bookmarks={bookmarkSearch.bookmarks}
           currentIndex={currentIndex}
           filtering={filtering}
           notice={bookmarkNotice}
@@ -1748,29 +1748,29 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         onNameChange={setBookmarkDraftName}
         onOpenChange={(open) => {
           if (!open) {
-            if (bookmarkDialog?.kind === 'create') snapshotWorkflow.close(bookmarkDialog.visit);
+            if (bookmarkDialog?.kind === 'create') bookmarkWorkflow.close(bookmarkDialog.visit);
             setBookmarkDialog((current) => current === bookmarkDialog ? null : current);
           }
         }}
         onRefresh={() => {
           if (bookmarkDialog?.kind !== 'create') return;
-          const refreshed = snapshotWorkflow.refresh(bookmarkDialog.visit);
+          const refreshed = bookmarkWorkflow.refresh(bookmarkDialog.visit);
           if (refreshed) setBookmarkDialog({ kind: 'create', visit: refreshed.visit });
         }}
         onChooseState={(value) => {
           if (bookmarkDialog?.kind !== 'create') return;
-          snapshotWorkflow.choose(bookmarkDialog.visit, value);
+          bookmarkWorkflow.choose(bookmarkDialog.visit, value);
         }}
-        review={bookmarkDialog?.kind === 'create' ? snapshotWorkflow.review : null}
+        review={bookmarkDialog?.kind === 'create' ? bookmarkWorkflow.review : null}
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
-      {recipeWorkflow.review && !RecipeRecorder ? <p className="wait-quiet text-[11px] text-secondary" role="status">{HISTORY_RECIPE_WORKFLOW_COPY.loading}</p> : null}
-      {recipeWorkflow.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
-        <p className="text-[11px] text-primary">{HISTORY_RECIPE_WORKFLOW_COPY.loadFailed}</p>
-        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={recipeWorkflow.dismissLoadFailure} type="button">{HISTORY_RECIPE_WORKFLOW_COPY.dismiss}</button>
+      {saveSteps.review && !SaveStepsDialog ? <p className="wait-quiet text-[11px] text-secondary" role="status">{SAVE_STEPS_COPY.loading}</p> : null}
+      {saveSteps.loadFailed ? <div className="space-y-2 rounded-floating border border-warn-border bg-warn-surface p-2.5" role="status">
+        <p className="text-[11px] text-primary">{SAVE_STEPS_COPY.loadFailed}</p>
+        <button className="focus-ring rounded bg-elevated px-2.5 py-1 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover" onClick={saveSteps.dismissLoadFailure} type="button">{SAVE_STEPS_COPY.dismiss}</button>
       </div> : null}
-      {recipeWorkflow.review && RecipeRecorder ? <RecipeRecorder workflow={recipeWorkflow} /> : null}
+      {saveSteps.review && SaveStepsDialog ? <SaveStepsDialog workflow={saveSteps} /> : null}
     </div>
   );
 }
@@ -1780,9 +1780,9 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
 // The four bookmark toasts live in `historyPanelCopy.ts`; this module re-exports them because
 // `HistoryPanel.test.tsx` and older readers import them from here.
 export {
-  historySnapshotCreatedToast,
-  historySnapshotDeletedToast,
-  historySnapshotRenamedToast,
+  historyBookmarkCreatedToast,
+  historyBookmarkDeletedToast,
+  historyBookmarkRenamedToast,
 };
 
 function HistoryBookmarks({
@@ -1814,41 +1814,41 @@ function HistoryBookmarks({
   const roving = useRovingRows(newestFirst.map((bookmark) => bookmark.id), BOOKMARK_ROW_STOPS, { part: 'jump' });
 
   return (
-    <section aria-describedby="history-snapshots-explainer" aria-labelledby="history-snapshots-heading" className="overflow-hidden rounded-floating bg-control-fill">
+    <section aria-describedby="history-bookmarks-explainer" aria-labelledby="history-bookmarks-heading" className="overflow-hidden rounded-floating bg-control-fill">
       <div className="flex items-center justify-between gap-2 px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <Bookmark aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
-          <h3 className="text-[12px] font-medium text-primary" id="history-snapshots-heading">{HISTORY_BOOKMARKS_HEADING}</h3>
+          <h3 className="text-[12px] font-medium text-primary" id="history-bookmarks-heading">{HISTORY_BOOKMARKS_HEADING}</h3>
           <TooltipIconButton
-            aria-describedby="history-snapshots-explainer"
+            aria-describedby="history-bookmarks-explainer"
             className="h-5 w-5 border-0 text-muted"
             data-history-bookmarks-about=""
             label={HISTORY_BOOKMARKS_ABOUT_LABEL}
             side="bottom"
             size="sm"
-            tooltip={HISTORY_SNAPSHOT_EXPLAINER}
+            tooltip={HISTORY_BOOKMARK_EXPLAINER}
           >
             <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           {retainedCount >= HISTORY_BOOKMARK_COUNT_SHOWN_FROM ? (
-            <span role="group" aria-label={historySnapshotRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[11px] text-muted">
+            <span role="group" aria-label={historyBookmarkRetentionCount(retainedCount, MAX_HISTORY_BOOKMARKS)} className="numeric text-[11px] text-muted">
               {retainedCount.toString()} of {MAX_HISTORY_BOOKMARKS.toString()}
             </span>
           ) : null}
         </div>
       </div>
       {/* The explainer is a "?" tooltip on screen; screen readers hear it as the section's description. */}
-      <p className="sr-only" id="history-snapshots-explainer">
-        {HISTORY_SNAPSHOT_EXPLAINER}
+      <p className="sr-only" id="history-bookmarks-explainer">
+        {HISTORY_BOOKMARK_EXPLAINER}
       </p>
       {filtering ? (
         <p aria-live="polite" className="px-2.5 pb-1.5 text-[11px] leading-4 text-secondary" role="status">
-          {historySnapshotMatchCount(bookmarks.length, retainedCount)}
+          {historyBookmarkMatchCount(bookmarks.length, retainedCount)}
         </p>
       ) : null}
       {storageState === 'runtime-only' ? (
         <p aria-live="polite" className="border-t border-hairline px-2.5 py-1.5 text-[11px] leading-4 text-secondary" role="status">
-          {HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE}
+          {HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE}
         </p>
       ) : null}
       {notice ? (
@@ -1858,7 +1858,7 @@ function HistoryBookmarks({
       ) : null}
       {bookmarks.length === 0 ? (retainedCount === 0 && !filtering ? null : (
         <div className="border-t border-hairline px-2.5 py-2 text-[11px] leading-4 text-muted">
-          {retainedCount > 0 ? HISTORY_SNAPSHOT_NO_MATCHES_BODY : HISTORY_SNAPSHOT_EMPTY_BODY}
+          {retainedCount > 0 ? HISTORY_BOOKMARK_NO_MATCHES_BODY : HISTORY_BOOKMARK_EMPTY_BODY}
         </div>
       )) : (
         <ul aria-description="Arrow keys move between bookmarks" aria-label="Named history bookmarks" onKeyDownCapture={roving.onKeyDownCapture} className="divide-y divide-hairline border-t border-hairline pb-1">
@@ -1987,14 +1987,14 @@ export function HistoryBookmarkRow({
             sideOffset={4}
           >
             <DropdownMenu.Item
-              aria-label={historySnapshotRevealLabel(bookmark.name)}
+              aria-label={historyBookmarkRevealLabel(bookmark.name)}
               className={HISTORY_MENU_ITEM_CLASS}
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'reveal'; }}
-              title={historySnapshotRevealTooltip(bookmark.name)}
+              title={historyBookmarkRevealTooltip(bookmark.name)}
             >
               <LocateFixed aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-              <span>{HISTORY_SNAPSHOT_SHOW_STATE_LABEL}</span>
+              <span>{HISTORY_BOOKMARK_SHOW_STATE_LABEL}</span>
             </DropdownMenu.Item>
             <DropdownMenu.Item
               aria-label={historyBookmarkReturnReviewLabel(bookmark.name)}
@@ -2056,16 +2056,16 @@ function HistoryBookmarkNameDialog({
   onRefresh: () => void;
   onSubmit: () => void;
   open: boolean;
-  review: HistorySnapshotReview | null;
+  review: HistoryBookmarkReview | null;
 }) {
   const normalizedName = normalizeHistoryBookmarkName(name);
   const creating = mode === 'create';
   const composingRef = useRef(false);
   const nameInputId = useId();
   const canSubmit = Boolean(normalizedName) && (!creating || review?.phase === 'reviewed');
-  const statusNotice = review?.phase === 'stale' ? HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE
-    : review?.phase === 'retired' ? HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE
-      : review?.phase === 'missing' ? HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE : null;
+  const statusNotice = review?.phase === 'stale' ? HISTORY_BOOKMARK_REVIEW_STALE_NOTICE
+    : review?.phase === 'retired' ? HISTORY_BOOKMARK_REVIEW_RETIRED_NOTICE
+      : review?.phase === 'missing' ? HISTORY_BOOKMARK_TARGET_MISSING_NOTICE : null;
 
   useEffect(() => { composingRef.current = false; }, [open]);
 
@@ -2079,7 +2079,7 @@ function HistoryBookmarkNameDialog({
             onClick={() => { if (!composingRef.current) onRefresh(); }}
             type="button"
           >
-            {HISTORY_SNAPSHOT_REFRESH_LABEL}
+            {HISTORY_BOOKMARK_REFRESH_LABEL}
           </button>
         </div>
       ) : null}
@@ -2109,7 +2109,7 @@ function HistoryBookmarkNameDialog({
       icon={creating ? AddBookmark : Pencil}
       onOpenChange={onOpenChange}
       open={open}
-      subtitle={creating ? HISTORY_SNAPSHOT_CHOICE_BOUNDARY : undefined}
+      subtitle={creating ? HISTORY_BOOKMARK_CHOICE_BOUNDARY : undefined}
       title={creating ? HISTORY_BOOKMARK_CREATE_TITLE : HISTORY_BOOKMARK_RENAME_TITLE}
       tone="tool"
     >
@@ -2153,14 +2153,14 @@ function HistoryBookmarkNameDialog({
         </div>
         {creating && review ? (
           <div className="space-y-2">
-            <span className={`block ${DIALOG_SECTION_LABEL_CLASS}`}>{HISTORY_SNAPSHOT_STATE_HEADING}</span>
+            <span className={`block ${DIALOG_SECTION_LABEL_CLASS}`}>{HISTORY_BOOKMARK_STATE_HEADING}</span>
             <Select
               className="w-full [@media(pointer:coarse)]:h-11"
               disabled={review.phase === 'stale' || review.phase === 'retired'}
-              label={HISTORY_SNAPSHOT_STATE_LABEL}
+              label={HISTORY_BOOKMARK_STATE_LABEL}
               onChange={(value) => { if (!composingRef.current) onChooseState(value); }}
               options={review.value ? review.options : [
-                { value: 'choose-state', label: HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL }, ...review.options,
+                { value: 'choose-state', label: HISTORY_BOOKMARK_CHOOSE_STATE_LABEL }, ...review.options,
               ]}
               value={review.value || 'choose-state'}
             />
@@ -2175,7 +2175,7 @@ function HistoryBookmarkNameDialog({
         ) : null}
         <DialogDetails summary="Details">
           <p className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
-            {HISTORY_SNAPSHOT_BOUNDARY}
+            {HISTORY_BOOKMARK_BOUNDARY}
           </p>
         </DialogDetails>
       </form>

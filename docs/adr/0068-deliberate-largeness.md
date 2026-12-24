@@ -932,7 +932,7 @@ zero props) to follow.
 > the agent-look feature boundary asserts that no eager shell file mentions it *at all*, so this
 > file's SECTION MAP cannot name that reader even to document it.
 
-### `src/ui/panels/PropertiesPanel.tsx` — mixed
+### `src/ui/panels/AdjustPanel.tsx` — mixed
 
 > **Addendum (2026-10-03, UX258 effect drag and tab observation).** Effect drag replaces two parent
 > state cells with one owned state, three refs and two layouts. Manual reads: protected mount6+1

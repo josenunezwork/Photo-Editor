@@ -93,7 +93,7 @@ import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
 import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
 import { layerFindHiddenHeight, layerToolsHeight } from '@/ui/panels/layerPanelHeights';
 import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
-import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
+import { AdjustPanel as AdjustPanelBody } from '@/ui/panels/AdjustPanel';
 import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
@@ -111,7 +111,7 @@ const ColorPanel = memo(ColorPanelBody);
 const HistoryPanel = memo(HistoryPanelBody);
 const LayersPanel = memo(LayersPanelBody);
 const NavigatorPanel = memo(NavigatorPanelBody);
-const PropertiesPanel = memo(PropertiesPanelBody);
+const AdjustPanel = memo(AdjustPanelBody);
 const ChannelsPanel = memo(ChannelsPanelBody);
 const ScopesPanel = memo(ScopesPanelBody);
 
@@ -1066,7 +1066,7 @@ export function PanelDock({
           title={PANEL_DOCK_PANEL_LABELS.properties}
           workingHeight={roomHeight('properties')}
         >
-          <FullResolutionEditControls><PropertiesPanel /></FullResolutionEditControls>
+          <FullResolutionEditControls><AdjustPanel /></FullResolutionEditControls>
         </Panel>
         <Panel
           badge={{
@@ -1418,7 +1418,7 @@ function EssentialPanelBody({
   }
 
   if (panel === 'properties') {
-    return <FullResolutionEditControls><PropertiesPanel active={active} /></FullResolutionEditControls>;
+    return <FullResolutionEditControls><AdjustPanel active={active} /></FullResolutionEditControls>;
   }
 
   if (panel === 'history') {

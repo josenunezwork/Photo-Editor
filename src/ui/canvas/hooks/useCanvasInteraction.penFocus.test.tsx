@@ -11,7 +11,7 @@ import * as documentGeometryModule from '@/lib/document/documentGeometry';
 import { planDocumentGeometry, type DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { TOOL_LABELS, useGlobalKeymap } from '@/lib/shell/keymap';
-import { newVectorPaint } from '@/lib/shell/toolStatus';
+import { newVectorPaint } from '@/lib/shell/toolOptionControls';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
