@@ -98,6 +98,8 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
     <>
     {open && rect && !refusal ? <FrameOnPhoto cuts={false} frame={rect} photo={document} /> : null}
     <Dialog
+      dismissable={false}
+      escapeDismissable
       footer={(
         <FrameDialogFooter
           actionLabel={rect && !refusal ? `Trim to ${dimensionText(rect.width, rect.height, '')}` : TRIM_COPY.action}

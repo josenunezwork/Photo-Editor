@@ -179,6 +179,8 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
     <>
     {open && lines.length > 0 ? <FrameOnPhoto cuts={cuts} fill={fillCss} frame={frame} photo={document} /> : null}
     <Dialog
+      dismissable={false}
+      escapeDismissable
       footer={(
         <FrameDialogFooter
           actionLabel={disabledReason ? 'Resize Canvas' : `Resize to ${dimensionText(target.width, target.height, '')}`}
