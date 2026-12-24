@@ -1,4 +1,4 @@
-# Draft ADR: Crop starts its frame when it is picked
+# ADR 2086 — Draft ADR: Crop starts its frame when it is picked
 
 Date: 2026-12-24. Decided in the editor UI round on the owner's direction ("every editor tool should look better, feel more alive, be more efficient").
 
