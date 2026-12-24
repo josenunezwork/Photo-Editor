@@ -33,7 +33,9 @@ warning (see "Opening flat images").
 
 **File ▸ New Canvas…** opens the **New Canvas** dialog. It contains:
 
-- three canvas preset buttons (see below) that fill in width and height;
+- **Recent**, the last five sizes you made a canvas at, once there are any, kept on this device;
+- five presets (see below). Recent sizes and presets are drawn as pages in their own proportions, and fill in width,
+  height and DPI;
 - **Width** and **Height** fields, with a **Swap width and height** button and, when a document of
   another size is open, **Use Open Document’s Size**;
 - **DPI**, accepting 1–1200;
@@ -53,8 +55,10 @@ The preset buttons set width, height and DPI — fill stays as you left it.
 | HD | 1920 × 1080 | 72 |
 | Letter | 2550 × 3300 (US Letter) | 300 |
 | Square | 2048 × 2048 | 72 |
+| A4 | 2480 × 3508 | 300 |
+| 4:5 | 1080 × 1350 | 72 |
 
-The same three presets appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
+The first three appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces they are in **More ways to start ▸ Blank Canvas**.
 
 ### Quick Canvas and the new-tab button

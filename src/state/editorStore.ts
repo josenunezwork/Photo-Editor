@@ -193,6 +193,7 @@ import {
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
+import { rememberPresetAddedStyles, stylesWithPresetAdded } from '@/lib/layer/presetAddedStyles';
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
@@ -4257,8 +4258,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
   };
 
-  /** Styles a preset added this session. Style ids are never reused, so an undone or redone preset stays known. */
-  const presetStyleIds = new Set<string>();
   const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions, swap = false) => {
     if (preset.styles.length === 0) return;
     const target = activeLayerOf(get().document);
@@ -4268,12 +4267,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
     const styles = instantiateStylePreset(preset);
-    for (const style of styles) presetStyleIds.add(style.id);
+    rememberPresetAddedStyles(styles);
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
       return !layer || layer.type !== 'raster'
         ? document
-        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles.filter((style) => !swap || !presetStyleIds.has(style.id)), ...styles] }));
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: stylesWithPresetAdded(current.styles, styles, swap) }));
     }, undefined, undefined, undefined, undefined, options);
   };
 
