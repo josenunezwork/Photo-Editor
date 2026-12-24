@@ -2566,13 +2566,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const closeDocumentTab = useCallback(async (tabId: string, observer?: DocumentTabTransitionObserver, storagePressure = false) => {
     let outcome: DocumentTabTransitionOutcome = { disposition: 'refused', code: 'busy' };
     let observationError: unknown;
+    // The tab strip, which passes an observer, says why in its own notice; a second one on top hid it.
+    const refuse = (code: DocumentTabTransitionOutcome['code'], reason: string) => {
+      outcome = { disposition: 'refused', code, reason };
+      if (!observer) showToast(reason, 'refused');
+    };
+    const refuseWhileEditing = (): boolean => {
+      if (!sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0) return false;
+      refuse('edit', documentTabChangeBlockedMessage());
+      return true;
+    };
     try {
       if (tabOperationBusyRef.current || closeInFlightRef.current) return;
-      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-        outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-        showToast(outcome.reason!, 'info');
-        return;
-      }
+      if (refuseWhileEditing()) return;
       const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
       if (!closingTab) {
         outcome = { disposition: 'refused', code: 'missing' };
@@ -2652,8 +2658,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const refuseWhileSaving = (): boolean => {
         const saving = saveInFlightRef.current;
         if (!saving.has(tabId) && !(saving.size > 0 && documentFileHandlesRef.current.has(tabId))) return false;
-        outcome = { disposition: 'refused', code: 'save', reason: PROJECT_SAVE_CLOSE_REASON };
-        showToast(PROJECT_SAVE_CLOSE_REASON, 'info');
+        refuse('save', PROJECT_SAVE_CLOSE_REASON);
         return true;
       };
       if (refuseWhileSaving()) return;
@@ -2671,8 +2676,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
           if (!currentTab || activeDocumentTabIdRef.current !== tabId
             || useEditorStore.getState().document !== copy.document) {
-            outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
-            showToast(outcome.reason!, 'info');
+            refuse('changed', CLOSE_DOCUMENT_DIALOG_COPY.copyChanged);
             return;
           }
           if (beforeCopyTabId !== tabId) {
@@ -2708,11 +2712,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
         }
-        if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-          outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-          showToast(outcome.reason!, 'info');
-          return;
-        }
+        if (refuseWhileEditing()) return;
         if (closeChoice.action === 'switch-to-save') await switchDocumentTab(tabId, observer ? (observation) => {
           observeDocumentTabTransition(observer, () => observation.phase === 'settled'
             ? { phase: 'switch-to-save', outcome: observation.outcome } : observation);
@@ -2742,11 +2742,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         // No save can start once this close holds the editor, below.
         if (refuseWhileSaving()) return;
-        if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-          outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-          showToast(outcome.reason!, 'info');
-          return;
-        }
+        if (refuseWhileEditing()) return;
         const currentClosingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
         if (!currentClosingTab) {
           outcome = { disposition: 'refused', code: 'missing' };
@@ -2757,8 +2753,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const closingDocument = tabId === activeId ? source.document : currentClosingTab.session?.document ?? null;
         const closingHistory = tabId === activeId ? source.history : currentClosingTab.session?.history ?? null;
         if (closingDocument !== confirmationDocument || closingHistory !== confirmationHistory) {
-          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
-          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          refuse('changed', EFFECT_DRAFT_COPY.closeChanged);
           return;
         }
         transitionToken = source.acquireDocumentTransition();
@@ -2783,8 +2778,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
         await waitForFileChecks();
         if (fileLosses() !== lossesKnown) {
-          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
-          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          refuse('changed', EFFECT_DRAFT_COPY.closeChanged);
           return;
         }
 

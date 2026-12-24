@@ -2172,7 +2172,7 @@ describe('useDocumentLifecycle close ordering', () => {
     await closing;
     expect(vi.mocked(createGimpshopArchive).mock.calls).toHaveLength(encodeCount);
     expect(useEditorStore.getState().document!.name).toBe('Replacement');
-    expect(ports.showToast).toHaveBeenCalledWith(CLOSE_DOCUMENT_DIALOG_COPY.copyChanged, 'info');
+    expect(ports.showToast).toHaveBeenCalledWith(CLOSE_DOCUMENT_DIALOG_COPY.copyChanged, 'refused');
   });
 
   it('uses the exact dialog-time handle and rejects an H1-to-H2 replacement before Save and Close', async () => {
