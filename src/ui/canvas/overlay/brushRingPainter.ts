@@ -1,11 +1,11 @@
 /** Everything a brush tool shows at the pointer, or in the middle of the photo while the ring answers a new size off it. */
-import { brushCursorMetrics, type BrushRingMark } from '@/lib/shell/brushCursor';
+import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
 import type { Document } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { mirrorPoints } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
-  brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail, type BrushHud,
+  brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail, type BrushRingState,
 } from '@/ui/canvas/overlay/brushRing';
 import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { drawLiquifyRingMarks } from '@/ui/canvas/overlay/overlayPainters';
@@ -26,7 +26,7 @@ interface View {
 export interface BrushRingFrame {
   readonly activeTool: ToolId;
   readonly toolOptions: ToolOptionsState;
-  readonly tip: Parameters<typeof brushCursorMetrics>[3];
+  readonly tip: Parameters<typeof brushRingMetrics>[3];
   readonly document: Pick<Document, 'width' | 'height'>;
   readonly viewport: View;
   readonly toScreen: (point: LocalPoint) => LocalPoint;
@@ -42,16 +42,16 @@ export interface BrushRingFrame {
   /** A press here would be refused, and a line below the pointer says why. */
   readonly pressBlocked: boolean;
   readonly ringHidden: boolean;
-  readonly hud: BrushHud | null;
+  readonly ringState: BrushRingState | null;
   readonly mark: BrushRingMark;
-  readonly answer: BrushHud['adjusting'];
+  readonly answer: BrushRingState['adjusting'];
   readonly answerLevel: number;
   readonly drawPlate: (text: string, anchor: LocalPoint) => void;
 }
 
 /** Room a value plate needs beyond its anchor. */
 const PLATE_WIDTH = 90;
-const PLATE_HEIGHT = 34;
+const PLATE_HEIGHT = 36;
 const EDGE_GAP = 16;
 
 /** The middle of the part of the photo on screen; of the canvas when it is scrolled right out of view. */
@@ -69,13 +69,13 @@ function visiblePhotoCenter({ width, height }: BrushRingFrame['document'], { pan
 
 export function paintBrushRing(context: CanvasRenderingContext2D, frame: BrushRingFrame): void {
   const { activeTool, toolOptions, document, viewport, canvasBox, canvasInk, quickMaskActive, pointer, mark } = frame;
-  const { adjusting: dragging = null, trail = null } = frame.hud ?? {};
+  const { adjusting: dragging = null, trail = null } = frame.ringState ?? {};
   // A new size or hardness is answered even off the photo or where a press would be refused: it changes the brush, not the photo.
   const adjusting = dragging ?? (frame.answerLevel > 0 ? frame.answer : null);
   const ringHeld = pointer !== null && !frame.pressBlocked;
   if (dragging ? !pointer : frame.ringHidden || !(ringHeld || adjusting)) return;
   // The registry's `brush-cursor` family decides which tools have a ring; this returns null for every other tool.
-  const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, frame.tip);
+  const metrics = brushRingMetrics(activeTool, toolOptions, viewport.zoom, frame.tip);
   if (!metrics) return;
 
   const cursor = pointer ?? visiblePhotoCenter(document, viewport, canvasBox);
@@ -115,7 +115,7 @@ export function paintBrushRing(context: CanvasRenderingContext2D, frame: BrushRi
     const plate = brushRingCorner(cursor, metrics.outerRadius, 0, { right: limit.right - PLATE_WIDTH, bottom: limit.bottom - PLATE_HEIGHT });
     // The refusal's line has the place below the pointer, so the value goes above it.
     const above = pointer !== null && frame.pressBlocked && !dragging;
-    frame.drawPlate(adjusting.label, above ? { x: plate.x, y: 2 * cursor.y - plate.y - 48 } : plate);
+    frame.drawPlate(adjusting.label, above ? { x: plate.x, y: 2 * cursor.y - plate.y - 50 } : plate);
   }
   context.globalAlpha = 1;
 }

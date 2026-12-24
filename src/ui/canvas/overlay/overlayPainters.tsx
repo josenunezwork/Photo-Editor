@@ -16,7 +16,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
-import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
+import type { LiquifyRingMark } from '@/lib/shell/brushRingMetrics';
 import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
@@ -31,7 +31,7 @@ import type { HoveredHandle } from '@/ui/canvas/overlay/hoveredHandle';
 import { drawHandle, strokeCased } from '@/ui/canvas/overlay/markPainters';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 
-import { RulerPointerMark } from './RulerPointerMark';
+import { RulerMarks } from './RulerPointerMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
@@ -249,14 +249,11 @@ export interface GuideStroke {
 }
 
 /**
- * How a guide is painted. `active` means the guide is focused, being dragged,
- * or is the ruler draft under the pointer.
- *
- * The state rides on the stroke WIDTH, never on a second hue: a doubled line is
- * perceptible on a light frame, a dark frame or a busy one.
+ * How a guide is painted. `active` means the guide is focused, being dragged, or is the ruler draft under the pointer:
+ * a heavier line in the same ink. Both widths are odd, so they cover whole pixels round the line.
  */
 export function guideStrokeStyle(active: boolean, canvasInk: CanvasInk): GuideStroke {
-  return { lineWidth: active ? 2 : 1, strokeStyle: canvasInk.ink, casingStyle: inkCasing(canvasInk, active ? 0.6 : 0.35) };
+  return { lineWidth: active ? 3 : 1, strokeStyle: canvasInk.ink, casingStyle: inkCasing(canvasInk, active ? 0.6 : 0.35) };
 }
 
 const SNAP_MARK_MIN_PX = 16;
@@ -304,12 +301,6 @@ export function drawGuideSnapMarks(
   context.restore();
 }
 
-/** What a mouse can do with a guide. The keys are in its accessible name. */
-export function guideTooltip(guide: Guide): string {
-  return (guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal') + ' guide at ' + Math.round(guide.position).toString()
-    + ' px · drag to move, double-click to type a position, Delete removes';
-}
-
 export function guideAccessibleLabel(guide: Guide): string {
   const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
 
@@ -331,8 +322,7 @@ export function guidePositionAnnouncement(guide: Guide): string {
 
 export const RULER_LEFT_WIDTH = 28;
 /** Tick lengths. The 10 px labels end 10 px from the ruler's inner edge, so a longer major tick runs into its own number. */
-const RULER_MAJOR_TICK = 8;
-const RULER_MINOR_TICK = 4;
+const RULER_TICK = { major: 8, middle: 6, minor: 3 } as const;
 /** Ticks are the label ink, softened: the theme's hairline border is 6% white in Dark, which no one could see here. */
 const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
@@ -353,12 +343,14 @@ export const RulerOverlay = memo(function RulerOverlay({
   canvasHeight,
   canvasWidth,
   dpr,
+  guideDraft = null,
   horizontalTicks,
   verticalTicks,
 }: {
   canvasHeight?: number;
   canvasWidth?: number;
   dpr?: number;
+  guideDraft?: GuideDragSession | null;
   horizontalTicks: RulerTick[];
   verticalTicks: RulerTick[];
 }) {
@@ -413,7 +405,7 @@ export const RulerOverlay = memo(function RulerOverlay({
         context.globalAlpha = RULER_TICK_ALPHA;
         // Whole pixels, the same rounding as the guide lines, so a tick is crisp and meets its guide.
         for (const tick of horizontalTicks) {
-          const tickHeight = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
+          const tickHeight = RULER_TICK[tick.rank];
           context.fillRect(Math.round(tick.position), RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
         }
         context.globalAlpha = 1;
@@ -422,7 +414,7 @@ export const RulerOverlay = memo(function RulerOverlay({
         context.textBaseline = 'top';
         for (const tick of horizontalTicks) {
           if (tick.label) {
-            context.fillText(tick.label, tick.position, 4);
+            context.fillText(tick.label, Math.round(tick.position) + 0.5, 4);
           }
         }
       }
@@ -446,7 +438,7 @@ export const RulerOverlay = memo(function RulerOverlay({
         context.fillStyle = palette.inkColor;
         context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of verticalTicks) {
-          const tickWidth = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
+          const tickWidth = RULER_TICK[tick.rank];
           context.fillRect(RULER_LEFT_WIDTH - tickWidth, Math.round(tick.position) - RULER_TOP_HEIGHT, tickWidth, 1);
         }
         context.globalAlpha = 1;
@@ -456,7 +448,7 @@ export const RulerOverlay = memo(function RulerOverlay({
         for (const tick of verticalTicks) {
           if (tick.label) {
             context.save();
-            context.translate(10, tick.position - RULER_TOP_HEIGHT);
+            context.translate(10, Math.round(tick.position) + 0.5 - RULER_TOP_HEIGHT);
             context.rotate(-Math.PI / 2);
             context.fillText(tick.label, 0, 0);
             context.restore();
@@ -470,7 +462,7 @@ export const RulerOverlay = memo(function RulerOverlay({
     <>
       <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
-        <RulerPointerMark axis="x" />
+        <RulerMarks axis="x" guideDraft={guideDraft} />
         <div
           aria-hidden="true"
           className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[11px] leading-none text-ruler-ink"
@@ -480,7 +472,7 @@ export const RulerOverlay = memo(function RulerOverlay({
       </div>
       <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
-        <RulerPointerMark axis="y" stripOffset={RULER_TOP_HEIGHT} />
+        <RulerMarks axis="y" guideDraft={guideDraft} stripOffset={RULER_TOP_HEIGHT} />
       </div>
     </>
   );

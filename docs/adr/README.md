@@ -420,3 +420,13 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2095 | [Menus arrive from their edge, filter as you type, and say why a row is off](2095-menus-arrive-from-their-edge-filter-as-you-type-and-say-why.md) |
 | 2096 | [Draft ADR — The first result can be judged and corrected before a second yes sends the rest](2096-draft-adr-the-first-result-can-be-judged-and-corrected.md) |
 | 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
+| 2098 | [Options few people touch rest in More](2098-options-few-people-touch-rest-in-more.md) |
+| 2099 | [Every value is direct: the slider and the number field](2099-every-value-is-direct-the-slider-and-the-number-field.md) |
+| 2100 | [Draft ADR: after a Keep, a request uses the area marked now](2100-draft-adr-after-a-keep-a-request-uses-the-area-marked-now.md) |
+| 2101 | [Filters are set on the photo](2101-filters-are-set-on-the-photo.md) |
+| 2102 | [Draft: the Pro tool rail is one column of shared slots](2102-draft-the-pro-tool-rail-is-one-column-of-shared-slots.md) |
+| 2103 | [The install JavaScript ceiling is 2,650 kB](2103-the-install-javascript-ceiling-is-2-650-kb.md) |
+| 2104 | [The slider is drawn: a capsule, a track that says what it measures, a plate while dragging](2104-the-slider-is-drawn-a-capsule-a-track-that-says-what-it.md) |
+| 2105 | [The giant canvas and menu files are split into named parts](2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md) |
+| 2106 | [Draft ADR — The canvas is resized on the photo](2106-draft-adr-the-canvas-is-resized-on-the-photo.md) |
+| 2107 | [Draft ADR: a removal's second paid try says what was wrong with the first](2107-draft-adr-a-removal-s-second-paid-try-says-what-was-wrong.md) |

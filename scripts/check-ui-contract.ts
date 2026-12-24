@@ -381,7 +381,7 @@ const TSX_ONLY = ['.ts', '.tsx'] as const;
  *
  * - `' x '` as its own literal, the `a + ' x ' + b` concatenation idiom.
  * - `+ 'x' +` with a `+` on BOTH sides. One side is not enough: the tree's one
- *   correct ASCII `x` is `'-' + scaleText + 'x'` at `src/lib/export/workspace.ts`,
+ *   correct ASCII `x` is `'-' + scaleText + 'x'` at `src/lib/export/exportSizePresets.ts`,
  *   a FILENAME suffix (`-2x`), and it has no trailing `+`. That is why this rule
  *   needs no file exemption to spare it.
  * - `}x${` and `}x9`, the template-literal forms, and `} x {`, the JSX-text form
@@ -1635,7 +1635,7 @@ export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
   // the wrong number.
   // `N of M layer styles presets visible`: the counted noun is `presets`, which
   // the file already inflects — `layer styles` is the modifier in front of it.
-  'src/ui/panels/PropertiesPanel.tsx': 1,
+  'src/ui/panels/AdjustPanel.tsx': 1,
 };
 
 /**

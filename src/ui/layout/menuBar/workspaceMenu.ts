@@ -40,7 +40,7 @@ function plainMenuLabel(label: string): Partial<DropdownItem> | undefined {
 }
 
 /** A filter dialog's heading: the words its menu row shows, without the ellipsis. */
-export function photoActionTitle(label: string): string {
+export function filterTitle(label: string): string {
   return (plainMenuLabel(label + '…')?.label ?? label).replace(/…$/u, '');
 }
 

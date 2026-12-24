@@ -234,7 +234,7 @@ so with evidence.
 10. **ask-and-agent-1** — The column gates Stop on `view.actions.stop.enabled` alone; the canvas strip's (`src/ui/automation/agentRun/creative/partner/AskExperience.tsx:120`).
 11. **floating-chrome-1** — The view bar is flex-wrap and grows upward while the bell and the Jobs launcher are pinned (`src/ui/canvas/CanvasView.tsx:10656`).
 12. **motion-feedback-loading-2** — A fixed w-[min(560px,...)] column 96px below the canvas top, so a 29-character toast (`src/ui/canvas/overlay/NotificationCenter.tsx:126`).
-13. **copy-and-jargon-2** — `isSmartObjectLayer(layer) ? 'Smart Object' : 'raster'` - a second type ladder beside (`src/lib/shell/toolStatus.ts:1411`).
+13. **copy-and-jargon-2** — `isSmartObjectLayer(layer) ? 'Smart Object' : 'raster'` - a second type ladder beside (`src/lib/shell/toolOptionControls.ts:1411`).
 14. **tool-options-and-status-2** — The More-tools Dropdown is the last child of the scrolling rail, so at 1280x720 the route (`src/ui/layout/Toolbar.tsx:343`).
 15. **first-run-4** — The wordmark is aria-disabled={hubOpen} yet still named 'GIMPshop Web, open the Project (`src/ui/layout/MenuBar.tsx:3838`).
 16. **precision-panels-9** — Each history row's index is a hardcoded 9px text-muted span; on bg-active it measures (`src/ui/panels/HistoryPanel.tsx:1232`).
@@ -424,7 +424,7 @@ e2e true: tool-options-and-status-2's defect is the More-tools trigger below the
 - **tool-options-and-status-7** — Raise the tool rail's swap and reset colour buttons to the product's coarse-pointer floor
 - **tool-options-and-status-5** — Label the Gradient bar's controls and drop its echo chip - the word "Linear" appears twice in one bar with two different meanings and neither instance is labelled
 
-Owns: `src/ui/layout/Toolbar.tsx`, `src/ui/layout/toolbarCopy.ts`, `src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/toolOptionsBarCopy.ts`, `src/lib/shell/toolStatus.ts`, `src/lib/shell/toolHints.ts`, `src/lib/shell/contextualCommands.ts`.
+Owns: `src/ui/layout/Toolbar.tsx`, `src/ui/layout/toolbarCopy.ts`, `src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/toolOptionsBarCopy.ts`, `src/lib/shell/toolOptionControls.ts`, `src/lib/shell/toolHints.ts`, `src/lib/shell/contextualCommands.ts`.
 
 Cross-lane:
 - This lane writes ToolOptionsBar.tsx:1608 for R7-E's floating-chrome-3; R7-E owns the helper.

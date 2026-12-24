@@ -266,8 +266,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(200);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(199);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(201);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(201);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -1945,6 +1945,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageStatus.worker.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageTaskAssets.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageTaskSentences.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
@@ -1959,6 +1960,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
+  'src/ui/automation/agentRun/generalImage/useKeptMark.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useLimitOverAnnouncement.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],
@@ -2037,9 +2040,9 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'library-version-review', match: 'exact', path: 'src/ui/primitives/compareSplitControls.tsx' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/exportRecord/multiPresetExportRecord.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/projectBatchExportRecords.ts' },
-  { chunk: 'channel-mixer-review', match: 'exact', path: 'src/ui/panels/properties/channelMixerEditorCopy.ts' },
+  { chunk: 'channel-mixer-review', match: 'exact', path: 'src/ui/panels/adjust/channelMixerEditorCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/summary.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/workspace.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportSizePresets.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportDeliveryPreset.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportBatchCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeepColorCopy.ts' },
@@ -2074,6 +2077,16 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportMoreOptions.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportFlowSettings.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewToolbar.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewViewport.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportQuickPresetChips.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewStatus.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewView.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportPreviewEncodes.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewDivider.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewState.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportFormatSizes.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportPreviewDetail.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportDeliveryReceipt.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeliveryReceiptModel.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportSourceReview.ts' },

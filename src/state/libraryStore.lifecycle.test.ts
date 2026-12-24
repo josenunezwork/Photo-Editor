@@ -21,7 +21,7 @@ import {
   recordedWrite,
   retireProjectChange,
   takeUndoLimitNotice,
-} from './projectChangeOrder';
+} from './projectUndoStack';
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -386,7 +386,7 @@ it('stores the project whether the browser never answers, refuses or fails', asy
 });
 });
 
-describe('projectChangeOrder', () => {
+describe('projectUndoStack', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   const change = (projectId: string, photos = 1, createdAt = 1): ProjectChange => ({ projectId, createdAt, field: 'rating',

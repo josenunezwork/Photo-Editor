@@ -1,17 +1,13 @@
-import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useId, type ReactNode } from 'react';
 
 import { Map, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import {
   navigatorFitRectViewport,
   navigatorViewSummary,
-  type NavigatorPanDirection,
   type NavigatorRect,
 } from '@/lib/shell/navigator';
-import { navigatorThumb, navigatorRecenterPan, navigatorViewBox, navigatorCenterPan, navigatorNudgePan } from '@/lib/shell/navigatorPanelView';
-import { canvasHudZoomActionLabel, canvasHudZoomActionTooltip } from '@/lib/shell/canvasHud';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import {
@@ -26,33 +22,17 @@ import {
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { settleSliderZoom, sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
-import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
-import type { Viewport } from '@/model/EditorValueTypes';
 import { activeLayerOf, type Layer } from '@/model/Layer';
-import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { inkCasing, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { useEditorStore } from '@/state/editorStore';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import { Slider, Tooltip } from '@/ui/primitives';
 
-import { afterPhotoDrawn } from './afterPhotoDrawn';
 import { DockPanelEmpty } from './DockPanelEmpty';
+import { NavigatorMap } from './NavigatorMap';
 import { NavigatorViewMemory } from './NavigatorViewMemory';
 
 const MINIMAP_WIDTH = 240;
 const MINIMAP_HEIGHT = 150;
-/** Twice the drawn size, so the small map is sharp on a retina screen. */
-const SAMPLE_MAX_EDGE = 480;
-// Keyboard pan step as a fraction of the visible document span along the moved
-// axis. Shift takes a larger stride for coarse navigation.
-const NUDGE_STEP = 0.1;
-const NUDGE_STEP_LARGE = 0.5;
-
-const ARROW_DIRECTIONS: Record<string, NavigatorPanDirection> = {
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'up',
-  ArrowDown: 'down',
-};
 
 // Quiet kit controls: borderless fill, hover fill, 32 px tall (44 px on a coarse pointer).
 const ICON_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
@@ -169,11 +149,7 @@ function layerFitState(layer: Layer | null): 'none' | 'group' | 'empty' | 'fits'
 }
 
 export function NavigatorPanel() {
-  const bridge = useEditorStore((state) => state.resourceBridge);
   const hasDocument = useEditorStore((state) => state.document !== null);
-  const documentId = useEditorStore((state) => state.document?.id ?? null);
-  const documentEpoch = useEditorStore((state) => state.documentReplacementEpoch);
-  const revision = useEditorStore((state) => (state.document ? heldRenderRevision(state.document.revision) : null));
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const documentWidth = useEditorStore((state) => state.document?.width ?? 0);
@@ -181,13 +157,6 @@ export function NavigatorPanel() {
   const selectionBounds = useEditorStore((state) => state.document?.selection?.bounds ?? null);
   // The reason, not the layer: a slider drag makes a new layer object on every tick.
   const fitLayerState = useEditorStore((state) => layerFitState(activeLayerOf(state.document)));
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const admittedPointerIdRef = useRef<number | null>(null);
-  // Where inside the view rectangle the drag took hold, in minimap pixels from its centre, so the
-  // rectangle follows the pointer instead of jumping its centre under it. Zero after a click outside.
-  const grabOffsetRef = useRef({ x: 0, y: 0 });
-  // A cached sample belongs to the document incarnation and the bridge that rendered it.
-  const thumbnailRef = useRef<{ canvas: HTMLCanvasElement; documentId: string; epoch: number; bridge: LayerResourceBridge } | null>(null);
   const summary = hasDocument
     ? navigatorViewSummary(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport)
     : null;
@@ -201,12 +170,12 @@ export function NavigatorPanel() {
     tooltip: viewportZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
   const zoomOutMeta = {
-    label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+    label: viewportZoomActionLabel('zoom-out', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
   };
   const zoomInMeta = {
-    label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+    label: viewportZoomActionLabel('zoom-in', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const canFitSelection = hasDocument && selectionBounds !== null;
   const canFitLayer = hasDocument && fitLayerState === 'fits';
@@ -227,254 +196,12 @@ export function NavigatorPanel() {
     tooltip: 'Zoom to the active layer',
   };
 
-  const draw = useCallback(() => {
-    const canvas = canvasRef.current;
-
-    if (!canvas) {
-      return;
-    }
-
-    const context = canvas.getContext('2d');
-
-    if (!context) {
-      return;
-    }
-
-    const dpr = window.devicePixelRatio || 1;
-    const targetWidth = Math.round(MINIMAP_WIDTH * dpr);
-    const targetHeight = Math.round(MINIMAP_HEIGHT * dpr);
-
-    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-    }
-
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.clearRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
-
-    const { document, documentReplacementEpoch, resourceBridge, viewport: currentViewport, canvasSize: currentCanvasSize } = useEditorStore.getState();
-
-    if (!document) {
-      return;
-    }
-
-    const thumb = navigatorThumb(document.width, document.height, MINIMAP_WIDTH, MINIMAP_HEIGHT);
-
-    if (thumb.scale <= 0) {
-      return;
-    }
-
-    context.fillStyle = 'rgba(0, 0, 0, 0.4)';
-    context.fillRect(thumb.x, thumb.y, thumb.w, thumb.h);
-
-    const thumbnail = thumbnailRef.current;
-
-    if (thumbnail?.documentId === document.id && thumbnail.bridge === resourceBridge && thumbnail.epoch === documentReplacementEpoch) {
-      context.imageSmoothingEnabled = true;
-      context.drawImage(thumbnail.canvas, thumb.x, thumb.y, thumb.w, thumb.h);
-    }
-
-    const rect = navigatorViewBox(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
-    const canvasInk = readCanvasInk();
-    const accent = canvasInk.ink;
-    const x = rect.x + 0.75;
-    const y = rect.y + 0.75;
-    const w = Math.max(1, rect.w - 1.5);
-    const h = Math.max(1, rect.h - 1.5);
-    // A faint accent wash marks the rectangle as the thing to grab; the soft halo behind the
-    // accent line, white under the light theme's dark ink, keeps it readable on both light and dark images.
-    context.globalAlpha = 0.12;
-    context.fillStyle = accent;
-    context.fillRect(rect.x, rect.y, rect.w, rect.h);
-    context.globalAlpha = 1;
-    context.shadowColor = canvasInk.light ? inkCasing(canvasInk, 0.9) : 'rgba(0, 0, 0, 0.55)';
-    context.shadowBlur = 5 * dpr;
-    context.strokeStyle = accent;
-    context.lineWidth = 1.5;
-    context.strokeRect(x, y, w, h);
-    context.shadowColor = 'rgba(0, 0, 0, 0)';
-    context.shadowBlur = 0;
-  }, []);
-
-  useLayoutEffect(() => {
-    const thumbnail = thumbnailRef.current;
-    if (thumbnail && thumbnail.documentId === documentId && thumbnail.bridge === bridge && thumbnail.epoch === documentEpoch) return;
-    thumbnailRef.current = null;
-    draw();
-  }, [bridge, documentId, documentEpoch, draw]);
-
-  // Re-sample the composite thumbnail when a committed document revision settles.
-  useEffect(() => {
-    if (!bridge || !documentId) {
-      thumbnailRef.current = null;
-      draw();
-      return undefined;
-    }
-
-    // Transient preview ticks stamp negative revisions on every pointer move; hold
-    // an existing thumbnail for the same document incarnation so dragging an effect
-    // slider does not stall the GL context on a per-frame composite readback.
-    const existing = thumbnailRef.current;
-    if (
-      revision !== null
-      && isTransientRenderRevision(revision)
-      && existing?.documentId === documentId
-      && existing.epoch === documentEpoch
-      && existing.bridge === bridge
-    ) {
-      return undefined;
-    }
-
-    let cancelled = false;
-    const cancelRead = afterPhotoDrawn(bridge, () => {
-      const current = useEditorStore.getState();
-      if (cancelled || current.document?.id !== documentId || heldRenderRevision(current.document.revision) !== revision
-        || current.documentReplacementEpoch !== documentEpoch || current.resourceBridge !== bridge) {
-        return;
-      }
-
-      const sample = bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
-      const latest = useEditorStore.getState();
-      if (cancelled || latest.document !== current.document
-        || latest.documentReplacementEpoch !== documentEpoch || latest.resourceBridge !== bridge) return;
-
-      if (sample && sample.width > 0 && sample.height > 0) {
-        const source = thumbnailRef.current?.canvas ?? window.document.createElement('canvas');
-        source.width = sample.width;
-        source.height = sample.height;
-        const sourceContext = source.getContext('2d');
-
-        if (sourceContext) {
-          const imageData = sourceContext.createImageData(sample.width, sample.height);
-          imageData.data.set(sample.data);
-          sourceContext.putImageData(imageData, 0, 0);
-          thumbnailRef.current = { canvas: source, documentId, epoch: documentEpoch, bridge };
-        }
-      }
-
-      draw();
-    });
-
-    return () => {
-      cancelled = true;
-      cancelRead();
-    };
-  }, [bridge, documentId, documentEpoch, revision, draw]);
-
-  // Redraw the viewport rectangle when the view (but not the pixels) changes.
-  useEffect(() => {
-    draw();
-  }, [draw, viewport, canvasSize, documentId, documentWidth, documentHeight]);
-
-  /** The pointer in the minimap's logical pixels, normalised through the rendered box at any dock width. */
-  const minimapPoint = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    return {
-      x: ((event.clientX - bounds.left) / bounds.width) * MINIMAP_WIDTH,
-      y: ((event.clientY - bounds.top) / bounds.height) * MINIMAP_HEIGHT,
-    };
-  }, []);
-
-  /** Pans so the view's centre sits under the pointer, less the grab offset. */
-  const panToPoint = useCallback((point: { x: number; y: number }, offset: { x: number; y: number }) => {
-    const { document, viewport: currentViewport, canvasSize: currentCanvasSize, setViewport } = useEditorStore.getState();
-
-    if (!document) {
-      return;
-    }
-
-    const thumb = navigatorThumb(document.width, document.height, MINIMAP_WIDTH, MINIMAP_HEIGHT);
-    setViewport(navigatorRecenterPan(thumb, point.x - offset.x, point.y - offset.y, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
-  }, []);
-  const dragFrameRef = useRef<OncePerFrame | null>(null);
-  useEffect(() => () => dragFrameRef.current?.drop(), []);
-  /** Each view change re-renders the canvas, so a drag applies one per frame; the release applies the last. */
-  const panToPointer = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const point = minimapPoint(event);
-    const offset = grabOffsetRef.current;
-    (dragFrameRef.current ??= createOncePerFrame()).run(() => panToPoint(point, offset));
-  }, [minimapPoint, panToPoint]);
-
-  /** The view rectangle's centre in minimap pixels, when the pointer is strictly inside the drawn rectangle. */
-  const grabOffsetInsideView = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
-    const { document, viewport: currentViewport, canvasSize: currentCanvasSize } = useEditorStore.getState();
-
-    if (!document || currentViewport.zoom <= 0) {
-      return null;
-    }
-
-    const thumb = navigatorThumb(document.width, document.height, MINIMAP_WIDTH, MINIMAP_HEIGHT);
-    const rect = navigatorViewBox(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
-    const point = minimapPoint(event);
-
-    if (thumb.scale <= 0 || point.x <= rect.x || point.x >= rect.x + rect.w || point.y <= rect.y || point.y >= rect.y + rect.h) {
-      return null;
-    }
-
-    // The true view centre, not the drawn rectangle's: a view hanging past the document edge is clipped.
-    return {
-      x: point.x - (thumb.x + ((currentCanvasSize.width / 2 - currentViewport.panX) / currentViewport.zoom) * thumb.scale),
-      y: point.y - (thumb.y + ((currentCanvasSize.height / 2 - currentViewport.panY) / currentViewport.zoom) * thumb.scale),
-    };
-  }, [minimapPoint]);
-
-  // The view a drag started from, for Escape to put back.
-  const dragStartViewRef = useRef<Viewport | null>(null);
-
-  const setCursor = useCallback((cursor: 'grab' | 'grabbing' | '') => {
-    if (canvasRef.current) canvasRef.current.style.cursor = cursor;
-  }, []);
-
-  const endDrag = useCallback((pointerId: number) => {
-    if (admittedPointerIdRef.current === pointerId) {
-      dragFrameRef.current?.flush();
-      admittedPointerIdRef.current = null;
-      dragStartViewRef.current = null;
-      grabOffsetRef.current = { x: 0, y: 0 };
-      setCursor('');
-    }
-  }, [setCursor]);
-
   const fitView = useCallback(() => glideViewportChange(useEditorStore.getState, useEditorStore.getState().fitToWindow), []);
   const showActualSize = useCallback(() => glideViewportChange(useEditorStore.getState, useEditorStore.getState().actualSize), []);
 
   const stepZoom = useCallback((direction: ZoomStepDirection) => {
     glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, direction));
   }, []);
-
-  const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLCanvasElement>) => {
-    const { document, viewport: currentViewport, canvasSize: currentCanvasSize, setViewport } = useEditorStore.getState();
-
-    if (!document) {
-      return;
-    }
-
-    if (event.key === 'Escape' && dragStartViewRef.current && admittedPointerIdRef.current !== null) {
-      event.preventDefault();
-      event.stopPropagation();
-      // The last move may still wait for its frame; ending the drag would draw it over the restored view.
-      dragFrameRef.current?.drop();
-      setViewport(dragStartViewRef.current);
-      endDrag(admittedPointerIdRef.current);
-      return;
-    }
-
-    if (event.key === 'Home') {
-      event.preventDefault();
-      setViewport(navigatorCenterPan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
-      return;
-    }
-
-    const direction = ARROW_DIRECTIONS[event.key];
-
-    if (!direction) {
-      return;
-    }
-
-    event.preventDefault();
-    const fraction = event.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP;
-    setViewport(navigatorNudgePan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport, direction, fraction));
-  }, [endDrag]);
 
   const fitTarget = useCallback((target: NavigatorRect | null) => {
     const { canvasSize: currentCanvasSize, document, setViewport } = useEditorStore.getState();
@@ -514,57 +241,7 @@ export function NavigatorPanel() {
     <div className="flex flex-col items-center gap-2 p-2">
       {hasDocument ? (
         <>
-          <canvas
-            aria-label={
-              (summary?.ariaLabel ?? 'Navigator minimap') +
-              '. Click or drag to recenter the view; arrow keys pan, Shift+arrow pans faster, Home recenters.'
-            }
-            // MINIMAP_WIDTH/MINIMAP_HEIGHT stay the logical drawing units; the element itself is
-            // fluid so it fits a dock dragged to its 240 px minimum (where 8 px of padding a side
-            // used to clip a fixed 240 px canvas) and grows to the 420 px maximum. `h-auto` keeps
-            // the 1.6 aspect the dpr-scaled width/height attributes give it, and minimapPoint()
-            // normalises pointer coordinates through getBoundingClientRect(), so the click mapping
-            // is exact at any rendered size.
-            className="focus-ring h-auto w-full max-w-[240px] cursor-pointer rounded-floating bg-canvas"
-            onKeyDown={handleKeyDown}
-            onDoubleClick={fitView}
-            onPointerDown={(event) => {
-              if (!event.isPrimary || event.button !== 0) return;
-              const admittedPointerId = admittedPointerIdRef.current;
-              if (admittedPointerId !== null && event.currentTarget.hasPointerCapture(admittedPointerId)) return;
-              admittedPointerIdRef.current = event.pointerId;
-              dragStartViewRef.current = useEditorStore.getState().viewport;
-              // Inside the rectangle the drag keeps its grip point and a plain click changes nothing;
-              // anywhere else the view centres on the click first, so a click still works even if
-              // pointer capture is unavailable, and the drag then carries it along.
-              const grabbed = grabOffsetInsideView(event);
-              grabOffsetRef.current = grabbed ?? { x: 0, y: 0 };
-              dragFrameRef.current?.drop();
-              if (!grabbed) panToPoint(minimapPoint(event), grabOffsetRef.current);
-              setCursor('grabbing');
-
-              try {
-                event.currentTarget.setPointerCapture(event.pointerId);
-              } catch {
-                // Pointer capture is best-effort; click-to-centre already ran.
-              }
-            }}
-            onPointerMove={(event) => {
-              if (admittedPointerIdRef.current === event.pointerId) {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) panToPointer(event);
-                return;
-              }
-              // Hovering: an open hand over the rectangle says it can be dragged.
-              if (admittedPointerIdRef.current === null && event.pointerType !== 'touch') setCursor(grabOffsetInsideView(event) ? 'grab' : '');
-            }}
-            onPointerLeave={() => { if (admittedPointerIdRef.current === null) setCursor(''); }}
-            onPointerUp={(event) => endDrag(event.pointerId)}
-            onPointerCancel={(event) => endDrag(event.pointerId)}
-            onLostPointerCapture={(event) => endDrag(event.pointerId)}
-            ref={canvasRef}
-            role="application"
-            tabIndex={0}
-          />
+          <NavigatorMap maxHeight={MINIMAP_HEIGHT} maxWidth={MINIMAP_WIDTH} />
           {summary ? (
             // Deliberately NOT role="status". Every label here is derived from `viewport`, which a
             // minimap drag, the 0.001-step zoom slider and a held arrow key all rewrite per frame,

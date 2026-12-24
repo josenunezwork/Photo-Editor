@@ -6,6 +6,7 @@ import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
+import { usePhotoPressFocus } from './usePhotoPressFocus';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
@@ -28,7 +29,7 @@ import { conditionNotificationPolicy } from '@/lib/platform/notifications';
 import { LazySurfaceBoundary, retryableSurface, SurfaceGroup } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -42,7 +43,7 @@ import { TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
 import { TwoUpSeat } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
-import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
+import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -76,6 +77,7 @@ import {
   AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH,
   AGENT_WORKSPACE_SHARED_MIN_WIDTH,
   AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH,
+  TOOL_RAIL_WIDTH,
   agentWorkspaceDockPresentationChanged,
   agentWorkspaceLeavesDockShown,
   agentWorkspaceSeating,
@@ -150,7 +152,7 @@ const AutomationRoot = retryableSurface(async () => ({
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
 }), 'Automation', 'corner', false, { catches: 'loads' });
 
-// All five lazy seats share the EditorChrome barrel. Hub actions that open the
+// All five lazy seats share the lazyEditorSurfaces barrel. Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
 // document, and once the Hub has painted one idle callback starts it too
 // (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
@@ -163,32 +165,32 @@ const AutomationRoot = retryableSurface(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-let editorChromeImport: Promise<typeof import('@/ui/layout/EditorChrome')> | null = null;
-const importEditorChrome = () => {
-  editorChromeImport ??= import('@/ui/layout/EditorChrome').catch((error: unknown) => {
-    editorChromeImport = null;
+let editorSurfacesImport: Promise<typeof import('@/ui/layout/lazyEditorSurfaces')> | null = null;
+const importEditorSurfaces = () => {
+  editorSurfacesImport ??= import('@/ui/layout/lazyEditorSurfaces').catch((error: unknown) => {
+    editorSurfacesImport = null;
     throw error;
   });
-  return editorChromeImport;
+  return editorSurfacesImport;
 };
 // One file holds all five, so a missing file is one notice with one Try Again, not five.
 const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).ToolOptionsBar,
+  default: (await importEditorSurfaces()).ToolOptionsBar,
 }), 'Tool Options', 'seat-below', false, { group: editingTools });
 const Toolbar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).Toolbar,
+  default: (await importEditorSurfaces()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorChrome()).DocumentTabStrip,
+  default: (await importEditorSurfaces()).DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).StatusBar,
+  default: (await importEditorSurfaces()).StatusBar,
 }), 'Status Bar', 'seat-above', false, { group: editingTools });
 const PanelDock = retryableSurface(async () => ({
-  default: (await importEditorChrome()).PanelDock,
+  default: (await importEditorSurfaces()).PanelDock,
 }), 'Panels', 'inline', false, { group: editingTools });
-const warmEditorChromeSurfaces = (): void => {
+const warmEditorSurfaces = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
     Toolbar.preload(),
@@ -620,7 +622,6 @@ export function AppShell() {
   const setAgentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.setSharedWidth);
   const askDockExpanded = useAgentWorkspaceStore((state) => state.askDockExpanded);
   const agentDockBesideAsk = useAgentWorkspaceStore((state) => state.dockBesideAsk);
-  const experienceMode = useEditorStore((state) => state.experienceMode);
   const closeAgentWorkspace = useCallback(() => {
     const state = useAgentWorkspaceStore.getState();
     if (state.hubAskProjectId !== null) {
@@ -646,7 +647,7 @@ export function AppShell() {
     AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-      toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
+      toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
   const photoReserved = pendingPhotoId !== null && photoEligible;
   useLayoutEffect(() => {
     if (!photoReserved || hubOpen || photoDocumentId !== pendingPhotoId) return;
@@ -674,7 +675,7 @@ export function AppShell() {
         && editor.showPanels && ask.dockBesideAsk && !useCreativeStudioLayoutStore.getState().open
         && !agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight)
         && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-          toolbarWidth: editor.experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
+          toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
       else if (ask.pendingPhotoId === pendingPhotoId) ask.reservePhoto(null);
     });
     return () => {
@@ -699,10 +700,9 @@ export function AppShell() {
   const agentWorkspaceVisible = (agentWorkspaceOpen || askSeatForSendingRun) && agentWorkspaceActive;
   const agentManualPanelsActive = !effectiveHubOpen && agentWorkspaceActive && agentEditorPanelsVisible;
   // Ask reserves only the panel rail on entry. A person may spend that room on a full panel.
-  const agentSharedRowToolbarWidth = experienceMode === 'pro' ? 88 : 52;
   const askDockWidth = askDockExpanded ? panelWidth : ASK_PANEL_RAIL_WIDTH;
-  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, ASK_PANEL_RAIL_WIDTH);
-  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, askDockWidth);
+  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(TOOL_RAIL_WIDTH, ASK_PANEL_RAIL_WIDTH);
+  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(TOOL_RAIL_WIDTH, askDockWidth);
   const agentSharedRowMaxWidth = agentRailRowMaxWidth === null ? null
     : agentDockRowMaxWidth ?? AGENT_WORKSPACE_SHARED_MIN_WIDTH;
   const agentWorkspaceSeat = agentWorkspaceSeating({
@@ -773,8 +773,8 @@ export function AppShell() {
   // hidden (not moved) and returns, unmoved, when the card goes.
   const askManualCardPresent = agentManualPanelsActive && agentSheetMode.mode === 'peek';
   // Automatic Ask owns the space as soon as the photo is reserved. A brief appearance
-  // of contextual actions would add their Fit inset for a frame before Ask takes over.
-  const contextualActionsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
+  // of next steps would add their Fit inset for a frame before Ask takes over.
+  const nextStepsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
@@ -820,6 +820,7 @@ export function AppShell() {
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const menuSeatRef = useRef<HTMLDivElement | null>(null);
   useLostFocusReturn(appChromeRef);
+  usePhotoPressFocus();
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
   const outsideNotice = useContext(EditorNoticeContentContext);
@@ -920,7 +921,7 @@ export function AppShell() {
   }, [retireAutomationShow]);
 
   const automationRootReady = useAfterFirstScreen(hubOpen);
-  useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
+  useEffect(() => registerEditorEntryWarmup(warmEditorSurfaces), []);
   const idleEditorWarmupSettledRef = useRef(false);
   useEffect(() => {
     if (idleEditorWarmupSettledRef.current) return;
@@ -1369,7 +1370,7 @@ export function AppShell() {
                 </LazySurfaceBoundary>
               </div>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
+                <Suspense fallback={<EditorSurfacesSkeleton seat="options" />}>
                   <ToolOptionsBar />
                 </Suspense>
               )}
@@ -1411,13 +1412,13 @@ export function AppShell() {
                 }}
               >
                 {creativeStudioOpen ? null : zenMode || hubOpen ? null : (
-                  <Suspense fallback={<EditorChromeSkeleton seat="rail" />}>
+                  <Suspense fallback={<EditorSurfacesSkeleton seat="rail" />}>
                     <Toolbar />
                   </Suspense>
                 )}
                 <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : `flex min-h-0 min-w-0 flex-col overflow-hidden${hubOpen ? ' relative' : ''}`} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
-                    <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
+                    <Suspense fallback={<EditorSurfacesSkeleton seat="tabs" />}>
                       <DocumentTabStrip />
                     </Suspense>
                   )}
@@ -1430,8 +1431,8 @@ export function AppShell() {
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
-                  hidden={contextualActionsHidden}
-                  id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
+                  hidden={nextStepsHidden}
+                  id={NEXT_STEPS_STRIP_PORTAL_ID}
                 />
                 {agentWorkspaceModalActive ? (
                   <div
@@ -1536,11 +1537,11 @@ export function AppShell() {
                       onWidthChange={agentSharedRowActive
                         // Beside Ask the dock may widen only while the canvas keeps its 640 px.
                         ? (width) => setPanelWidth(Math.min(width, Math.max(panelWidth,
-                          window.innerWidth - agentSharedRowToolbarWidth - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
+                          window.innerWidth - TOOL_RAIL_WIDTH - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
                         : setPanelWidth}
                       panelWidth={panelWidth}
                     />
-                    <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
+                    <Suspense fallback={<EditorSurfacesSkeleton seat="dock" />}>
                       <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
@@ -1549,7 +1550,7 @@ export function AppShell() {
                 )}
               </main>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorChromeSkeleton seat="status" />}>
+                <Suspense fallback={<EditorSurfacesSkeleton seat="status" />}>
                   <StatusBar />
                 </Suspense>
               )}
@@ -2478,7 +2479,7 @@ function NarrowPanelDockSheet({
  * centre landed on the floating button instead, and at 375 and 480 the whole
  * right end of the tab row — the overflow chevron included — was unreachable.
  * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
- * zoom readout is centred at `top-12` and the selection HUD is left-anchored at
+ * zoom readout is centred at `top-12` and the selection bar is left-anchored at
  * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
  */
 const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-page';

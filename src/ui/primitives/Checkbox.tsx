@@ -2,6 +2,7 @@ import { useCallback, useId, useLayoutEffect, useRef, type InputHTMLAttributes, 
 
 import { clsx } from 'clsx';
 
+import { DotMark, KnobMark, TickMark } from './controlMarks';
 import { Tooltip } from './Tooltip';
 
 export interface ChoiceControlProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'children'> {
@@ -24,7 +25,8 @@ export interface ChoiceControlProps extends Omit<InputHTMLAttributes<HTMLInputEl
 
 /**
  * The shared row behind Checkbox, Switch and a RadioGroup option: a real `<input>` (so forms, `event.target.checked`
- * and native keyboard behaviour keep working) drawn by the control baseline in index.css, with its label, an
+ * and native keyboard behaviour keep working) whose box is drawn by the control baseline in index.css and whose mark by
+ * `controlMarks`, with its label, an
  * optional description and an optional disabled reason.
  */
 export function ChoiceControl({
@@ -51,24 +53,27 @@ export function ChoiceControl({
       className={clsx('inline-flex items-center gap-2 text-[12px] text-primary', disabled ? 'cursor-not-allowed' : ['cursor-pointer', ROW_HOVER_CLASS], rowClassName)}
       data-disabled={disabled ? '' : undefined}
     >
-      <input
-        {...props}
-        aria-describedby={describedBy}
-        aria-disabled={reason ? 'true' : props['aria-disabled']}
-        className={inputClassName}
-        disabled={disabled && !reason}
-        // Refused: a no-op handler keeps the input controlled, so React puts the box back after the cancelled click.
-        onChange={reason ? refuseChange : onChange}
-        onClick={(event) => {
-          // A click (or Space) on a refused control would still flip the native box. Controlled, React puts it back
-          // from `checked`; uncontrolled, cancelling the click does. (Doing both double-reverts in jsdom.)
-          if (reason && props.checked === undefined) event.preventDefault();
-          onClick?.(event);
-        }}
-        ref={inputRef}
-        role={role}
-        type={type}
-      />
+      <span className="control-mark">
+        <input
+          {...props}
+          aria-describedby={describedBy}
+          aria-disabled={reason ? 'true' : props['aria-disabled']}
+          className={inputClassName}
+          disabled={disabled && !reason}
+          // Refused: a no-op handler keeps the input controlled, so React puts the box back after the cancelled click.
+          onChange={reason ? refuseChange : onChange}
+          onClick={(event) => {
+            // A click (or Space) on a refused control would still flip the native box. Controlled, React puts it back
+            // from `checked`; uncontrolled, cancelling the click does. (Doing both double-reverts in jsdom.)
+            if (reason && props.checked === undefined) event.preventDefault();
+            onClick?.(event);
+          }}
+          ref={inputRef}
+          role={role}
+          type={type}
+        />
+        {role === 'switch' ? <KnobMark /> : type === 'radio' ? <DotMark /> : <TickMark />}
+      </span>
       <span className={clsx('min-w-0 leading-tight', disabled && 'opacity-dim')}>{label}</span>
     </label>
   );
@@ -94,7 +99,7 @@ export const ROW_HOVER_CLASS = '-mx-1.5 rounded-[6px] px-1.5 transition-colors d
 export interface CheckboxProps extends ChoiceControlProps {
   /**
    * The mixed state ("some of the selection"). A DOM property, not an attribute, so it is set on the element after
-   * each render; the baseline draws a dash from `:indeterminate` and assistive tech reads "mixed" from it natively.
+   * each render; `TickMark` draws a dash from `:indeterminate` and assistive tech reads "mixed" from it natively.
    */
   indeterminate?: boolean;
 }

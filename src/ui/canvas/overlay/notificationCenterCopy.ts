@@ -13,6 +13,8 @@ export const NOTIFICATION_CENTER_COPY = {
   diagnosticsCopied: 'Diagnostic details copied.',
   diagnosticsDownloaded: 'Diagnostic details downloaded.',
   diagnosticsUnavailable: 'Diagnostic details could not be exported.',
+  /** The card that counts the notices past the ones shown. */
+  more: (hidden: number) => hidden.toString() + ' more',
   liveOverflow: (hidden: number) => hidden.toString() + ' more in Recent notifications',
 } as const;
 

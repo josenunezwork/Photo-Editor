@@ -14,6 +14,7 @@ import type { SnapshotOpenRunPorts, SnapshotOpenTarget, SnapshotOpenView, Snapsh
 type Reservation = { current: () => boolean; finish: () => void };
 interface Ports {
   reserve: () => Reservation | null;
+  openTab: SnapshotOpenRunPorts['openTab'];
   open: (target: SnapshotOpenTarget) => Promise<OpenLibrarySnapshotResult>;
   linked: (target: SnapshotOpenTarget, documentId: string) => Promise<void>;
 }
@@ -173,6 +174,7 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
     const visit = owner.current;
     if (!visit || visit.view !== displayed || !current(visit) || visit.pending || !visit.run || displayed.phase !== 'review') return;
     if (!sourcesCurrent(projectId, visit)) { retire(visit); return; }
+    const openTab = ports.current.openTab;
     const open = ports.current.open;
     const linked = ports.current.linked;
     visit.pending = true;
@@ -186,7 +188,7 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
           publish(visit, { ...visit.view, rows: [...rows],
             message: visit.stopped ? COPY.stopping : opening ? COPY.openingDocument(opening.target.title) : visit.view.message });
         },
-        open, linked,
+        openTab, open, linked,
       });
       publish(visit, { ...visit.view, rows, phase: 'settled', message: visit.stopped ? COPY.stopped : COPY.complete });
     } catch {

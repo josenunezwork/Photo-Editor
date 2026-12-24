@@ -1,10 +1,8 @@
 export const SUBJECT_SELECTION_COPY = {
   subject: 'Select Subject',
   background: 'Select Background',
-  /** The options bar prints these two under the caption "Select"; the full names stay the accessible names. */
-  selectCaption: 'Select',
+  /** The options bar's visible word; the full name stays the accessible name. */
   subjectShort: 'Subject',
-  backgroundShort: 'Background',
   noSubject: 'No subject was found. Try the manual selection tools.',
   moreThanOneProduct: 'Needs a check: more than one product was found. Try the manual selection tools.',
   unavailable: 'Could not select a subject on this device. Try the manual selection tools.',

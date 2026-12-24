@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
-import { SLIDER_EASED_TRACK, sliderDetent, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderGrabValue, sliderOriginFill, sliderValueText, type SliderGrab } from './sliderMeta';
+import './slider.css';
+import { MOTION_EASE, MOTION_MS, motionStill } from './motion';
+import { SliderPlate, SliderThumbArt, SliderTrackArt, type SliderKind } from './sliderArt';
+import { SLIDER_EASED_TRACK, sliderCatch, sliderCatchReach, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderGrabValue, sliderOriginFill, sliderPressPosition, sliderValueText, type SliderGrab } from './sliderMeta';
 import { Tooltip } from './Tooltip';
 
 interface SliderProps {
@@ -21,8 +24,7 @@ interface SliderProps {
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   valueText?: string;
   /**
-   * Centre-zero parameters: the fill runs from this value to the thumb, a 1px tick marks it, and a pointer
-   * drag within 1% of the track's span snaps onto it. Keyboard steps never snap (a 0.05 step is under 1%).
+   * Centre-zero parameters: the fill runs from this value to the thumb, and a tick marks it.
    */
   origin?: number;
   /**
@@ -38,7 +40,19 @@ interface SliderProps {
   eased?: boolean;
   /** Shift held during a pointer drag moves the value at a quarter of the pointer's speed. */
   fineDrag?: boolean;
-  /** Double-click on the thumb. */
+  /** What the value means, drawn as the track (see `SliderKind`). Without it the track is a plain bar. */
+  kind?: SliderKind;
+  /**
+   * Where the value starts. A tick marks it, the thumb shows a dot instead of its line while it rests there, and a
+   * double-click, or a press on the tick, puts it back. A dragged thumb catches on it lightly; Alt lets go, keys never catch.
+   */
+  defaultValue?: number;
+  /**
+   * A CSS gradient drawn as the track, for a value that is a color (temperature, tint, hue): write it from `min` to
+   * `max` in theme colors or data colors. It has no fill, so nothing hides the colors. Over `kind`.
+   */
+  trackGradient?: string;
+  /** Double-click on the slider. Replaces the plain return to `defaultValue`, for a caller that makes it one Undo step itself. */
   onThumbDoubleClick?: () => void;
   /** The id of a line that explains this control; it sets `aria-describedby` on the thumb. */
   describedBy?: string;
@@ -46,27 +60,14 @@ interface SliderProps {
   thumbRef?: Ref<HTMLSpanElement>;
 }
 
-// UX9 G4 class 3: the thumb IS the element the census names `Opacity for layer …`, and it
-// measured 14x14 on a fine pointer — under the 24px target floor, and `unspaced` on every
-// desktop context because the layer rows crowd it. The box and the dot are now two elements:
-// the box is the target (24px, the floor) and the dot is the paint (14px, the density the
-// panels were laid out at). On a coarse pointer both are 24, so touch renders byte-identically
-// to what shipped — the coarse band (`h-10` on the root) is still the finger's real target.
-const THUMB_BOX_CLASS = 'group/thumb relative grid h-6 w-6 place-items-center rounded-full';
-// The dot is white on both themes with the thumb shadow. It rests at 16px; on a fine pointer, hovering the band takes it to
-// 18px (a whole pixel count, so its edge stays crisp at 1x; the `scale` property leaves the shift transform below alone)
-// with a thin accent-veil halo, and a press widens the halo, so a grabbed thumb looks held. 120ms, and not at all under
-// reduced motion. Fine pointer only, so a sticky touch hover cannot change the 24px coarse dot. A keyboard-focused thumb
-// gets a two-ring halo (panel gap, then accent) around the dot.
-const THUMB_DOT_CLASS = 'pointer-events-none block h-4 w-4 rounded-full bg-white [box-shadow:var(--thumb-shadow)] transition-[scale,box-shadow] duration-150 ease-pro motion-reduce:transition-none [--slider-dot-shift:8px] [@media(pointer:fine)]:group-hover:[scale:1.125] [@media(pointer:fine)]:group-active:[scale:1.125] [@media(pointer:fine)]:group-hover:[box-shadow:0_0_0_3px_var(--accent-veil),var(--thumb-shadow)] [@media(pointer:fine)]:group-active:[box-shadow:0_0_0_6px_var(--accent-veil),var(--thumb-shadow)] group-focus-visible/thumb:[box-shadow:0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent-hover),var(--thumb-shadow)] [@media(pointer:coarse)]:h-6 [@media(pointer:coarse)]:w-6 [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
-// The value bubble: the kit tooltip's surface (raised panel, border, 11px text) sitting above the dot while a drag or a key
-// step is in progress, and mounted only then (at rest it would duplicate the readout's text). It is paint only (aria-hidden, no pointer events); the accessible value stays on the thumb.
-const BUBBLE_CLASS = 'pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 whitespace-nowrap rounded-floating border border-border bg-panel-raised px-1.5 py-0.5 text-center text-[11px] tabular-nums leading-4 text-primary shadow-lg shadow-black/30 [--slider-dot-shift:8px] [@media(pointer:coarse)]:[--slider-dot-shift:0px]';
-// 4px track, no border. The fill has square ends: the track clips the outer one round, the thumb covers the moving one, and
-// a +/- fill meets its zero tick flush instead of leaving a notch beside it.
-const TRACK_CLASS = 'relative h-1 grow overflow-hidden rounded-full bg-slider-track';
-const FILL_CLASS = 'absolute h-full bg-accent';
-const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 bg-secondary';
+// The thumb is two elements: the box is the 24px target the pointer needs, the capsule inside it is the paint.
+const THUMB_BOX_CLASS = 'group/thumb relative grid h-6 w-6 place-items-center outline-none forced-colors:focus-visible:[outline:2px_solid_Highlight]';
+// The capsule's centre never reaches the track's ends (half its width stays inside), so a mark for a value sits on the same
+// inset scale; on the bare percentage the thumb at its default would stand beside its own tick.
+const markPosition = (percent: number) => `calc(var(--slider-dot) / 2 + (100% - var(--slider-dot)) * ${(percent / 100).toFixed(4)})`;
+
+// A default at either end is a stop, so its tick closes the track instead of leaving a sliver beyond it.
+const tickPosition = (percent: number) => (percent <= 0 || percent >= 100 ? `${percent}%` : markPosition(percent));
 
 // `pointer-events-none` on the dot is load-bearing: Radix's Root ignores a pointer-down whose
 // target is a thumb (that starts a drag) and JUMPS the value for any other target, so a dot that
@@ -80,7 +81,7 @@ const ORIGIN_TICK_CLASS = 'pointer-events-none absolute top-1/2 h-2 w-px -transl
 // thumb and at 1327 with a 24px one, and a click on the dot's own centre set 6.8 instead of 8.
 // The box is the target, so the box takes the width; the dot is the paint, so the dot gives
 // that width back — (box - dot) * (p - 0.5) is exactly the difference between the two rest
-// positions. On a coarse pointer box and dot are both 24, and the shift is 0.
+// positions. `--slider-dot-shift` in slider.css is box - dot.
 function thumbDotShiftStyle(value: number, min: number, max: number): { transform: string } {
   const span = max - min;
   const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));
@@ -89,15 +90,10 @@ function thumbDotShiftStyle(value: number, min: number, max: number): { transfor
   return { transform: 'translateX(calc(var(--slider-dot-shift) * ' + (fraction - 0.5).toFixed(4) + '))' };
 }
 
-function bubbleStyle(value: number, min: number, max: number): { transform: string } {
-  const span = max - min;
-  const fraction = span === 0 ? 0 : Math.min(1, Math.max(0, (value - min) / span));
-
-  return { transform: 'translateX(calc(-50% + var(--slider-dot-shift) * ' + (fraction - 0.5).toFixed(4) + '))' };
-}
-
-// How long the bubble lingers after the last step key is released, so a single tap is readable.
-const BUBBLE_LINGER_MS = 700;
+// How long the plate lingers after the last step key is released, so a single tap is readable.
+const PLATE_LINGER_MS = 700;
+// A reset that some caller applies later than this is no longer the press's own answer, so nothing travels.
+const TRAVEL_CLAIM_MS = 250;
 
 export function Slider({
   value,
@@ -118,45 +114,104 @@ export function Slider({
   trackSpan,
   eased = false,
   fineDrag = false,
+  kind = 'amount',
+  defaultValue,
+  trackGradient,
   onThumbDoubleClick,
   describedBy,
   thumbRef,
 }: SliderProps) {
   const disabledTooltipContent = disabledTooltip ?? tooltip;
-  // The value bubble shows while a pointer is down on the control or a step key is in use. Pure paint: it never gates a
-  // change or a commit.
-  const [bubbleOpen, setBubbleOpen] = useState(false);
+  // The value plate shows once a drag changes the value, or while a step key is in use. Pure paint: it never gates a
+  // change or a commit. `still` is the keyboard's: it does not rise.
+  const [plate, setPlate] = useState<'shown' | 'still' | 'leaving' | null>(null);
+  const [held, setHeld] = useState(false);
+  const [catches, setCatches] = useState(0);
+  const root = useRef<HTMLSpanElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const travelFrom = useRef<{ at: number; clip: string; x: number } | null>(null);
   const lingerTimer = useRef(null as ReturnType<typeof setTimeout> | null);
   const clearLinger = () => {
     if (lingerTimer.current !== null) clearTimeout(lingerTimer.current);
     lingerTimer.current = null;
   };
+  const hidePlate = () => {
+    clearLinger();
+    setPlate((shown) => (shown === null ? null : 'leaving'));
+    lingerTimer.current = setTimeout(() => { setPlate(null); }, MOTION_MS.exit);
+  };
   useEffect(() => clearLinger, []);
-  // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
+  // A reset applies at once; only the thumb and the fill travel to where the value already is.
+  useLayoutEffect(() => {
+    const from = travelFrom.current;
+    const dot = thumb.current;
+    if (!from || !dot) return;
+    const distance = from.x - dot.getBoundingClientRect().left;
+    if (Math.abs(distance) < 1 && performance.now() - from.at < TRAVEL_CLAIM_MS) return;
+    travelFrom.current = null;
+    if (Math.abs(distance) < 1 || performance.now() - from.at >= TRAVEL_CLAIM_MS || motionStill() || typeof dot.animate !== 'function') return;
+    const timing = { duration: MOTION_MS.move, easing: MOTION_EASE.out };
+    dot.animate([{ translate: `${distance}px` }, { translate: '0px' }], timing);
+    const range = root.current?.querySelector<HTMLElement>('[data-slider-range]');
+    if (range) range.animate([{ clipPath: from.clip }, { clipPath: range.style.clipPath }], timing);
+  });
+  const beginTravel = () => {
+    const dot = thumb.current;
+    if (dot) {
+      travelFrom.current = { at: performance.now(), clip: root.current?.querySelector<HTMLElement>('[data-slider-range]')?.style.clipPath ?? '',
+        x: dot.getBoundingClientRect().left };
+    }
+  };
+  // Pointer state for the catch and the fine drag. `sent` is a value; `caught` and `freed` are marks in track units. Both act only between a pointer-down and its release, so the
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
   const heldKeys = useRef(new Set<string>());
-  const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0, grab: null as SliderGrab | null, sent: 0 });
+  const drag = useRef({ active: false, start: false, grab: null as SliderGrab | null, sent: 0, caught: null as number | null, freed: null as number | null });
   // Everything named `track*`, `shownValue` and the pointer state is in track units: the value's own, unless eased.
   const trackMin = eased ? 0 : trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
   const trackMax = eased ? SLIDER_EASED_TRACK : trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
+  const [trackFrom, trackTo] = eased ? [min, max] : [trackMin, trackMax];
   const trackStep = eased ? 1 : step;
   const fromTrack = (position: number) => (eased ? roundToStep(sliderEasedValue(position, min, max), step, min) : position);
   const shownValue = Math.min(trackMax, Math.max(trackMin, eased ? sliderEasedPosition(value, min, max) : value));
   const fill = origin === undefined
-    ? { left: 0, width: sliderFillPercent(value, trackMin, trackMax) }
+    ? { left: 0, width: sliderFillPercent(shownValue, trackMin, trackMax) }
     : sliderOriginFill(value, origin, trackMin, trackMax);
-  const originPercent = origin === undefined ? null : sliderFillPercent(origin, trackMin, trackMax);
-  // Layer opacity is the most-dragged control in the product and measured 14x14
-  // in a 20px band on the touch tablet, failing the coarse target floor even
-  // with the spacing exception. Radix's Root takes pointer-down anywhere in the
-  // band, so the 40px band is the real target and the 24px thumb is what the
-  // finger aims at. Fine-pointer rendering is untouched.
-  const rootClassName = 'group relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-dim [@media(pointer:coarse)]:h-10';
+  // Zero and the default are the two marks; most ± controls start at zero, so one tick is both.
+  const marks = [...new Set([origin, defaultValue])].filter((mark) => mark !== undefined && mark >= trackFrom && mark <= trackTo) as number[];
+  const markAt = (mark: number) => (eased ? sliderEasedPosition(mark, min, max) : mark);
+  const markPercent = (mark: number) => sliderFillPercent(markAt(mark), trackMin, trackMax);
+  const send = (position: number, caught: number | null) => {
+    // An eased position rounds, so a caught mark sends its own value.
+    const next = caught === null ? fromTrack(position) : marks.find((mark) => markAt(mark) === caught) ?? fromTrack(position);
+    if (next === drag.current.sent) return;
+    drag.current.sent = next;
+    // A press on the default's tick is a reset, and the travel is its answer; the plate is for a drag.
+    if (travelFrom.current === null) {
+      clearLinger();
+      setPlate('shown');
+    }
+    onChange?.(next);
+  };
+  // The root is the band a press lands in: 20px, 40px for a finger.
+  const rootClassName = 'slider-root group relative flex h-5 w-full cursor-ew-resize touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-dim [@media(pointer:coarse)]:h-10';
   const displayValue = valueText ?? sliderValueText(value);
-  const fillStyle = { left: fill.left.toString() + '%', width: fill.width.toString() + '%' };
-  const tick = originPercent === null ? null : (
-    <span aria-hidden="true" className={ORIGIN_TICK_CLASS} data-slider-origin="" style={{ left: originPercent.toString() + '%' }} />
-  );
+  const clip = `inset(0 calc(100% - ${markPosition(fill.left + fill.width)}) 0 ${origin === undefined ? '0px' : markPosition(fill.left)})`;
+  const ticks = marks.map((mark) => (
+    <span aria-hidden="true" className="slider-tick" data-slider-default={mark === defaultValue ? '' : undefined}
+      data-slider-origin={mark === origin ? '' : undefined} key={mark} style={{ left: tickPosition(markPercent(mark)) }} />
+  ));
+  const resetValue = defaultValue ?? origin;
+  // Callers that show a share as a percentage hand back 0.29 * 100, so the comparison forgives the last digits.
+  const atDefault = resetValue !== undefined && Math.abs(value - resetValue) < 1e-6 * Math.max(1, max - min);
+  const putBack = onThumbDoubleClick ?? (resetValue === undefined || !onChange ? undefined : () => {
+    if (resetValue === value) return;
+    onChange(resetValue);
+    onCommit?.(resetValue);
+  });
+  const reset = putBack && (() => {
+    beginTravel();
+    putBack();
+  });
 
   // Disabled with a refusal to explain, the control stays the same Radix tree, enabled underneath, so a focused thumb
   // keeps focus (and stays reachable by Tab to read the refusal) when its layer becomes refused. Radix's own
@@ -169,17 +224,18 @@ export function Slider({
     const wasPointer = drag.current.active;
     drag.current.active = false;
     drag.current.start = false;
-    drag.current.lastRaw = null;
     drag.current.grab = null;
-    // A keyboard step also commits through here; its bubble hides on its own keyup/blur, not on that commit.
+    // A keyboard step also commits through here; its plate hides on its own keyup/blur, not on that commit.
     if (wasPointer) {
-      clearLinger();
-      setBubbleOpen(false);
+      setHeld(false);
+      hidePlate();
     }
   };
 
   const control = (
     <SliderPrimitive.Root
+      ref={root}
+      data-held={held ? '' : undefined}
       // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
       className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-dim' : rootClassName}
       disabled={disabled && !refused}
@@ -214,35 +270,57 @@ export function Slider({
         // macOS sends no keyup for a key released under Cmd; a stale one must not swallow this drag's commit.
         heldKeys.current.clear();
         clearLinger();
-        setBubbleOpen(true);
-        // Where the pointer went down, in track values, the way Radix reads it. A press on the track jumps there
-        // (Radix's slide start, the first change while `start` holds); a press on the thumb does not, and the drag
-        // then counts the pointer's travel from this point, so a Shift-drag never jumps under the pointer first.
+        setHeld(true);
+        // A press on the thumb keeps the value; a press on the track brings the thumb's centre under the pointer (Radix's own
+        // mapping leaves it up to half a dot short near the ends). Either way the drag then counts the pointer's travel from
+        // here, so Shift can be pressed and released mid-drag without the value jumping back under the pointer.
         const rect = event.currentTarget.getBoundingClientRect();
-        const down = rect.width > 0 ? trackMin + ((event.clientX - rect.left) / rect.width) * (trackMax - trackMin) : eased ? shownValue : value;
-        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), trackStep, trackMin), virtual: eased ? shownValue : value,
-          grab: rect.width > 0 && event.target instanceof Element && event.target.closest('[role="slider"]')
-            ? { pointer: event.clientX, value: shownValue, fine: fineDrag && event.shiftKey } : null,
-          sent: shownValue };
+        const onThumb = event.target instanceof Element && event.target.closest('[role="slider"]') !== null;
+        const travel = rect.width - dotWidth(event.currentTarget);
+        const pressed = onThumb ? shownValue : sliderPressPosition(event.clientX - rect.left, rect.width, dotWidth(event.currentTarget), trackMin, trackMax);
+        // A press on the default's tick is a reset; the tick is a hair wide, so a few px either side count.
+        const tick = !onThumb && resetValue !== undefined && marks.includes(resetValue)
+          && Math.abs(pressed - markAt(resetValue)) <= 2 * sliderCatchReach(travel, trackMin, trackMax) ? markAt(resetValue) : null;
+        if (tick !== null) beginTravel();
+        const at = tick ?? pressed;
+        drag.current = { active: true, start: true,
+          grab: rect.width > 0 ? { pointer: event.clientX, value: at, fine: fineDrag && event.shiftKey } : null,
+          sent: value, caught: tick,
+          // A thumb picked up on a mark leaves it freely.
+          freed: tick === null ? sliderCatch(at, marks.map(markAt), null, travel, trackMin, trackMax) : null };
       }}
       onPointerMoveCapture={(event) => {
-        drag.current.shift = event.shiftKey;
         drag.current.start = false;
         const { active, grab } = drag.current;
         if (!active || !grab || disabled) return;
         // A held thumb follows the pointer's travel. Radix would map the pointer's own position to a value (and skip a
         // move that lands on the current one), so its handler is told this move is taken; its release still commits.
         event.preventDefault();
-        const root = event.currentTarget;
-        const dot = root.querySelector<HTMLElement>('[data-slider-dot]')?.offsetWidth ?? 0;
-        const travel = root.getBoundingClientRect().width - dot;
+        const travel = event.currentTarget.getBoundingClientRect().width - dotWidth(event.currentTarget);
         const fine = fineDrag && event.shiftKey;
-        const position = sliderGrabValue(grab, event.clientX, travel, trackMin, trackMax);
+        let position = sliderGrabValue(grab, event.clientX, travel, trackMin, trackMax);
         if (fine !== grab.fine) drag.current.grab = { pointer: event.clientX, value: position, fine };
-        const next = sliderDetent(roundToStep(position, trackStep, trackMin), origin, trackMin, trackMax);
-        if (next === drag.current.sent) return;
-        drag.current.sent = next;
-        onChange?.(fromTrack(next));
+        const reach = sliderCatchReach(travel, trackMin, trackMax);
+        const { caught, freed } = drag.current;
+        if (caught !== null) {
+          if (Math.abs(position - caught) <= reach && !event.altKey) return;
+          // A slow leave goes on from the mark itself, so the values beside it can still be picked; a quick one stays
+          // under the pointer.
+          if (!event.altKey && Math.abs(position - caught) <= 2 * reach) {
+            position = caught;
+            drag.current.grab = { pointer: event.clientX, value: position, fine };
+          }
+          drag.current.caught = null;
+          drag.current.freed = caught;
+        } else if (freed !== null && Math.abs(position - freed) > reach) {
+          drag.current.freed = null;
+        }
+        const mark = event.altKey ? null : sliderCatch(position, marks.map(markAt), drag.current.freed, travel, trackMin, trackMax);
+        if (mark !== null) {
+          drag.current.caught = mark;
+          setCatches((count) => count + 1);
+        }
+        send(mark ?? roundToStep(position, trackStep, trackMin), mark);
       }}
       onPointerUpCapture={endPointer}
       onPointerCancelCapture={endPointer}
@@ -255,54 +333,55 @@ export function Slider({
           onCommit?.(next[0] === undefined ? value : fromTrack(next[0]));
         }
       }}
-      onValueChange={(next) => {
+      onValueChange={(values) => {
         if (disabled) return;
-        const raw = next[0] ?? shownValue;
-        const state = drag.current;
-        if (!state.active) {
+        const raw = values[0] ?? shownValue;
+        const { active, grab, start } = drag.current;
+        if (!active) {
           onChange?.(fromTrack(raw));
           return;
         }
-        // Radix maps the pointer to an absolute value; the fine drag follows the pointer's travel instead, so
-        // Shift can be pressed and released mid-drag without the value jumping back under the pointer.
-        state.virtual = state.start || state.lastRaw === null
-          ? raw
-          : sliderFineDragValue(state.virtual, raw - state.lastRaw, fineDrag && state.shift, trackMin, trackMax);
-        state.lastRaw = raw;
-        onChange?.(fromTrack(sliderDetent(roundToStep(state.virtual, trackStep, trackMin), origin, trackMin, trackMax)));
+        // The one change Radix sends in a drag with a grab is the press on the track; the moves are taken above.
+        const caught = start ? drag.current.caught : null;
+        send(caught ?? (start && grab ? roundToStep(grab.value, trackStep, trackMin) : raw), caught);
       }}
       onBlurCapture={() => {
         const keyGesture = heldKeys.current.size > 0;
         heldKeys.current.clear();
         // Focus left with a step key still down: its release lands elsewhere, so the gesture ends here.
         if (keyGesture && !disabled && !deferKeyboardCommit) onCommit?.(value);
-        clearLinger();
-        setBubbleOpen(false);
+        setHeld(false);
+        hidePlate();
       }}
       onKeyDown={(event) => {
         if (keyboardSteps.includes(event.key)) {
           heldKeys.current.add(event.key);
           if (!disabled) {
             clearLinger();
-            setBubbleOpen(true);
+            setPlate('still');
           }
         }
         // A key steps the value, not the track: one arrow press is one pixel at 5 px and at 900 px alike, and on a
         // soft `trackSpan` the keys go on to the legal range instead of stopping at the span's end.
-        if ((eased || trackMin !== min || trackMax !== max) && !disabled && keyboardSteps.includes(event.key)) {
+        // Alt is a tenth of a step, except where the step is whole: the value is a count or a percentage its caller
+        // keeps whole, and a tenth would be rounded away, so there one step stays the finest.
+        const fineKey = event.altKey && !event.shiftKey && !Number.isInteger(step);
+        const keyStep = fineKey ? step / 10 : step;
+        if ((fineKey || eased || trackMin !== min || trackMax !== max) && !disabled && keyboardSteps.includes(event.key)) {
           event.preventDefault();
           const up = event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'PageUp';
           const big = event.shiftKey || event.key.startsWith('Page');
           const target = event.key === 'Home' ? min : event.key === 'End' ? max
-            : Math.min(max, Math.max(min, roundToStep(value + (up ? 1 : -1) * step * (big ? 10 : 1), step, min)));
+            : Math.min(max, Math.max(min, roundToStep(value + (up ? 1 : -1) * keyStep * (big ? 10 : 1), keyStep, min)));
           if (target !== value) onChange?.(target);
         }
       }}
+      onDoubleClick={refused || disabled ? undefined : reset}
       onKeyUp={(event) => {
         heldKeys.current.delete(event.key);
         if (keyboardSteps.includes(event.key) && heldKeys.current.size === 0 && !drag.current.active) {
           clearLinger();
-          lingerTimer.current = setTimeout(() => { setBubbleOpen(false); }, BUBBLE_LINGER_MS);
+          lingerTimer.current = setTimeout(hidePlate, PLATE_LINGER_MS);
         }
         if (
           !disabled
@@ -318,12 +397,10 @@ export function Slider({
       step={trackStep}
       value={[shownValue]}
     >
-      <SliderPrimitive.Track data-slider-track="" className={TRACK_CLASS}>
-        {origin === undefined
-          ? <SliderPrimitive.Range data-slider-range="" className={FILL_CLASS} />
-          : <span data-slider-range="" className={FILL_CLASS} style={fillStyle} />}
+      <SliderPrimitive.Track data-slider-track="" className="relative h-1 grow">
+        <SliderTrackArt at={fill.left + fill.width} clip={clip} gradient={trackGradient} kind={kind} />
       </SliderPrimitive.Track>
-      {tick}
+      {ticks}
       <SliderPrimitive.Thumb
         ref={thumbRef}
         aria-describedby={describedBy}
@@ -333,21 +410,13 @@ export function Slider({
         aria-valuemin={min}
         aria-valuenow={value}
         aria-valuetext={displayValue}
-        className={THUMB_BOX_CLASS + ' focus-ring'}
-        onDoubleClick={refused ? undefined : onThumbDoubleClick}
+        className={THUMB_BOX_CLASS}
       >
-        <span aria-hidden="true" className={THUMB_DOT_CLASS} data-slider-dot="" style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
-        {bubbleOpen && !refused ? (
-          <span
-            aria-hidden="true"
-            className={BUBBLE_CLASS}
-            data-slider-bubble=""
-            style={bubbleStyle(shownValue, trackMin, trackMax)}
-          >
-            {displayValue}
-          </span>
-        ) : null}
+        <span aria-hidden="true" className="slider-dot" data-at-default={atDefault ? '' : undefined} data-slider-dot="" ref={thumb} style={thumbDotShiftStyle(shownValue, trackMin, trackMax)}>
+          <SliderThumbArt catches={catches} />
+        </span>
       </SliderPrimitive.Thumb>
+      {plate && !refused ? <SliderPlate leaving={plate === 'leaving'} still={plate === 'still'} text={displayValue} thumb={thumb} /> : null}
     </SliderPrimitive.Root>
   );
 
@@ -361,4 +430,9 @@ export function Slider({
 function roundToStep(value: number, step: number, anchor: number): number {
   if (!(step > 0)) return value;
   return Number((anchor + Math.round((value - anchor) / step) * step).toFixed(6));
+}
+
+/** The capsule's width at rest; the squeeze of a press is not in it. */
+function dotWidth(root: HTMLElement): number {
+  return root.querySelector<HTMLElement>('[data-slider-dot]')?.offsetWidth ?? 0;
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { exportScaleLabel } from '@/lib/export/workspace';
+import { exportScaleLabel } from '@/lib/export/exportSizePresets';
 import { sameExportWidthSetContext, type ExportWidthSetReviewProps } from '@/ui/dialogs/ExportWidthSetOwner';
 import type { ExportQueueDraft } from '@/ui/dialogs/exportWorkspaceModel';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';

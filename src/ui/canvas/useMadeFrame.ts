@@ -1,10 +1,14 @@
 import { useCallback, useRef, useState, type Dispatch, type PointerEvent, type RefObject, type SetStateAction } from 'react';
 
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import type { Document as EditorDocument } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
 import { flushPendingRasterCommit, useEditorStore, type EditorState } from '@/state/editorStore';
 
+import { showDocumentEditSuccess } from './documentEditNotifications';
 import { cursorClassForTransformHandle } from './geometry/rectTransform';
 import type { CanvasInteraction } from './hooks/interactionTypes';
 import { CANVAS_PRESS_FOCUS } from './hooks/useStraightPaintGesture';
@@ -23,6 +27,19 @@ interface MadeFrameInput {
   readonly spacePressedRef: RefObject<boolean>;
   readonly tabOperationBusyRef: RefObject<boolean>;
   readonly viewport: EditorState['viewport'];
+}
+
+/** Asks nothing: the notice offers Undo, as a delete in the Layers panel does. */
+export function deleteFramedLayer(framed: Layer, notify: ShowNotification): void {
+  // Settle pending pixels first so Undo of the delete cannot revert them.
+  flushPendingRasterCommit();
+  const before = useEditorStore.getState();
+  const blocked = before.document && fullResolutionBlockReason(before.document.id);
+  if (blocked) notify(blocked, 'info');
+  else if (before.activeLayerId === framed.id) {
+    before.deleteActiveLayer(false);
+    showDocumentEditSuccess(notify, layersDeletedText(framed.name, 1, 1), before);
+  }
 }
 
 /** The pointer on the handles of the shape or words just made (`madeFrame`), under the tool that made them. */

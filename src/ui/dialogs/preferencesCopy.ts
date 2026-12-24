@@ -11,6 +11,7 @@ export const PREFERENCES_COPY = Object.freeze({
   themes: Object.freeze({ dark: 'Dark', light: 'Light', system: 'System' } as const),
   themeFollowing: (resolved: 'dark' | 'light') =>
     resolved === 'dark' ? 'Following your system (Dark).' : 'Following your system (Light).',
+  themeFixed: Object.freeze({ dark: 'Always dark.', light: 'Always light, with a gray room round the photo.' } as const),
   askHeading: 'Ask',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
@@ -33,6 +34,7 @@ export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
+  label: 'AI and accounts',
   /** What lives behind Power…, said beside the button on the same row. */
   description: 'What does the thinking, what makes pictures, and your accounts.',
   open: 'Power…',

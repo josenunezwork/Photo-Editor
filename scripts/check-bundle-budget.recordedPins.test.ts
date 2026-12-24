@@ -399,11 +399,11 @@ describe('u-raredialogs pins', () => {
     });
   }
 
-  it('installs Match Color, Replace Background and the Document Navigator', () => {
+  it('installs Match Color, Replace Background and Open Documents', () => {
     for (const path of ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'src/ui/canvas/overlay/BackgroundReplacementDialog.tsx']) {
       expect(manualChunkForPinnedSource(`/repo/${path}`)).toBeUndefined();
     }
-    for (const file of ['DocumentNavigatorBody.tsx', 'DocumentNavigatorHost.tsx', 'documentNavigatorNavigation.ts']) {
+    for (const file of ['OpenDocumentsDialog.tsx', 'OpenDocumentsHost.tsx', 'openDocumentsNavigation.ts']) {
       expect(manualChunkForPinnedSource(`/repo/src/ui/layout/${file}`)).toBe('document-navigator');
     }
     expect(emittedChunkFileName('document-navigator')).toBe('assets/[name]-[hash].js');
@@ -815,7 +815,7 @@ describe('desktop renderer budget table (--desktop)', () => {
       expect(bundleBudgetForRun(mode, false)).toEqual(budget);
       expect(budget.entryGzipBytes).toBe(450 * KB);
       expect(budget.bootGzipBytes).toBe(950 * KB);
-      expect(budget.precachedGzipBytes).toBe(2_600 * KB);
+      expect(budget.precachedGzipBytes).toBe(2_650 * KB);
       expect(budget.precacheTotalRawBytes).toBe(10_000 * KB);
       expect(budget.firstUseChunkWarnGzipBytes).toBe(FIRST_USE_CHUNK_WARN_GZIP_BYTES);
       expect(budget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);

@@ -1,4 +1,4 @@
-import { authoredChannelMixerWeight, CHANNEL_MIXER_WEIGHTS, type ChannelMixerRecipe, type ChannelMixerWeight } from '@/ui/panels/properties/channelMixerReviewOwner';
+import { authoredChannelMixerWeight, CHANNEL_MIXER_WEIGHTS, type ChannelMixerRecipe, type ChannelMixerWeight } from '@/ui/panels/adjust/channelMixerReviewOwner';
 
 export type ChannelMixerDraft = Record<ChannelMixerWeight, string> & { monochrome: boolean };
 export const CHANNEL_MIXER_ROWS = [

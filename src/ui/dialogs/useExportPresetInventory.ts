@@ -3,7 +3,7 @@ import {
   editExportPresetInventory, exportPresetNameKey, readExportPresetInventory,
   type ExportPresetInventory, type ScopedExportPreset,
 } from '@/lib/export/exportPresetInventory';
-import { MAX_EXPORT_PRESETS } from '@/lib/export/workspace';
+import { MAX_EXPORT_PRESETS } from '@/lib/export/exportSizePresets';
 import type { ExportDialogVisit } from './useExportSourceReview';
 import type { ExportPresetChoice, ExportPresetReplacement } from './exportWorkspaceModel';
 import { EXPORT_WORKSPACE_COPY, exportPresetSaved } from './exportWorkspaceCopy';

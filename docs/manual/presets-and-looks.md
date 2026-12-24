@@ -39,7 +39,7 @@ preset.
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
 | Tool Options bar, Text tool, first control in that group | The **Type style preset** dropdown, which sets the tool's defaults rather than a layer |
 | Search Commands (`Cmd/Ctrl+K`) | Every look, FX, and Type Style preset as a runnable command, plus the four Auto commands |
-| Canvas contextual action bar (**Essentials only**) | On a raster layer, **Auto Contrast** and the **Vivid** look appear as suggestions. The bar is hidden entirely in the Pro workspace, so this route does not exist there |
+| Canvas next-steps strip (**Essentials only**) | On a raster layer, **Auto Contrast** and the **Vivid** look appear as suggestions. The bar is hidden entirely in the Pro workspace, so this route does not exist there |
 
 There is no dedicated keyboard shortcut for any individual preset. `Cmd/Ctrl+K` and then the
 preset name is the fast path.

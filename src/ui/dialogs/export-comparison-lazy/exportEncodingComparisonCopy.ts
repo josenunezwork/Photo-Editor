@@ -1,5 +1,5 @@
 import { dimensionText, countNoun } from '@/lib/shell/copyFormat';
-import { formatExportBytes } from '@/lib/export/workspace';
+import { formatExportBytes } from '@/lib/export/exportSizePresets';
 import type { SettledExportEncoding } from '@/ui/dialogs/exportEncodingComparisonOwner';
 
 export const EXPORT_ENCODING_COMPARISON_COPY = {

@@ -1,9 +1,11 @@
-import { forwardRef, useCallback, useEffect, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, type CSSProperties, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
 
+import './controlMarks.css';
 import { useLabelScrub } from './labelScrub';
 import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInputMeta';
+import { FIELD_FOCUS_CLASS } from './textFieldClass';
 import { Tooltip } from './Tooltip';
 
 export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
@@ -36,6 +38,8 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
    * field that commits once when it loses focus; `DraftNumberInput` opts in.
    */
   scrub?: boolean;
+  /** Dragging the figure itself scrubs too, until the field has focus. On with `scrub`; the same rule about commits holds. */
+  scrubField?: boolean;
   /**
    * Double-clicking the visible label resets the field, like an adjustment row's name. The label then rests muted and
    * reads brighter while `edited`, so a glance shows which figures are off their default.
@@ -58,7 +62,7 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 }
 
 // dialog-language.md "Controls": filled (`control-fill`), no border, 8px radius, right-aligned figures; hover lifts the
-// fill, focus draws the accent ring and keeps the fill.
+// fill, focus draws the same hairline as a text field and keeps the fill.
 // The enabled face is kept apart from the shape: Tailwind orders classes by name, not by use, so a disabled fill named
 // beside an enabled one could lose to it.
 const SHAPE_CLASS = {
@@ -80,10 +84,30 @@ const DISABLED_CLASS = {
   inline: 'cursor-default text-[var(--button-disabled-text)] opacity-100',
 } as const;
 
-/** The right padding that keeps a figure clear of its unit. `%` is drawn wider than a digit, `°` narrower and tight. */
+/** The right padding that keeps a figure clear of its unit: a sign sits against it, a word stands a space off. */
 function unitRoom(unit: string, inset: number): string {
   const digits = [...unit].reduce((sum, letter) => sum + (letter === '%' ? 1.3 : letter === '°' ? 0.45 : 0.95), 0);
-  return `calc(${digits.toFixed(2)}ch + ${(inset + 4).toString()}px)`;
+  return `calc(${digits.toFixed(2)}ch + ${(inset + (/^[%°×]/.test(unit) ? 1 : 4)).toString()}px)`;
+}
+
+/** What a native number input tells a screen reader by itself and a text one does not. */
+function spinValue({ max, min, value }: Pick<NumberInputProps, 'max' | 'min' | 'value'>) {
+  const number = (entry: unknown) => (entry === undefined || entry === '' || !Number.isFinite(Number(entry)) ? undefined : Number(entry));
+  return { 'aria-valuemax': number(max), 'aria-valuemin': number(min), 'aria-valuenow': number(value) };
+}
+
+/** Past this many steps a range is a safety limit (a 30,000 px width), not a scale worth showing a place on. */
+const MOST_RANGE_STEPS = 2000;
+
+/** Where the figure sits between its ends, as the two edges of the bar's fill; a range across zero fills from zero. */
+function rangeBar({ max, min, step, value }: Pick<NumberInputProps, 'max' | 'min' | 'step' | 'value'>): CSSProperties | null {
+  if (max === undefined || min === undefined || value === undefined || value === '') return null;
+  const [low, high, at, by] = [Number(min), Number(max), Number(value), Number(step ?? 1) || 1];
+  if (![low, high, at].every(Number.isFinite) || high <= low || (high - low) / by > MOST_RANGE_STEPS) return null;
+  const place = (number: number) => (Math.min(1, Math.max(0, (number - low) / (high - low))) * 100);
+  const origin = place(Math.max(low, Math.min(high, 0)));
+  const edges = [low < 0 ? origin : 0, place(at)].sort((a, b) => a - b);
+  return { '--range-from': `${edges[0]!.toFixed(2)}%`, '--range-to': `${edges[1]!.toFixed(2)}%` } as CSSProperties;
 }
 
 function swallowEdit(event: { preventDefault: () => void }): void {
@@ -99,6 +123,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   labelReset,
   className,
   scrub = false,
+  scrubField = scrub,
   tooltip,
   tooltipSide = 'bottom',
   unit,
@@ -124,13 +149,19 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
     return () => { field.removeEventListener('wheel', refuseWheelStep); };
   }, []);
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
+  // A field that brings its own pointer handling (an effect's live gesture) keeps it.
+  const fieldScrub = useLabelScrub(fieldRef, scrubField && !disabled && !props.readOnly && !props.onPointerDown, true);
+  // Inline, the slider under the figure already says where it sits.
+  const range = variant === 'field' && (labelScrub || fieldScrub) ? rangeBar(props) : null;
   const inputClassName = clsx(
     'control-field focus-ring numeric text-right text-[12px] tabular-nums transition-colors duration-150 ease-pro placeholder:text-muted',
     // Refused text keeps its colour (danger red is under the text contrast floor); the ring carries the state.
     'aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
-    disabled ? SHAPE_CLASS[variant] : [SHAPE_CLASS[variant], FACE_CLASS[variant]],
+    disabled ? SHAPE_CLASS[variant] : [SHAPE_CLASS[variant], FACE_CLASS[variant], FIELD_FOCUS_CLASS],
     // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
-    'data-[scrubbing]:cursor-ew-resize data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
+    fieldScrub && 'cursor-ew-resize focus:cursor-text',
+    'data-[scrubbing]:!cursor-ew-resize data-[scrubbing]:select-none data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
+    range && 'number-range',
     disabled && DISABLED_CLASS[variant],
     variant === 'inline' && flush && !unit && '-mr-1.5',
     className,
@@ -172,8 +203,9 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       className={inputClassName}
       ref={setFieldRef}
       type="number"
-      {...(expression ? { inputMode: 'decimal' as const, role: 'spinbutton', type: 'text' } : null)}
+      {...(expression ? { inputMode: 'decimal' as const, role: 'spinbutton', type: 'text', ...spinValue(props) } : null)}
       {...inputProps}
+      {...fieldScrub}
       aria-disabled={ariaDisabled ? 'true' : props['aria-disabled']}
       aria-label={ariaDisabled ? numberInputDisabledLabel(label, props['aria-label'], displayValue) : props['aria-label']}
       aria-valuetext={ariaDisabled ? displayValue || undefined : props['aria-valuetext']}
@@ -186,7 +218,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       } : onKeyDown}
       onWheel={ariaDisabled ? undefined : onWheel}
       readOnly={ariaDisabled || readOnly}
-      style={unit ? { paddingRight: unitRoom(unit, variant === 'inline' ? 6 : 8), ...props.style } : props.style}
+      style={unit || range ? { ...(unit ? { paddingRight: unitRoom(unit, variant === 'inline' ? 6 : 8) } : null), ...range, ...props.style } : props.style}
     />
   );
   // The tooltip is anchored on the <input>, the element that takes focus, so the focused
@@ -205,7 +237,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       {unit ? (
         <span className={clsx('relative flex min-w-0 items-center', variant === 'inline' ? 'shrink-0' : 'flex-1', variant === 'inline' && flush && '-mr-1.5')}>
           {field}
-          <span aria-hidden="true" className={clsx('pointer-events-none absolute select-none text-[11px]', variant === 'inline' ? 'right-1.5' : 'right-2', disabled ? 'text-[var(--button-disabled-text)]' : 'text-muted')} data-number-unit="">{unit}</span>
+          <span aria-hidden="true" className={clsx('pointer-events-none absolute select-none text-[11px]', variant === 'inline' ? 'right-1.5 pt-px' : 'right-2', disabled ? 'text-[var(--button-disabled-text)]' : 'text-muted')} data-number-unit="">{unit}</span>
         </span>
       ) : field}
     </label>

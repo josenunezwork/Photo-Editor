@@ -25,7 +25,7 @@ interface Ports {
   compositorRef: MutableRefObject<Compositor | null>;
   completionRef: MutableRefObject<CropPreviewCompletion | null>;
   otherWorkIsActive: () => boolean;
-  showToast: (message: string, kind: 'info') => void;
+  showToast: (message: string, kind: 'info' | 'refused') => void;
 }
 
 interface Entry {
@@ -49,8 +49,12 @@ export function cropCoversPhoto(rect: RectShape, photo: { width: number; height:
   return !angle && near(rect.x, 0) && near(rect.y, 0) && near(rect.w, photo.width) && near(rect.h, photo.height);
 }
 
-/** What a press at `point` would do. A box round the whole photo has nowhere to move, so a drag inside it draws a new one. */
-export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0) {
+/**
+ * What a press at `point` would do; null, outside the box, turns the photo. A box round the whole photo has nowhere to
+ * move, so a drag inside it draws a new one, and `redraw` (Command or Control held) draws one from anywhere.
+ */
+export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0, redraw = false) {
+  if (redraw) return 'draw';
   const target = hitCropTarget(rect, point, zoom);
   return target === 'move' && cropCoversPhoto(rect, photo, angle) ? 'draw' : target;
 }
@@ -176,6 +180,13 @@ export function useCropPreviewEntry(ports: Ports) {
     }
     const focusGeometry = ports.completionRef.current?.focusGeometry;
     if (!focusGeometry) return false;
+    if (active.closest('[data-crop-ratio]')) {
+      // Trying shapes one after another: arrow keys stay in the row, and after a click Enter and the arrows are the frame's.
+      entry.pendingFocus = false;
+      entry.opener = null;
+      if (!active.matches(':focus-visible')) workspace?.focus({ preventScroll: true });
+      return true;
+    }
     // Consume before focus dispatch: synchronous focus handlers cannot replay it.
     entry.pendingFocus = false;
     entry.opener = null;
@@ -240,10 +251,10 @@ export function useCropPreviewEntry(ports: Ports) {
   const start = (source: 'canvas' | 'selection', opener?: HTMLElement, refit = false, drawHorizon = false): boolean => {
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
-    if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
+    if (!live.document) { ports.showToast(COPY.noDocument, 'refused'); return false; }
     const blocked = fullResolutionBlockReason(live.document.id);
-    if (blocked) { ports.showToast(blocked, 'info'); return false; }
-    if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
+    if (blocked) { ports.showToast(blocked, 'refused'); return false; }
+    if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'refused'); return false; }
     const open = ports.state.interactionRef.current;
     // The selection was made on the photo as it stands, so its box starts unturned.
     const reset = source === 'canvas' && opener !== undefined && !refit;
@@ -254,7 +265,7 @@ export function useCropPreviewEntry(ports: Ports) {
         : sessionCropRect(live.toolOptions.cropAspectRatio, live.document);
     if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || !rectHasArea(rect)
       || rect.x < 0 || rect.y < 0 || rect.x + rect.w > live.document.width || rect.y + rect.h > live.document.height) {
-      ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'info');
+      ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'refused');
       return false;
     }
     const interaction: RectInteraction = {

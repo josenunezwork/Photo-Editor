@@ -8,7 +8,7 @@
  * - bottom-right, the view bar (`CanvasViewBar`), with the notification bell
  *   (`NotificationCenter`) joined to its left end;
  * - bottom-centre, one action bar: the contextual suggestions
- *   (`ContextualActionBar`) or, while it shows, the instant-effect pill
+ *   (`NextStepsStrip`) or, while it shows, the instant-effect pill
  *   (`InstantEffectPill`), which REPLACES the suggestions instead of stacking
  *   above them.
  *
@@ -28,6 +28,9 @@
  * utilities it must emit, and an interpolated class name is invisible to it.
  */
 
+/** One surface for every bar standing on the photo, as the view bar and the text box's bar have it. */
+export const PHOTO_BAR_SURFACE_CLASS = 'floating-material rounded-floating shadow-xl shadow-black/25 ring-1 ring-inset ring-border';
+
 /**
  * CR1 — the phone peek strip publishes its measured border-box height into
  * `--agent-canvas-reply-peek-inset`. Outside peek the variable is `0px`, so
@@ -46,8 +49,11 @@ export const VIEW_BAR_BOTTOM_INSET_STYLE = { bottom: `calc(0.75rem + var(${CANVA
 /** A note that belongs to the view bar but must not widen it (the bell and action bar read its width) floats 40 px above the bar's seat, as a sibling. */
 export const VIEW_BAR_NOTE_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 40px)` } as const;
 
+/** The navigator's picture stands on the view bar that opened it: the bar's 36 px and 8 px of air. The width is the map's own. */
+export const NAVIGATOR_CARD_STYLE = { bottom: `calc(${VIEW_BAR_BOTTOM_INSET_STYLE.bottom} + 44px)`, width: 'max-content' } as const;
+
 /** The look of such a note. It wraps: a cut-off sentence would hide its last words, which say what to do next. */
-export const VIEW_BAR_NOTE_CLASS = 'absolute right-3 z-20 w-max max-w-[240px] rounded bg-elevated px-2 py-1 text-[11px] leading-4 text-secondary shadow-md';
+export const VIEW_BAR_NOTE_CLASS = 'absolute right-3 z-30 w-max max-w-[240px] rounded bg-elevated px-2 py-1 text-[11px] leading-4 text-secondary shadow-md';
 
 /**
  * The view bar's own height, in the two pointer tiers, as the parts it is made
@@ -81,6 +87,9 @@ export const VIEW_BAR_WIDTH_VARIABLE = '--canvas-view-bar-w';
  */
 export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))] sm:bottom-[calc(0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:coarse)]:bottom-[calc(1rem+var(--agent-canvas-reply-peek-inset,0px))] sm:right-[calc(0.75rem+var(--canvas-view-bar-w,0px)+0.375rem)]';
 
+/** The bell publishes the row it takes, its width and its air, on the root element; unset, it takes none. */
+export const NOTIFICATION_TRIGGER_SEAT_VARIABLE = '--canvas-bell-w';
+
 /** The bell's own width at `sm` and wider on a fine pointer: the 36 px floating capsule. */
 export const NOTIFICATION_TRIGGER_WIDTH_REM = 2.25;
 
@@ -101,12 +110,13 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS = {
 /**
  * Seat 3 on the row — at `sm` and wider on a fine pointer the Jobs launcher is
  * a 36 px capsule IN the bottom row, not a 44 px square above it. It shares
- * the view bar's inset and stands left of the bell: the bar's measured width,
- * 0.375 rem of air, the bell's 2.25 rem, and 0.375 rem more. On a coarse
+ * the view bar's inset and stands left of the bell while there is one: the
+ * bar's measured width, 0.375 rem of air, then {@link NOTIFICATION_TRIGGER_SEAT_VARIABLE},
+ * so no hole is left beside the bar while no notice waits. On a coarse
  * pointer it keeps the stacked seat and its 44 px floor. The strip's right
  * reserve ({@link JOBS_LAUNCHER_ROW_RESERVE_REM}) clears the capsule.
  */
-export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:fine)]:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+0.375rem+2.25rem+0.375rem)] sm:[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
+export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:fine)]:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+0.375rem+var(--canvas-bell-w,0px))] sm:[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 /** Room the action bar leaves for the launcher capsule: its air plus the widest capsule (icon and count badge). */
 export const JOBS_LAUNCHER_ROW_RESERVE_REM = 4.5;
@@ -127,7 +137,7 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
 } as const;
 
 /**
- * The bottom-centre action seat: where the contextual suggestion strip sits,
+ * The bottom-centre action seat: where the next-steps strip sits,
  * in both disclosure states, and where the instant-effect pill takes its place.
  *
  * At `sm` and wider it is the canvas's bottom row, 0.75 rem above the edge like
@@ -156,20 +166,20 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * corner with it: AppShell hides the strip's portal while the card is up, and
  * the strip returns here, unmoved, when the card goes.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
+export const NEXT_STEPS_STRIP_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
 
 /**
  * The action row's own height on a fine pointer: `p-1` around a 28 px control,
  * the same 36 px as the view bar beside it, so the two share one top edge.
  */
-export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.25;
+export const NEXT_STEPS_STRIP_ROW_REM = 2.25;
 
 /**
  * MAGIC2 I3 / E2-1 — the instant-effect pill (`InstantEffectPill`) takes the
  * bottom-centre action seat itself, not a seat above it: the same portal (so it
  * is hidden with the strip while Ask's manual card is up), the same span and
  * the same row in every tier. While it shows, the strip hides (see
- * {@link CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}); when it retires, the strip
+ * {@link NEXT_STEPS_STRIP_PLACEMENT_CLASS}); when it retires, the strip
  * is back where it was.
  */
 export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
@@ -201,7 +211,7 @@ export function askCardStandsOnCanvasCorner(
 }
 
 /**
- * The bottom-LEFT corner's one positioned member: the Pro selection HUD
+ * The bottom-LEFT corner's one positioned member: the Pro selection bar
  * (`CanvasView`), which renders in the SAME containing block as the view bar
  * (`#canvas-workspace`) and so clears the same two bar heights.
  *
@@ -212,11 +222,11 @@ export function askCardStandsOnCanvasCorner(
  * HUD bottom 685, bar top 675). An inline style cannot carry a media query, so
  * the seat is a class pair like seat 2's.
  */
-export const SELECTION_HUD_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
+export const SELECTION_BAR_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 /**
- * A wrapped Pro selection HUD stays left of the Jobs launcher's stage-right
+ * A wrapped Pro selection bar stays left of the Jobs launcher's stage-right
  * seat, including its count badge. The reserved width includes both edge gaps;
  * the HUD keeps its natural width on a wide canvas.
  */
-export const SELECTION_HUD_JOBS_CLEARANCE_CLASS = 'max-w-[calc(100%-9.25rem)]';
+export const SELECTION_BAR_JOBS_CLEARANCE_CLASS = 'max-w-[calc(100%-9.25rem)]';

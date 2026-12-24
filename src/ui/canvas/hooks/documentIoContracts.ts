@@ -1,4 +1,4 @@
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import type { MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
@@ -8,7 +8,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import type { RecentFileEntry } from '@/lib/recent/recent';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTransitionToken } from '@/state/editorStore';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -162,6 +162,7 @@ export interface DocumentIOActions {
   readonly handleCanvasDrop: (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+    openInTab?: boolean,
   ) => Promise<void>;
   readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
   /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */

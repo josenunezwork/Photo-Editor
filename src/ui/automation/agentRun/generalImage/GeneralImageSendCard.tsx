@@ -269,6 +269,8 @@ export interface GeneralImageSendCardProps {
   /** Display-only translucent overlay aligned to `photoUrl` showing the marked area directly on the card thumbnail. */
   readonly areaOverlayUrl?: string | null;
   readonly hasMarkedArea?: boolean;
+  /** Why a follow-up to a kept edit stopped at this card, and what the request is limited to (`markNote` in the copy). */
+  readonly markNote?: string | null;
   /** The area is one the engine found, not a mark the person made. */
   readonly engineArea?: boolean;
   readonly areaToolMode?: 'idle' | 'point' | 'brush';
@@ -307,7 +309,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, engineArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, stopNotice = null, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, markNote = null, engineArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, stopNotice = null, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -483,7 +485,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
             {areaTools}
           </div>
         </div>
-        {markEmpty && !areaToolHint ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
+        {markEmpty && !areaToolHint && markNote === null ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
         {areaPreview}
         {hasMarkedArea && onClearArea ? <button type="button" data-general-image-send-area-clear="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={onClearArea}>{COPY.removeArea}</button> : null}
         {areaToolHint ? <p role="status" data-general-image-send-area-hint="true" className="text-[11px] leading-4 text-secondary">{areaToolHint}</p> : null}
@@ -605,9 +607,10 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom
   // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath). Focus
   // moves to the section itself when the card opens, so it draws no ring; its 12 px border encloses the footer too.
-  return <section ref={cardRef} tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
+  return <section ref={cardRef} tabIndex={-1} aria-label={COPY.region} aria-describedby={markNote ? `${id}-mark-note` : undefined} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
     <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => keepAboveFooter(event.target)}>
       {deviceCannot ? <p data-general-image-send-device-cannot="true" className="py-2 text-[11px] leading-4 text-secondary">{COPY.deviceCannot}</p> : null}
+      {markNote ? <p id={`${id}-mark-note`} data-general-image-send-mark-note="true" className="py-2 text-[11px] leading-4 text-secondary">{markNote}</p> : null}
       <div className="flex min-w-0 items-center gap-2.5 py-3">
         <div
           data-general-image-send-photo-container="true"

@@ -195,6 +195,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       select: vi.fn(),
       strength: vi.fn(),
       discard: vi.fn(),
+      onKeptRequest: vi.fn(),
     };
     const { container: followContainer } = render(
       <GeneralImageFollowups session={session} paidHoldSummary={oneImageHold} />,

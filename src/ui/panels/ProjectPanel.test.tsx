@@ -543,7 +543,7 @@ describe('ProjectPanel', () => {
     const view = render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
-    expect(cappedActions.showToast).toHaveBeenCalledWith(documentTabLimitMessage(), 'error');
+    expect(cappedActions.showToast).toHaveBeenCalledWith(documentTabLimitMessage(), 'refused');
     expect(cappedActions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
 
     const openedDocument = createBlankDocument(800, 600, 'Original camera filename');

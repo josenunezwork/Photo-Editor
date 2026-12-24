@@ -1,8 +1,9 @@
-import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentCorners, textLayerFrameCorners } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
+import type { EditorState } from '@/state/editorStore';
 
 import {
   hitTransformHandle, quadCentroid, transformRotateHandles, TRANSFORM_HIT_RADIUS,
@@ -39,12 +40,17 @@ const sideLength = (corners: TransformCorners, side: number): number => {
   return Math.hypot(b.x - a.x, b.y - a.y);
 };
 
-export function madeFrame(document: EditorDocument | null, activeTool: ToolId, selectedLayerIds: readonly string[], zoom: number): MadeFrame | null {
+function layerInHand(document: EditorDocument | null, activeTool: ToolId, selectedLayerIds: readonly string[]): Layer | null {
   if (!document || (activeTool !== 'shape' && activeTool !== 'text') || selectedLayerIds.length > 1) return null;
   const layer = activeUnlockedRasterLayer(document);
-  if (!layer || !(activeTool === 'shape' ? layer.vector : layer.text) || !layerHasVisibleAncestry(document, layer)) return null;
+  return layer && (activeTool === 'shape' ? layer.vector : layer.text) && layerHasVisibleAncestry(document, layer) ? layer : null;
+}
+
+export function madeFrame(document: EditorDocument | null, activeTool: ToolId, selectedLayerIds: readonly string[], zoom: number): MadeFrame | null {
+  const layer = layerInHand(document, activeTool, selectedLayerIds);
+  if (!layer) return null;
+  if (activeTool === 'text') return { corners: textLayerFrameCorners(layer), layer, marks: { corners: true, sides: [], middle: false } };
   const corners = layerContentCorners(layer);
-  if (activeTool === 'text') return { corners, layer, marks: { corners: true, sides: [], middle: false } };
   const across = sideLength(corners, 0) * zoom, down = sideLength(corners, 1) * zoom;
   const thin = Math.min(across, down) < THIN_PX && Math.max(across, down) >= THIN_PX * 2;
   return {
@@ -52,6 +58,12 @@ export function madeFrame(document: EditorDocument | null, activeTool: ToolId, s
     marks: thin ? { corners: false, sides: across < down ? [0, 2] : [1, 3], middle: false }
       : { corners: true, sides: ALL_SIDES, middle: Math.min(across, down) >= SMALL_PX },
   };
+}
+
+/** The layer in the frame, for the keys and the options row. Quick Mask and a mask edit act on something else. */
+export function framedLayer({ activeEditTarget, activeTool, document, quickMaskActive, selectedLayerIds }: Pick<EditorState,
+  'activeEditTarget' | 'activeTool' | 'document' | 'quickMaskActive' | 'selectedLayerIds'>): Layer | null {
+  return quickMaskActive || activeEditTarget?.kind === 'mask' ? null : layerInHand(document, activeTool, selectedLayerIds);
 }
 
 /** What a press here takes hold of; null leaves the press to the tool, which draws or types. */
@@ -78,4 +90,10 @@ export function hitMadeFrame({ corners, layer, marks }: MadeFrame, point: LocalP
   if (!marks.middle) return hit;
   const middle = quadCentroid(corners);
   return Math.hypot(point.x - middle.x, point.y - middle.y) * zoom <= MIDDLE_REACH_PX ? hit : null;
+}
+
+/** The words whose frame holds this point. A press beside the letters but inside their box types there, not on new text. */
+export function madeTextAt(document: EditorDocument, selectedLayerIds: readonly string[], point: LocalPoint, zoom: number): Layer | null {
+  const made = madeFrame(document, 'text', selectedLayerIds, zoom);
+  return made && hitTransformHandle(made.corners, point, zoom).kind === 'body' ? made.layer : null;
 }

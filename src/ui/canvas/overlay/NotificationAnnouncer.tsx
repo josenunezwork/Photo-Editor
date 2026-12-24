@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { EditorNotification } from '@/lib/platform/notifications';
+import { NOTICE_KINDS, type EditorNotification } from '@/lib/platform/notifications';
 
 import { withFullStop } from './notificationCenterCopy';
 
@@ -30,7 +30,7 @@ export function NotificationAnnouncer({ active }: { active: readonly EditorNotif
     for (const item of fresh) heard.current.add(item.id);
     // Two failures merged before the first was read still need reading, so a repeat is silent only over its standing card.
     const added = fresh.filter((item) => (item.count ?? 1) === 1 || !standing.current.has(item.tone + item.message)).map((item): Announcement => ({
-      id: item.id, text: withFullStop(item.message), urgent: item.tone === 'error',
+      id: item.id, text: withFullStop(item.message), urgent: NOTICE_KINDS[item.tone].isFailure,
     }));
     standing.current = new Set(active.map((item) => item.tone + item.message));
     if (added.length === 0) return;

@@ -1,5 +1,5 @@
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
-import { exportScaleLabel, type ExportWorkspacePreset } from '@/lib/export/workspace';
+import { exportScaleLabel, type ExportWorkspacePreset } from '@/lib/export/exportSizePresets';
 import {
   EXPORT_WORKSPACE_COPY as COPY, exportPresetDeliveryCountSummary, exportPresetDeliveryFormatSummary,
   exportPresetDeliveryLimitSummary, exportSuffixSummary,

@@ -25,9 +25,9 @@ import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 
-const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
+const NEXT_STEPS_STRIP_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
 // The palette registration MenuBar hands the command registry: the one place
 // a command's `group` is observable, and `group` is the top-level menu label
@@ -302,11 +302,11 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
-  CONTEXTUAL_ACTION_BAR_PORTAL_ID: CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID,
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
+  NEXT_STEPS_STRIP_PORTAL_ID: NEXT_STEPS_STRIP_PORTAL_TEST_ID,
   // The strip itself belongs to another surface; what MenuBar owns is the
   // collapsed state it hands over and the write-through when that changes.
-  ContextualActionBar: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
+  NextStepsStrip: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
     <button
       data-collapsed={collapsed ? 'true' : 'false'}
       onClick={() => onCollapsedChange(!collapsed)}
@@ -355,7 +355,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
-import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { BAKED_FILTER_SOURCE_COPY, DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -1556,7 +1556,7 @@ describe('menu load recovery controls', () => {
 describe('remembered suggestion-bar dismissal', () => {
   function renderEssentialsWithSuggestions(): void {
     const portal = document.createElement('div');
-    portal.id = CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID;
+    portal.id = NEXT_STEPS_STRIP_PORTAL_TEST_ID;
     document.body.appendChild(portal);
     useEditorStore.setState({
       activeTool: 'move',
@@ -1570,7 +1570,7 @@ describe('remembered suggestion-bar dismissal', () => {
 
   afterEach(() => {
     localStorage.clear();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
   });
 
   it('opens expanded on a fresh profile', () => {
@@ -1588,7 +1588,7 @@ describe('remembered suggestion-bar dismissal', () => {
     expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
 
     cleanup();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
     renderEssentialsWithSuggestions();
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
@@ -1671,7 +1671,7 @@ describe('menu information architecture', () => {
     expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
     // The rows that left a menu still register, under their old ids, for the palette and recipes.
     const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
-    expect(byTitle(DENOISE_PHOTO_ACTION_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
+    expect(byTitle(DENOISE_FILTER_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
     expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
   });
 
@@ -2175,7 +2175,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
 
     // The sentence comes from the constant the other five geometry commands
     // already refuse with, so the two paths cannot drift.
-    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'refused']));
     expect(flipDocument).not.toHaveBeenCalled();
     expect(rotateDocument).not.toHaveBeenCalled();
   });

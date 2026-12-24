@@ -15,7 +15,7 @@ function setupMask() {
   doc.layers[0]!.hasMask = true;
   useEditorStore.getState().setDocument(doc);
   const view = render(<MaskProperties layer={doc.layers[0]!} documentId={doc.id} maskActive />);
-  fireEvent.click(screen.getByText(COPY.properties));
+  fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
   const rerender = () => {
     const latest = useEditorStore.getState().document!.layers[0]!;
     view.rerender(<MaskProperties layer={latest} documentId={doc.id} maskActive />);
@@ -123,7 +123,7 @@ describe('MaskProperties slider commits', () => {
       return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
     }
     render(<Host />);
-    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     const slider = screen.getByRole('slider', { name: COPY.feather });
     expect(slider.getAttribute('aria-valuenow')).toBe('200');
     slider.focus();
@@ -190,7 +190,7 @@ describe('MaskProperties slider commits', () => {
       return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
     }
     render(<Host />);
-    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     const slider = screen.getByRole('slider', { name: COPY.feather });
     const spin = screen.getByRole('spinbutton', { name: COPY.feather }) as HTMLInputElement;
     const pointer = glyph(slider);
@@ -217,7 +217,7 @@ describe('MaskProperties slider commits', () => {
       return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
     }
     render(<Host />);
-    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     const bar = screen.getByRole('slider', { name: COPY.density });
     const spin = screen.getByRole('spinbutton', { name: COPY.density }) as HTMLInputElement;
     const pointer = fillBarDrag(bar);
@@ -244,7 +244,7 @@ describe('MaskProperties slider commits', () => {
       return live ? <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive /> : null;
     }
     render(<Host />);
-    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     const slider = screen.getByRole('slider', { name: COPY.feather });
     expect(slider.getAttribute('aria-valuemax')).toBe('60');
     const pointer = glyph(slider);
@@ -329,7 +329,7 @@ function setupConnected() {
     return <MaskProperties layer={live.layers[0]!} documentId={live.id} maskActive />;
   }
   render(<Host />);
-  fireEvent.click(screen.getByText(COPY.properties));
+  fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
 }
 
 function dragAndCancel(slider: HTMLElement, clientX: number) {
@@ -389,7 +389,7 @@ describe('MaskProperties slider gestures (round 2 findings)', () => {
     doc.layers[0]!.hasMask = true;
     useEditorStore.getState().setDocument(doc);
     render(<MaskProperties layer={doc.layers[0]!} documentId={doc.id} maskActive />);
-    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     const slider = screen.getByRole('slider', { name: COPY.feather });
     slider.focus();
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
@@ -404,7 +404,7 @@ describe('MaskProperties slider gestures (round 2 findings)', () => {
     doc.layers[0]!.maskProperties = { feather: Number.NaN };
     useEditorStore.getState().setDocument(doc);
     render(<MaskProperties layer={doc.layers[0]!} documentId={doc.id} maskActive />);
-    fireEvent.click(screen.getByText(COPY.properties));
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     expect(screen.getByRole('slider', { name: COPY.feather }).getAttribute('aria-valuenow')).toBe('0');
   });
 });

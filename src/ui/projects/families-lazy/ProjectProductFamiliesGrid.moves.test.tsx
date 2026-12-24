@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
+import { newestProjectChange, newestTakenBackChange } from '@/state/projectUndoStack';
 import { useLibraryStore } from '@/state/libraryStore';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { groupProductFamilies } from './productFamilies';

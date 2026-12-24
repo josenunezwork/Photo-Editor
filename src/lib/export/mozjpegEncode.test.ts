@@ -7,7 +7,7 @@ import encodeJpeg from 'jpeg-js/lib/encoder.js';
 import { decode as decodeJpeg } from 'jpeg-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { encodePixelsToBlob } from './encoding';
+import { encodePixelsToBlob } from './exportEncoders';
 import './mozjpegRegister';
 import { setJpegWasmSourceForTests } from './jpegWasmEncode';
 import {
@@ -145,12 +145,12 @@ function decodeBoth(bytes: Uint8Array) {
 }
 
 describe('lazy MozJPEG high-compression JPEG export', () => {
-  it('pins the installed mozjpeg_enc.wasm binary and keeps encoding.ts lazy-only', () => {
+  it('pins the installed mozjpeg_enc.wasm binary and keeps exportEncoders.ts lazy-only', () => {
     const wasmBytes = readFileSync(WASM_PATH);
     expect(createHash('sha256').update(wasmBytes).digest('hex')).toBe(MOZJPEG_WASM_SHA256);
     expect(wasmBytes.byteLength).toBe(MOZJPEG_WASM_BYTES);
-    const encodingSrc = readFileSync(new URL('./encoding.ts', import.meta.url), 'utf8');
-    // The encoder reaches encoding.ts only through mozjpegRegister.ts (finding 2 of review round 1).
+    const encodingSrc = readFileSync(new URL('./exportEncoders.ts', import.meta.url), 'utf8');
+    // The encoder reaches exportEncoders.ts only through mozjpegRegister.ts (finding 2 of review round 1).
     expect(encodingSrc).not.toMatch(/mozjpegEncode['"]/);
   });
 
