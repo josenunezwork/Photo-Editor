@@ -14,8 +14,11 @@ pnpm were shown as not installed. npm's tools are scripts that also need the `no
   unreadable list refuses).
 - The same rule holds for `~/.local/bin` and `~/.npm-global/bin`. This is stricter than before, when only the file's own
   mode was checked.
-- In `/opt/homebrew/bin` and `/usr/local/bin`, the admin group may also write that one folder. Everything beyond it is held
-  to the full rule. The Ollama app keeps the older file-mode rule.
+- Inside a Homebrew prefix (`/opt/homebrew`, `/usr/local`) the admin group may write too, which is how Homebrew leaves
+  bin, lib, Cellar, Caskroom and opt. The owner must still be this person or root, with no world write and no access list
+  for others. An admin user on the Mac can already replace Homebrew's programs, so this is no wider than Homebrew itself.
+  A link that leaves the prefix is held to the full rule, and nothing in the home folder gets the exception.
+- The Ollama app keeps the older file-mode rule, because `/Applications` is always open to the admin group.
 - The rule is checked again just before each run. The CLI runs by the path it was found at, not by its resolved file:
   nobody else can redirect the link, and some shims choose their tool by the name they are called by.
 - For nvm and fnm, the program inside npm's `codex` package comes before the script, because it needs no `node`.

@@ -87,19 +87,19 @@ const NODE_FILES: CliFiles = Object.freeze({
 });
 
 const MAX_LINKS = 32;
-/** Homebrew's program folders. It normally leaves them writable by the `admin` group (gid 80). */
-const HOMEBREW_FOLDERS: ReadonlySet<string> = new Set(['/opt/homebrew/bin', '/usr/local/bin']);
+/** Homebrew's own trees. It normally leaves bin, lib, Cellar, Caskroom and opt writable by the `admin` group (gid 80). */
+const HOMEBREW_PREFIXES = ['/opt/homebrew', '/usr/local'] as const;
 const ADMIN_GROUP = 80;
-const NO_FOLDERS: ReadonlySet<string> = new Set();
+const inHomebrew = (entry: string): boolean => HOMEBREW_PREFIXES.some(prefix => entry === prefix || entry.startsWith(`${prefix}/`));
 
 /**
  * The real path `path` leads to, when only this person (or root) can change what it names; else null. Walks one name
  * at a time from `/`, through every link: each folder, link and file passed must be owned by one of them, and each
  * folder and file must be closed to group and others, by mode and by access list. A sticky folder (`/private/tmp`)
- * passes, since others cannot replace this person's entries in it; so does a folder in `adminFolders` that only the admin
- * group can also write. Nobody else can then redirect `path`, so it may be run by its own name. `codexCliProcess.ts` has its own copy; `__fixtures__/ownPathCases.ts` tests both.
+ * passes, since others cannot replace this person's entries in it; so does, with `allowHomebrew`, an entry inside a
+ * Homebrew prefix that only the admin group can also write. Nobody else can then redirect `path`, so it may be run by its own name. `codexCliProcess.ts` has its own copy; `__fixtures__/ownPathCases.ts` tests both.
  */
-export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES, adminFolders: ReadonlySet<string> = NO_FOLDERS): string | null {
+export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES, allowHomebrew = false): string | null {
   if (!nodePath.isAbsolute(path)) return null;
   const left = path.split('/');
   const passed = new Set<string>();
@@ -108,7 +108,7 @@ export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES, admin
   const closed = (entry: string): 'file' | 'folder' | 'link' | 'other' | null => {
     const info = files.lstat(entry);
     if (info === null || (info.uid !== files.uid && info.uid !== 0)) return null;
-    const adminOnly = info.kind === 'folder' && adminFolders.has(entry) && info.gid === ADMIN_GROUP && (info.mode & 0o002) === 0;
+    const adminOnly = allowHomebrew && inHomebrew(entry) && info.gid === ADMIN_GROUP && (info.mode & 0o002) === 0;
     if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && !adminOnly && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) return null;
     passed.add(entry);
     return info.kind;
@@ -135,15 +135,15 @@ const OLLAMA_APP = '/Applications/Ollama.app/Contents/Resources/ollama';
 
 /**
  * Whether the CLI at `path` may run, asked again just before every run: a regular file with an execute bit that only
- * this person or root can change or redirect. In Homebrew's two folders the admin group may also write that one folder;
- * everything beyond it is held to the full rule. The Ollama app keeps the file-mode rule: `/Applications` is always
+ * this person or root can change or redirect. Inside a Homebrew prefix the admin group may write too: an admin can
+ * already replace Homebrew's programs. A link that leaves the prefix is held to the full rule. The Ollama app keeps the file-mode rule: `/Applications` is always
  * open to the admin group.
  */
 export function canRunCli(path: string, files: CliFiles = NODE_FILES): boolean {
   if (path === OLLAMA_APP) return true;
   // Most candidates do not exist: ask that before walking.
   if (files.lstat(path) === null) return false;
-  const real = resolveOwnPath(path, files, HOMEBREW_FOLDERS.has(nodePath.dirname(path)) ? HOMEBREW_FOLDERS : NO_FOLDERS);
+  const real = resolveOwnPath(path, files, true);
   const info = real === null ? null : files.lstat(real);
   return info !== null && isSafeExecutable({ isFile: info.kind === 'file', mode: info.mode });
 }

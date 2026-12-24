@@ -475,30 +475,44 @@ describe('CLIs installed with a version manager', () => {
     await expect(nodeCliAccountsDeps(nodePath.join(person, 'data')).version(cli)).rejects.toThrow('version failed');
   });
 
-  it('Homebrew: its bin folder may be writable by the admin group, and nothing beyond it', () => {
+  it.each([
+    ['/opt/homebrew', '/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js'],
+    ['/opt/homebrew', '/opt/homebrew/Cellar/codex/1.0.0/bin/codex'],
+    ['/usr/local', '/usr/local/lib/node_modules/@openai/codex/bin/codex.js'],
+  ])('Homebrew in %s: the admin group may write inside it, and nobody else anywhere (%s)', (prefix, program) => {
     type Entry = NonNullable<ReturnType<CliFiles['lstat']>>;
-    const world = (folder: string, target: string, over: Record<string, Partial<Entry>> = {}): CliFiles => ({
+    const cli = `${prefix}/bin/codex`;
+    /** Every folder in the prefix is `drwxrwxr-x admin`, as Homebrew leaves them. */
+    const world = (links: Record<string, string>, over: Record<string, Partial<Entry>> = {}, aclOn = ''): CliFiles => ({
       uid: 501,
       list: () => [],
-      readlink: at => (at === `${folder}/claude` ? target : at === '/h/shared/hop' ? '/h/safe/cli' : null),
-      othersMayWrite: () => false,
+      readlink: at => links[at] ?? null,
+      othersMayWrite: paths => paths.includes(aclOn),
       lstat: (at) => {
-        const kind = at === `${folder}/claude` || at === '/h/shared/hop' ? 'link' : at === '/h/safe/cli' ? 'file' : 'folder';
-        return { kind, mode: kind === 'file' ? 0o755 : at === folder ? 0o775 : 0o755, uid: 501, gid: at === folder ? 80 : 20, ...over[at] };
+        const kind = at in links ? 'link' : at === program || at === '/h/safe/cli' ? 'file' : 'folder';
+        const brewed = at.startsWith(`${prefix}/`);
+        return { kind, mode: brewed ? 0o775 : 0o755, uid: 501, gid: brewed ? 80 : 20, ...over[at] };
       },
     });
-    for (const folder of ['/opt/homebrew/bin', '/usr/local/bin']) {
-      const cli = `${folder}/claude`;
-      expect(canRunCli(cli, world(folder, '/h/safe/cli'))).toBe(true);
-      expect(canRunCli(cli, world(folder, '/h/shared/hop'))).toBe(true);
-      expect(canRunCli(cli, world(folder, '/h/shared/hop', { '/h/shared': { mode: 0o777 } }))).toBe(false);
-      expect(canRunCli(cli, world(folder, '/h/shared/hop', { '/h/shared': { mode: 0o775, gid: 80 } }))).toBe(false);
-      expect(canRunCli(cli, world(folder, '/h/safe/cli', { [folder]: { mode: 0o777 } }))).toBe(false);
-      expect(canRunCli(cli, world(folder, '/h/safe/cli', { [folder]: { gid: 20 } }))).toBe(false);
-      expect(canRunCli(cli, world(folder, '/h/safe/cli', { [folder]: { uid: 502 } }))).toBe(false);
+    const inside = { [cli]: program };
+    const lib = nodePath.dirname(nodePath.dirname(program));
+    expect(canRunCli(cli, world(inside))).toBe(true);
+    expect(canRunCli(cli, world(inside, { [lib]: { mode: 0o777 } }))).toBe(false);
+    expect(canRunCli(cli, world(inside, { [program]: { mode: 0o777 } }))).toBe(false);
+    expect(canRunCli(cli, world(inside, { [lib]: { gid: 20 } }))).toBe(false);
+    expect(canRunCli(cli, world(inside, { [lib]: { uid: 502 } }))).toBe(false);
+    expect(canRunCli(cli, world(inside, {}, lib))).toBe(false);
+    // Out of the prefix, the full rule: neither an open folder nor an admin-writable one.
+    const out = { [cli]: '/h/shared/hop', '/h/shared/hop': '/h/safe/cli' };
+    expect(canRunCli(cli, world(out))).toBe(true);
+    expect(canRunCli(cli, world(out, { '/h/shared': { mode: 0o777 } }))).toBe(false);
+    expect(canRunCli(cli, world(out, { '/h/shared': { mode: 0o775, gid: 80 } }))).toBe(false);
+    // Nothing in the home gets it, nor a folder whose name only starts like the prefix.
+    for (const folder of ['/h/.local/bin', `${prefix}-old/bin`]) {
+      const own = { [`${folder}/codex`]: '/h/safe/cli' };
+      expect(canRunCli(`${folder}/codex`, world(own))).toBe(true);
+      expect(canRunCli(`${folder}/codex`, world(own, { [folder]: { mode: 0o775, gid: 80 } }))).toBe(false);
     }
-    // The exception belongs to those two folders only.
-    expect(canRunCli('/h/.local/bin/claude', world('/h/.local/bin', '/h/safe/cli'))).toBe(false);
   });
 
   it('finds a CLI under an old Node behind many newer ones without it, and still lists at most 12', () => {
