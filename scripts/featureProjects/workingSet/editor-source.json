@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c12238dd05e1fa65c3f86399a11b9eb317d700c6",
-  "editorRevision": "c12238dd05e1fa65c3f86399a11b9eb317d700c6",
+  "qualifiedBase": "25fbfdac24ffdca6c38ee7277d13f1b3c4226839",
+  "editorRevision": "25fbfdac24ffdca6c38ee7277d13f1b3c4226839",
   "files": [
     {
       "path": "index.html",
@@ -16716,8 +16716,8 @@
     },
     {
       "path": "src/ui/canvas/editor-coach-lazy/ToolHint.tsx",
-      "sha256": "5708f9b6ed24878ec4501faad93abe8e9fd131672fdcb15fa5b4d4d11bcdb76f",
-      "bytes": 8271
+      "sha256": "4baaf73cfb53889f99c875f1dc426aafef4100ec3ec65b2b8b2e53d1246e8604",
+      "bytes": 8377
     },
     {
       "path": "src/ui/canvas/editor-coach-lazy/editorGuardCommit.ts",
@@ -18346,8 +18346,8 @@
     },
     {
       "path": "src/ui/dialogs/CanvasSizeDialog.tsx",
-      "sha256": "15edad318f05b1b865ea77b620f2f6693271ad91da76d20fdd51abbde6f483af",
-      "bytes": 22640
+      "sha256": "0b35ece0c84fe99afbe2a1c3c11d3c385b5bd88741c4497696e9a0d7a8525fe2",
+      "bytes": 22690
     },
     {
       "path": "src/ui/dialogs/ClearHistoryDialog.tsx",
@@ -18571,8 +18571,8 @@
     },
     {
       "path": "src/ui/dialogs/RotateImageDialog.tsx",
-      "sha256": "d696953dbab6655879adf54b54a0ff426114f8d0f49c330cc31f7d71c6a4245c",
-      "bytes": 9234
+      "sha256": "ea08e6c61a831a6c63d165080388ca0736856b79738927af4fe4970a14131016",
+      "bytes": 9284
     },
     {
       "path": "src/ui/dialogs/SaveProjectAsDialog.copy.ts",
@@ -18621,8 +18621,8 @@
     },
     {
       "path": "src/ui/dialogs/SizeOnlyDialog.tsx",
-      "sha256": "14aa2fe4fded81cd756b19cbe76b26d444650c9906d02ed1bbdc2eb5cfc560b1",
-      "bytes": 17554
+      "sha256": "7ee62de915ad34e457d47cb1d4eab064e374cd619e22c9f590662fbf159efe77",
+      "bytes": 17604
     },
     {
       "path": "src/ui/dialogs/TextLayerDialog.copy.ts",
@@ -18636,8 +18636,8 @@
     },
     {
       "path": "src/ui/dialogs/TrimDialog.tsx",
-      "sha256": "53f20a3efe3b1e59c16929709d0c46048e5205dd360b4064a4d0b7617047241e",
-      "bytes": 9747
+      "sha256": "c94bec54f710d7010fb46cf2e7c38274fdf60f5e5324350914ff4ff1cf7dc53e",
+      "bytes": 9797
     },
     {
       "path": "src/ui/dialogs/accounts/AccountsDialogWait.tsx",
@@ -20106,8 +20106,8 @@
     },
     {
       "path": "src/ui/panels/AdjustPanel.tsx",
-      "sha256": "70b77058caf986903d5b8cd3d1f8c59062bfe439c779085301e34a5b60f2e995",
-      "bytes": 206851
+      "sha256": "72d472f04127ab703318ea40a6eaee20004a2e9ec475be54ae1c9e8be9454a19",
+      "bytes": 207135
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",

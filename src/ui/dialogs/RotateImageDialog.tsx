@@ -74,6 +74,8 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
     <>
     {open && thumbnail && shown !== 0 ? <TurnOnPhoto degrees={degrees} photo={document} sample={thumbnail} size={size} /> : null}
     <Dialog
+      dismissable={false}
+      escapeDismissable
       footer={(
         <FrameDialogFooter
           actionLabel={refusal ? ROTATE_IMAGE_COPY.action : `Rotate ${numberText(shown)}°${shown === 180 ? '' : ` ${direction}`}`}
