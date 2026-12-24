@@ -406,3 +406,5 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2081 | [Draft ADR: finding AI command-line tools installed with a version manager](2081-draft-adr-finding-ai-command-line-tools-installed-with-a.md) |
 | 2082 | [Draft ADR: One screen says what drives the Mac app](2082-draft-adr-one-screen-says-what-drives-the-mac-app.md) |
 | 2083 | [Draft ADR: one light may outlast 240 ms](2083-draft-adr-one-light-may-outlast-240-ms.md) |
+| 2084 | [Draft ADR: Image edits through the person's own agy sign-in](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in.md) |
+| 2085 | [Draft ADR: the brush starts at Flow 100%](2085-draft-adr-the-brush-starts-at-flow-100.md) |

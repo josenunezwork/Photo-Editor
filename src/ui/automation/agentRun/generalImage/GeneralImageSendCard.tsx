@@ -352,7 +352,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
     serviceLabel,
     approvedReferenceNames,
     cropFirst,
-    ...(service ? { wholePhoto } : {}),
+    ...(service ? { wholePhoto, imageProvider: service.provider } : {}),
     ...(extraData ? { extraData } : {}),
   });
   const showReferenceSection = Boolean(onAddReferenceFile || onAddProjectReference || references.length > 0);
