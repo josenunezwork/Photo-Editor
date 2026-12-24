@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { createBrandMarkLearner, downscaleForBrandMarkLearning, type BrandMarkSet } from '@/lib/marketplace/brandMarks';
 import { isRecord } from '@/lib/guards';
@@ -24,6 +23,7 @@ import { replaceOutput } from '../run/replaced';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, type BatchJournal, type BatchRow } from './batchJournal';
 import { withContinuedBatch, type BatchContinueOptions, type BatchRun } from './batchContinue';
 import { directory } from './storage';
+import { consistencyWorkerBytes, largestPhotoPixels, machineWorkerCount, readMachine } from './machineWorkers';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from './batchSupervisor';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
@@ -32,7 +32,14 @@ import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComp
 const SCHEMA = 'catalogue-consistency-v1';
 const KEEP_TONE_CONFLICT = '--keep-tone cannot be combined with --tone-anchors=hardware or --tone-scope=whole-set';
 const HARDWARE_CLIPPING_ERROR = 'Hardware tone introduced clipping';
-const defaultConcurrency = Math.max(1, Math.min(4, availableParallelism() - 1));
+/** The most workers `--concurrency` takes. */
+const MAX_WORKERS = 16;
+async function automaticWorkers(input: string, rows: readonly { path: string }[]): Promise<number> {
+  const largest = await largestPhotoPixels(rows.map(({ path }) => join(input, path)));
+  const count = machineWorkerCount(await readMachine(), consistencyWorkerBytes(largest), Math.max(1, Math.min(MAX_WORKERS, rows.length)));
+  console.error(`Photos at a time: ${count}, sized from this machine. --concurrency N sets it.`);
+  return count;
+}
 // Keep run-dependent timings and process memory in the journal and performance sidecar.
 const localTriage = { providerRequests: 0, providerSpend: 0, omitHostPeakRss: true };
 export const COVERAGE = [
@@ -395,7 +402,7 @@ export async function dryRunReportCatalogue(
 }
 
 export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
-  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency,
+  presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, requestedWorkers?: number,
   inputFormats: ConsistencyInputFormats = 'png-jpeg', continuing: Omit<BatchContinueOptions, 'resume'> = {}, keepTone = false) {
   validatePolicy(policy, !!presentation);
   if (keepTone && (hardware || toneScope === 'whole-set')) throw new Error(KEEP_TONE_CONFLICT);
@@ -418,7 +425,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       tool: 'catalogue:consistency', version: CONSISTENCY_PHOTO_RULES, kind: 'check', settings, input, details: ['report.json', 'triage.html'],
       photos: await photoDigests(files.map(({ path }) => ({ key: path, path: join(input, path) }))),
     }, async recorder => {
-    const losses = new WorkerLosses();
+    const losses = new WorkerLosses(), concurrency = requestedWorkers ?? await automaticWorkers(input, files);
     const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
@@ -636,7 +643,7 @@ export async function dryRunFixCatalogue(reportPath: string, outPath: string) {
   };
 }
 
-export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency,
+export async function fixCatalogue(reportPath: string, outPath: string, resume = false, requestedWorkers?: number,
   continuing: Omit<BatchContinueOptions, 'resume'> = {}, askedToKeepTone = false) {
   const reportBytes = await batchRead(reportPath);
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
@@ -694,7 +701,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       photos: report.rows.map(row => ({ key: row.path, sha256: row.sha256 || null })),
     }, async recorder => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
-    const losses = new WorkerLosses();
+    const losses = new WorkerLosses(), concurrency = requestedWorkers ?? await automaticWorkers(input, report.rows);
     const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
