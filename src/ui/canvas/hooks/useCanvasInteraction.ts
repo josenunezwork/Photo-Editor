@@ -286,6 +286,7 @@ import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { useGradientEdit } from './useGradientEdit';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
+import { useSelectedPixelsMove, withCarriedSelection } from './useSelectedPixelsMove';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
@@ -2838,6 +2839,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
   };
   const quickSelect = useQuickSelectGesture(activeTool === 'quickSelect', quickSelectPortsRef);
+  const selectedPixels = useSelectedPixelsMove({ active: activeTool === 'move', containerRef, compositorRef, dirtyRef, moveRef, selectionMoveRef });
 
   const commitOwnedWandSelection = useCallback(
     (expectedDocument: EditorDocument, incoming: Selection, mode: EditorState['toolOptions']['selectionMode']) => {
@@ -4736,8 +4738,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const heal = healStrokeRef.current;
     const live = strokeRef.current ?? (heal && !heal.retirePending ? heal : null) ?? cloneRef.current
       ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current ?? quickMaskStrokeRef.current;
-    return live?.pointerId ?? quickSelect.pointerId() ?? gradientLivePointerId();
-  }, [cloneRef, convolveRef, gradientLivePointerId, healStrokeRef, liquifyRef, quickMaskStrokeRef, quickSelect, smudgeRef, strokeRef]);
+    return live?.pointerId ?? quickSelect.pointerId() ?? selectedPixels.pointerId() ?? gradientLivePointerId();
+  }, [cloneRef, convolveRef, gradientLivePointerId, healStrokeRef, liquifyRef, quickMaskStrokeRef, quickSelect, selectedPixels, smudgeRef, strokeRef]);
 
   // Escape rolls the live stroke back exactly as a pointercancel would.
   const cancelLiveStroke = useCallback((keepPointerCapture = false): boolean => {
@@ -4745,6 +4747,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (pointerId === null) return false;
     straightPaintGesture?.retire();
     if (quickSelect.pointerId() === pointerId) quickSelect.cancel();
+    if (selectedPixels.pointerId() === pointerId) selectedPixels.cancel();
     if (healStrokeRef.current?.pointerId === pointerId) cancelHealStroke();
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
@@ -4778,7 +4781,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const container = containerRef.current;
     if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
-  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
 
   // The store rolls a live stroke back before History moves or a command runs under it. A release is
   // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
@@ -4804,6 +4807,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const cancelActiveMutationForTouchGesture = () => {
     quickSelect.cancel();
+    selectedPixels.cancel();
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
     pickerDragRef.current = null;
     straightPaintGesture?.retire();
@@ -5736,7 +5740,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'move') {
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
-        : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
+        : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
+          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5764,6 +5769,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       guideSnapMarksRef.current = null;
+      if (selectedPixels.press(event, before, layer, docPoint)) return;
       moveRef.current = {
         pointerId: event.pointerId,
         before,
@@ -6148,8 +6154,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     updateCursor(point);
     moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
-      && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off'
+      && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off' && !selectedPixels.holds(document, docPoint)
       ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds).target?.id ?? null : null;
+    if (selectedPixels.move(event, docPoint, viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       // The overlay reads this delta each frame; no document or React state per move.
@@ -6388,7 +6395,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lines: aligned.lines,
         gaps: aligned.gaps,
         text: moveDistanceText(delta, aligned.lines.filter((line) => line.canvasCenter).length === 2),
-        pointer: docPoint,
+        // A carried outline says where it is beside the pointer, and two readouts would lie on each other.
+        pointer: selectedPixels.carryOutline(move, delta) ? { x: NaN, y: NaN } : docPoint,
       };
 
       schedulePreviewDocument(
@@ -6811,6 +6819,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const hidden = event.type !== 'pointercancel' && (cancelledBecauseHidden || drawableStrokeIsHidden(event.pointerId));
     const cancelled = event.type === 'pointercancel' || hidden;
+    if (selectedPixels.end(event, cancelled, screenToDocument(getLocalPoint(event.clientX, event.clientY)), viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       selectionMoveRef.current = null;
@@ -6970,7 +6979,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
-          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before, ownedAfter);
+          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before,
+            withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
       }
     }
@@ -7246,6 +7256,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       if (!event.isComposing && event.keyCode !== 229 && spacePressedRef.current) straightPaintGesture?.leave();
       if (event.defaultPrevented) return;
+      // Any other key acts on the photo as the arrows left it.
+      if (event.key !== 'Shift' && !event.key.startsWith('Arrow')) selectedPixels.settleNudge();
       if ((event.key === 'Enter' || event.key === 'Escape')
         && event.target instanceof Element && event.target.closest('[data-crop-preview="true"]')) return;
       // Enter on a focused button presses that button; it never also finishes or drops a path.
@@ -7464,6 +7476,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if (selectedPixels.escape(event)) return;
       const liveSelectionMove = selectionMoveRef.current;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveSelectionMove) {
         selectionMoveRef.current = null;
@@ -7716,6 +7729,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if ((activeTool === 'move' || activeTool === 'transform') && plainArrow) {
+        const amount = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        if (activeTool === 'move' && !interaction && selectedPixels.nudge(event, dx, dy)) return;
         // Mid-drag, a nudge would commit the live preview and strand the
         // drag's own commit on release.
         if (moveRef.current || selectionMoveRef.current || interaction) {
@@ -7754,13 +7771,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
         const offsets = frameSet
           ? Object.fromEntries([...frameSet.members, ...frameSet.masks, ...frameSet.areas].map(({ id, offset }) => [id, { ...offset }]))
           : moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
-        const after = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const shifted = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const after = activeTool === 'move' ? withCarriedSelection(currentDocument, shifted, offsets, { x: dx, y: dy }) : shifted;
         const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
         // A different set of moved layers starts a fresh Undo run.
         const runLayerId = selection || frameSet ? Object.keys(offsets).join(',') : layer.id;
@@ -7796,7 +7811,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // pattern here (`blockInteractiveShortcut` in AppShell, and CullMode), so
     // this is a realistic edit, not a hypothetical.
     return addCanvasKeyListener(window, 'keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectedPixels, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
   useEffect(() => () => {
     dragViewRef.current?.drop();

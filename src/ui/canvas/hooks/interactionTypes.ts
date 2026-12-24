@@ -287,6 +287,8 @@ export interface MoveSession {
   outlines?: readonly (readonly LocalPoint[])[];
   /** Absent until the pointer has really travelled. Replaced, never mutated: the overlay repaints on its identity. */
   marks?: MoveMarks;
+  /** Whether the selection's outline goes along, read once at the first move. */
+  carriesSelection?: boolean;
 }
 
 /** What the overlay draws for a Move drag in flight. */
