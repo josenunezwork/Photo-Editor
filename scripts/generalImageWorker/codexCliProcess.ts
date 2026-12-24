@@ -1,8 +1,8 @@
 /** Owns one pinned Codex CLI process group and removes its private workspace before returning. */
-import { spawn } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { lstatSync, readlinkSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, open, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
@@ -42,25 +42,62 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
-/** Whether only this account or root can change `path`, the folders above it, and the target of its links (sticky folders pass). */
-function onlyOwnToChange(path: string): boolean {
+const ACCESS_WRITE = /\b(?:write|append|add_file|add_subdirectory|delete|delete_child|writeattr|writeextattr|writesecurity|chown)\b/;
+/** Whether a macOS access list lets another account change one of `paths`; any doubt answers true. */
+function accessListOpen(paths: readonly string[]): boolean {
+  if (process.platform !== 'darwin') return false;
+  // eslint-disable-next-line no-control-regex -- a line break in a name could hide or fake an entry line.
+  if (paths.some(path => /[\u0000-\u001f\u007f]/.test(path))) return true;
   try {
-    for (const start of new Set([path, realpathSync(path)])) {
-      for (let at = start; ; at = dirname(at)) {
-        const info = statSync(at);
-        if (info.uid !== 0 && info.uid !== process.getuid?.()) return false;
-        if ((info.mode & 0o022) !== 0 && (!info.isDirectory() || (info.mode & 0o1000) === 0)) return false;
-        if (at === dirname(at)) break;
-      }
+    const mine = `user:${userInfo().username}`;
+    const text = execFileSync('/bin/ls', ['-lde', '--', ...paths], { encoding: 'utf8', env: {}, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return text.split('\n').filter(line => /^ \d+: /.test(line)).some(line => {
+      const entry = /^ \d+: (.+?)(?: inherited)? (allow|deny) (.+)$/.exec(line);
+      return entry === null || (entry[2] === 'allow' && entry[1] !== mine && ACCESS_WRITE.test(entry[3]!));
+    });
+  } catch { return true; }
+}
+/**
+ * The real path `path` leads to when only this account or root can change what it names, else null: every folder, link and
+ * file on the way, through every link, is checked. The Mac app has its own copy (`desktop/src/aiCliCatalog.ts`);
+ * `__fixtures__/ownPathCases.ts` tests both.
+ */
+export function resolveOwnPath(path: string): string | null {
+  if (!isAbsolute(path)) return null;
+  const left = path.split('/'), passed = new Set<string>(), uid = process.getuid?.();
+  const closed = (entry: string) => {
+    const info = lstatSync(entry);
+    if (info.uid !== 0 && info.uid !== uid) return null;
+    if (!info.isSymbolicLink() && (info.mode & 0o022) !== 0 && (!info.isDirectory() || (info.mode & 0o1000) === 0)) return null;
+    passed.add(entry);
+    return info;
+  };
+  let at = '/', links = 0;
+  try {
+    if (closed(at) === null) return null;
+    while (left.length > 0) {
+      const name = left.shift()!;
+      if (name === '' || name === '.') continue;
+      if (name === '..') { at = dirname(at); continue; }
+      const next = join(at, name), info = closed(next);
+      if (info === null) return null;
+      if (!info.isSymbolicLink()) { at = next; continue; }
+      const target = readlinkSync(next);
+      links += 1;
+      if (target === '' || links > 32) return null;
+      left.unshift(...target.split('/'));
+      if (isAbsolute(target)) at = '/';
     }
-    return true;
-  } catch { return false; }
+  } catch { return null; }
+  return accessListOpen([...passed]) ? null : at;
 }
 /** `searchPath` with the CLI's own folder first, so an npm script finds the `node` it was installed with; unchanged when another account could plant one there. */
 function ownFolderFirst(searchPath: string, executable: string): string {
-  const folder = dirname(executable), node = join(folder, 'node');
-  if (!isAbsolute(executable) || folder.includes(':') || !onlyOwnToChange(folder)) return searchPath;
-  if (statSync(node, { throwIfNoEntry: false }) !== undefined && !onlyOwnToChange(node)) return searchPath;
+  const folder = resolveOwnPath(dirname(executable));
+  if (!isAbsolute(executable) || folder === null || folder.includes(':')) return searchPath;
+  // A link that leads nowhere counts: another account might create its target.
+  const node = join(folder, 'node');
+  if (lstatSync(node, { throwIfNoEntry: false }) !== undefined && resolveOwnPath(node) === null) return searchPath;
   return [folder, ...searchPath.split(':').filter(entry => entry !== folder)].join(':');
 }
 /** `executable` is the path the CLI was asked for by, before links: npm links `bin/codex` beside `node` to a script elsewhere. */

@@ -16,9 +16,12 @@ import * as nodePath from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 
 import { parseResponse, DESKTOP_CHANNELS, DESKTOP_EVENTS } from '../../src/lib/platform/host/desktopBridgeContract';
+import { OWN_PATH_CASES } from '../../scripts/generalImageWorker/__fixtures__/ownPathCases';
 import {
   candidatePaths,
+  cliProgram,
   cliSearchPath,
+  resolveOwnPath,
   CODEX_CONFIG_OVERRIDES,
   CODEX_TOOLS_OFF,
   CODEX_TOOLS_PROBE_ARGS,
@@ -445,19 +448,63 @@ describe('CLIs installed with a version manager', () => {
     expect(candidatePaths(person).claude).not.toContain(bin);
   });
 
-  it('refuses a file another account owns', () => {
-    const files = (owner: number): CliFiles => ({
-      uid: 501,
-      list: path => (path === '/h/.nvm/versions/node' ? ['v22.4.1'] : []),
-      realpath: path => path,
-      stat: path => (/^\/h\/\.nvm\/versions\/node\/v22\.4\.1\/bin\/claude$/u.test(path)
-        ? { isFile: true, mode: 0o100755, uid: owner }
-        : { isFile: false, mode: 0o040755, uid: path === '/' ? 0 : 501 }),
-    });
+  it.each(OWN_PATH_CASES.filter(entry => !entry.macOnly || process.platform === 'darwin'))('follows every link: $name', ({ build }) => {
+    const { path, real } = build(person);
+    expect(resolveOwnPath(path)).toBe(real);
+  });
+
+  it('refuses a link that passes through a folder others can write, and runs the resolved file otherwise', async () => {
+    const real = put('safe/cli', says('2.1.346'));
+    const cli = nodePath.join(person, NVM, 'v22.4.1/bin/claude');
+    for (const folder of [nodePath.dirname(cli), nodePath.join(person, 'shared')]) mkdirSync(folder, { recursive: true, mode: 0o755 });
+    const hop = nodePath.join(person, 'shared/hop');
+    symlinkSync(real, hop);
+    symlinkSync(hop, cli);
+    expect(candidatePaths(person).claude).toContain(cli);
+    expect(cliProgram(cli)).toBe(real);
+    chmodSync(nodePath.dirname(hop), 0o777);
+    expect(candidatePaths(person).claude).not.toContain(cli);
+    // Opened up after detection: nothing runs.
+    expect(cliProgram(cli)).toBeNull();
+    expect(signInScript(cli, 'claude')).toBeNull();
+    await expect(nodeCatalogDeps().probe(cli, ['--version'], 2000)).rejects.toThrow('probe failed');
+    // The four original folders keep their older rule.
+    expect(cliProgram('/opt/homebrew/bin/not-installed')).toBe('/opt/homebrew/bin/not-installed');
+  });
+
+  it('finds a CLI under an old Node behind many newer ones without it, and still lists at most 12', () => {
+    const old = put(`${NVM}/v1.0.0/bin/claude`, says('2.1.346'));
+    for (let minor = 0; minor < 14; minor += 1) put(`${NVM}/v22.${minor}.0/bin/node`, says('1.0.0'));
+    expect(candidatePaths(person).claude).toContain(old);
+    for (let minor = 0; minor < 14; minor += 1) put(`${NVM}/v22.${minor}.0/bin/claude`, says('1.0.0'));
+    expect(candidatePaths(person).claude.filter(path => path.includes('/.nvm/'))).toHaveLength(12);
+  });
+
+  it('a dangling node link keeps the folder off the front of the search path', () => {
+    const script = put('.bun/bin/claude', says('2.1.346'));
+    mkdirSync(nodePath.join(person, 'shared'));
+    chmodSync(nodePath.join(person, 'shared'), 0o777);
+    symlinkSync(nodePath.join(person, 'shared/node'), nodePath.join(person, '.bun/bin/node'));
+    expect(cliSearchPath(script)).toBe(SCRUBBED_PATH);
+  });
+
+  it('refuses a file or link another account owns', () => {
     const path = '/h/.nvm/versions/node/v22.4.1/bin/claude';
+    const files = (owner: number, linkOwner = 501): CliFiles => ({
+      uid: 501,
+      list: folder => (folder === '/h/.nvm/versions/node' ? ['v22.4.1'] : []),
+      readlink: () => '../claude',
+      othersMayWrite: () => false,
+      lstat: at => {
+        if (at === path) return { kind: 'link', mode: 0o120755, uid: linkOwner };
+        if (at === '/h/.nvm/versions/node/v22.4.1/claude') return { kind: 'file', mode: 0o100755, uid: owner };
+        return path.startsWith(at) ? { kind: 'folder', mode: 0o040755, uid: at === '/' ? 0 : 501 } : null;
+      },
+    });
     expect(candidatePaths('/h', files(501)).claude).toContain(path);
     expect(candidatePaths('/h', files(0)).claude).toContain(path);
     expect(candidatePaths('/h', files(502)).claude).not.toContain(path);
+    expect(candidatePaths('/h', files(501, 502)).claude).not.toContain(path);
   });
 
   it('a script whose node sits beside it answers the version check', async () => {

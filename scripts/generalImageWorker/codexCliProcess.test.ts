@@ -3,7 +3,8 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexCliEnvironment, codexProcessRefusalCause, codexProviderStatusCause, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
+import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexCliEnvironment, codexProcessRefusalCause, codexProviderStatusCause, resolveOwnPath, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
+import { OWN_PATH_CASES } from './__fixtures__/ownPathCases';
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -133,6 +134,17 @@ describe('Codex process owner', () => {
       expect(codexCliEnvironment(source, path).PATH, open).toBe('/usr/bin:/bin');
       await chmod(open, 0o755);
     }
+  });
+  it.each(OWN_PATH_CASES.filter(entry => !entry.macOnly || process.platform === 'darwin'))('follows every link: $name', async ({ build }) => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
+    const { path, real } = build(root);
+    expect(resolveOwnPath(path)).toBe(real);
+  });
+  it('a dangling node link keeps the folder off the front of the search path', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
+    expect(codexCliEnvironment({ PATH: '/usr/bin' }, join(root, 'codex')).PATH).toBe(`${root}:/usr/bin`);
+    await symlink(join(root, 'missing'), join(root, 'node'));
+    expect(codexCliEnvironment({ PATH: '/usr/bin' }, join(root, 'codex')).PATH).toBe('/usr/bin');
   });
   it('verifies digest and exact version', async () => {
     const executable = await fixture("console.log('fixture 1')"), bytes = await readFile(executable.path);

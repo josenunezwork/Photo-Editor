@@ -17,10 +17,10 @@
 //   before every codex run, and is never cached. Until then codex is listed as needing that check (`needsCheck`).
 //   A failed or unreadable probe withholds codex.
 
-import { execFile } from 'node:child_process';
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_AI_CLIS, DESKTOP_MAX_AI_LABEL_LENGTH, DESKTOP_MAX_AI_LOCAL, type DesktopAiCli } from '../../src/lib/platform/host/desktopBridgeContract';
@@ -37,50 +37,115 @@ export const INHERITED_ENV_KEYS = Object.freeze(['HOME', 'USER', 'LOGNAME', 'LAN
 
 export type AiRunnerKind = DesktopAiCli | 'ollama';
 
-/** The file questions the per-user folders need; each answers null or [] when the path cannot be read. */
+/** The file questions the per-user folders need. */
 export interface CliFiles {
   /** This person's user id. */
   readonly uid: number;
+  /** The names in `folder`; none when it cannot be read. */
   readonly list: (folder: string) => readonly string[];
-  /** Follows links. */
-  readonly stat: (path: string) => { readonly isFile: boolean; readonly mode: number; readonly uid: number } | null;
-  readonly realpath: (path: string) => string | null;
+  /** The entry itself, links not followed; null when absent. */
+  readonly lstat: (path: string) => { readonly kind: 'file' | 'folder' | 'link' | 'other'; readonly mode: number; readonly uid: number } | null;
+  readonly readlink: (path: string) => string | null;
+  /** Whether a macOS access list lets anyone but this person change one of `paths`, or cannot be read. */
+  readonly othersMayWrite: (paths: readonly string[]) => boolean;
+}
+
+const LS = '/bin/ls';
+const ACCESS_ENTRY = /^ \d+: (.+?)(?: inherited)? (allow|deny) (.+)$/u;
+const ACCESS_WRITE = /\b(?:write|append|add_file|add_subdirectory|delete|delete_child|writeattr|writeextattr|writesecurity|chown)\b/u;
+
+/** Reads access lists with `ls -lde` (no shell, fixed path). Any doubt answers true. */
+function accessListOpen(paths: readonly string[]): boolean {
+  if (process.platform !== 'darwin') return false;
+  // eslint-disable-next-line no-control-regex -- a line break in a name could hide or fake an entry line.
+  if (paths.some(path => /[\u0000-\u001f\u007f]/u.test(path))) return true;
+  try {
+    const mine = `user:${userInfo().username}`;
+    const text = execFileSync(LS, ['-lde', '--', ...paths], { encoding: 'utf8', env: {}, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return text.split('\n').filter(line => /^ \d+: /u.test(line)).some((line) => {
+      const entry = ACCESS_ENTRY.exec(line);
+      return entry === null || (entry[2] === 'allow' && entry[1] !== mine && ACCESS_WRITE.test(entry[3]!));
+    });
+  } catch {
+    return true;
+  }
 }
 
 const NODE_FILES: CliFiles = Object.freeze({
   uid: process.getuid?.() ?? -1,
   list: (folder: string) => { try { return readdirSync(folder); } catch { return []; } },
-  stat: (path: string) => {
+  lstat: (path: string) => {
     try {
-      const info = statSync(path);
-      return { isFile: info.isFile(), mode: info.mode, uid: info.uid };
+      const info = lstatSync(path);
+      return { kind: info.isSymbolicLink() ? 'link' as const : info.isFile() ? 'file' as const : info.isDirectory() ? 'folder' as const : 'other' as const, mode: info.mode, uid: info.uid };
     } catch {
       return null;
     }
   },
-  realpath: (path: string) => { try { return realpathSync(path); } catch { return null; } },
+  readlink: (path: string) => { try { return readlinkSync(path); } catch { return null; } },
+  othersMayWrite: accessListOpen,
 });
 
+const MAX_LINKS = 32;
+
 /**
- * Whether only this person (or root) can change what `path` names: it, every folder above it, and the same for the file
- * its links lead to, are owned by one of them and not writable by group or others. A sticky folder (`/private/tmp`)
- * passes, since others cannot replace this person's entries in it.
+ * The real path `path` leads to, when only this person (or root) can change what it names; else null. Walks one name
+ * at a time from `/`, through every link: each folder, link and file passed must be owned by one of them, and each
+ * folder and file must be closed to group and others, by mode and by access list. A sticky folder (`/private/tmp`)
+ * passes, since others cannot replace this person's entries in it. The answer holds no link, so running it cannot be
+ * redirected. `codexCliProcess.ts` has its own copy; `__fixtures__/ownPathCases.ts` tests both.
  */
-function onlyMineToChange(path: string, files: CliFiles): boolean {
-  const real = files.realpath(path);
-  if (real === null) return false;
-  for (const start of new Set([path, real])) {
-    for (let at = start; ; at = nodePath.dirname(at)) {
-      const info = files.stat(at);
-      if (info === null || (info.uid !== files.uid && info.uid !== 0)) return false;
-      if ((info.mode & 0o022) !== 0 && (info.isFile || (info.mode & 0o1000) === 0)) return false;
-      if (at === nodePath.dirname(at)) break;
-    }
+export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES): string | null {
+  if (!nodePath.isAbsolute(path)) return null;
+  const left = path.split('/');
+  const passed = new Set<string>();
+  let at = '/';
+  let links = 0;
+  const closed = (entry: string): 'file' | 'folder' | 'link' | 'other' | null => {
+    const info = files.lstat(entry);
+    if (info === null || (info.uid !== files.uid && info.uid !== 0)) return null;
+    if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) return null;
+    passed.add(entry);
+    return info.kind;
+  };
+  if (closed(at) === null) return null;
+  while (left.length > 0) {
+    const name = left.shift()!;
+    if (name === '' || name === '.') continue;
+    if (name === '..') { at = nodePath.dirname(at); continue; }
+    const next = nodePath.join(at, name);
+    const kind = closed(next);
+    if (kind === null) return null;
+    if (kind !== 'link') { at = next; continue; }
+    const target = files.readlink(next);
+    links += 1;
+    if (target === null || target === '' || links > MAX_LINKS) return null;
+    left.unshift(...target.split('/'));
+    if (nodePath.isAbsolute(target)) at = '/';
   }
-  return true;
+  return files.othersMayWrite([...passed]) ? null : at;
 }
 
-/** Node versions looked at per version manager, newest first. */
+/** `resolveOwnPath` for a program: a regular file with an execute bit. */
+function resolveOwnProgram(path: string, files: CliFiles): string | null {
+  // Most candidates do not exist: ask that before walking.
+  if (files.lstat(path) === null) return null;
+  const real = resolveOwnPath(path, files);
+  const info = real === null ? null : files.lstat(real);
+  return info !== null && isSafeExecutable({ isFile: info.kind === 'file', mode: info.mode }) ? real : null;
+}
+
+const ORIGINAL_FOLDER = /^(?:\/opt\/homebrew\/bin|\/usr\/local\/bin|\/Applications\/Ollama\.app\/Contents\/Resources|.*\/\.local\/bin|.*\/\.npm-global\/bin)$/u;
+
+/**
+ * The file to run for the CLI found at `path`: its real path, checked again now. Null (run nothing) when others can
+ * change it. In the original fixed folders, which Homebrew may keep group-writable, `path` itself is the answer then.
+ */
+export function cliProgram(path: string, files: CliFiles = NODE_FILES): string | null {
+  return resolveOwnProgram(path, files) ?? (ORIGINAL_FOLDER.test(nodePath.dirname(path)) ? path : null);
+}
+
+/** Copies of one CLI listed per version manager, newest Node first. */
 const MAX_NODE_VERSIONS = 12;
 const NODE_VERSION = /^v\d+\.\d+\.\d+$/u;
 const CODEX_NATIVE = process.arch === 'arm64'
@@ -95,20 +160,30 @@ const CODEX_NATIVE = process.arch === 'arm64'
  * npm's `codex` is a script that needs `node`, so the program inside its package comes first.
  */
 export function versionManagerPaths(home: string, name: string, files: CliFiles = NODE_FILES): readonly string[] {
-  const versions = (folder: string): string[] => files.list(folder).filter(entry => NODE_VERSION.test(entry))
-    .sort((a, b) => (newerThan(a.slice(1), b.slice(1)) ? -1 : 1)).slice(0, MAX_NODE_VERSIONS).map(entry => nodePath.join(folder, entry));
+  const usable = (path: string): boolean => resolveOwnProgram(path, files) !== null;
+  // The limit counts Node versions that hold the CLI, so newer ones without it do not hide an older one with it.
+  const inVersions = (folder: string, prefix: string): string[] => {
+    const found: string[][] = [];
+    const versions = files.list(folder).filter(entry => NODE_VERSION.test(entry)).sort((a, b) => (newerThan(a.slice(1), b.slice(1)) ? -1 : 1));
+    for (const version of versions) {
+      const root = nodePath.join(folder, version, prefix);
+      const paths = [
+        ...(name === 'codex' ? [nodePath.join(root, 'lib', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', CODEX_NATIVE.pkg, 'vendor', CODEX_NATIVE.triple, 'bin', name)] : []),
+        nodePath.join(root, 'bin', name),
+      ].filter(usable);
+      if (paths.length > 0) found.push(paths);
+      if (found.length === MAX_NODE_VERSIONS) break;
+    }
+    return found.flat();
+  };
   const fnm = [['.local', 'share', 'fnm'], ['.fnm'], ['Library', 'Application Support', 'fnm']];
-  const prefixes = [
-    ...versions(nodePath.join(home, '.nvm', 'versions', 'node')),
-    ...fnm.flatMap(base => versions(nodePath.join(home, ...base, 'node-versions'))).map(folder => nodePath.join(folder, 'installation')),
+  const single = [nodePath.join(home, '.bun', 'bin', name), nodePath.join(home, 'Library', 'pnpm', 'bin', name), nodePath.join(home, 'Library', 'pnpm', name)];
+  if (name === 'claude') single.push(nodePath.join(home, '.claude', 'local', name));
+  return [
+    ...inVersions(nodePath.join(home, '.nvm', 'versions', 'node'), ''),
+    ...fnm.flatMap(base => inVersions(nodePath.join(home, ...base, 'node-versions'), 'installation')),
+    ...single.filter(usable),
   ];
-  const paths = prefixes.flatMap(prefix => [
-    ...(name === 'codex' ? [nodePath.join(prefix, 'lib', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', CODEX_NATIVE.pkg, 'vendor', CODEX_NATIVE.triple, 'bin', name)] : []),
-    nodePath.join(prefix, 'bin', name),
-  ]);
-  paths.push(nodePath.join(home, '.bun', 'bin', name), nodePath.join(home, 'Library', 'pnpm', 'bin', name), nodePath.join(home, 'Library', 'pnpm', name));
-  if (name === 'claude') paths.push(nodePath.join(home, '.claude', 'local', name));
-  return paths.filter(path => isSafeExecutable(files.stat(path)) && onlyMineToChange(path, files));
 }
 
 /** Executable locations per runner, in order of preference: the fixed folders, then the version managers' folders. */
@@ -131,10 +206,11 @@ export function candidatePaths(home: string = homedir(), files: CliFiles = NODE_
  * fixed PATH. The fixed PATH alone when others can change that folder or the `node` in it.
  */
 export function cliSearchPath(file: string, files: CliFiles = NODE_FILES): string {
-  const folder = nodePath.dirname(file);
-  if (!nodePath.isAbsolute(file) || folder.includes(':') || !onlyMineToChange(folder, files)) return SCRUBBED_PATH;
+  const folder = resolveOwnPath(nodePath.dirname(file), files);
+  if (folder === null || folder.includes(':')) return SCRUBBED_PATH;
+  // A link that leads nowhere counts: someone else might create its target.
   const node = nodePath.join(folder, 'node');
-  if (files.stat(node) !== null && !onlyMineToChange(node, files)) return SCRUBBED_PATH;
+  if (files.lstat(node) !== null && resolveOwnPath(node, files) === null) return SCRUBBED_PATH;
   return [folder, ...SCRUBBED_PATH.split(':').filter(entry => entry !== folder)].join(':');
 }
 
@@ -332,7 +408,9 @@ export function nodeCatalogDeps(): CatalogDeps {
       }
     },
     probe: (file, args, timeoutMs) => new Promise((resolve, reject) => {
-      execFile(file, [...args], {
+      const program = cliProgram(file);
+      if (program === null) { reject(new Error('probe failed')); return; }
+      execFile(program, [...args], {
         timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
         env: scrubbedEnvironment(process.env, file), cwd: homedir(), encoding: 'utf8',
       }, (error, stdout) => {
@@ -341,10 +419,12 @@ export function nodeCatalogDeps(): CatalogDeps {
       });
     }),
     probeCodexTools: async (path, args, home) => {
+      const program = cliProgram(path);
+      if (program === null) throw new Error('probe failed');
       const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-codex-probe-'));
       try {
         return await new Promise<string>((resolve, reject) => {
-          execFile(path, [...args], {
+          execFile(program, [...args], {
             timeout: CODEX_TOOLS_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: TOOLS_PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
             env: home === 'throwaway' ? { ...scrubbedEnvironment(process.env, path), CODEX_HOME: folder } : scrubbedEnvironment(process.env, path), cwd: folder, encoding: 'utf8',
           }, (error, stdout) => {
