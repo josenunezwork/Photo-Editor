@@ -126,10 +126,9 @@ import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 //   2. Tool Options Orchestrator       — Active-tool derivation, handlers, and primary JSX share one store-backed closure.
 //   3. Gradient Editor                 — Stops, presets, ordering, and color controls remain one editable ramp transaction.
 //   4. Text Styling Controls           — Typography, presets, alignment, and style buttons share the text tool state.
-//   5. Layer Geometry                  — Position, rotation, and aspect controls use one numeric interaction vocabulary.
-//   6. Brush Tip Library               — Tip previews, imports, selection, and deletion remain coupled to brush state.
-//   7. Status and Intent Guidance      — Fixed behavior, picker state, sampling warnings, and tool guides explain live options.
-//   8. Vector Color and Numeric Primitives — Vector swatches and compact slider/number fields support the sections above.
+//   5. Brush Tip Library               — Tip previews, imports, selection, and deletion remain coupled to brush state.
+//   6. Status and Intent Guidance      — Fixed behavior, picker state, sampling warnings, and tool guides explain live options.
+//   7. Vector Color and Numeric Primitives — Vector swatches and compact slider/number fields support the sections above.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 

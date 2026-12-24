@@ -211,10 +211,10 @@ interface ExportPreviewState {
 
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PREVIEW_DETAIL_THRESHOLD = 2048;
-/** A large 16-bit TIFF is pictured small; Actual pixels shows this centre region of it, read at document scale. */
 /** What 100% shows of a file too large to preview whole: enough to fill the frame. */
 const SAMPLE_REGION_WIDTH = 960;
 const SAMPLE_REGION_HEIGHT = 720;
+/** A large 16-bit TIFF is pictured small; Actual pixels shows this centre region of it, read at document scale. */
 const DEEP_REGION_WIDTH = 640;
 const DEEP_REGION_HEIGHT = 400;
 const DEEP_REGION_LABEL = 'Region at actual pixels';
