@@ -1,4 +1,4 @@
-# Draft ADR — With an area selected, the Move tool moves the pixels in it
+# ADR 2108 — Draft ADR — With an area selected, the Move tool moves the pixels in it
 
 Decided 24 December 2026 under the owner's delegation of product decisions. No earlier decision covered it: the
 Move tool moved the whole layer and left the outline behind.
