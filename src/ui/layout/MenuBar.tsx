@@ -17,13 +17,13 @@ import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
-import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { NO_MENU_ICON, useMenuIcons } from '@/ui/layout/menuBar/useMenuIcons';
 import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
 import { photoActionTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 
-import { ArrowLeft, ArrowRight, Box, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
@@ -45,7 +45,6 @@ import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { historySummaryPayload } from '@/lib/history/historySummary';
 import { guidePositionInBounds } from '@/lib/shell/guides';
 import { nextMenuBarIndex } from '@/lib/shell/menuBarNav';
-import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import {
   SHORTCUTS,
   shortcutDisplayLabel,
@@ -55,7 +54,7 @@ import {
 } from '@/lib/shell/keymap';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, canvasPathIsOpen, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
-import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
   runContextualActionBarSuggestion,
@@ -121,7 +120,6 @@ import {
 import { APPEARANCE_CHOICES, APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
 import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
-  EXPERIENCE_MODE_OPTIONS,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
@@ -162,7 +160,7 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
-import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { TopBarBrand, TopBarLaunchers } from '@/ui/layout/TopBarParts';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
@@ -636,79 +634,6 @@ export function focusPaletteLauncherQuietly(launcher: HTMLElement): void {
   launcher.dataset.tooltipQuiet = 'true';
   launcher.focus();
 }
-
-function wakePaletteLauncherTooltip(event: { currentTarget: HTMLElement }): void {
-  delete event.currentTarget.dataset.tooltipQuiet;
-}
-
-/**
- * The bar's right-hand launchers, on plain props and stable handlers so a
- * document or colour change re-renders none of their tooltips.
- */
-export const MenuBarLaunchers = memo(function MenuBarLaunchers({
-  commandCount, experienceMode, hubOpen, launch, paletteLauncherRef, paletteOpen = false,
-}: {
-  commandCount: number;
-  experienceMode: ExperienceMode;
-  hubOpen: boolean;
-  launch: { changeExperienceMode: (mode: ExperienceMode) => void; openCommandPalette: () => void };
-  paletteLauncherRef: RefObject<HTMLButtonElement>;
-  /** While the palette is open its tooltip stays shut: an open tooltip layer would take the palette's first Escape. */
-  paletteOpen?: boolean;
-}) {
-  const paletteLauncher = commandPaletteLauncherMeta(commandCount, SHORTCUTS.commandPalette, experienceMode);
-  // Each segment says what choosing it gives, whichever mode is current.
-  const workspaceItems = EXPERIENCE_MODE_OPTIONS.map((option) => ({
-    label: option.label,
-    value: option.value,
-    tooltip: option.value === 'essentials'
-      ? 'Layers, Adjust, History and Color'
-      : 'Every tool, plus Scopes, Navigator, Channels, Project and Automation',
-  }));
-  const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
-  useEffect(() => { if (paletteOpen) setPaletteTooltipOpen(false); }, [paletteOpen]);
-  return (
-    <>
-    {hubOpen ? null : (
-      <div className="mr-2 shrink-0" data-experience-mode={experienceMode}>
-        <ToggleGroup
-          items={workspaceItems}
-          label="Workspace"
-          onValueChange={(value) => {
-            if (value !== experienceMode) launch.changeExperienceMode(value as ExperienceMode);
-          }}
-          value={experienceMode}
-        />
-      </div>
-    )}
-    <Tooltip
-      content={paletteLauncher.tooltip}
-      onOpenChange={(next) => setPaletteTooltipOpen(next && paletteLauncherRef.current?.dataset.tooltipQuiet !== 'true')}
-      open={paletteTooltipOpen && !paletteOpen}
-      side="bottom"
-    >
-      <button
-        aria-label={paletteLauncher.ariaLabel}
-        onBlur={wakePaletteLauncherTooltip}
-        onPointerMove={wakePaletteLauncherTooltip}
-        className="btn btn-quiet focus-ring mo-press mr-2 flex h-7 shrink-0 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover lg:min-w-[188px] lg:justify-between"
-        onClick={launch.openCommandPalette}
-        ref={paletteLauncherRef}
-        type="button"
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden truncate lg:inline">{paletteLauncher.label}</span>
-          <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
-        </span>
-        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-secondary lg:inline">
-          {shortcutGlyphLabel(paletteLauncher.shortcut)}
-        </kbd>
-      </button>
-    </Tooltip>
-    </>
-  );
-});
 
 const NO_DOCUMENT_TABS: readonly DocumentTabSummary[] = [];
 
@@ -4850,27 +4775,14 @@ export function MenuBar() {
         visible={contextualActionBarVisible}
       />
       <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
-        <button
-          aria-current={hubOpen ? 'page' : undefined}
-          aria-disabled={hubOpen}
-          aria-label={hubOpen ? 'GIMPshop Web, Project Hub' : 'GIMPshop Web, open the Project Hub'}
-          className="focus-ring flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:pointer-events-none aria-disabled:cursor-default xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3"
-          onClick={() => {
-            if (hubOpen) {
-              return;
-            }
+        <TopBarBrand
+          hubOpen={hubOpen}
+          name={appHeaderName(getPlatformHost())}
+          onOpenHub={() => {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
             else openProjectHub();
           }}
-          type="button"
-        >
-          <div className="grid h-6 w-6 place-items-center rounded bg-accent-muted text-accent-hover">
-            <Box aria-hidden="true" className="h-4 w-4" />
-          </div>
-          <div className="hidden min-w-0 leading-none xl:block">
-            <div className="truncate text-[13px] font-semibold tracking-normal text-primary">{appHeaderName(getPlatformHost())}</div>
-          </div>
-        </button>
+        />
         {menuRowOverflow.present ? (
           <Tooltip content={MENU_BAR_COPY.earlierMenus} side="bottom">
             <button
@@ -4931,7 +4843,7 @@ export function MenuBar() {
             </Suspense>
           ) : null}
           {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
-          <MenuBarLaunchers
+          <TopBarLaunchers
             commandCount={searchPaletteCommands.length}
             experienceMode={experienceMode}
             hubOpen={hubOpen}
