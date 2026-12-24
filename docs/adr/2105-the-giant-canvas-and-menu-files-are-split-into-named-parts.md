@@ -89,8 +89,9 @@ same component is stable but not one that is passed in, so a list that leaves su
 These parts may import an earlier part of the same file; nothing else does.
 
 `runSelectionFill`, and `contentAwareFill` that wraps it, were planned for `useReviewedMaskFills.ts` and stay in `CanvasView`:
-another change was being made to the first on the day. `CanvasReviewDialogs` was vetoed: three unrelated dialogs under one name. The History thumbnail effect, the editor coach's
-hooks and `inspectImage` stay beside each other in `CanvasView`, as the seam check asked.
+another change was being made to the first on the day. `CanvasReviewDialogs` was vetoed: three unrelated dialogs under one
+name. The History thumbnail effect, the editor coach's hooks and `inspectImage` stay together in `CanvasView`, as the seam
+check asked.
 
 ## `src/ui/layout/MenuBar.tsx`, first landing
 
