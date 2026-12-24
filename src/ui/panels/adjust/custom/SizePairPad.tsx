@@ -5,8 +5,8 @@ import { Link2, Unlink2 } from 'lucide-react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { TooltipIconButton } from '@/ui/primitives';
 
-import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/adjust/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 export interface SizePair { x: number; y: number }
 

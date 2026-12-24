@@ -463,7 +463,7 @@ describe('CurvesWidget point interaction', () => {
 // costs no fixed-height budget — and a group added here later has to opt in too.
 describe('ToneWidgets coarse-pointer targets', () => {
   it('opts every one of its toggle groups into the 44px floor', () => {
-    const source = readFileSync('src/ui/panels/properties/ToneWidgets.tsx', 'utf8');
+    const source = readFileSync('src/ui/panels/adjust/ToneWidgets.tsx', 'utf8');
     const groups = source.split('<ToggleGroup').slice(1);
 
     expect(groups.length).toBe(2);

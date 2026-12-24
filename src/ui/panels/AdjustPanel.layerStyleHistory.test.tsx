@@ -27,7 +27,7 @@ import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { AdjustPanel } from './AdjustPanel';
-import { STYLE_PRESET_COPY } from './properties/stylePresetCopy';
+import { STYLE_PRESET_COPY } from './adjust/stylePresetCopy';
 
 
 /**

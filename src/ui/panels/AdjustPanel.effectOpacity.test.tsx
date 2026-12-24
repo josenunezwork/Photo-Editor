@@ -18,7 +18,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { ADJUSTMENT_DISCLOSURE_COPY } from './properties/AdjustmentDisclosure';
+import { ADJUSTMENT_DISCLOSURE_COPY } from './adjust/AdjustmentDisclosure';
 import { AdjustPanel } from './AdjustPanel';
 
 const SLIDER_LABEL = 'Effect strength';

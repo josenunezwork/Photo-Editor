@@ -71,7 +71,7 @@ function filledBuffer(width: number, height: number, r: number, g: number, b: nu
 
 describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and AdjustPanel real defects', () => {
   it('Defect: curveSampleTone on the Alpha channel samples pixel alpha instead of RGB luminance', () => {
-    // src/ui/panels/properties/CurvePhotoPicker.tsx:22-36 handles red/green/blue and falls through
+    // src/ui/panels/adjust/CurvePhotoPicker.tsx:22-36 handles red/green/blue and falls through
     // to RGB luminance (mapped through curves.red/green/blue) for 'alpha'. A 50%-opacity white
     // pixel (255, 255, 255, 128) therefore returns 1.0 instead of 128/255, and a 78%-opacity
     // black pixel (0, 0, 0, 200) returns 0.0 instead of 200/255.
@@ -84,7 +84,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and AdjustPanel real de
   });
 
   it('Defect: buildCurveInputSignature and useCurveInput re-capture when an upstream effect opacity (Strength) changes', async () => {
-    // src/ui/panels/properties/useCurveInput.ts:10-18 omits `opacity` in `serializeEnabledEffects`,
+    // src/ui/panels/adjust/useCurveInput.ts:10-18 omits `opacity` in `serializeEnabledEffects`,
     // so fading an upstream Exposure/Brightness-Contrast effect from 100% down to 0% leaves
     // Levels/Curves histograms and photo-picker samples stale.
     const store = useEditorStore.getState();
@@ -117,7 +117,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and AdjustPanel real de
   });
 
   it('Defect: nudging the Curves black endpoint right then back left should not spawn a phantom 3rd control point', () => {
-    // src/ui/panels/properties/useCurvePointEditing.ts:163-168 allows moving an endpoint's X away
+    // src/ui/panels/adjust/useCurvePointEditing.ts:163-168 allows moving an endpoint's X away
     // from 0/1, which causes normalizedPoints (src/engine/ops/curveMath.ts:216-222) to synthesize
     // a new point at x=0. Moving back left leaves 3 points stacked at x=0 instead of 2, and at
     // 64 points trying to move an endpoint fails with "At most 64 points.".
@@ -164,7 +164,7 @@ describe('CurvePhotoPicker, useCurveInput, CurvesWidget, and AdjustPanel real de
   });
 
   it('Defect: dragging a newly placed Curves point straight off the graph commits 0 History', () => {
-    // src/ui/panels/properties/ToneWidgets.tsx:501-518 adds a point on pointerDown, removes it on
+    // src/ui/panels/adjust/ToneWidgets.tsx:501-518 adds a point on pointerDown, removes it on
     // pointerUp when outside [-0.06, 1.06], and calls finishPointer(false) -> commitEffectParamChange.
     // Because commitEffectParamChange checks reference equality and normalizedPoints stamps ids onto
     // default points, discarding the brand-new point pushes a spurious no-op "Curves" History step.

@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdjustPanel } from './AdjustPanel';
-import { VECTOR_STYLE_COPY } from './properties/vectorSectionCopy';
+import { VECTOR_STYLE_COPY } from './adjust/vectorSectionCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';

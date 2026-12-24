@@ -16,7 +16,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { AdjustPanel } from './AdjustPanel';
-import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './properties/saveLookCopy';
+import { LOOK_EXCLUSION_COPY, SAVE_LOOK_COPY, lookChosenCount } from './adjust/saveLookCopy';
 
 
 interface EffectStackFixture {

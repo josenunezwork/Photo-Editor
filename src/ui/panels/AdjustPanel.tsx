@@ -133,77 +133,77 @@ import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
-import { useInspectorTextStyle } from '@/ui/panels/properties/useInspectorTextStyle';
+import { useInspectorTextStyle } from '@/ui/panels/adjust/useInspectorTextStyle';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FoldMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { FontBrowser } from './FontBrowser';
-import { BlendIfWidget } from './properties/BlendIfWidget';
-import { ParamControl, ParamControlList } from './properties/ParamControl';
-import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/properties/RangeAdjustmentEditor';
-import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
-import { undoColorPick } from './properties/undoColorPick';
-import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
-import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
-import { HistogramStrip } from './properties/ToneWidgets';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './properties/ParameterSliderControls';
-import { VectorSection } from './properties/VectorSection';
-import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
-import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
-import { GradientRampReviewLauncher } from './properties/GradientRampReviewLauncher';
-import { useAdjustmentHistogram } from './properties/useAdjustmentHistogram';
-import { LEVELS_INLINE_COPY } from './properties/toneWidgetsCopy';
-import { AdjustmentDisclosure } from './properties/AdjustmentDisclosure';
-import { LevelsReviewLauncher } from './properties/LevelsReviewLauncher';
-import { ChannelMixerReviewLauncher } from './properties/ChannelMixerReviewLauncher';
-import { EffectSettingsReuseLauncher } from './properties/EffectSettingsReuseLauncher';
-import { supportsSettingsReuse } from './properties/effectSettingsReuseOwner';
-import { EffectColorReviewLauncher, type OpenEffectColorReview } from './properties/EffectColorReviewLauncher';
-import { effectRowDropPosition, useEffectStackDragWorkflow } from './properties/useEffectStackDragWorkflow';
-import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
-import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
-import { LookStrengthRow } from './properties/LookStrengthRow';
-import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './properties/LookCell';
-import { useSmallPhotoPictures } from './properties/useSmallPhotoPictures';
-import { LookMoreMenu, type LookMenuAction } from './properties/LookMoreMenu';
-import { LookRenameField } from './properties/LookRenameField';
-import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './properties/lookListCopy';
+import { BlendIfWidget } from './adjust/BlendIfWidget';
+import { ParamControl, ParamControlList } from './adjust/ParamControl';
+import { RangeAdjustmentEditor, rangeAdjustmentLayout } from '@/ui/panels/adjust/RangeAdjustmentEditor';
+import { EffectDraftRecovery } from './adjust/EffectDraftRecovery';
+import { undoColorPick } from './adjust/undoColorPick';
+import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './adjust/useEffectDraftGesture';
+import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './adjust/useInspectorDocument';
+import { HistogramStrip } from './adjust/ToneWidgets';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './adjust/ParameterSliderControls';
+import { VectorSection } from './adjust/VectorSection';
+import { useEffectStackBrowser } from './adjust/useEffectStackBrowser';
+import { useInspectorEffectSelection } from './adjust/useInspectorEffectSelection';
+import { GradientRampReviewLauncher } from './adjust/GradientRampReviewLauncher';
+import { useAdjustmentHistogram } from './adjust/useAdjustmentHistogram';
+import { LEVELS_INLINE_COPY } from './adjust/toneWidgetsCopy';
+import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
+import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
+import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
+import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
+import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
+import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
+import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
+import { useSaveLookWorkflow } from './adjust/useSaveLookWorkflow';
+import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
+import { LookStrengthRow } from './adjust/LookStrengthRow';
+import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './adjust/LookCell';
+import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
+import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
+import { LookRenameField } from './adjust/LookRenameField';
+import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
-import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
-import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
-import { useSelectedTextFormatting } from '@/ui/panels/properties/useSelectedTextFormatting';
-import { useTextMetricEntry } from '@/ui/panels/properties/useTextMetricEntry';
-import { InspectorMetricCell, type MetricGlyphName } from '@/ui/panels/properties/InspectorMetricCell';
-import { INSPECTOR_TEXT_COPY } from '@/ui/panels/properties/inspectorTextCopy';
-import { TextMetricField, textMetricHintId } from '@/ui/panels/properties/TextMetricField';
-import { TEXT_METRIC_ENTRY_COPY, textMetricMessageIsRoutine } from '@/ui/panels/properties/textMetricEntryCopy';
-import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
+import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './adjust/useLayerStylePresetWorkflow';
+import { useTextStylePresetWorkflow } from './adjust/useTextStylePresetWorkflow';
+import { useSelectedTextFormatting } from '@/ui/panels/adjust/useSelectedTextFormatting';
+import { useTextMetricEntry } from '@/ui/panels/adjust/useTextMetricEntry';
+import { InspectorMetricCell, type MetricGlyphName } from '@/ui/panels/adjust/InspectorMetricCell';
+import { INSPECTOR_TEXT_COPY } from '@/ui/panels/adjust/inspectorTextCopy';
+import { TextMetricField, textMetricHintId } from '@/ui/panels/adjust/TextMetricField';
+import { TEXT_METRIC_ENTRY_COPY, textMetricMessageIsRoutine } from '@/ui/panels/adjust/textMetricEntryCopy';
+import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/adjust/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { ClampNotice, clampNoticeText, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
-import { LayerStyleParamName, LayerStyleSliderControl } from './properties/LayerStyleParamRow';
-import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
-import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
-import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
-import { LAYER_STYLE_EDITOR_COPY } from './properties/layerStyleEditorCopy';
-import { useLayerStyleCards } from './properties/useLayerStyleCards';
-import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './properties/saveLookCopy';
+import { LayerStyleParamName, LayerStyleSliderControl } from './adjust/LayerStyleParamRow';
+import { LayerStylePresetWorkspace } from './adjust/LayerStylePresetWorkspace';
+import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
+import { STYLE_PRESET_COPY, deleteStylePresetText } from './adjust/stylePresetCopy';
+import { LAYER_STYLE_EDITOR_COPY } from './adjust/layerStyleEditorCopy';
+import { useLayerStyleCards } from './adjust/useLayerStyleCards';
+import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './adjust/saveLookCopy';
 import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
 import { QUICK_ADJUSTMENT_GLYPHS, QUICK_STYLE_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
 import { ContactShadow, Rasterize } from '@/ui/icons/glyphs/layer';
 import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
-import { TextStylePresetTiles } from './properties/TextStylePresetTiles';
-import { AdjustmentPickerGrid, adjustmentGridStep } from './properties/AdjustmentPickerGrid';
-import { LayerStylePresetTiles } from './properties/LayerStylePresetTiles';
-import { EffectStackSearch } from './properties/EffectStackSearch';
-import { SelectedEffectToolbar } from './properties/SelectedEffectToolbar';
-import { EffectAreaRows } from './properties/EffectAreaRows';
-import { SelectedEffectStateControls } from './properties/SelectedEffectStateControls';
-import { EFFECT_WORKSPACE_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel, unavailableAdjustmentHelp, unavailableAdjustmentTooltip } from './properties/effectWorkspaceCopy';
+import { TextStylePresetTiles } from './adjust/TextStylePresetTiles';
+import { AdjustmentPickerGrid, adjustmentGridStep } from './adjust/AdjustmentPickerGrid';
+import { LayerStylePresetTiles } from './adjust/LayerStylePresetTiles';
+import { EffectStackSearch } from './adjust/EffectStackSearch';
+import { SelectedEffectToolbar } from './adjust/SelectedEffectToolbar';
+import { EffectAreaRows } from './adjust/EffectAreaRows';
+import { SelectedEffectStateControls } from './adjust/SelectedEffectStateControls';
+import { EFFECT_WORKSPACE_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel, unavailableAdjustmentHelp, unavailableAdjustmentTooltip } from './adjust/effectWorkspaceCopy';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
@@ -219,14 +219,14 @@ import {
   addPickerActiveOptionAnnouncement,
   adjustmentPickerActiveOptionAnnouncement,
   ADJUSTMENT_PICKER_ROUTE_LABEL,
-} from './properties/addPickerCopy';
+} from './adjust/addPickerCopy';
 import {
   InfoMark,
   InspectorInlineDisclosure,
   TextActionButton,
   TooltipButton,
   type InspectorDisclosureProps,
-} from './properties/inspectorPrimitives';
+} from './adjust/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
@@ -562,7 +562,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       // Parsing only begins after a person chooses a local file. It is an
       // optional picker surface, not part of opening/recovering/rendering an
       // existing LUT-bearing document.
-      const { importLocalLutAsset, mapLocalLutImportReason } = await import('./properties/lutImport');
+      const { importLocalLutAsset, mapLocalLutImportReason } = await import('./adjust/lutImport');
       let asset: Awaited<ReturnType<typeof importLocalLutAsset>>;
       try {
         asset = await importLocalLutAsset(file, createId('lut'));

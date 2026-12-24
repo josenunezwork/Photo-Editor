@@ -5,8 +5,8 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { DraftNumberInput } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-import { EffectParameterLabel, formatNumber, readUnitEntry, resetEffectParameter, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectParameterLabel, formatNumber, readUnitEntry, resetEffectParameter, withUnit } from '@/ui/panels/adjust/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 /** The slider's drawn thumb: a capsule whose grip line is the value. It narrows while it is held. */
 const GRIP_CLASS = 'grid place-items-center rounded-full bg-accent [box-shadow:var(--thumb-shadow)] transition-[background-color,box-shadow,transform] duration-[var(--mo-press)] ease-pro before:bg-[var(--on-accent)] before:opacity-70 before:content-[\'\'] group-hover/handle:bg-[var(--accent-hover)] group-active/handle:scale-90 group-focus-visible/handle:shadow-[0_0_0_1px_var(--bg-inset),0_0_0_3px_var(--accent-hover)]';

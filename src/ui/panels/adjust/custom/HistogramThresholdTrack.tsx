@@ -5,8 +5,8 @@ import { clsx } from 'clsx';
 import type { HistogramData } from '@/model/Histogram';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, withUnit } from '@/ui/panels/adjust/ParameterSliderControls';
 
 export interface HistogramThresholdTrackProps {
   label: string;

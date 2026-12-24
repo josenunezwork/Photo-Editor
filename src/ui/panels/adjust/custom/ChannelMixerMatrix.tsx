@@ -8,7 +8,7 @@ import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { isScrubGesture, scrubMultiplier, scrubValue } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import type { EffectGesture } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 export const CHANNEL_MIXER_CELLS = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'] as const;
 export type ChannelMixerCell = typeof CHANNEL_MIXER_CELLS[number];

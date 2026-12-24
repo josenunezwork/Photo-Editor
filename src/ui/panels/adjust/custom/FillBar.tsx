@@ -7,8 +7,8 @@ import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import { formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { formatNumber } from '@/ui/panels/adjust/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 export interface FillBarProps {

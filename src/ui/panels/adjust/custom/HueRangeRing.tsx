@@ -6,8 +6,8 @@ import { HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import { clampFinite } from '@/lib/mathUtils';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import { EffectNumberInput } from '@/ui/panels/properties/ParameterSliderControls';
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput } from '@/ui/panels/adjust/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 /** Stored hue shifts run -1..1 and read as degrees, the same x180 the entry sliders use. */
 const DEGREES = 180;

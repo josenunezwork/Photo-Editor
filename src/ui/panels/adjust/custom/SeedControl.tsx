@@ -4,8 +4,8 @@ import { useState, type KeyboardEvent } from 'react';
 import { clampFinite } from '@/lib/mathUtils';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber } from '@/ui/panels/adjust/ParameterSliderControls';
+import type { EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export interface SeedControlProps {

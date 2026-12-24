@@ -5,8 +5,8 @@ import { clsx } from 'clsx';
 import { isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/adjust/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 export interface PointPadValue { x: number; y: number }
 

@@ -9,7 +9,7 @@ import { AdjustPanel } from './AdjustPanel';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent, type TextContent } from '@/model/Layer';
 import type { LayerResourceBridge } from '@/state/editorStore';
-import { SELECTED_TEXT_FORMAT_COPY } from './properties/selectedTextFormattingCopy';
+import { SELECTED_TEXT_FORMAT_COPY } from './adjust/selectedTextFormattingCopy';
 import { TEXT_FORMAT_COPY } from './text-format-lazy/textFormatCopy';
 
 vi.mock('@/lib/text/text', async (importOriginal) => ({

@@ -7,8 +7,8 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { Tooltip } from '@/ui/primitives';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/adjust/ParameterSliderControls';
 
 export interface WhiteBalanceValue { temperature: number; tint: number }
 

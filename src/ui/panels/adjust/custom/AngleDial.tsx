@@ -6,8 +6,8 @@ import { DraftNumberInput } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { Dial } from '@/ui/primitives/Dial';
 
-import { EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectParameterLabel } from '@/ui/panels/adjust/ParameterSliderControls';
+import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 export interface AngleDialProps {
   /** One drag, one held key press or one reset opens one gesture, so it is one Undo step. */

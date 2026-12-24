@@ -4,8 +4,8 @@ import { isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
-import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/adjust/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 export type RadiusGlyphVariant = 'blur' | 'radius' | 'size';
 
