@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Spline } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
@@ -14,8 +14,11 @@ import { convertVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vector
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
-import { Tooltip } from '@/ui/primitives';
-import { TextActionButton } from './inspectorPrimitives';
+import { Rasterize } from '@/ui/icons/glyphs/layer';
+import { ToSelection } from '@/ui/icons/glyphs/selection';
+import { Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { BUTTON_CHIP_GHOST } from '@/ui/primitives/buttonStyles';
+import { TextActionButton, TooltipButton } from './inspectorPrimitives';
 import { AdjustmentDisclosure } from './AdjustmentDisclosure';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
 import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
@@ -178,23 +181,28 @@ export function VectorSection({ layer }: { layer: Layer }) {
       <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
 
       {multiShape ? <p className="text-[11px] leading-4 text-muted">{VECTOR_STYLE_COPY.wholeLayer}</p> : null}
-      <div className="grid grid-cols-2 gap-1">
-        <VectorCommandButton
-          caption={VECTOR_STYLE_COPY.toSelection}
+      <div className="flex items-center justify-between">
+        <TooltipIconButton
+          className="-ml-1.5"
           disabled={toSelectionDisabledReason !== null}
-          icon={<SquareDashed aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           label="Vector path to selection"
           onClick={() => vectorLayerToSelection(layer.id)}
+          side="bottom"
+          size="sm"
           tooltip={toSelectionDisabledReason ?? VECTOR_STYLE_COPY.wholeSelection}
-        />
-        <VectorCommandButton
-          caption={VECTOR_STYLE_COPY.rasterize}
+        >
+          <ToSelection aria-hidden="true" className="h-4 w-4" />
+        </TooltipIconButton>
+        <TooltipButton
+          className={BUTTON_CHIP_GHOST}
           disabled={rasterizeDisabledReason !== null}
-          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
           label="Rasterize vector layer"
           onClick={() => rasterizeVectorLayer(layer.id)}
           tooltip={rasterizeDisabledReason ?? VECTOR_STYLE_COPY.wholeRasterize}
-        />
+        >
+          <Rasterize aria-hidden="true" className="h-4 w-4" />
+          {VECTOR_STYLE_COPY.rasterize}
+        </TooltipButton>
       </div>
 
       <AdjustmentDisclosure id="vector-points" reveal={selection !== null} title="Points" summary={anchorRefs.length}>
