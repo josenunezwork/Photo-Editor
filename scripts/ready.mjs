@@ -14,7 +14,7 @@ const DECLARE = 'scripts/methodLocalDigest/entries/declare';
 /** The landing writes these again from the merged tree, so whose copy a merge keeps does not matter. */
 const PINS = new Set(['scripts/bundle-baseline.json', 'scripts/featureProjects/workingSet/editor-source.json']);
 const LOOK_CHECK = ['node_modules/vite-node/vite-node.mjs', 'scripts/methodLocalDigest/cli.ts', '--check'];
-const STATIC_CHECKS = ['docs:check', 'comments:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
+const STATIC_CHECKS = ['docs:check', 'comments:check', 'ui:contract:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
 const SHOWN = 12;
 
 /**
@@ -201,8 +201,8 @@ export function staticCheck(name, { status, output }) {
   const problems = [];
   for (const line of thrown < 0 ? said : said.slice(thrown)) {
     const text = line.trim(), indent = line.length - line.trimStart().length, last = problems.at(-1);
-    // Notices docs:check also prints on a clean tree, headings that only count, and the stack.
-    if (!text || /^Package-script allowance .*delete it once landed|^Documentation completeness deferred|\d+ violation\(s\)$|failed:$|^at |^Node\.js v/.test(text)) continue;
+    // Notices docs:check and ui:contract:check also print on a clean tree, headings that only count, and the stack.
+    if (!text || /^Package-script allowance .*delete it once landed|^Documentation completeness deferred|^(?:Ask|Control) contrast: |\d+ violation\(s\)$|failed:$|^at |^Node\.js v/.test(text)) continue;
     if (last && indent > last.indent) last.text += ` ${text}`;
     else problems.push({ indent, text: text.replace(/^\w*Error: /, '') });
   }
