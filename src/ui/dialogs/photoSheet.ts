@@ -61,6 +61,18 @@ export function usePhotoSheetStyle(open: boolean): CSSProperties | undefined {
   return { left: 'auto', maxHeight, right, top, translate: '50% 50%' };
 }
 
+/** The document tabs' row, which a sheet over the panels may stand beside. */
+const TAB_ROW = 32;
+
+/**
+ * The same seat moved over the panels, which wait while a sheet is open, so the whole photo stays in sight. The sheet
+ * starts level with the panels' own top.
+ */
+export function usePhotoSheetOverPanels(open: boolean): CSSProperties | undefined {
+  const seat = usePhotoSheetStyle(open);
+  return seat && { ...seat, maxHeight: Number(seat.maxHeight) + TAB_ROW, right: EDGE_GAP, top: Number(seat.top) - TAB_ROW };
+}
+
 /** The document point under a client point, in pixels; null off the photo or outside the canvas. */
 export function photoPointAt(clientX: number, clientY: number): { x: number; y: number } | null {
   const { document, viewport } = useEditorStore.getState();

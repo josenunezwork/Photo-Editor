@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
@@ -34,7 +34,7 @@ import { LOUPE_FILTERS } from './photoActionLoupePlan';
 import { photoActionPresets } from './photoActionPresets';
 import { beginPhotoActionApply, rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
 import { PhotoActionValuesContext } from './photoActionSharedState';
-import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 
 /**
  * The one dialog for every parameterised photo action (IMP32).
@@ -71,25 +71,21 @@ function useFirstParamControlRef(container: RefObject<HTMLElement>): RefObject<H
 
 /**
  * The sheet stands over the panels, so closing it leaves a still pointer on whatever is under Apply: a Look there would
- * preview itself over the filter's result. A clear sheet takes the pointer until the hand really moves.
+ * preview itself over the filter's result. A clear patch stays under the pointer until the hand really moves.
  */
-function holdPointerUntilItMoves(): void {
-  const shield = document.createElement('div');
-  shield.setAttribute('aria-hidden', 'true');
-  shield.className = 'fixed inset-0 z-dialog';
-  let from: { x: number; y: number } | null = null;
-  const done = () => {
-    shield.remove();
-    window.removeEventListener('pointermove', move, true);
-    for (const type of ['pointerup', 'wheel', 'keydown', 'blur']) window.removeEventListener(type, done, true);
-  };
+function holdPointerUntilItMoves(at: { readonly x: number; readonly y: number }): void {
+  const patch = document.createElement('div');
+  patch.setAttribute('aria-hidden', 'true');
+  patch.className = 'fixed z-dialog h-4 w-4 -translate-x-1/2 -translate-y-1/2';
+  patch.style.left = `${String(at.x)}px`;
+  patch.style.top = `${String(at.y)}px`;
   const move = (event: PointerEvent) => {
-    from ??= { x: event.clientX, y: event.clientY };
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > 3) done();
+    if (Math.hypot(event.clientX - at.x, event.clientY - at.y) <= 3) return;
+    patch.remove();
+    window.removeEventListener('pointermove', move, true);
   };
   window.addEventListener('pointermove', move, true);
-  for (const type of ['pointerup', 'wheel', 'keydown', 'blur']) window.addEventListener(type, done, true);
-  document.body.append(shield);
+  document.body.append(patch);
 }
 
 /** Slider granularity: integers step by 1, floats get ~100 stops across their declared range. */
@@ -352,15 +348,18 @@ export function PhotoActionDialog({
   const liveDocument = useEditorStore((state) => state.document);
   const editTarget = useEditorStore((state) => state.activeEditTarget);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
-  const sheetStyle = usePhotoSheetStyle(open);
-  // Over the panels, which wait while the sheet is open, so the whole photo stays in sight.
-  const seat = sheetStyle && { ...sheetStyle, right: 12 };
+  const seat = usePhotoSheetOverPanels(open);
   const valuesPort = useMemo(() => ({ onValuesChange, values }), [onValuesChange, values]);
   const gestures = useValueGestures(method, table, values, onValuesChange);
-  const wasOpen = useRef(false);
-  useLayoutEffect(() => {
-    if (wasOpen.current && !open) holdPointerUntilItMoves();
-    wasOpen.current = open;
+  useEffect(() => {
+    if (!open) return;
+    let pointer: { x: number; y: number } | null = null;
+    const follow = (event: PointerEvent) => { pointer = { x: event.clientX, y: event.clientY }; };
+    window.addEventListener('pointermove', follow, true);
+    return () => {
+      window.removeEventListener('pointermove', follow, true);
+      if (pointer) holdPointerUntilItMoves(pointer);
+    };
   }, [open]);
   // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
   // this session. Reset still returns to the defaults; Cancel never changes what is remembered.

@@ -43,7 +43,7 @@ const PHOTO_MAX_EDGE = 2048;
 /** Sizes a drag may preview at on the photo, sharpest first; the settled frame always has the photo's own size on screen. */
 const PHOTO_DRAFT_EDGES = [1280, 960, 640, 448, 320] as const;
 /** Sizes above the screen's own for a filter whose marks would not survive it; the photo's own drawing reduces the result. */
-const PHOTO_MARK_EDGES = [2048, 3072, 4096] as const;
+const PHOTO_MARK_EDGES = [2048, 3072] as const;
 /** What one frame of a drag may cost the worker. */
 const PHOTO_DRAFT_BUDGET_MS = 60;
 /** The veil waits this long after Apply, so quick work shows none. */
@@ -64,6 +64,8 @@ interface SampleTierBuffers {
   readonly refined: SampleTier;
   /** The same picture at a long edge of at most `edge`, larger than `refined` too; each size is made once. */
   readonly at: (edge: number) => SampleTier;
+  /** The sharpest picture made so far. Reading a larger one stops the page for a moment, so a drag never does. */
+  readonly sharpest: () => SampleTier;
 }
 
 /** The layer's longest side on screen, in device pixels: a preview with fewer would look soft beside the photo. */
@@ -105,6 +107,7 @@ function sampleTiers(
       return tier;
     },
     refined,
+    sharpest: () => [...made.values()].reduce((best, tier) => (tier.width > best.width ? tier : best), refined),
     sourceLongEdge,
   };
 }
@@ -409,7 +412,7 @@ export function PhotoActionPreviewHost({
       if (outcome.kind === 'ok') costRef.current = (performance.now() - startedAt) / (source.width * source.height);
       if (outcome.kind === 'ok' && !supersededRefine) {
         readyRef.current = true;
-        if (Math.max(source.width, source.height) >= Math.max(latestBuffers.refined.width, latestBuffers.refined.height)) sharpForRef.current = nextJob.values;
+        if (source === photoTier(latestBuffers, { ...nextJob, tier: 'refined' }, null)) sharpForRef.current = nextJob.values;
         filteredFrameRef.current = {
           width: outcome.width,
           height: outcome.height,
@@ -769,7 +772,9 @@ function photoTier(buffers: SampleTierBuffers, job: QueuedPreviewJob, cost: numb
   const { refined, sourceLongEdge } = buffers;
   const full = Math.max(refined.width, refined.height);
   const least = leastPreviewEdge(job.method, job.values, sourceLongEdge);
-  if (least > full) return buffers.at(Math.min(sourceLongEdge, PHOTO_MARK_EDGES.find((edge) => edge >= least) ?? 4096));
+  const sharpest = buffers.sharpest();
+  if (least > full && job.tier === 'draft' && Math.max(sharpest.width, sharpest.height) < least) return sharpest;
+  if (least > full) return buffers.at(Math.min(sourceLongEdge, PHOTO_MARK_EDGES.find((edge) => edge >= least) ?? 3072));
   return job.tier === 'refined' ? refined : buffers.at(Math.min(full, Math.max(least, photoDraftEdge(refined, cost))));
 }
 

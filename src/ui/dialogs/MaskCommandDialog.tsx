@@ -11,7 +11,7 @@ import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
-import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 import { useMaskPropertyPreview } from './useMaskPropertyPreview';
 import { closeMaskCommand, maskCopyDestinations, type MaskCommandRequest } from './maskCommandStore';
 
@@ -234,9 +234,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const beforePress = useBeforePress({ onChange: setBefore, showing: before });
   const changes = request.kind !== 'copyTo' && current && inRange && value !== initialValue;
   useMaskPropertyPreview(request.document, layer.id, changes && !before ? (density ? { density: value / 100 } : { feather: value }) : null);
-  const sheetStyle = usePhotoSheetStyle(request.kind !== 'copyTo');
-  // Over the panels, like the filter dialogs, so the whole photo stays in sight.
-  const seat = sheetStyle && { ...sheetStyle, right: 12 };
+  const seat = usePhotoSheetOverPanels(request.kind !== 'copyTo');
   const change = (next: number) => { setNotice(null); setBefore(false); setValue(next); };
 
   const submit = () => {
