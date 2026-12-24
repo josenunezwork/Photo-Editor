@@ -7,7 +7,7 @@ import { ENGINE_FAILURE_COPY as COPY, engineProblemFixTime, engineProblemWaitLab
  * path can reach the sentence.
  */
 export const ENGINE_FAILURE_KINDS = Object.freeze([
-  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'not-accepted', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
+  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'outdated', 'not-accepted', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
 ] as const);
 export type EngineFailureKind = typeof ENGINE_FAILURE_KINDS[number];
 
@@ -73,6 +73,7 @@ export function engineFailureView(failure: EngineFailure, options: EngineFailure
     case 'signed-out': return fix(COPY.signedOut);
     case 'missing': return fix(COPY.missing);
     case 'updated': return fix(COPY.updated);
+    case 'outdated': return fix(COPY.outdated);
     case 'not-accepted': return fix(COPY.notAccepted);
     case 'key': return fix(COPY.key);
     case 'sandbox': return fix(COPY.sandbox);
@@ -99,7 +100,8 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
     case 'cli-signed-out': return { kind: 'signed-out' };
     case 'cli-missing': return { kind: 'missing' };
     case 'cli-updated': return { kind: 'updated' };
-    case 'cli-not-accepted': return { kind: 'not-accepted' };
+    // From Claude it means its command-line tool is too old for the engine (claudeCliProvider.ts); no other tool says that.
+    case 'cli-not-accepted': return { kind: problem.tool === 'claude-cli' ? 'outdated' : 'not-accepted' };
     case 'key-missing':
     case 'key-refused': return { kind: 'key' };
     case 'sandbox-down': return { kind: 'sandbox' };
@@ -111,16 +113,22 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
   }
 }
 
+/** Whether the card's primary sends the request again. A refused Start refuses only that; every other primary still works. */
+export function engineFailureSends(failure: EngineFailure, now = Date.now()): boolean {
+  const { kind } = engineFailureView(failure, { now }).primary;
+  return kind === 'try-again' || kind === 'send-again';
+}
+
 /**
  * The failure card for a stopped engine request, or null when the stop is not the engine's (an unsupported request,
  * spending, a changed photo) and the request panel's own sentence stands. Kinds whose primary sends again are mapped
- * only when the request can be sent again, so the card never shows a button that would do nothing.
+ * only when the request can be sent again, so the card never shows a button that would do nothing. A used-up plan is
+ * always mapped: its button waits for the reset, or opens the engine door.
  */
 export function engineFailureForTask(view: Readonly<{ phase: string; terminalReason?: string | null; engineProblem?: GeneralImageEngineProblem | null }>, retryable: boolean): EngineFailure | null {
   if (view.terminalReason === 'provider-unavailable' && view.engineProblem) {
     const failure = engineFailureFromProblem(view.engineProblem);
-    const sends = failure.kind === 'offline' || failure.kind === 'timed-out' || failure.kind === 'recovering' || failure.kind === 'usage-limit';
-    return sends && !retryable ? null : failure;
+    return !retryable && failure.kind !== 'usage-limit' && engineFailureSends(failure) ? null : failure;
   }
   return retryable && (view.phase === 'expired' || view.terminalReason === 'expired') ? { kind: 'timed-out' } : null;
 }

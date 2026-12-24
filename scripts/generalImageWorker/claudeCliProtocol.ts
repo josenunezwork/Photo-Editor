@@ -157,6 +157,21 @@ function supportedThinkingProgress(event: Record<string, unknown>): boolean {
     && typeof event.session_id === 'string' && event.session_id.length > 0 && event.session_id.length <= 160;
 }
 
+/** A used-up plan the CLI itself named. `resetsAtMs` is the time in the record that refused the request, or null. */
+export type ClaudeCliUsageLimit = Readonly<{ resetsAtMs: number | null }>;
+
+/**
+ * The CLI's own limit record (`resetsAt` is epoch seconds). Every recorded warning also carries overageStatus "rejected",
+ * and a rejected plan whose turn extra usage paid for was still answered, so only these two fields say "refused".
+ */
+function limitRecord(value: unknown): Readonly<{ refused: boolean; resetsAtMs: number | null }> {
+  const info = record(value), seconds = number(info?.resets_at ?? info?.resetsAt);
+  return { refused: info?.status === 'rejected' && info.isUsingOverage !== true, resetsAtMs: seconds === null ? null : seconds * 1000 };
+}
+
+/** The sentences the CLI writes for a used-up plan; a server throttle ("not your usage limit") starts with none of them. */
+const LIMIT_SENTENCE = /^(?:you['\u2019]ve (?:hit|reached) your (?:[^.\n]{0,60} )?limit\b|you['\u2019]re out of (?:extra usage|usage credits)\b|your org(?:anization)? is out of usage\b|(?:claude (?:ai |code )?)?usage limit reached\b)/i;
+
 export function parseClaudeStream(raw: string, model: string) {
   let item: Record<string, unknown> | null = null;
   let eventCount = 0, terminalCount = 0, malformedEvents = 0, toolAttempts = 0, postTerminalMessages = 0, postAcknowledgementAssistantFrames = 0;
@@ -173,8 +188,8 @@ export function parseClaudeStream(raw: string, model: string) {
     version: 1, init: 0, status: 0, thinkingTokens: 0, notification: 0, compactBoundary: 0, apiRetry: 0,
     missingSubtype: 0, nonStringSubtype: 0, unknownStringSubtype: 0,
   };
-  const rateLimitEvents: { resetsAt: number | null; retryAfterMs: number | null }[] = [];
-  let rateLimitEventsTruncated = false;
+  /** The latest limit event, and the limit the CLI's typed error class names (2.1.346 sends both). */
+  let limitEvent = null as ReturnType<typeof limitRecord> | null, classedLimit = null as ClaudeCliUsageLimit | null;
   const assistantMetadata: { idSha256: string | null; model: string; stopReason: ReturnType<typeof stopReason>; usage: ReturnType<typeof messageUsage> }[] = [];
   let assistantMetadataTruncated = false;
   const terminalUsage: ReturnType<typeof usageReceipt>[] = [];
@@ -221,12 +236,8 @@ export function parseClaudeStream(raw: string, model: string) {
       if (typeof event.subtype === 'string' && /task|hook|tool|agent/i.test(event.subtype)) toolAttempts += 1;
       continue;
     }
-    if (type === 'rate_limit_event') {
-      const info = record(event.rate_limit_info ?? event.rateLimitInfo ?? event);
-      if (rateLimitEvents.length < 8) rateLimitEvents.push({ resetsAt: number(info?.resets_at ?? info?.resetsAt), retryAfterMs: number(info?.retry_after_ms ?? info?.retryAfterMs) });
-      else rateLimitEventsTruncated = true;
-      continue;
-    }
+    if (type === 'rate_limit_event') { limitEvent = limitRecord(event.rate_limit_info ?? event.rateLimitInfo ?? event); continue; }
+    if (event.api_error === 'usage_limit_reached') classedLimit = { resetsAtMs: limitRecord(record(event.api_error_params)?.rate_limit_info).resetsAtMs ?? classedLimit?.resetsAtMs ?? null };
     if (type === 'assistant' || type === 'user') {
       if (event.parent_tool_use_id !== null && event.parent_tool_use_id !== undefined) { toolAttempts += 1; refusalDiagnostics.parentToolReferenceRejected += 1; }
       const message = record(event.message);
@@ -282,7 +293,19 @@ export function parseClaudeStream(raw: string, model: string) {
   }
   return { refusalDiagnostics, item, eventCount, terminalCount, malformedEvents, toolAttempts, postTerminalMessages, postAcknowledgementAssistantFrames,
     serializationCalls, failedAttempts, acknowledgementCount, userFrames, toolId, toolInput, assistantFrames, assistantModelMismatch, eventTypes, systemSubtypes, systemEventDiagnostics,
-    rateLimitEvents, rateLimitEventsTruncated, assistantMetadata, assistantMetadataTruncated, terminalUsage, terminalUsageTruncated: terminalCount > 4 };
+    limitEvent, classedLimit, assistantMetadata, assistantMetadataTruncated, terminalUsage, terminalUsageTruncated: terminalCount > 4 };
+}
+
+/**
+ * A turn that failed because the plan is used up, from the CLI's own words only: its typed error class, the limit event
+ * that refused the request, or an errored result that starts with its limit sentence. Null for a turn that was answered.
+ * The time in the sentence ("resets 3pm") is not read, and a warning's time may belong to another limit.
+ */
+function claudeUsageLimit({ item, terminalCount, limitEvent, classedLimit }: ReturnType<typeof parseClaudeStream>): ClaudeCliUsageLimit | null {
+  if (terminalCount > 1 || item && item.is_error !== true) return null;
+  const refusedAt = limitEvent?.refused ? limitEvent.resetsAtMs : null;
+  const said = typeof item?.result === 'string' && item.terminal_reason !== 'completed' && LIMIT_SENTENCE.test(item.result.slice(0, 200).trimStart());
+  return classedLimit || limitEvent?.refused || said ? Object.freeze({ resetsAtMs: classedLimit?.resetsAtMs ?? refusedAt }) : null;
 }
 
 export interface ClaudeCliProjectedRequest { readonly system: string; readonly schemaText: string; readonly input: string; readonly imageCount: number }
@@ -358,6 +381,8 @@ export type ClaudeCliAdmission = Readonly<{
   diagnostic: ClaudeCliStreamDiagnostic;
   /** The admitted terminal frame, for usage extraction only; null when no single terminal was found. */
   terminal: Record<string, unknown> | null;
+  /** Set when the turn was refused because the plan is used up. */
+  usageLimit?: ClaudeCliUsageLimit;
 }>;
 
 /** Only the independently parsed proposal can reach the worker's existing action grammar. */
@@ -372,6 +397,8 @@ export function admitClaudeStream(bytes: Uint8Array, request: GeneralImageModelR
   const modelMatched = usage.modelUsageValid && stream.assistantFrames > 0 && !stream.assistantModelMismatch && (usage.model === 'missing' || usage.model === 'requested');
   const detail = (admission: ClaudeCliStreamDiagnostic['admission']): ClaudeCliStreamDiagnostic => Object.freeze({ version: 1, admission, terminalSuccess, modelMatched, reportedCostUsd: usage.totalCostUsd, modelTurns: usage.numTurns, structuredOutputAttempts: stream.serializationCalls, failedStructuredOutputAttempts: stream.failedAttempts, events: stream.eventCount, thinkingEvents: stream.systemSubtypes.thinkingTokens, malformedEvents: stream.malformedEvents, postTerminalMessages: stream.postTerminalMessages, postAcknowledgementAssistantFrames: stream.postAcknowledgementAssistantFrames, systemEventCounters: Object.freeze({ ...stream.systemEventDiagnostics }), refusalCounters: Object.freeze({ ...stream.refusalDiagnostics }) });
   const refuse = (admission: ClaudeCliStreamDiagnostic['admission'], reason: GeneralImageModelTurnFailureReason = 'provider-refused'): ClaudeCliAdmission => Object.freeze({ proposal: null, error: new GeneralImageModelTurnError(reason, null, `claude-cli:${admission}`), diagnostic: detail(admission), terminal });
+  const usageLimit = claudeUsageLimit(stream);
+  if (usageLimit) return Object.freeze({ proposal: null, error: new GeneralImageModelTurnError('provider-refused', null, 'claude-cli:usage-limit', 'provider-quota'), diagnostic: detail('terminal-refused'), terminal, usageLimit });
   if (!item || stream.terminalCount !== 1 || stream.malformedEvents > 0 || stream.postTerminalMessages > 0 || stream.postAcknowledgementAssistantFrames > 0) return refuse('stream-invalid');
   const attempts = stream.serializationCalls;
   if (stream.toolAttempts > 0 || attempts < 1 || attempts > CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS || stream.acknowledgementCount !== 1 || stream.userFrames !== attempts || (usage.permissionDenials ?? 0) > 0 || (usage.subagentsSpawned ?? 0) > 0) return refuse('tool-refused');
@@ -405,8 +432,10 @@ export interface ClaudeCliFailureDiagnostic {
   readonly outputTokens: number | null;
   readonly cacheReadInputTokens: number | null;
   readonly cacheCreationInputTokens: number | null;
-  /** Set only when the CLI itself said it could not authenticate; a closed label, never the CLI's text. */
-  readonly cliCause?: 'not-signed-in';
+  /** What the CLI itself said: it could not authenticate, or it refused an option this worker passes. A closed label, never its text. */
+  readonly cliCause?: 'not-signed-in' | 'too-old';
+  /** Set when the CLI said the plan is used up; then `cliCause` is absent. */
+  readonly usageLimit?: ClaudeCliUsageLimit;
 }
 
 /** Nonzero-exit telemetry describes captured structure only; it grants no proposal or cause attribution. */
@@ -424,7 +453,8 @@ export function diagnoseClaudeFailureStream(bytes: Uint8Array, model: string): C
   catch { return empty('stream-refused'); }
   if (stream.eventCount > MAX_STREAM_EVENTS) return empty('stream-refused');
   if (stream.terminalCount > 1) return empty('multiple-terminals');
-  if (stream.terminalCount !== 1 || stream.item === null) return empty('missing-terminal');
+  const usageLimit = claudeUsageLimit(stream);
+  if (stream.terminalCount !== 1 || stream.item === null) return usageLimit ? Object.freeze({ ...empty('missing-terminal'), usageLimit }) : empty('missing-terminal');
   const item = stream.item;
   const subtype = item.subtype;
   const terminalSubtype: ClaudeCliFailureDiagnostic['terminalSubtype'] = subtype === undefined ? null
@@ -445,6 +475,8 @@ export function diagnoseClaudeFailureStream(bytes: Uint8Array, model: string): C
     inputTokens: tokens(detail?.inputTokens), outputTokens: tokens(detail?.outputTokens),
     cacheReadInputTokens: tokens(detail?.cacheReadInputTokens), cacheCreationInputTokens: tokens(detail?.cacheCreationInputTokens),
     // The CLI ends an expired or missing sign-in as an errored terminal with no model turn's usage and this wording in its result.
-    ...(item.is_error === true && item.terminal_reason === 'api_error' && typeof item.result === 'string' && /failed to authenticate|oauth|not logged in|\/login/i.test(item.result.slice(0, 400)) ? { cliCause: 'not-signed-in' as const } : {}),
+    // A limit sentence may end by offering another sign-in, so a used-up plan is told apart first.
+    ...(usageLimit ? { usageLimit }
+      : item.is_error === true && item.terminal_reason === 'api_error' && typeof item.result === 'string' && /failed to authenticate|oauth|not logged in|\/login/i.test(item.result.slice(0, 400)) ? { cliCause: 'not-signed-in' as const } : {}),
   });
 }

@@ -7,7 +7,7 @@ import { runWorkerRaster } from './computePool';
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
+import { generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageMissingCommandProblem, type GeneralImageEnginePinSide, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
@@ -22,18 +22,20 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { refusedBeforeSending, UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
-import { PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
+import { currentPlannerState, PlannerExecutableChangedError, PlannerExecutableProfileError, plannerUsageLimit, recheckClaudeExecutable } from './claudeCliProcess';
 import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   AGY_REFUSED_BEFORE_ANY_TURN,
   admitAgyStream,
   agyRefusalCause,
+  agyResetWait,
   classifyAgyFailureText,
   projectAgyRequest,
   type AgyCliProjectedRequest,
   type AgyCliStreamDiagnostic,
   type AgyPromptBlock,
+  type AgyResetWait,
 } from './agyCliProtocol';
 import {
   AGY_CLI_DEFAULT_EXECUTABLE,
@@ -384,8 +386,16 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   };
   const reportedProviderState = (): GeneralImageProviderState | null => {
     if (halted) return { kind: 'halted', since: haltedAtEpoch, until: haltedAtEpoch + cooldownNow() };
-    providerState = currentGeneralImageProviderState(providerState, Date.now());
+    providerState = currentPlannerState(providerState, Date.now());
     return providerState;
+  };
+  // Every turn's process diagnostics carry the warm server's shared error output, so an earlier turn's "Resets in" line
+  // comes back: read from there, the same words keep the time they first gave.
+  let lastWait = null as { phrase: string; until: number } | null;
+  const quotaUsedUp = (own: AgyResetWait | null | undefined, shared: AgyResetWait | null = null) => {
+    const now = Date.now(), wait = own ?? shared;
+    if (wait && (own || wait.phrase !== lastWait?.phrase)) lastWait = { phrase: wait.phrase, until: now + wait.ms };
+    return plannerUsageLimit(AGY_CLI_PLANNER_PROVIDER, wait ? lastWait?.until : null, now);
   };
 
   return {
@@ -579,7 +589,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const timedOut = processReceipt.failure === 'deadline' || processReceipt.failure === 'inactivity';
             const refusalCause = processReceipt.failure === 'deadline' ? 'turn-deadline' : timedOut ? null : agyRefusalCause(result);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
-            if (stateKind) providerState = { kind: stateKind, since: Date.now() };
+            const usedUp = stateKind === 'quota' ? quotaUsedUp(agyResetWait(result.ownPromptError ?? ''), agyResetWait(processReceipt.errorDetail ?? '')) : null;
+            if (stateKind) providerState = usedUp?.state ?? { kind: stateKind, since: Date.now() };
             const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
             const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             // Decided from THIS turn's own prompt response (never the shared server diagnostics): a sibling failed by another
@@ -592,10 +603,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             // Nothing was written to agy in any attempt, so nothing was sent and the hold goes back. A timeout or a cleanup
             // that could not be proved stays uncertain, and so does a refusal of a prompt agy did receive.
             if (!maybeSent && !timedOut && processReceipt.failure !== 'cleanup-uncertain') {
-              throw new UnsentModelTurnError('provider-refused', null, detail, refusalCause);
+              throw new UnsentModelTurnError('provider-refused', null, detail, refusalCause, undefined, usedUp?.problem);
             }
             const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && ownCause !== null;
-            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause);
+            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause, undefined, usedUp?.problem);
           }
           stage = 'admission';
           const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
@@ -638,7 +649,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             }
             // A service notice (quota, rate limit, sign-in) read from the reply text is remembered and told like a process refusal.
             const noticeState = generalImageProviderStateKindForCause(error.refusalCause);
-            if (noticeState) providerState = { kind: noticeState, since: Date.now() };
+            const usedUp = noticeState === 'quota' ? quotaUsedUp(admission.resetWait) : null;
+            if (noticeState) providerState = usedUp?.state ?? { kind: noticeState, since: Date.now() };
             if (error.refusalCause === 'provider-auth' && reported !== AGY_CLI_NOT_SIGNED_IN) {
               reported = AGY_CLI_NOT_SIGNED_IN;
               options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
@@ -648,7 +660,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             }
             // An agy notice on the first and only dispatch, with no usage: agy refused before any model turn ran.
             const noTurnRan = firstDispatch() && error.refusalCause !== null && usage === null;
-            throw new GeneralImageModelTurnError(error.reason, receipt, noTurnRan ? `${error.detail ?? ''}${AGY_REFUSED_BEFORE_ANY_TURN}` : error.detail, error.refusalCause);
+            throw new GeneralImageModelTurnError(error.reason, receipt, noTurnRan ? `${error.detail ?? ''}${AGY_REFUSED_BEFORE_ANY_TURN}` : error.detail, error.refusalCause, undefined, usedUp?.problem);
           }
           if (usage === null) {
             throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');

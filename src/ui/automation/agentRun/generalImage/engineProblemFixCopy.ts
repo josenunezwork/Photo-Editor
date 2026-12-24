@@ -45,6 +45,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   signedOut: 'The image engine isn’t signed in to its model.',
   missing: 'The image engine’s model tool isn’t installed.',
   updated: 'The image engine’s model tool was updated. Restart the image engine to use it.',
+  outdated: 'The image engine’s model tool is too old. Update it, then restart the image engine.',
   notAccepted: 'The image engine isn’t set to accept the installed version of its model tool.',
   key: 'The image engine’s model key is missing or wasn’t accepted.',
   sandbox: 'The image engine’s cut-out helper isn’t running.',

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalCause } from './codexAppServerProcess';
+import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalCause, codexQuotaResetsAtMs } from './codexAppServerProcess';
 
 const runners: CodexAppServerRunner[] = [], roots: string[] = [];
 type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang'
@@ -63,7 +63,11 @@ async function fixture(fault?: Fault) {
       if (fault === 'hang' && params.input.at(-1).text === 'Hang') return;
       if (fault === 'tool-call') return notify('item/started', { item: { type: 'commandExecution', id: 'tool' } });
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
-      if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      if (fault === 'usage-limit') {
+        // Field names and seconds from Codex's own protocol text; that the notice comes before the error is assumed.
+        send({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1794380400 }, secondary: { usedPercent: 41, windowDurationMins: 10080, resetsAt: 1794900000 } } } });
+        return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      }
       if (fault === 'schema-rejected') return notify('error', { willRetry: false, error: { codexErrorInfo: 'other', message: "HTTP 400 invalid_json_schema: Missing 'within'" } });
       if (fault === 'rate-limit') return notify('error', { willRetry: false, error: { codexErrorInfo: 'rateLimitExceeded' } });
       if (fault === 'http-429') return notify('error', { willRetry: false, error: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } } });
@@ -199,15 +203,25 @@ describe('Codex app-server lifecycle', () => {
     const result = await run();
     expect(result.usageLimited).toBe(true);
     expect(result.quotaExhausted).toBe(true);
+    expect(result.quotaResetsAtMs).toBe(1_794_380_400_000);
     expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.receipt).toMatchObject({ failure: 'protocol-error', protocolFailure: { category: 'error', serverError: 'usageLimitExceeded', serverWillRetry: true } });
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });
 
+  it('takes the reset only from a used-up window, and from the last one when both are', () => {
+    const window = (usedPercent: number, resetsAt?: number) => ({ usedPercent, windowDurationMins: 300, ...(resetsAt === undefined ? {} : { resetsAt }) });
+    const read = (primary: unknown, secondary: unknown = null) => codexQuotaResetsAtMs({ rateLimits: { primary, secondary } });
+    expect(read(window(100, 50), window(104, 70))).toBe(70_000);
+    expect(read(window(99, 50), window(100, 70))).toBe(70_000);
+    for (const value of [read(window(99, 50), window(41, 70)), read(window(100, 50), window(100)), read(null), codexQuotaResetsAtMs(null), codexQuotaResetsAtMs({})]) expect(value).toBeNull();
+  });
+
   it('classifies checkout or billing HTTP 402 as terminal even when the event says it will retry', async () => {
     const { run, events } = await fixture('billing');
     const result = await run();
+    expect(result).not.toHaveProperty('quotaResetsAtMs');
     expect(result.receipt.protocolFailure).toMatchObject({ httpStatus: 402, serverWillRetry: true });
     expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.restartAfter).toBeUndefined();

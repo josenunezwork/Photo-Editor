@@ -334,11 +334,16 @@ export interface AgyCliStreamDiagnostic {
   readonly jsonRepairs?: readonly AgyJsonRepairKind[];
 }
 
+/** How long agy says a used-up quota lasts, with its own words so a repeated old line can be told from a new one. */
+export type AgyResetWait = Readonly<{ phrase: string; ms: number }>;
+
 export type AgyCliAdmission = Readonly<{
   proposal: GeneralImageProposal | null;
   error: GeneralImageModelTurnError | null;
   diagnostic: AgyCliStreamDiagnostic;
   usage: GeneralImageModelUsage | null;
+  /** Set when the turn was refused for a used-up quota and the same text gave its time. */
+  resetWait?: AgyResetWait;
 }>;
 
 export interface AgyAcpExpectedIds {
@@ -371,6 +376,12 @@ export function classifyAgyFailureText(combinedDiag: string): Readonly<{ notSign
 /** The refusal cause an agy failure classification names (auth, then used-up quota, then rate limit), or null. */
 export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usageLimited?: boolean; quotaExhausted?: boolean }>): GeneralImageModelRefusalCause | null {
   return failure.notSignedIn ? 'provider-auth' : failure.quotaExhausted ? 'provider-quota' : failure.usageLimited ? 'provider-rate-limited' : null;
+}
+
+/** The last "Resets in 44h9m1s" in `text`. The seconds are required, so a line cut short never gives an earlier time. */
+export function agyResetWait(text: string): AgyResetWait | null {
+  const found = [...text.matchAll(/\bresets in ((?:(\d{1,4})h)?(?:(\d{1,2})m)?(\d{1,2}(?:\.\d{1,9})?)s)(?!\w)/gi)].at(-1);
+  return found ? Object.freeze({ phrase: found[1], ms: Math.round((Number(found[2] ?? 0) * 3600 + Number(found[3] ?? 0) * 60 + Number(found[4])) * 1000) }) : null;
 }
 
 /** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
@@ -428,12 +439,17 @@ export function admitAgyStream(
     admission: AgyCliStreamDiagnostic['admission'],
     reason: GeneralImageModelTurnFailureReason = 'provider-refused',
     cause: GeneralImageModelRefusalCause | null = null,
-  ): AgyCliAdmission => Object.freeze({
-    proposal: null,
-    error: new GeneralImageModelTurnError(cause ? 'provider-refused' : reason, null, `agy-cli:${admission}`, cause),
-    diagnostic: buildDiagnostic(admission),
-    usage,
-  });
+    said = '',
+  ): AgyCliAdmission => {
+    const resetWait = cause === 'provider-quota' ? agyResetWait(said) : null;
+    return Object.freeze({
+      proposal: null,
+      error: new GeneralImageModelTurnError(cause ? 'provider-refused' : reason, null, `agy-cli:${admission}`, cause),
+      diagnostic: buildDiagnostic(admission),
+      usage,
+      ...(resetWait ? { resetWait } : {}),
+    });
+  };
 
   if (stdout.byteLength > MAX_STREAM_BYTES) return refuse('stream-invalid');
   let text: string;
@@ -558,7 +574,7 @@ export function admitAgyStream(
   }
 
   if (permissionRequests > 0 || toolCalls > 0) return refuse('tool-refused');
-  if (protocolError) return refuse('turn-failed', 'provider-refused', agyRefusalCause(classifyAgyFailureText(errorMessages.join(' '))));
+  if (protocolError) return refuse('turn-failed', 'provider-refused', agyRefusalCause(classifyAgyFailureText(errorMessages.join(' '))), errorMessages.join(' '));
   if (!initialized || sessionId === null || !modelSet || promptResponses !== 1 || !promptResult) {
     return refuse('stream-invalid');
   }
@@ -584,7 +600,7 @@ export function admitAgyStream(
     // A service notice is a refusal with its cause and is never repaired; only then may a syntax-only repair read the
     // text. A repaired object is checked by the same contract below, so a repair can change syntax, never the plan.
     const cause = notice();
-    if (cause !== null) return refuse('binding-refused', 'invalid-json', cause);
+    if (cause !== null) return refuse('binding-refused', 'invalid-json', cause, messageText);
     const repaired = AGY_ERROR_NOTICE.test(messageText) ? null : repairAgyJsonText(messageText);
     if (repaired === null) return refuse('binding-refused', 'invalid-json');
     parsed = repaired.value;

@@ -74,6 +74,8 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'cli-updated':
       return `${name ?? 'The engine’s command-line tool'} was updated. ${desktop ? 'Choose Restart Image Engine' : 'Restart the engine'}, then send again.${desktop ? '' : leftOut(problem)}`;
     case 'cli-not-accepted':
+      // The engine names this for Claude only when its command-line tool is too old to run a request (claudeCliProvider.ts).
+      if (problem.tool === 'claude-cli') return `${name} is too old for this engine. ${desktop ? `Update it, ${RESTART}` : 'Run claude update in Terminal, restart the engine'}, then send again.`;
       return `This engine accepts only one version of ${name ?? 'its command-line tool'}, and a different one is installed. Restarting as before won’t help: start the engine set to accept the installed version, then send again.${desktop || !problem.pin ? '' : leftOut(problem)}`;
     case 'usage-limit': {
       const who = name ?? 'The model';

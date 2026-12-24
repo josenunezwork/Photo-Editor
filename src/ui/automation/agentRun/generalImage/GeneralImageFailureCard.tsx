@@ -7,7 +7,7 @@ import type { GeneralImageFailureHelp } from './generalImageFailureHelp';
 import { EngineStateMark, engineStateMarkAbsent, engineStateMarkKind } from './EngineStateMark';
 import { downloadGeneralImageDiagnostic } from './generalImageDiagnostic';
 import { EngineFailureCard } from './EngineProblemFixRow';
-import { engineFailureForTask } from './engineFailureView';
+import { engineFailureForTask, engineFailureSends } from './engineFailureView';
 import { GENERAL_IMAGE_FAILURE_CARD_COPY as COPY } from './generalImageFailureCardCopy';
 import { generalImageFailureReassurance, generalImageFailureTone } from './generalImageRecoveryContext';
 
@@ -45,8 +45,10 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   onOpenEngineDoor?: () => void;
 }>) {
   const retryDescriptionId = useId();
-  const engineFailure = onKeepAndFinish ? null : engineFailureForTask(view, help?.action === 'try-again');
   const retry = help?.action === 'try-again';
+  const stop = onKeepAndFinish ? null : engineFailureForTask(view, retry);
+  // A draft to keep comes before a used-up plan's wait; the sentence beside it already says when the plan is back.
+  const engineFailure = stop?.kind === 'usage-limit' && help === null ? null : stop;
   const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : onNewRequest;
   // The reassurance is said only where the state guarantees it, and never twice when the sentence already says it.
   const reassurance = /unchanged|nothing was sent/iu.test(sentence) ? null : generalImageFailureReassurance(view);
@@ -90,9 +92,9 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
     if (part === 'actions') return null;
     return <EngineFailureCard failure={engineFailure} className={surface}
       mark={<EngineStateMark kind={engineStateMarkKind(view)} absent={engineStateMarkAbsent(view)} className={surface === WARN_SURFACE_CLASS ? 'text-warn' : 'text-secondary'} />}
-      reassurance={generalImageFailureReassurance(view)} busy={disabled || retryDisabled} onDevice={canTryOnDevice}
-      consent={retryHold || retryDisclosure || retryBlockedReason ? <>{retryHold}{retryDisclosure ? <p>{retryDisclosure}</p> : null}{retryBlockedReason ? <p>{retryBlockedReason}</p> : null}</> : null}
-      details={diagnostic} onTryAgain={onRetry} onSendAgain={onRetry} onReword={onNewRequest} onOnDevice={onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} />;
+      reassurance={generalImageFailureReassurance(view)} busy={disabled || (retryDisabled && engineFailureSends(engineFailure))} onDevice={canTryOnDevice}
+      consent={retry && (retryHold || retryDisclosure || retryBlockedReason) ? <>{retryHold}{retryDisclosure ? <p>{retryDisclosure}</p> : null}{retryBlockedReason ? <p>{retryBlockedReason}</p> : null}</> : null}
+      details={diagnostic} onTryAgain={onRetry} onSendAgain={retry ? onRetry : onNewRequest} onReword={onNewRequest} onOnDevice={onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} />;
   }
   if (part === 'sentence') return <div data-general-image-failure-sentence="true" data-general-image-failure-tone={generalImageFailureTone(view)} className={`grid gap-1 ${surface}`}>{said}</div>;
   return <section aria-label={COPY.title} data-general-image-failure-help={help?.action ?? undefined} className={part === 'actions' ? 'grid gap-2 px-3' : `grid gap-2 ${surface}`}>

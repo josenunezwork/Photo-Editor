@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { generalImageEngineProblemResetAt, type GeneralImageEngineProblem, type GeneralImageEngineProblemTool } from '@/lib/automation/generalImage/engineProblem';
+import { currentGeneralImageProviderState, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { isRecord } from '@/lib/guards';
 import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
 
@@ -14,6 +16,8 @@ export const CLAUDE_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as con
 export type ClaudeCliEffort = typeof CLAUDE_CLI_EFFORTS[number];
 const MAX_STDOUT = 1_048_576;
 const MAX_STDERR = 65_536;
+/** An option parser's refusal is the first thing the CLI writes; the rest of its stderr is only counted. */
+const STDERR_HEAD = 2048;
 /** argv carries the system prompt and schema; macOS ARG_MAX is 1 MiB including the environment. */
 const MAX_ARGUMENT_BYTES = 262_144;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -40,6 +44,20 @@ export class PlannerExecutableChangedError extends Error {
     super('The planner executable changed before dispatch.');
     this.name = 'PlannerExecutableChangedError';
   }
+}
+
+/**
+ * A subscription tool's used-up plan, for the refused turn and for the status after it. `resetsAtMs` is the tool's own
+ * time; one that is past, beyond the horizon or in another unit is left out, because it would hold the next send for nothing.
+ */
+export function plannerUsageLimit(tool: GeneralImageEngineProblemTool, resetsAtMs: number | null | undefined, now: number): Readonly<{ problem: GeneralImageEngineProblem; state: GeneralImageProviderState }> {
+  const until = typeof resetsAtMs === 'number' ? generalImageEngineProblemResetAt({ kind: 'usage-limit', until: Math.round(resetsAtMs) }, now) : null;
+  const known = until === null ? {} : { until };
+  return Object.freeze({ problem: Object.freeze({ kind: 'usage-limit', tool, ...known }), state: Object.freeze({ kind: 'quota', since: now, ...known }) });
+}
+/** The remembered state worth reporting now: a used-up plan lapses at the time its tool gave, and without one stays until a clean turn. */
+export function currentPlannerState(state: GeneralImageProviderState | null, now: number): GeneralImageProviderState | null {
+  return state?.kind === 'quota' && state.until !== undefined && state.until <= now ? null : currentGeneralImageProviderState(state, now);
 }
 
 /** Pathname revalidation detects ordinary replacement; it cannot defeat a malicious same-account race. */
@@ -131,6 +149,12 @@ export function claudeCliArguments(input: Pick<ClaudeProcessInput, 'model' | 'ef
   return ['--safe-mode', '--print', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 }
 
+/** The CLI's option parser refused one of the options above, so this build is older than the arguments. */
+function refusedOwnOption(stderr: string, args: readonly string[]): boolean {
+  const option = /^error: unknown option '(--[a-z][a-z0-9-]{0,63})'/m.exec(stderr)?.[1];
+  return option !== undefined && args.includes(option);
+}
+
 /** Internal transport accepts only the fixed serialization flags; executable admission is caller-owned. */
 export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: AbortSignal): Promise<ClaudeProcessResult> {
   active(signal, input.deadline);
@@ -144,6 +168,7 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
   let failure: ClaudeProcessReceipt['failure'] = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const chunks: Buffer[] = [];
+  let stderrHead = Buffer.alloc(0);
   const stop = (reason: NonNullable<ClaudeProcessReceipt['failure']>) => {
     failure ??= reason;
     if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
@@ -162,7 +187,10 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
     child.once('error', () => stop('spawn-error'));
     child.stdin!.on('error', () => stop('stdin-error'));
     child.stdout!.on('data', (chunk: Buffer) => { stdoutBytes += chunk.length; if (stdoutBytes > MAX_STDOUT) stop('output-limit'); else chunks.push(Buffer.from(chunk)); });
-    child.stderr!.on('data', (chunk: Buffer) => { stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit'); });
+    child.stderr!.on('data', (chunk: Buffer) => {
+      if (stderrHead.length < STDERR_HEAD) stderrHead = Buffer.concat([stderrHead, chunk.subarray(0, STDERR_HEAD - stderrHead.length)]);
+      stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit');
+    });
     signal.addEventListener('abort', abort, { once: true });
     timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
     if (signal.aborted) abort(); else child.stdin!.end(input.input);
@@ -194,8 +222,11 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
     else if (performance.now() >= input.deadline) failure ??= 'deadline';
   }
   const receipt: ClaudeProcessReceipt = Object.freeze({ pid, exitCode, seconds: (performance.now() - start) / 1000, stdoutBytes, stderrBytes, signalFailures, groupAbsent: absent, workspaceRemoved: removed, retainedWorkspace: removed ? null : workspace, failure });
-  const failureDiagnostic = input.captureFailureDiagnostic === true && failure === null && exitCode !== null && exitCode !== 0
+  // An old CLI leaves without reading its request, so the write to it can fail before the exit is seen.
+  const tooOld = (failure === null || failure === 'stdin-error') && exitCode !== 0 && stdoutBytes === 0 && refusedOwnOption(stderrHead.toString('utf8'), args);
+  const failed = input.captureFailureDiagnostic === true && (tooOld || failure === null && exitCode !== null && exitCode !== 0)
     ? diagnoseClaudeFailureStream(Buffer.concat(chunks), input.model) : undefined;
+  const failureDiagnostic = failed && tooOld ? Object.freeze({ ...failed, cliCause: 'too-old' as const }) : failed;
   return Object.freeze({ stdout: failure === null && exitCode === 0 ? Buffer.concat(chunks) : new Uint8Array(), receipt,
     ...(failureDiagnostic === undefined ? {} : { failureDiagnostic }) });
 }

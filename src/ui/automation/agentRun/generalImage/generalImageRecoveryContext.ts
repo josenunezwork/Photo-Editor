@@ -27,6 +27,13 @@ export function hasUnmetGeneralImageRequirements(view: GeneralImageTaskView): bo
 /** Refusal causes a repeat of the same Start cannot cure: the request, the limit or the key has to change first. */
 const UNCURED_BY_RETRY = new Set<GeneralImageModelRefusalCause>(['request-too-large', 'call-over-limit', 'allowance-exhausted', 'schema-rejected', 'provider-rejected', 'provider-auth', 'provider-quota']);
 
+/** A used-up plan that named its reset is the exception: the same request works then, and its card holds the button until then. */
+function curedByRetry(view: GeneralImageTaskView): boolean {
+  const cause = view.modelRefusalCause;
+  return !cause || !UNCURED_BY_RETRY.has(cause) || (cause === 'provider-quota' && view.terminalReason === 'provider-unavailable'
+    && view.engineProblem?.kind === 'usage-limit' && view.engineProblem.until !== undefined);
+}
+
 /**
  * A `partial` request that holds no result: the controller ends a refused model turn as `partial` even before any
  * candidate or kept step exists. There is nothing partial to show, so the panel presents it as a request that could
@@ -49,8 +56,8 @@ export function generalImagePresentedPhase(view: GeneralImageTaskView): GeneralI
  */
 export function generalImageRetryHelps(view: GeneralImageTaskView | null): boolean {
   if (view === null || view.taskId === null || view.notice !== null || view.transitionPending || view.imageServiceFailure || view.terminalReason === 'source-changed') return false;
-  if (view.phase === 'partial') return generalImageNothingDelivered(view) && !!view.modelRefusalCause && !UNCURED_BY_RETRY.has(view.modelRefusalCause);
-  return view.phase === 'failed' && !(view.modelRefusalCause && UNCURED_BY_RETRY.has(view.modelRefusalCause));
+  if (view.phase === 'partial') return generalImageNothingDelivered(view) && !!view.modelRefusalCause && curedByRetry(view);
+  return view.phase === 'failed' && curedByRetry(view);
 }
 
 /**

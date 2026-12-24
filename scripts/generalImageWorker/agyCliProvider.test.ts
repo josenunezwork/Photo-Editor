@@ -283,6 +283,39 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(await provider.status(signal())).not.toHaveProperty('providerState');
   });
 
+  it('keeps a used-up quota until the time agy gave, and counts a line left in its shared error output only once', async () => {
+    const NOW = Date.UTC(2026, 11, 1), MINUTE = 60_000;
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    try {
+      const refused = (over: Partial<AgyProcessResult> = {}): AgyProcessResult => ({
+        stdout: new Uint8Array(), usageLimited: true, quotaExhausted: true, ...over,
+        receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1, errorDetail: 'error: Individual quota reached for this model family. Resets in 4h27m19s AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached..."' },
+      });
+      const provider = backend(), until = NOW + 16_039_000;
+      const problem = async (result: AgyProcessResult) => {
+        vi.mocked(runAgyCliProcess).mockResolvedValueOnce(result);
+        const error = await provider.propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+        expect(error.refusalCause).toBe('provider-quota');
+        return error.problem;
+      };
+      expect(await problem(refused())).toEqual({ kind: 'usage-limit', tool: 'agy-cli', until });
+      vi.setSystemTime(NOW + 30 * MINUTE);
+      expect(await problem(refused())).toEqual({ kind: 'usage-limit', tool: 'agy-cli', until });
+      expect((await provider.status(signal())).providerState).toEqual({ kind: 'quota', since: NOW + 30 * MINUTE, until });
+      vi.setSystemTime(until);
+      expect(await provider.status(signal())).not.toHaveProperty('providerState');
+      expect(await problem(refused())).toEqual({ kind: 'usage-limit', tool: 'agy-cli' });
+      // The turn's own error, and a notice sent as the whole reply, are read before that shared line.
+      const own = JSON.stringify({ code: -32000, message: 'RESOURCE_EXHAUSTED: Individual quota reached. Resets in 1h0m0s' });
+      expect(await problem(refused({ ownPromptRefused: true, ownPromptError: own }))).toMatchObject({ until: until + 60 * MINUTE });
+      const notice = Buffer.from(stream().toString().trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>).map(frame => JSON.stringify(
+        frame.method === 'session/update' ? { ...frame, params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\u26A0 Individual quota reached. Resets in 2h0m0s.' } } } }
+          : frame.id === AGY_ACP_ID_PROMPT ? { ...frame, result: { stopReason: 'end_turn' } } : frame)).join('\n'));
+      expect(await problem(success(notice))).toMatchObject({ until: until + 120 * MINUTE });
+      expect((await provider.status(signal())).providerState).toMatchObject({ kind: 'quota', until: until + 120 * MINUTE });
+    } finally { vi.useRealTimers(); }
+  });
+
   it('does not pair an earlier rate limit with a status made unready by a failed executable check', async () => {
     vi.mocked(runAgyCliProcess)
       .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true })
