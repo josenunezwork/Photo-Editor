@@ -34,6 +34,7 @@ import { whenFilterApplyEnds } from './filterDialogSessionMemory';
 import { FilterDialogValuesContext } from './filterDialogSharedState';
 import { createPhotoVeil, type PhotoVeil } from './filterDialogVeil';
 import { isOverCanvas, isPhotoSheetBackdrop } from './photoSheet';
+import { usePhotoSheetPreviewHold } from './usePhotoSheetPreviewHold';
 
 const REFINED_MAX_EDGE = 640;
 const DRAFT_MAX_EDGE = 256;
@@ -234,6 +235,7 @@ export function FilterPreviewHost({
   readonly method: string;
   readonly values: EditorCommandParameters;
 }) {
+  usePhotoSheetPreviewHold();
   const port = useContext(FilterDialogValuesContext);
   // The preset under the pointer, shown on the photo until the pointer leaves it.
   const [hovered, setHovered] = useState<EditorCommandParameters | null>(null);
