@@ -704,7 +704,7 @@ const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await i
 /** Fetched when a tool is first picked. A hint that cannot load stays away: it is no reason to interrupt. */
 const ToolHintLazy = lazy(async () => {
   await new Promise<void>((picked) => { const stop = useEditorStore.subscribe((state, before) => { if (state.activeTool !== before.activeTool) { stop(); picked(); } }); });
-  return import('./editor-coach-lazy/EditorGuardSurface').then(({ ToolHint }) => ({ default: ToolHint as ComponentType }), () => ({ default: () => null }));
+  return import('./editor-coach-lazy/ToolHint').then(({ ToolHint }) => ({ default: ToolHint as ComponentType }), () => ({ default: () => null }));
 });
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
