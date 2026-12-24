@@ -111,9 +111,6 @@ export async function releaseEngine(method: unknown): Promise<string> {
   }
 }
 
-/** A reading worth keeping: the check answered, and SAM 3.1 did not fail to. */
-export const decisiveReading = (reading: ReleasePersonReading): boolean => reading.verdict !== 'unavailable' && reading.samSeesPerson !== null;
-
 async function savedRows(out: string, part: MethodPart): Promise<Map<string, MethodRunRow>> {
   const rows = new Map<string, MethodRunRow>();
   const bytes = await batchRead(join(out, part.folder, 'rows.ndjson'), Number.MAX_SAFE_INTEGER).catch(() => null);

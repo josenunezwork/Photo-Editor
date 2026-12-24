@@ -17,10 +17,11 @@ import type { MethodRunOptions, MethodRunRow } from './methodRun';
 import type { LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';
 import { STALE_METHOD_FILE } from './methodSubjectAdmission';
 import type { PaidOutlineOutcome, PaidOutlineSummary } from './paidOutline';
-import { releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
+import { keepingMethodWorkers, type KeptMethodWorkers } from './keptMethodWorkers';
+import { decisiveReading, releasePersonHoldReason, type ReleasePersonReading } from './releasePersonCheck';
 import { paidOutlineSpendCap } from './paidOutlineSpend';
 import { MODEL_OUTLINE_NOTE, readReleaseDecisions, rowIn, standingDecision } from './releaseDecisions';
-import { decisiveReading, newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
+import { newReleaseWork, readReleaseWork, releaseEngine, releaseMethodRows, saveReleaseWork,
   type ReleaseMethodRow, type ReleaseSource } from './releaseReuse';
 import { isReleaseEntry, markRelease, refuseForeignRelease, refuseOtherForm, releaseRoot, RELEASE_STAGES, RELEASE_TREE_REPORT } from './releaseState';
 import { acceptedSecondOutlines, runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, secondOutlineTotals, withAcceptedOutlines, type SecondOutlineModel, type SecondOutlineOutcome } from './secondOutline';
@@ -137,7 +138,7 @@ interface ReleaseDependencies {
   /** The models that may outline a photo again when its own outline failed; without it none does. */
   secondOutlines?: () => Promise<readonly SecondOutlineModel[]>;
   /** The person check over the originals about to be released, whatever stage released them. */
-  personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
+  personCheck?: (options: { input: string; method: unknown; sources: readonly string[]; jobs: number; kept?: KeptMethodWorkers }) => Promise<ReadonlyMap<string, ReleasePersonReading>>;
   /** The version of the code and models that make the pictures; without it no work of an earlier run is proven or recorded. */
   engine?: (method: unknown) => Promise<string>;
   /** Free memory and cores for the default worker count; absent, this machine now. */
@@ -165,8 +166,8 @@ const dependencies: ReleaseDependencies = {
   personCheck: async options => {
     const { runReleasePersonCheck, releasePersonWorkerCount } = await import('./releasePersonCheck');
     const started = performance.now();
-    console.error(`Person check: ${options.sources.length} photo(s) about to be released, up to ${releasePersonWorkerCount(options.jobs, options.sources.length)} worker(s).`);
-    try { return await runReleasePersonCheck(options.input, options.method, options.sources, options.jobs); }
+    console.error(`Person check: ${options.sources.length} photo(s) about to be released, ${options.kept?.readers.length ? "on Method's open models" : `up to ${releasePersonWorkerCount(options.jobs, options.sources.length)} worker(s)`}.`);
+    try { return await runReleasePersonCheck(options.input, options.method, options.sources, options.jobs, { kept: options.kept }); }
     finally { console.error(`Person check: done in ${((performance.now() - started) / 1000).toFixed(1)} s.`); }
   },
 };
@@ -828,6 +829,11 @@ async function settled(report: ReturnType<typeof combineReleaseReport>, prepared
 }
 
 async function runReleaseFolder(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
+  const { kept, stages } = keepingMethodWorkers(ports);
+  try { return await releaseFolderStages(options, stages, tree); } finally { await kept.close(); }
+}
+
+async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDependencies, tree?: ReleaseFolder) {
   const { input, out, sources, skipped, invocation, spec, listings, lastNumber, binding, existed, frame: size, limit, brandMarksPath, saveBrandMarksPath } = await resolveRelease(options, tree);
   const frame: ReleaseFrame = { ...size, fill: 1 - 2 * spec.framing.margin, limit };
   const smaller = options.noSmaller ? {} : { allowSmaller: true };

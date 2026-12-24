@@ -123,6 +123,8 @@ export function createRecoveringMethodWorker(options: MethodWorkerOptions, recov
     caption: (photo: CaptionPhoto, name: string) => unlessLost<CaptionPhotoMeasure>(name, () => worker.caption(photo), { decoded: false }),
     execute: (photo: MethodPhoto, context: { readonly run: Parameters<typeof worker.execute>[1]['run']; readonly subjectAdmission: MethodSubjectAdmission }, name: string) =>
       request(name, () => worker.execute(photo, context)),
+    /** The release's person check of one photo, on this worker's models. */
+    person: (input: string, method: unknown, source: string) => request(source, () => worker.person(input, method, source)),
     async close() { await worker.close(); await ended; },
   };
 }

@@ -1,0 +1,11 @@
+{
+  "lane": "mb-er-limits-personmodels",
+  "files": [
+    "scripts/catalogue/methodRun.ts",
+    "scripts/catalogue/methodWorker.ts",
+    "scripts/catalogue/methodWorkerRecovery.ts",
+    "scripts/catalogue/sharedObjectModel.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the release's person check changed: after a run ends its workers can stay open and answer a new 'person' request on the models already loaded. A group's second shared model starts only for that check, never while photos are made. The execute, prepare and caption paths run the same steps in the same order; opening the subject support moved into a function of its own with the same arguments. Releases of 24 photos on main and on this branch gave equal report rows and byte-equal pictures."
+}

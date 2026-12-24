@@ -24,7 +24,7 @@ beforeEach(async () => {
   made = 0; said = [];
   making = () => {}; searching = async () => {};
   vi.spyOn(methodWorker, 'createMethodWorker').mockImplementation(() => ({
-    prepare: () => Promise.reject(new Error('unused')), close: async () => {},
+    prepare: () => Promise.reject(new Error('unused')), person: () => Promise.reject(new Error('unused')), close: async () => {},
     caption: async () => { await searching(); return { decoded: false }; },
     execute: async (photo, context) => {
       making(++made);

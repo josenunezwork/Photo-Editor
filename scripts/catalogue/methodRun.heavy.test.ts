@@ -143,6 +143,7 @@ async function workerRun(photos: number) {
     prepare: photo => methodWorker.prepareMethodSetPhoto(photo, noBrowser),
     caption: photo => methodRecurringCaptions.measureCaptionPhoto(photo, noBrowser),
     execute: (photo, context) => execute({ ...context.run, ...photo }),
+    person: () => Promise.reject(new Error('unused')),
     close: async () => {},
   }));
   const budget = vi.spyOn(methodWorker, 'methodWorkerCount').mockReturnValue(8);
