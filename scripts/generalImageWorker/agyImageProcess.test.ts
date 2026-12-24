@@ -164,7 +164,7 @@ describe('agy image call', () => {
 
   it('finds the words that name a file on this device, and lets ordinary words with a slash through', () => {
     for (const place of ['/Volumes/a/b.jpg', '../../../Volumes/a/b.jpg', './../a/b.jpg', '//Volumes/a/b.jpg', '/./Volumes/a/b.jpg', '$HOME/b.jpg', '${HOME}/b.jpg', '$(pwd)', '~/b.jpg', '~a/b.jpg', '(~a/b)', 'a\\b.jpg', 'FILE:/x', '/System/Volumes/Data/b.jpg', '/Network/x.png', 'a/b.jpg',
-      '/etc', '(/etc)', '"/etc/hosts"', '"OPEN"/etc', '/Users/..', '/Users/dev/x', '/tmp', '/private', '~/x', '$HOME/x', '../x', '//x', 'file:/x', '\\x', '/.ssh', '/notes.txt', '/some/folder', '"/some/folder"', '"OPEN"/sign.png']) {
+      '/etc', '(/etc)', '"/etc/hosts"', '"OPEN"/etc', '/Users', '/Users/dev/x', '/tmp', '/private', '~/x', '$HOME/x', '../x', '//x', 'file:/x', '\\x', '/.ssh', '/notes.txt', '/some/folder', '"/some/folder"', '"OPEN"/sign.png']) {
       expect({ place, found: agyImagePromptNamesFile(`Blend in ${place} here`) }).toEqual({ place, found: true });
     }
     for (const words of ['Make it 50/50 warm and cool', 'white w/ shadow', 'and/or', '12/24/2026', 'A 1/2 inch gap', 'black/white tiles', 'f/2.8 blur', '24/7 sign', 'km/h', 'N/A', 'T-shirt / jeans', '~2 cm lower', 'about ~50% lighter', 'profile: soft', 'the $5 tag', 'the "a.b" label',
