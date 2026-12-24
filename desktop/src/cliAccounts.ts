@@ -28,7 +28,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
+import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isNativeProgram, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -86,6 +86,8 @@ export interface CliAccountsDeps {
   readonly refusedAt: (id: DesktopAccountCliId) => string | null;
   /** `<file> --version`: no shell, scrubbed env, 5 s. Resolves stdout; rejects on any failure. */
   readonly version: (file: string) => Promise<string>;
+  /** Whether `file` is a compiled program, not a launcher script. */
+  readonly isNative: (file: string) => Promise<boolean>;
   /** Runs `file args` under the status sandbox (network denied, our data unreadable), empty cwd, scrubbed env, 5 s. */
   readonly sandboxed: (file: string, args: readonly string[]) => Promise<ProbeOutcome>;
   /** Makes a fresh private (0700) folder. */
@@ -195,6 +197,8 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
       ? await newestExecutable({ isSafe: async () => true, probe: path => deps.version(path) }, installed) : null;
     const path = newest?.path ?? installed[0];
     if (path === undefined) return null;
+    // The version of agy decides whether it may make pictures, and a launcher script's answer is not that of what it starts next.
+    if (id === 'agy' && !await deps.isNative(path)) return { path, authCommands: true };
     if (id !== 'claude') return withVersion(path, true);
     // A claude without the offline auth commands is reported but never probed.
     const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
@@ -285,6 +289,7 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
     home: homedir(),
     refusedAt: id => accountRefusal(id, homedir()),
     stat: statCli,
+    isNative: isNativeProgram,
     version: async (file) => {
       if (!canRunCli(file)) throw new Error('version failed');
       const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file });

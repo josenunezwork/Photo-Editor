@@ -18,6 +18,7 @@ import {
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { usePictureRest } from '@/lib/shell/pictureRest';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { wholePhotoRoute } from './imageRouteAvailability';
 import { createWholePhotoConsent, WholePhotoConsentRequiredError } from './wholePhotoStop';
@@ -442,6 +443,8 @@ it.each([
   const view = controller.getSnapshot();
   expect(sent()).toEqual(['crop']);
   expect(view.notice).toMatchObject({ kind: 'image-provider-refused', text: expect.stringContaining(GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason]) as string });
+  // The Power screen says the same sentence while it stands.
+  expect(usePictureRest.getState().rest).toEqual({ provider: 'agy', text: GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason] });
   expect(JSON.stringify(view)).not.toContain('The image service could not complete the request.');
 });
 

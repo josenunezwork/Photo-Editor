@@ -9,6 +9,9 @@ import { createGeneralImageLauncherBackend, FOLLOWS_INSTALL_PREFIX, generalImage
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
+// The stand-ins for agy are scripts, which its image service refuses (agyImageService.test.ts tests that).
+vi.mock('./nativeProgram', () => ({ isNativeProgram: async () => true }));
+
 describe('General Image launcher recipient configuration', () => {
   it('keeps OpenAI selectable without enabling an image service', () => {
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'openai'])).toEqual({ plannerProvider: 'openai', imageProvider: 'openai', imageCost: null, model: undefined, maxRepairCallsPerTask: 24, maxConcurrentModelCalls: 4 });
@@ -78,6 +81,26 @@ describe('General Image launcher recipient configuration', () => {
     const backend = createGeneralImageLauncherBackend({ ...alone, plannerProvider: 'agy-cli', plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher);
     expect((await backend.status(new AbortController().signal)).imageService).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('makes no agy pictures once the file with the person’s choice names something else', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-choice-')), agy = join(root, 'agy'), choice = join(root, 'engine-preferences.json');
+    try {
+      const script = '#!/bin/sh\n[ "$1" = --version ] && echo 1.6.4\nexit 0\n';
+      await writeFile(agy, script); await chmod(agy, 0o700);
+      const configuration = generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--image-provider', 'agy', '--agy-image-executable', agy,
+        '--agy-image-executable-profile', `${String(script.length)}:${createHash('sha256').update(script).digest('hex')}:1.6.4`, '--agy-image-choice-file', choice]);
+      expect(configuration).toMatchObject({ agyImageChoiceFile: choice });
+      const backend = createGeneralImageLauncherBackend(configuration, { OPENAI_API_KEY: 'fixture' }, 'worker-1', vi.fn<typeof fetch>(async () => Response.json({ data: [] })));
+      const service = async () => (await backend.status(new AbortController().signal)).imageService;
+      await writeFile(choice, '{"pictures":"agy"}');
+      expect(await service()).toMatchObject({ provider: 'agy' });
+      await writeFile(choice, '{"pictures":"none"}');
+      expect(await service()).toBeNull();
+    } finally { await rm(root, { recursive: true, force: true }); }
+    for (const bad of [['--image-provider', 'gemini', '--agy-image-choice-file', '/tmp/choice'], ['--image-provider', 'agy', '--agy-image-choice-file', 'choice']]) {
+      expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', ...bad])).toThrow('--agy-image-choice-file');
+    }
   });
 
   it('takes the agy for images from its own setting, whichever tool plans, and only with agy as an image service', async () => {

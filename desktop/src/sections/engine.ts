@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 
 import { safeStorage, utilityProcess } from 'electron';
 
-import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_APP_ORIGIN, type DesktopEnginePictures, type DesktopKeyProvider } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import {
   configureEngine,
@@ -129,6 +129,7 @@ export function createSection(context: SectionContext, injected?: { readonly set
   const sandbox = createSandboxControl(setupDeps);
   // Providers only, never a key: what the last start handed the engine.
   let startedWith = [] as readonly DesktopKeyProvider[];
+  let startedPictures = null as DesktopEnginePictures | null;
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
     resourcesPath: setupDeps.resourcesPath,
@@ -136,6 +137,7 @@ export function createSection(context: SectionContext, injected?: { readonly set
     prepareBundled: async () => {
       const prepared = await prepareBundledStart(setupDeps);
       startedWith = prepared?.keys ?? [];
+      startedPictures = prepared?.pictures ?? null;
       return prepared === null ? null : { env: prepared.env };
     },
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
@@ -149,7 +151,8 @@ export function createSection(context: SectionContext, injected?: { readonly set
   const setupReply = async () => {
     const { reply: setup } = await engineSetup(setupDeps);
     const { state } = supervisor.status();
-    return { ...setup, keysInUse: state === 'running' || state === 'starting' || state === 'draining' ? startedWith : [] };
+    const up = state === 'running' || state === 'starting' || state === 'draining';
+    return { ...setup, keysInUse: up ? startedWith : [], picturesInUse: up ? startedPictures : null };
   };
 
   return {

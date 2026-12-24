@@ -38,6 +38,17 @@ export const DESKTOP_MAX_IMAGE_EDGE = 65_535;
 /** Longest engine pairing token. */
 export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 
+/** The agy versions `engine.configure` lets make pictures: `AGY_IMAGE_VERSIONS` in `agyPlan.ts`, which the shell may not import (`agyPlan.test.ts` holds them equal). */
+export const DESKTOP_AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4']);
+/**
+ * Whether these first four bytes begin a compiled program (Mach-O, one or several architectures, or ELF). The version a
+ * launcher script prints says nothing about what it starts next, so only a compiled agy counts as checked.
+ */
+export function isNativeProgramStart(start: Uint8Array): boolean {
+  const word = [...start.subarray(0, 4)].reduce((value, byte) => value * 256 + byte, 0);
+  return start.length >= 4 && [0xcffaedfe, 0xcefaedfe, 0xcafebabe, 0xcafebabf, 0x7f454c46].includes(word);
+}
+
 export const DESKTOP_ERROR_CODES = Object.freeze([
   'bad-request', 'bad-reply', 'unavailable', 'cancelled', 'denied', 'not-found', 'exists',
   'too-large', 'not-configured', 'port-busy', 'failed',
@@ -202,6 +213,8 @@ export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-co
  *
  * `keysInUse`: the providers whose key the running engine was started with, empty when none runs. A key switched off or
  * forgotten since is still in it, until the engine restarts. Absent from an older main process.
+ *
+ * `picturesInUse`: what the running engine was started to make pictures with; null when none runs or nobody had chosen.
  */
 export interface DesktopEngineSetup {
   readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
@@ -210,6 +223,7 @@ export interface DesktopEngineSetup {
   readonly pictures?: { readonly chosen: DesktopEnginePictures | null; readonly choices: readonly DesktopEnginePictures[]; readonly saved: DesktopEnginePictures | null };
   readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
   readonly keysInUse?: readonly DesktopKeyProvider[];
+  readonly picturesInUse?: DesktopEnginePictures | null;
   readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
 }
 /**
@@ -512,7 +526,7 @@ const accountListRequest: Parse<DesktopAccountListRequest> = input => (
 );
 
 const engineSetup: Parse<DesktopEngineSetup> = input => {
-  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse'])) return undefined;
+  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse', 'picturesInUse'])) return undefined;
   const { runtime, sandbox, planner, keyUse, nativeModels } = input;
   if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
   if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
@@ -531,12 +545,15 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   const inUse = input.keysInUse;
   const hasInUse = Object.prototype.hasOwnProperty.call(input, 'keysInUse');
   if (hasInUse && !(arrayOf(inUse, DESKTOP_KEY_PROVIDERS.length, isKeyProvider) && new Set(inUse).size === inUse.length)) return undefined;
+  const { picturesInUse } = input;
+  if (picturesInUse != null && !isEnginePictures(picturesInUse)) return undefined;
   return {
     runtime, sandbox, nativeModels,
     planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
     ...(pictures === undefined ? {} : { pictures }),
     keyUse: switches,
     ...(hasInUse ? { keysInUse: [...inUse as DesktopKeyProvider[]] } : {}),
+    ...(picturesInUse === undefined ? {} : { picturesInUse }),
   };
 };
 

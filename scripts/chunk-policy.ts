@@ -318,6 +318,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/projectOpenedAt.ts',
   // Read by Ask, the engine and the desktop Power screen; unpinned, the engine's chunk takes it and Power loads the engine.
   'src/lib/shell/agyPlan.ts',
+  'src/lib/shell/pictureRest.ts',
   'src/lib/shell/exportImageCopy.ts',
   'src/ui/canvas/pixelEditFailureCopy.ts',
   'src/lib/project/photoshopCopy.ts',

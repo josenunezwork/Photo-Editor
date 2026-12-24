@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAccountList, DesktopEngineConfigure, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
+import { restPictures } from '@/lib/shell/pictureRest';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_COPY as COPY, HELPER_STATE_COPY, PICTURE_SOURCES, KEY_TEST_COPY, powerSuggestion, thinkingRequest, type KeyTestResult } from './accountsCopy';
@@ -424,7 +425,7 @@ describe('Power screen choices', () => {
     const open = async (setup: DesktopEngineSetup, next: DesktopEngineSetup | null, agy: Partial<DesktopAccountList['clis'][number]> = {}) => {
       const f = fakeHost();
       f.engine.setup.mockResolvedValue({ ok: true as const, value: setup } as never);
-      f.accounts.list.mockResolvedValue({ ok: true as const, value: { clis: LIST.clis.map(cli => (cli.id === 'agy' ? { ...cli, installed: true, ...agy } : cli)) } });
+      f.accounts.list.mockResolvedValue({ ok: true as const, value: { clis: LIST.clis.map(cli => (cli.id === 'agy' ? { ...cli, installed: true, version: '1.6.4', ...agy } : cli)) } });
       f.actions.configureEngine.mockResolvedValue(next);
       await mount(f);
       return f;
@@ -438,6 +439,7 @@ describe('Power screen choices', () => {
       expect(f.actions.configureEngine).not.toHaveBeenCalled();
       const question = row('[data-power-spend="pictures"]');
       expect(question.textContent).toMatch(/photo.*Google.*Antigravity account.*improve its products.*opt out.*Uses your Antigravity plan\. This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits\./u);
+      expect(question.textContent).toMatch(/Your own Antigravity rules and hooks also apply.*keeps its own copy of the conversation on this Mac.*Google.*settings/u);
       // The app cannot see the account, and nothing but its own checks stands around agy: neither is claimed.
       expect(question.textContent).not.toMatch(/not billed|free|no extra cost|sandbox|isolat|secure|protected|only the/iu);
       expect(question.getAttribute('aria-label')).toMatch(/Google/u);
@@ -446,20 +448,130 @@ describe('Power screen choices', () => {
       await flush();
       expect(requests(f)).toEqual([{ pictures: 'agy' }]);
       expect(card('pictures').textContent).toContain(PICTURE_SOURCES.agy.name);
-      expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('plain');
       expect(row('[data-cli-row="agy"]').querySelector('[data-power-badge="pictures"]')).not.toBeNull();
     });
 
-    it('says that an installed version the app was not checked with makes no pictures, and names it', async () => {
+    it('says that a chosen version the app was not checked with makes no pictures, names it, and gives the next step', async () => {
       await open(ON, ON, { version: '1.7.0' });
-      expect(card('pictures').textContent).toContain('Antigravity 1.7.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.5.15 and 1.6.4. Pictures are off.');
+      expect(card('pictures').textContent).toContain('Antigravity 1.7.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4.');
+      expect(card('pictures').textContent).toContain(COPY.picturesOffRefused);
+      expect(row('[data-cli-row="agy"]').querySelector('[data-power-badge="pictures"]')).toBeNull();
       expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('warn');
     });
 
     it('says nothing of the kind for a checked version', async () => {
-      await open(ON, ON, { version: '1.6.4' });
+      await open(ON, ON, { version: '1.6.4', signedIn: 'yes' });
       expect(card('pictures').textContent).toContain(PICTURE_SOURCES.agy.cost);
       expect(card('pictures').textContent).not.toContain('checked');
+    });
+
+    it.each([['a version that was not checked', { version: '1.7.0' }, 'Antigravity 1.7.0 hasn’t'], ['a tool whose version the app cannot tell', { version: undefined }, 'This version of Antigravity hasn’t']] as const)(
+      'does not offer %s: the row says why and what to do, and a working key goes on making pictures', async (_name, agy, why) => {
+        const GEMINI: DesktopEngineSetup = { ...FREE, keyUse: { openai: false, gemini: true }, pictures: { chosen: 'gemini', choices, saved: 'gemini' } };
+        const f = await open(GEMINI, ON, agy);
+        fireEvent.click(card('pictures'));
+        const offered = row('[data-power-choice="agy"]');
+        expect(offered.getAttribute('data-power-ready')).toBe('false');
+        expect(offered.textContent).toContain(why);
+        expect(offered.textContent).toContain(COPY.agyNextStep);
+        expect(within(offered).getAllByRole('button').map(button => button.textContent)).toEqual([expect.stringContaining(COPY.checkAgain)]);
+        fireEvent.click(within(offered).getByText(PICTURE_SOURCES.agy.name));
+        await flush();
+        expect(document.querySelector('[data-power-spend]')).toBeNull();
+        expect(f.actions.configureEngine).not.toHaveBeenCalled();
+        // The same tool may still do the thinking.
+        fireEvent.click(card('thinking'));
+        expect(row('[data-power-choice="agy-cli"]').getAttribute('data-power-ready')).toBe('true');
+      });
+
+    it('says on the card that its sign-in is not confirmed, as Thinking does for the same account', async () => {
+      await open({ ...ON, planner: { chosen: 'agy-cli', saved: 'agy-cli', choices: ['agy-cli'] } }, ON);
+      for (const job of ['thinking', 'pictures'] as const) {
+        expect(card(job).querySelector('[data-power-line="warn"]')?.textContent, job).toBe(COPY.cantTell);
+      }
+    });
+
+    describe('saved, and gone', () => {
+      const GONE: DesktopEngineSetup = { ...FREE, pictures: { chosen: null, choices, saved: 'agy' } };
+      const line = () => card('pictures').querySelector('[data-power-line]')?.textContent;
+      it.each([['still being read', () => new Promise(() => undefined), COPY.checking], ['unreadable', async () => ({ ok: false, code: 'unavailable' }), COPY.clisUnreadable]])(
+        'says so while the tool list is %s', async (_name, list, said) => {
+          const f = fakeHost();
+          f.engine.setup.mockResolvedValue({ ok: true as const, value: GONE } as never);
+          f.accounts.list.mockImplementation(list as never);
+          await mount(f);
+          expect(line()).toBe(said);
+        });
+      it('is back after Check Again, and never says it was not allowed to spend', async () => {
+        const f = await open(GONE, ON, { installed: false, version: undefined });
+        f.accounts.refresh.mockResolvedValue({ ok: true as const, value: { clis: LIST.clis.map(cli => (cli.id === 'agy' ? { ...cli, installed: true, version: '1.6.4' } : cli)) } });
+        fireEvent.click(card('pictures'));
+        // The setup is read again after the tools; until then it still says gone.
+        fireEvent.click(within(row('[data-power-choice="agy"]')).getByRole('button', { name: new RegExp(COPY.checkAgain, 'u') }));
+        await flush();
+        expect(line()).toBe(COPY.picturesNoTool(PICTURE_SOURCES.agy.name));
+      });
+    });
+
+    describe('while the running engine was started with something else', () => {
+      const HELD: DesktopEngineSetup = { ...OFF, picturesInUse: 'agy' };
+      const held = () => document.querySelector<HTMLElement>('[data-pictures-held]');
+
+      it('never says only Off: it names Antigravity, what still happens, and offers the restart, also after the screen is opened again', async () => {
+        const f = await open({ ...ON, picturesInUse: 'agy' }, HELD);
+        expect(held()).toBeNull();
+        f.actions.restartEngine.mockResolvedValue('busy');
+        fireEvent.click(card('pictures'));
+        fireEvent.click(choice('none'));
+        await flush();
+        const check = () => {
+          expect(card('pictures').querySelector('[data-power-line="warn"]')?.textContent).toBe('Still using Antigravity until the engine restarts');
+          expect(held()?.textContent).toContain('No new picture is sent to Antigravity. One already being made may still finish.');
+          expect(within(held()!).getByRole('button', { name: COPY.restartEngine })).toBeTruthy();
+        };
+        check();
+        cleanup();
+        f.engine.setup.mockResolvedValue({ ok: true as const, value: HELD } as never);
+        await mount(f);
+        check();
+        // Too busy: said beside the button, which stays.
+        f.actions.restartEngine.mockClear();
+        await act(async () => { fireEvent.click(within(held()!).getByRole('button', { name: COPY.restartEngine })); });
+        await flush();
+        expect(f.actions.restartEngine).toHaveBeenCalledTimes(1);
+        expect(held()?.textContent).toContain(COPY.engineBusy);
+        f.actions.restartEngine.mockResolvedValue('restarted');
+        f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...OFF, picturesInUse: 'none' } } as never);
+        await act(async () => { fireEvent.click(within(held()!).getByRole('button', { name: COPY.restartEngine })); });
+        await flush();
+        expect(held()).toBeNull();
+        expect(card('pictures').querySelector('[data-power-line="plain"]')?.textContent).toBe(PICTURE_SOURCES.none.cost);
+        expect(document.activeElement).toBe(card('pictures'));
+      });
+
+      it('says the same of a key, and of pictures that stay off, and nothing when no engine runs or nobody had chosen', async () => {
+        await open({ ...ON, picturesInUse: 'gemini' }, ON, { signedIn: 'yes' });
+        expect(card('pictures').textContent).toContain('Still using the Google Gemini key until the engine restarts');
+        expect(held()?.textContent).not.toContain('No new picture');
+        cleanup();
+        await open({ ...ON, picturesInUse: 'none' }, ON, { signedIn: 'yes' });
+        expect(card('pictures').textContent).toContain(COPY.picturesHeldOff);
+        cleanup();
+        await open({ ...ON, picturesInUse: null }, ON);
+        expect(held()).toBeNull();
+      });
+    });
+
+    it('says what Google answered last while that stands, for the service in use only', async () => {
+      const f = await open(ON, ON, { signedIn: 'yes' });
+      for (const text of ['Google has no room for images right now.', 'Google says your Antigravity account has reached a limit for now.']) {
+        act(() => { restPictures('agy', text, 60_000); });
+        expect(card('pictures').querySelector('[data-power-line="warn"]')?.textContent).toBe(text);
+      }
+      act(() => { restPictures('gemini', 'Another service.', 60_000); });
+      expect(card('pictures').textContent).toContain(PICTURE_SOURCES.agy.cost);
+      act(() => { restPictures('gemini', null); });
+      expect(f.actions.configureEngine).not.toHaveBeenCalled();
     });
 
     it('Not Now changes nothing', async () => {

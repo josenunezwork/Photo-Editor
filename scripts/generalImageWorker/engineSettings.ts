@@ -60,6 +60,8 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of',
   // The installed agy that makes images when another tool plans. The build there at the start is held for the run; its version must be one of AGY_IMAGE_VERSIONS.
   'agy-image-executable',
+  // The desktop app's own file with the person's choice. agy makes pictures only while it still names agy.
+  'agy-image-choice-file',
   'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
   'lama-python', 'lama-weights', 'lama-runner',
   // For catalogue runs only (scripts/catalogue/secondOutline.ts): never reaches the worker.
@@ -126,7 +128,7 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
     if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
     if (imagesOff && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
     if ((imageProviderOverride === 'openai' || imageProviderOverride === 'agy') && flag === 'image-best-of') continue;
-    if (flag === 'agy-image-executable' && !imageRoute?.split(',').some(value => value.trim() === 'agy')) continue;
+    if ((flag === 'agy-image-executable' || flag === 'agy-image-choice-file') && !imageRoute?.split(',').some(value => value.trim() === 'agy')) continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
@@ -294,6 +296,7 @@ export const RESOLVED_SETUP_RULES: Readonly<Record<keyof ResolvedEngineSetup, Re
   imageProviders: 'same',
   agyImageExecutable: 'same',
   agyImageExecutableProfile: 'same',
+  agyImageChoiceFile: 'same',
   imageCost: 'same',
   geminiImageModel: 'same',
   geminiRegionalMask: 'same',
@@ -350,6 +353,7 @@ const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLA
   'image-cost-micros': 'imageCost',
   'image-best-of': 'retired',
   'agy-image-executable': 'agyImageExecutable',
+  'agy-image-choice-file': 'agyImageChoiceFile',
   'sam31-python': 'sam31Python',
   'sam31-checkpoint': 'sam31Checkpoint',
   'sam31-code-root': 'sam31CodeRoot',

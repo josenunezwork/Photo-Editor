@@ -65,6 +65,8 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly imageProviders?: readonly GeneralImageProvider[];
   /** The agy that makes images, when the run's planner or critic does not name it: an absolute path, and the build approved for this run. */
   readonly agyImageExecutable?: string;
+  /** The desktop app's file with the person's choice of what makes pictures, read again before every agy picture. */
+  readonly agyImageChoiceFile?: string;
   readonly agyImageExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
   readonly imageCost: number | null;
   /**
@@ -177,6 +179,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (imageProvider !== 'openai' && imageProvider !== 'gemini' && imageProvider !== 'agy') throw new Error('Invalid --image-provider value.');
   const agyImageExecutable = stringArgument('--agy-image-executable');
   if (agyImageExecutable !== null && (imageServiceDisabled || !(imageProviders ?? [imageProvider]).includes('agy') || !isAbsolute(agyImageExecutable))) throw new Error('--agy-image-executable needs an absolute path and agy as an image provider.');
+  const agyImageChoiceFile = stringArgument('--agy-image-choice-file');
+  if (agyImageChoiceFile !== null && (imageServiceDisabled || !(imageProviders ?? [imageProvider]).includes('agy') || !isAbsolute(agyImageChoiceFile))) throw new Error('--agy-image-choice-file needs an absolute path and agy as an image provider.');
   const agyImageExecutableProfile = agyImageExecutable === null ? null : parseExecutableProfile(stringArgument('--agy-image-executable-profile'), 'agy-cli', '--agy-image-executable-profile');
   const rawCost = stringArgument('--image-cost-micros');
   // agy has no price here, so agy alone is on without a price, and a saved price for another provider does not apply to it.
@@ -231,6 +235,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     imageProvider,
     ...(imageProviders ? { imageProviders } : {}),
     ...(agyImageExecutable === null ? {} : { agyImageExecutable }),
+    ...(agyImageChoiceFile === null ? {} : { agyImageChoiceFile }),
     ...(agyImageExecutableProfile === null ? {} : { agyImageExecutableProfile }),
     imageCost,
     ...(geminiImageModel === 'lite-first' || geminiImageModel === 'nano-banana-2.1' ? { geminiImageModel } : {}),
@@ -454,13 +459,14 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
     const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
     if (provider === 'agy') {
-      // The image setting, else the run's agy planner (or critic), names the build and its approval; a run without one uses the reviewed pin.
+      // The image setting, else the run's agy planner (or critic), names the build and its approval; a run without one uses the planner's reviewed pin, whose version makes no pictures.
       const [executable, profile] = configuration.agyImageExecutable !== undefined ? [configuration.agyImageExecutable, configuration.agyImageExecutableProfile]
         : configuration.plannerProvider === 'agy-cli' ? [configuration.plannerExecutable, configuration.plannerExecutableProfile]
         : effectiveCriticProvider === 'agy-cli' ? [configuration.criticExecutable, configuration.criticExecutableProfile] : [];
       return archive(createAgyImageService({
         ...(executable ? { executablePath: executable } : {}),
         ...(profile ? { executableProfile: { version: 'approved at launch', versionLine: profile.versionLine ?? '', bytes: profile.bytes, sha256: profile.sha256 } } : {}),
+        ...(configuration.agyImageChoiceFile === undefined ? {} : { choiceFile: configuration.agyImageChoiceFile }),
         onUnavailable: reason => { process.stderr.write(`Image service: ${reason}\n`); },
       }));
     }

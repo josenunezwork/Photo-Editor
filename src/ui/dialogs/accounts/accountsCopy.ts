@@ -1,7 +1,7 @@
 // Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
-import { AGY_PLAN_USE } from '@/lib/shell/agyPlan';
+import { AGY_PLAN_USE, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type {
   DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';
@@ -46,8 +46,15 @@ export const ACCOUNTS_COPY = Object.freeze({
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
   picturesNoTool: (name: string) => `${name} isn’t ready on this Mac, so pictures are off`,
-  /** Added to why the installed version of a tool is refused for pictures. */
-  picturesOff: 'Pictures are off.',
+  /** Added to why the installed version of a tool is refused for pictures: on the card when it is chosen, in the list when it is not. */
+  picturesOffRefused: 'Pictures are off until you choose another source or install a checked version.',
+  agyNextStep: 'Install a checked version, or wait for an app update.',
+  /** The running engine still has the source it was started with. */
+  picturesHeld: (name: string) => `Still using ${name} until the engine restarts`,
+  picturesHeldOff: 'Pictures stay off until the engine restarts',
+  heldNext: 'Your new choice is used once the engine restarts.',
+  /** The engine reads the saved choice before every Antigravity picture, so only a call that has begun goes on. */
+  heldAgy: 'No new picture is sent to Antigravity. One already being made may still finish.',
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
   paidImagesOff: 'Paid images are off in Preferences',
   backup: (name: string) => `${name} if it fails`,
@@ -230,6 +237,7 @@ export const PICTURE_SOURCES = Object.freeze({
   agy: { id: 'agy', name: CLI_NAMES.agy, cost: 'Uses your plan · best for small edits', account: { cli: 'agy' }, consent: {
     lines: [
       'When you send a request, Ask can send your photo or parts of it, and an instruction based on your words, to Google through your Antigravity account.',
+      'Your own Antigravity rules and hooks also apply. Antigravity keeps its own copy of the conversation on this Mac, and Google keeps one as your settings there allow.',
       `Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. ${AGY_PLAN_USE}`,
     ],
     yes: ACCOUNTS_COPY.useAntigravity,
@@ -270,6 +278,28 @@ export function accountState(account: SourceAccount, facts: AccountFacts): Sourc
   const cli = facts.clis?.find(entry => entry.id === account.cli);
   if (cli === undefined) return 'unconfirmed';
   return !cli.installed ? (cli.refusedAt === undefined ? 'not-installed' : 'refused') : cli.signedIn === 'yes' ? 'ready' : cli.signedIn === 'no' ? 'not-signed-in' : 'unconfirmed';
+}
+
+/**
+ * Why the installed Antigravity makes no pictures, or null when it may or is not there. The shell gives no version for a
+ * launcher script or a tool that did not answer; the engine refuses both, so an unknown version is refused here too.
+ */
+export function agyPicturesRefusal(id: DesktopEnginePictures | null, facts: AccountFacts): string | null {
+  const agy = id === 'agy' ? facts.clis?.find(cli => cli.id === 'agy' && cli.installed) : undefined;
+  return agy === undefined ? null : agyImageVersionRefusal(agy.version);
+}
+
+/**
+ * What the running engine still makes pictures with when that is not what was chosen since; null when it is the same, no
+ * engine runs, or nobody had chosen when it started.
+ */
+export function picturesHeld(setup: DesktopEngineSetup): DesktopEnginePictures | null {
+  const inUse = setup.picturesInUse ?? null, saved = setup.pictures?.saved ?? null;
+  return saved === null || inUse === saved || inUse === (setup.pictures?.chosen ?? 'none') ? null : inUse;
+}
+export function picturesHeldLine(inUse: DesktopEnginePictures): string {
+  const { name, account } = PICTURE_SOURCES[inUse];
+  return account === null ? ACCOUNTS_COPY.picturesHeldOff : ACCOUNTS_COPY.picturesHeld('key' in account ? `the ${name}` : name);
 }
 
 /**

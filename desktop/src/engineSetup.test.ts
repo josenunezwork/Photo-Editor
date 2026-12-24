@@ -45,6 +45,9 @@ interface World {
   writes: Map<string, string>;
   /** CLI ids whose offline sign-in status says yes (the Accounts probe). */
   signedIn: Set<string>;
+  /** What each installed tool answers to `--version`, and those that are launcher scripts. */
+  versions: Map<string, string>;
+  scripts: Set<string>;
 }
 
 let userData: string;
@@ -52,7 +55,7 @@ let resources: string;
 let world: World;
 
 function newWorld(): World {
-  return { executables: new Set(), directories: new Set(), files: new Map(), sockets: new Set(), answering: new Set(), images: '', stored: new Map(), calls: [], writes: new Map(), signedIn: new Set() };
+  return { executables: new Set(), directories: new Set(), files: new Map(), sockets: new Set(), answering: new Set(), images: '', stored: new Map(), calls: [], writes: new Map(), signedIn: new Set(), versions: new Map(), scripts: new Set() };
 }
 
 function deps(): EngineSetupDeps {
@@ -64,6 +67,7 @@ function deps(): EngineSetupDeps {
     isDirectory: async path => world.directories.has(path),
     isExecutable: async path => world.executables.has(path),
     canRunCli: async path => world.executables.has(path),
+    isNative: async path => world.executables.has(path) && !world.scripts.has(path),
     readText: path => world.writes.get(path) ?? world.files.get(path) ?? null,
     writeAtomic: async (path, text) => { world.writes.set(path, text); },
     exec: async (file, args) => {
@@ -74,6 +78,7 @@ function deps(): EngineSetupDeps {
         return '27.3.1\n';
       }
       if (file.endsWith('/docker') && args[2] === 'image') return world.images;
+      if (args[0] === '--version') return world.versions.get(file) ?? '';
       return '';
     },
     keys: {
@@ -539,6 +544,7 @@ describe('pictures through the person’s own Antigravity', () => {
   const savePrefs = (value: unknown) => { world.writes.set(PREFS(), JSON.stringify(value)); };
   beforeEach(() => {
     world.executables.add('/opt/homebrew/bin/claude').add(AGY);
+    world.versions.set(AGY, '1.6.4\n');
     world.signedIn.add('claude');
     world.stored.set('openai', FAKE_OPENAI).set('gemini', FAKE_GEMINI);
   });
@@ -547,10 +553,10 @@ describe('pictures through the person’s own Antigravity', () => {
     savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, pictures: 'gemini' });
     expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('saved');
     expect(readPreferences(deps())).toEqual({ planner: 'claude-cli', pictures: 'agy', keyUse: { openai: false, gemini: false } });
-    expect(await prepareBundledStart(deps())).toEqual({ env: {}, keys: [] });
+    expect(await prepareBundledStart(deps())).toEqual({ env: {}, keys: [], pictures: 'agy' });
     expect(settings()).toEqual({
       'planner-provider': 'claude-cli', 'planner-executable': '/opt/homebrew/bin/claude', 'planner-executable-profile': 'installed', sandbox: 'optional',
-      'image-provider': 'agy', 'credential-source': 'environment', 'agy-image-executable': AGY,
+      'image-provider': 'agy', 'credential-source': 'environment', 'agy-image-executable': AGY, 'agy-image-choice-file': PREFS(),
     });
     const { reply } = await engineSetup(deps());
     expect(reply.pictures).toMatchObject({ chosen: 'agy', saved: 'agy' });
@@ -580,10 +586,33 @@ describe('pictures through the person’s own Antigravity', () => {
     expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('unavailable-pictures');
   });
 
+  it('cannot be chosen when the app already knows the engine will refuse it, and what made pictures goes on doing so', async () => {
+    const before = { planner: 'claude-cli', keyUse: { openai: false, gemini: true }, pictures: 'gemini' };
+    const refused = async () => {
+      savePrefs(before);
+      expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('unavailable-pictures');
+      expect(readPreferences(deps())).toEqual(before);
+    };
+    for (const version of ['1.7.0\n', '1.5.15\n', '']) { world.versions.set(AGY, version); await refused(); }
+    world.versions.set(AGY, '1.6.4\n');
+    world.scripts.add(AGY);
+    await refused();
+    world.scripts.clear();
+    expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('saved');
+  });
+
+  it('the reply may name what the running engine makes pictures with, or that nobody chose it', async () => {
+    const { reply } = await engineSetup(deps());
+    const parse = DESKTOP_CHANNELS['engine.setup'].response;
+    for (const picturesInUse of ['agy', 'none', null] as const) expect(parse({ ...reply, picturesInUse })).toEqual({ ...reply, picturesInUse });
+    expect(parse(reply)).not.toHaveProperty('picturesInUse');
+    for (const bad of ['other', ['agy'], true]) expect(parse({ ...reply, picturesInUse: bad }), String(bad)).toBeUndefined();
+  });
+
   it('names no second program when agy also does the thinking', async () => {
     savePrefs({ planner: 'agy-cli', keyUse: { openai: false, gemini: false }, pictures: 'agy' });
     await prepareBundledStart(deps());
-    expect(settings()).toMatchObject({ 'planner-executable': AGY, 'image-provider': 'agy' });
+    expect(settings()).toMatchObject({ 'planner-executable': AGY, 'image-provider': 'agy', 'agy-image-choice-file': PREFS() });
     expect(settings()).not.toHaveProperty('agy-image-executable');
   });
 });

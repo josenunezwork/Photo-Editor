@@ -1,7 +1,8 @@
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { imageProviderRefusalOfReason } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { usedAgyPlan } from '@/lib/shell/agyPlan';
+import { isAgyPlanReceipt, usedAgyPlan } from '@/lib/shell/agyPlan';
+import { PICTURE_LIMIT_REST_MS, PICTURE_NO_ROOM_REST_MS, restPictures } from '@/lib/shell/pictureRest';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
@@ -777,6 +778,7 @@ export function createGeneralImageSpendLedger(
       }
       recomputeAssignmentReserved();
       const receipt = { ...generalImageReceiptFromResult(service), reservedMicros: reserved };
+      if (isAgyPlanReceipt(receipt)) restPictures('agy', null);
       const overcharged = service.chargedMicros > reserved;
       if (overcharged) state.imageServiceBlocked = 'billing';
       ports.set({
@@ -823,7 +825,9 @@ export function createGeneralImageSpendLedger(
         }
         if (refusal) {
           state.imageServiceBlocked = 'billing';
-          const text = `${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)} ${refusal.reason === 'no-room' ? GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.tryLater : GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}`;
+          const declined = GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal);
+          restPictures(refusal.provider, declined, refusal.reason === 'no-room' ? PICTURE_NO_ROOM_REST_MS : PICTURE_LIMIT_REST_MS);
+          const text = `${declined} ${refusal.reason === 'no-room' ? GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.tryLater : GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}`;
           ports.journal(text, 'failure');
           ports.set({
             imageCostMicros: state.assignmentReserved,

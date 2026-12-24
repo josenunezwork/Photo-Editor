@@ -12,7 +12,10 @@
 //   is on. The reply's `planner.saved` is the saved choice, so the UI can tell it from an automatic pick.
 // - Pictures: the person's saved choice (`gemini`, `openai`, `agy` or `none`), written to the settings file as
 //   `image-provider`. A saved key that is gone or switched off, or an agy that is not installed, means `none`, never
-//   another source. `agy` is only ever the person's choice and needs no key; its sign-in is never read here. With
+//   another source. `agy` is only ever the person's choice and needs no key; its sign-in is never read here. It is
+//   refused, and what was chosen before stays, when it is not a program of a version its image service accepts. The
+//   engine is given this app's preferences file (`agy-image-choice-file`) and reads it before every agy picture, so
+//   choosing anything else stops agy at once, also in an engine that is too busy to restart. With
 //   nothing saved the key switches decide, exactly as before the choice existed, and no `image-provider` is written.
 // - Keys: `<userData>/engine-preferences.json` holds `{ planner, keyUse, pictures? }` and never a key. A key reaches the
 //   engine only in the fork's environment, only for a provider whose switch is on (default off) and, once a pictures
@@ -24,6 +27,7 @@ import * as nodePath from 'node:path';
 
 import {
   DESKTOP_ENGINE_PICTURES,
+  DESKTOP_AGY_IMAGE_VERSIONS,
   DESKTOP_ENGINE_PLANNERS,
   DESKTOP_KEY_PROVIDERS,
   type DesktopAccountList,
@@ -33,7 +37,7 @@ import {
   type DesktopEngineSetup,
   type DesktopKeyProvider,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, newestExecutable, scrubbedEnvironment, statCli } from './aiCliCatalog';
+import { candidatePaths, isNativeProgram, isSafeExecutable, newestExecutable, scrubbedEnvironment, statCli } from './aiCliCatalog';
 import { resolveEngineLaunch } from './engineSupervisor';
 import { readModelsConfig } from './sections/models';
 
@@ -74,6 +78,8 @@ export interface EngineSetupDeps {
   readonly isExecutable: (path: string) => Promise<boolean>;
   /** An AI tool: the rule Ask and Accounts use (`canRunCli`), so the engine is never given a copy they refuse. */
   readonly canRunCli: (path: string) => Promise<boolean>;
+  /** Whether an AI tool is a compiled program, not a launcher script. Absent: none is. */
+  readonly isNative?: (path: string) => Promise<boolean>;
   readonly readText: (path: string) => string | null;
   /** 0600, temp file then rename. */
   readonly writeAtomic: (path: string, text: string) => Promise<void>;
@@ -318,7 +324,7 @@ export async function engineSetup(deps: EngineSetupDeps): Promise<SetupDetail> {
 }
 
 /** The bundled engine's settings file: exactly these keys, never a key value. */
-export function engineSettingsFor(detail: SetupDetail): Record<string, string> | null {
+export function engineSettingsFor(detail: SetupDetail, userDataPath: string): Record<string, string> | null {
   const planner = detail.reply.planner.chosen;
   if (planner === null) return null;
   const settings: Record<string, string> = { 'planner-provider': planner };
@@ -336,6 +342,8 @@ export function engineSettingsFor(detail: SetupDetail): Record<string, string> |
     // The engine can also take keys from a session file on this computer; a choice made here is about this app's own keys.
     settings['credential-source'] = 'environment';
     // With another tool thinking, the engine has to be told which agy the person's choice is about.
+    // Whatever this start was told, agy makes pictures only while this file still names it.
+    if (detail.reply.pictures?.chosen === 'agy') settings['agy-image-choice-file'] = nodePath.join(userDataPath, ENGINE_PREFERENCES_FILE);
     if (detail.picturesExecutable !== undefined) settings['agy-image-executable'] = detail.picturesExecutable;
   }
   return settings;
@@ -353,9 +361,9 @@ function keyForStart(provider: DesktopKeyProvider, detail: SetupDetail): boolean
  * Before each bundled start: writes `<userData>/engine-settings.json` and returns the key variables for the fork's
  * environment (`keyForStart`, and only a stored key). Null when there is no planner: no fork.
  */
-export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[] } | null> {
+export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[]; readonly pictures: DesktopEnginePictures | null } | null> {
   const detail = await engineSetup(deps);
-  const settings = engineSettingsFor(detail);
+  const settings = engineSettingsFor(detail, deps.userDataPath);
   if (settings === null) return null;
   const env: Record<string, string> = {};
   for (const provider of DESKTOP_KEY_PROVIDERS) {
@@ -368,7 +376,8 @@ export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ read
   const pictures = settings['image-provider'];
   if (isKeyProvider(pictures) && env[ENGINE_KEY_ENV[pictures]] === undefined) settings['image-provider'] = 'none';
   await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
-  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined) };
+  const using = settings['image-provider'];
+  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined), pictures: isPictures(using) ? using : null };
 }
 
 /**
@@ -393,18 +402,28 @@ export function nextPreferences(current: EnginePreferences, request: DesktopEngi
 
 export type ConfigureResult = 'saved' | 'unavailable-planner' | 'unavailable-pictures';
 
+/** Whether the installed agy is one the engine's image service accepts, as far as the app can tell: a compiled program of a tried version. */
+async function agyMakesPictures(deps: EngineSetupDeps): Promise<boolean> {
+  const path = (await installedClis(deps)).find(entry => entry.planner === 'agy-cli')?.path;
+  if (path === undefined || !await deps.isNative?.(path)) return false;
+  try {
+    const answer = await deps.exec(path, ['--version'], { timeoutMs: SANDBOX_PROBE_TIMEOUT_MS, env: scrubbedEnvironment(deps.baseEnv ?? process.env, path) });
+    return DESKTOP_AGY_IMAGE_VERSIONS.includes(answer.trim());
+  } catch { return false; }
+}
+
 /** `engine.configure`: saves the planner, the pictures choice and/or a key switch in one write; used from the next start. */
 export async function configureEngine(deps: EngineSetupDeps, request: DesktopEngineConfigure): Promise<ConfigureResult> {
   // The slow probes run outside the queue; only the read-then-write of the preferences file is serialised.
   const detail = request.planner === undefined ? null : await engineSetup(deps);
   const pictureKey = isKeyProvider(request.pictures) ? request.pictures : null;
-  const agyMissing = request.pictures === 'agy' && !(await installedClis(deps)).some(entry => entry.planner === 'agy-cli');
+  const agyRefused = request.pictures === 'agy' && !await agyMakesPictures(deps);
   const pictureKeyStored = pictureKey === null || (await storedKeys(deps.keys)).includes(pictureKey);
   const key = deps.userDataPath;
   const run = (configureQueue.get(key) ?? Promise.resolve()).then(async (): Promise<ConfigureResult> => {
     const next = nextPreferences(readPreferences(deps), request);
     if (request.planner !== undefined && detail !== null && !plannerAvailable(request.planner, detail.reply.planner.choices, next.keyUse)) return 'unavailable-planner';
-    if (agyMissing) return 'unavailable-pictures';
+    if (agyRefused) return 'unavailable-pictures';
     if (pictureKey !== null && (!pictureKeyStored || !next.keyUse[pictureKey])) return 'unavailable-pictures';
     await writePreferences(deps, next);
     return 'saved';
@@ -490,7 +509,7 @@ export function createSandboxControl(deps: EngineSetupDeps): SandboxControl {
 }
 
 /** Real fs for the deps (exec and keys come from the section). */
-export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 'isExecutable' | 'canRunCli' | 'readText'> {
+export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 'isExecutable' | 'canRunCli' | 'isNative' | 'readText'> {
   return {
     exists: path => nodeFs.existsSync(path),
     isDirectory: async (path) => {
@@ -505,6 +524,7 @@ export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 
       }
     },
     canRunCli: async path => isSafeExecutable(await statCli(path)),
+    isNative: isNativeProgram,
     readText: (path) => {
       try { return nodeFs.readFileSync(path, 'utf8'); } catch { return null; }
     },

@@ -5,21 +5,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { PICTURE_LIMIT_REST_MS, PICTURE_NO_ROOM_REST_MS } from '@/lib/shell/pictureRest';
 import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { AGY_IMAGE_EXECUTION_REVISION, AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService } from './agyImageService';
+import { IMAGE_NO_ROOM_COOLDOWN_MS, IMAGE_PROVIDER_COOLDOWN_MS } from './imageProviderFallback';
 import { IMAGE_ESCALATION_RECIPIENTS, withImageEscalationAudit } from './imageEscalationReceipt';
 import { ImageServiceFailure, isImageNoRoomRefusal, isImageQuotaRefusal } from './imageServiceFailure';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 
+// The stand-ins are scripts, which the service refuses; the tests about that rule ask the real check.
+const { isNative } = vi.hoisted(() => ({ isNative: vi.fn(async (_path: string) => true) }));
+vi.mock('./nativeProgram', () => ({ isNativeProgram: isNative }));
+
 const ID = '11111111-2222-4333-8444-555555555555';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 /** An agy that answers `--version` and `login --status`, and runs `body` for an edit; `reply.jpg` is the picture it makes. */
-async function fakeAgy(body: string, signedIn = true, asksGate = true, version = '1.6.4') {
+async function fakeAgy(body: string, signedIn = true, asksGate = true, version = '1.6.4', choiceFile?: string) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-agy-service-'))), path = join(root, 'agy'), results = join(root, 'brain');
   roots.push(root);
   await mkdir(join(results, ID), { recursive: true });
@@ -50,7 +56,7 @@ ${body}
   await chmod(path, 0o700);
   const profile = { version: 'test', versionLine: version, bytes: (await stat(path)).size, sha256: createHash('sha256').update(script).digest('hex') };
   const said: string[] = [];
-  const service = createAgyImageService({ onUnavailable: reason => { said.push(reason); }, executablePath: path, executableProfile: profile, process: { resultRoot: results, retryWaitMs: 1, killGraceMs: 100 } });
+  const service = createAgyImageService({ onUnavailable: reason => { said.push(reason); }, executablePath: path, executableProfile: profile, ...(choiceFile === undefined ? {} : { choiceFile }), process: { resultRoot: results, retryWaitMs: 1, killGraceMs: 100 } });
   const calls = () => readFile(join(root, 'calls'), 'utf8').then(text => text.trim().split('\n').map(line => JSON.parse(line) as string), () => []);
   return { root, service, calls, said };
 }
@@ -89,12 +95,16 @@ const never = () => new AbortController().signal;
 const failureOf = (promise: Promise<unknown>) => promise.then(() => { throw new Error('Expected a failure.'); }, (error: unknown) => error as ImageServiceFailure);
 
 describe('agy image service', () => {
+  it('rests on the Power screen for as long as the engine rests such a service', () => {
+    expect([PICTURE_NO_ROOM_REST_MS, PICTURE_LIMIT_REST_MS]).toEqual([IMAGE_NO_ROOM_COOLDOWN_MS, IMAGE_PROVIDER_COOLDOWN_MS]);
+  });
+
   it.each([
-    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.5\.15 and 1\.6\.4\.$/],
+    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.6\.4\.$/],
     ['1.6.40', /^Antigravity 1\.6\.40 hasn’t/],
     ['1.6.4 beta', /^This version of Antigravity hasn’t/],
-    // The reviewed version's number on other bytes than the reviewed ones.
-    ['1.5.15', /not the build approved/],
+    // The planner's reviewed version: no try of the image gate on it is recorded.
+    ['1.5.15', /^Antigravity 1\.5\.15 hasn’t/],
   ])('refuses agy %s by its own version line before it is asked anything or given a picture, although the run approved its bytes', async (version, sentence) => {
     const agy = await fakeAgy(EDIT, true, true, version), { request } = photo();
     const status = await failureOf(agy.service.status(never()));
@@ -105,6 +115,73 @@ describe('agy image service', () => {
     expect(agy.said).toEqual([status.message]);
     expect(await agy.calls()).toEqual([]);
     await expect(access(join(agy.root, 'asked-sign-in'))).rejects.toThrow();
+  });
+
+  const agyService = { provider: 'agy' as const, model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1, executionRevision: AGY_IMAGE_EXECUTION_REVISION };
+  /** An answer the app asks once more after: the picture was let through and none came back. */
+  const NO_ROOM = `reply('503 No capacity available for model gemini-nano-banana-3');`;
+
+  it('refuses a launcher script by name, since what it runs next cannot be checked, and starts nothing more', async () => {
+    const real = await vi.importActual<typeof import('./nativeProgram')>('./nativeProgram');
+    isNative.mockImplementation(real.isNativeProgram);
+    try {
+      const agy = await fakeAgy(EDIT), { request } = photo();
+      const refused = await failureOf(agy.service.imageEdit({ ...request, imageService: agyService }, never()));
+      expect(refused).toMatchObject({ kind: 'model-unavailable', dispatch: 'notSent' });
+      expect(refused.message).toContain(join(agy.root, 'agy'));
+      expect(refused.message).toMatch(/launcher script/);
+      expect(await agy.calls()).toEqual([]);
+      await expect(access(join(agy.root, 'asked-sign-in'))).rejects.toThrow();
+      expect(await real.isNativeProgram(process.execPath)).toBe(true);
+    } finally { isNative.mockResolvedValue(true); }
+  });
+
+  it('checks the program again before every try, so one that changed after the first is not started', async () => {
+    const agy = await fakeAgy(`fs.appendFileSync(path.join(root, 'agy'), '\\n// updated'); ${NO_ROOM}`), { request } = photo();
+    const failure = await failureOf(agy.service.imageEdit({ ...request, imageService: agyService }, never()));
+    // The first try did send a picture, and that is still said.
+    expect(failure).toMatchObject({ dispatch: 'sent', message: 'The installed agy changed, so it was not used.' });
+    expect(await agy.calls()).toHaveLength(1);
+  });
+
+  describe('once the person chooses something else on the Power screen', () => {
+    const chosen = async (pictures: string) => {
+      const folder = await mkdtemp(join(tmpdir(), 'gia-agy-choice-')), file = join(folder, 'engine-preferences.json');
+      roots.push(folder);
+      const choose = (value: string) => writeFile(file, JSON.stringify({ planner: null, keyUse: { openai: false, gemini: false }, pictures: value }));
+      await choose(pictures);
+      return { file, choose };
+    };
+    const OFF = /no longer chosen for pictures/;
+
+    it('refuses every new picture without starting agy, and works again when it is chosen again', async () => {
+      const { file, choose } = await chosen('agy'), agy = await fakeAgy(EDIT, true, true, '1.6.4', file), { request } = photo();
+      expect(await agy.service.status(never())).toEqual(agyService);
+      await rm(join(agy.root, 'asked-sign-in'));
+      for (const off of [() => choose('none'), () => choose('gemini'), () => writeFile(file, '{'), () => rm(file)]) {
+        await off();
+        expect((await failureOf(agy.service.status(never()))).message).toMatch(OFF);
+        const failure = await failureOf(agy.service.imageEdit({ ...request, imageService: agyService }, never()));
+        expect(failure).toMatchObject({ dispatch: 'notSent' });
+        expect(failure.message).toMatch(OFF);
+      }
+      expect(await agy.calls()).toEqual([]);
+      await expect(access(join(agy.root, 'asked-sign-in'))).rejects.toThrow();
+      await choose('agy');
+      await agy.service.imageEdit({ ...request, imageService: agyService }, never());
+      expect(await agy.calls()).toHaveLength(1);
+    });
+
+    it('lets the call that is under way finish, and starts no second try', async () => {
+      const off = (file: string) => `fs.writeFileSync(${JSON.stringify(file)}, '{"pictures":"none"}');`;
+      const first = await chosen('agy'), done = await fakeAgy(off(first.file) + EDIT, true, true, '1.6.4', first.file), { request } = photo();
+      expect(await done.service.imageEdit({ ...request, imageService: agyService }, never())).toMatchObject({ chargedMicros: 0 });
+      const second = await chosen('agy'), full = await fakeAgy(off(second.file) + NO_ROOM, true, true, '1.6.4', second.file);
+      const failure = await failureOf(full.service.imageEdit({ ...request, imageService: agyService }, never()));
+      expect(failure).toMatchObject({ dispatch: 'sent' });
+      expect(failure.message).toMatch(OFF);
+      expect(await full.calls()).toHaveLength(1);
+    });
   });
 
   it('changes no pixel outside the edit area, at no cost, and records agy as the recipient', async () => {

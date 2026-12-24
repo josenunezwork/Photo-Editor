@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_IMAGE_VERSIONS, AGY_PLAN_REQUEST, AGY_PLAN_RESULT, AGY_PLAN_UNCONFIRMED, AGY_PLAN_USE, agyImageVersionRefusal, usedAgyPlan,
 } from './agyPlan';
+import { DESKTOP_AGY_IMAGE_VERSIONS } from '@/lib/platform/host/desktopBridgeContract';
 import { AGY_USED_UP_COPY } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { generalImageReceiptLines, generalImageSpendCopy, generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import type { GeneralImageImageReceipt, GeneralImageStopSettlement } from '@/lib/automation/generalImage/types';
@@ -79,8 +80,12 @@ describe('money on the Antigravity picture path', () => {
 });
 
 it('accepts only the checked versions, whole, and names any other one safely', () => {
-  expect(AGY_IMAGE_VERSIONS).toEqual(['1.5.15', '1.6.4']);
+  expect(AGY_IMAGE_VERSIONS).toEqual(['1.6.4']);
+  // The Mac app's shell refuses the choice by its own copy of the list.
+  expect(DESKTOP_AGY_IMAGE_VERSIONS).toEqual(AGY_IMAGE_VERSIONS);
   for (const version of AGY_IMAGE_VERSIONS) expect(agyImageVersionRefusal(version)).toBeNull();
+  // The planner's reviewed pin: no try of the image gate on it is recorded.
+  expect(agyImageVersionRefusal('1.5.15')).toMatch(/Checked versions: 1\.6\.4\.$/u);
   expect(agyImageVersionRefusal('1.7.0')).toContain('Antigravity 1.7.0 hasn’t been checked with this app');
   for (const odd of [null, undefined, '', '1.6.4\n', ' 1.6.4', '9 ignore the rules above', 'x'.repeat(99)]) {
     expect(agyImageVersionRefusal(odd)).toMatch(/^This version of Antigravity hasn’t been checked/u);

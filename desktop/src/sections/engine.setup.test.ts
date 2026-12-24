@@ -128,6 +128,28 @@ describe('engine.startSandbox', () => {
   });
 });
 
+describe('picturesInUse', () => {
+  it('names Antigravity while the engine that was started with it runs, after Off was saved, and nothing once it ends', async () => {
+    const entry = bundledEngineEntry(userData), agy = nodePath.join(HOME, '.local', 'bin', 'agy');
+    mkdirSync(nodePath.dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    executables.add('/opt/homebrew/bin/claude').add(agy);
+    const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
+    forked.fork.mockClear().mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
+    const files = new Map([['engine-preferences.json', JSON.stringify({ planner: 'claude-cli', keyUse: { openai: false, gemini: false }, pictures: 'agy' })]]);
+    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData,
+      readText: path => files.get(nodePath.basename(path)) ?? null, writeAtomic: async (path, text) => { files.set(nodePath.basename(path), text); } } });
+    const ask = async (channel: 'engine.setup' | 'engine.start' | 'engine.configure', request: unknown = null) =>
+      DESKTOP_CHANNELS[channel].response(await (created.handlers[channel] as unknown as (request: unknown) => Promise<unknown>)(request));
+    expect(await ask('engine.setup')).toMatchObject({ picturesInUse: null, pictures: { chosen: 'agy' } });
+    await ask('engine.start');
+    expect(await ask('engine.setup')).toMatchObject({ picturesInUse: 'agy' });
+    expect(await ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: 'agy', pictures: { chosen: 'none', saved: 'none' } });
+    child.emit('exit', 0);
+    await vi.waitFor(async () => { expect(await ask('engine.setup')).toMatchObject({ picturesInUse: null }); });
+  });
+});
+
 describe('keysInUse', () => {
   it('[R1-2] names the key the running engine was started with, after it was switched off and forgotten too', async () => {
     const entry = bundledEngineEntry(userData);
@@ -135,7 +157,7 @@ describe('keysInUse', () => {
     writeFileSync(entry, '');
     // This test process stands in for the engine: the supervisor only looks up its start time.
     const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
-    forked.fork.mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
+    forked.fork.mockClear().mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
     let preferences = JSON.stringify({ planner: 'openai', keyUse: { openai: true, gemini: false }, pictures: 'none' });
     const stored = new Map([['openai', 'synthetic-invalid-openai']]);
     const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData,

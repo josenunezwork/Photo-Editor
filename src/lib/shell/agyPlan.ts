@@ -27,11 +27,11 @@ export function usedAgyPlan(view: Readonly<{ imageReceipts?: readonly Parameters
 }
 
 /**
- * The agy versions that may make pictures: 1.6.4, on which the image gate was tried (ADR 2084), and 1.5.15, the reviewed
- * pin, which must also be the pinned bytes. Whether agy honours the gate shows only inside a real turn, so a version is
- * added here by hand after such a try; every other one is refused before anything is sent.
+ * The agy versions that may make pictures: only those on which the image gate was tried (ADR 2084). Whether agy honours
+ * the gate shows only inside a real turn, so a version is added here by hand after such a try is recorded; every other
+ * one, the planner's reviewed 1.5.15 included, is refused before anything is sent.
  */
-export const AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.5.15', '1.6.4']);
+export const AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4']);
 /** Why this installed version makes no pictures, or null when it may. */
 export function agyImageVersionRefusal(version: string | null | undefined): string | null {
   if (version && AGY_IMAGE_VERSIONS.includes(version)) return null;
