@@ -158,7 +158,7 @@ import { DOCUMENT_DEPTH_COPY } from './hooks/projectSaveCopy';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
-import { useShowNotification } from './hooks/useShowNotification';
+import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -5568,6 +5568,7 @@ export function CanvasView() {
   }, []);
 
   const showToast = useShowNotification(document?.id ?? null, setToasts, setNotificationHistory);
+  const showToolToast = useToolNotification(showToast);
   // The grid only draws close up, so turning it on from further out would look broken.
   const pixelGridWasShownRef = useRef(showPixelGrid);
   useEffect(() => {
@@ -10178,7 +10179,7 @@ export function CanvasView() {
     setViewport,
     showGuides,
     showRulers,
-    showToast,
+    showToast: showToolToast,
     showZoomReadout,
     snapToGuides,
     state: canvasInteractionState,
