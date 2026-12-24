@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -17,6 +18,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
+
+const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
 
 interface ContextualActionBarMountProps {
   commandCount: number;
@@ -77,6 +80,16 @@ export function ContextualActionBarMount({
   canvasActionsRef.current = canvasActions;
   const auditionRef = useRef<{ layerId: string; presetId: string } | null>(null);
 
+  // Copying only the selected area has no menu command of its own, so the strip is where it is offered.
+  const steps = useMemo((): readonly ContextualCommandSuggestion[] => (hasSelection ? [...suggestions.slice(0, 2), {
+    command: {
+      id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
+      run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
+    },
+    label: 'Copy',
+    rationale: 'Copy what the photo shows inside the selection.',
+  }, ...suggestions.slice(2)] : suggestions), [hasSelection, suggestions]);
+
   useEffect(() => {
     setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
   }, []);
@@ -133,8 +146,11 @@ export function ContextualActionBarMount({
       }}
       onMoreActions={onMoreActions}
       onPreview={previewSuggestion}
-      onRun={onRun}
-      suggestions={suggestions}
+      onRun={(suggestion) => {
+        if (suggestion.command.id === COPY_SELECTED_ID) void suggestion.command.run();
+        else onRun(suggestion);
+      }}
+      suggestions={steps}
     />,
     portal,
   );

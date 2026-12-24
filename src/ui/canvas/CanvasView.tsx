@@ -335,7 +335,7 @@ import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/ca
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
-import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
+import { CANVAS_PRESS_FOCUS, drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
@@ -454,10 +454,14 @@ import { moveOutlines } from './hooks/gestureGeometry';
 import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
+import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
+  cursorClassForTransformHandle,
   quadCentroid,
   rectHasArea,
   shapeDragHasExtent,
@@ -2451,26 +2455,33 @@ export function CanvasView() {
     // unrelated edit dirtied the canvas.
   }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
 
+  // Quick Mask paints and a mask edit act on something other than the layer the frame would hold.
+  const madeFrameOffered = (activeTool === 'shape' || activeTool === 'text') && inlineTextEdit === null && !quickMaskActive && !hubOpen
+    && activeEditTarget?.kind !== 'mask' && !transformingSelection;
   const renderCropAngle = interaction?.type === 'crop' ? (interaction.angle ?? 0) : 0;
   const renderResizingLayerId = interaction?.type === 'transform'
     && interaction.mode !== 'rotate'
     && interaction.mode !== 'quad-move'
     ? interaction.set?.memberIds ?? interaction.layerId
     : null;
-  const previousRenderInteractionRef = useRef<{ cropAngle: number; resizingLayerId: string | readonly string[] | null }>({
+  const renderReshapedLayerId = reshapedLayerId(interaction);
+  const previousRenderInteractionRef = useRef<{ cropAngle: number; reshapedLayerId: string | null; resizingLayerId: string | readonly string[] | null }>({
     cropAngle: renderCropAngle,
+    reshapedLayerId: renderReshapedLayerId,
     resizingLayerId: renderResizingLayerId,
   });
   useLayoutEffect(() => {
     const previous = previousRenderInteractionRef.current;
     if (
       previous.cropAngle !== renderCropAngle
+      || previous.reshapedLayerId !== renderReshapedLayerId
       || (previous.resizingLayerId !== null && renderResizingLayerId === null)
     ) {
       dirtyRef.current = true;
     }
     previousRenderInteractionRef.current = {
       cropAngle: renderCropAngle,
+      reshapedLayerId: renderReshapedLayerId,
       resizingLayerId: renderResizingLayerId,
     };
   }, [renderCropAngle, renderResizingLayerId]);
@@ -4033,7 +4044,9 @@ export function CanvasView() {
             // A move or transform drag in flight: draw its newest preview while
             // the store still holds the object that preview replaces.
             const dragPreview = dragPreviewDocumentRef.current;
-            const liveDocument = dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document;
+            const liveDocument = documentForReshape(
+              dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document, interactionRef.current,
+            );
             const renderDocumentWithPreviews = transientDocumentPreviewRef.current
               ? documentForTransientDocumentPreview(liveDocument, transientDocumentPreviewRef.current)
               : effectSoloPreviewRef.current
@@ -4582,7 +4595,7 @@ export function CanvasView() {
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
     // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
+    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS) => {
       const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
         drag?.mode === kind && drag.handleIndex === index ? 'active'
           : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
@@ -4599,19 +4612,22 @@ export function CanvasView() {
       strokeCased(context, canvasInk);
 
       transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
-        if (!transformSideHasMark(quadCorners, index, viewport.zoom)) return;
+        if (!marks.sides.includes(index) || (marks.corners && !transformSideHasMark(quadCorners, index, viewport.zoom))) return;
         drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
       });
-      [a, b, c, d].forEach((corner, index) => {
+      if (marks.corners) [a, b, c, d].forEach((corner, index) => {
         drawHandle(context, 'corner', corner, canvasInk, stateOf('corner', index), upright ? 0 : angle);
       });
 
       if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
+      if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
       if (drag && drag.mode !== 'rotate') return;
       transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
         drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
       });
     };
+
+    const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
 
     const drawPixelGrid = () => {
       if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
@@ -4970,9 +4986,12 @@ export function CanvasView() {
       const pointer = brushCursorRef.current;
       if (document && (hoveredAt?.cursor !== pointer || hoveredAt.viewport !== viewport)) {
         hoveredAt = { cursor: pointer, viewport };
-        hovered = pointer && hoveredHandle({
+        const over = pointer && { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom };
+        const made = interaction ? null : madeInHand();
+        const madeHit = over && made && hitMadeFrame(made, over, viewport.zoom, altHeldRef.current);
+        hovered = madeHit && madeHit.kind !== 'body' ? { kind: madeHit.kind, index: madeHit.index } : over && hoveredHandle({
           activeTool, document, interaction, selectedLayerIds: useEditorStore.getState().selectedLayerIds, zoom: viewport.zoom,
-          point: { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom },
+          point: over,
         });
       }
       const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
@@ -4996,7 +5015,7 @@ export function CanvasView() {
         motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
-        moveSelection: activeTool === 'move' || activeTool === 'transform' ? useEditorStore.getState().selectedLayerIds : null,
+        moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         brushRingHidden: brushRingHiddenRef.current,
         brushHud: brushHudRef.current,
@@ -5209,7 +5228,7 @@ export function CanvasView() {
         }
       } else if (interaction?.type === 'transform') {
         const { corners, marks } = interaction;
-        drawTransformQuad(corners, interaction);
+        drawTransformQuad(corners, interaction, madeInHand()?.marks);
         if (marks) {
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
@@ -5234,6 +5253,9 @@ export function CanvasView() {
           const shown = cornersOnScreen(quad);
           drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
+      } else if (!interaction) {
+        const made = madeInHand();
+        if (made) drawTransformQuad(made.corners, null, made.marks);
       }
 
       // Committed vector geometry, drawn for the two tools that care about it.
@@ -5253,6 +5275,7 @@ export function CanvasView() {
           const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
           const rounding = vectorEdit?.kind === 'radius' ? vectorEdit : null;
           const selected = activeTool === 'directSelect' && !rounding ? vectorEdit?.ref ?? vectorSelection : null;
+          if (document && content !== vectorLayer.vector) paintReshapedLayer(context, toScreen, { content, document, layer: vectorLayer, zoom: viewport.zoom });
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, { alpha: 0.8 });
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
           drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk, hovered?.kind === 'vector' ? hovered : null);
@@ -5404,7 +5427,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -10208,6 +10231,57 @@ export function CanvasView() {
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
   const canvasPointerBoundary = useCanvasPointerBoundary();
+  /** The hold a press has on the shape or words just made, or null when the press belongs to the tool. */
+  const madeFrameAt = (event: ReactPointerEvent<HTMLElement>, live: EditorDocument | null) => {
+    if (!madeFrameOffered || !live || interactionRef.current || canvasInteractionState.spacePressedRef.current || event.pointerType === 'touch'
+      || annotationPlacementActive || pixelProvenancePlacementActive) return null;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+    if (showRulers && (x < RULER_LEFT_WIDTH || y < RULER_TOP_HEIGHT)) return null;
+    const made = madeFrame(live, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom);
+    const point = { x: (x - viewport.panX) / viewport.zoom, y: (y - viewport.panY) / viewport.zoom };
+    const handle = made && hitMadeFrame(made, point, viewport.zoom, event.altKey);
+    return made && handle && { handle, made, point };
+  };
+  const [madeFrameCursor, setMadeFrameCursor] = useState<string | null>(null);
+  const trackMadeFrame = (event: ReactPointerEvent<HTMLElement>) => {
+    const held = event.buttons === 0 ? madeFrameAt(event, document) : null;
+    setMadeFrameCursor(held && cursorClassForTransformHandle(held.handle, held.made.corners));
+  };
+  /** Starts Free Transform's own drag on that hold, so its snapping, readouts, Undo step and Escape are the same ones. */
+  const takeMadeFrame = (event: ReactPointerEvent<HTMLElement>): boolean => {
+    if (event.button !== 0 || !madeFrameAt(event, document) || tabOperationBusyRef.current || (document && fullResolutionBlockReason(document.id))) return false;
+    event.preventDefault();
+    // Leaving a field may apply it and change the photo or the view this press was aimed at; then it takes hold of nothing.
+    event.currentTarget.focus(CANVAS_PRESS_FOCUS);
+    flushPendingRasterCommit();
+    const store = useEditorStore.getState();
+    const held = store.viewport === viewport ? madeFrameAt(event, store.document) : null;
+    if (!held || !store.document) return true;
+    const { handle: { index, kind }, made: { corners, layer }, point } = held;
+    setMadeFrameCursor(null);
+    setInteraction({
+      type: 'transform',
+      mode: kind === 'body' ? 'quad-move' : kind,
+      distort: false,
+      // A shape resizes the way it was drawn, freely, with Shift for even; words keep their proportions.
+      lockAspect: Boolean(layer.text),
+      layerId: layer.id,
+      before: store.document,
+      start: point,
+      current: point,
+      startRotation: layer.rotation,
+      rotation: layer.rotation,
+      startCorners: corners,
+      corners,
+      handleIndex: index,
+      pendingPressClient: { x: event.clientX, y: event.clientY },
+    });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    return true;
+  };
+  const takeMadeFrameRef = useRef(takeMadeFrame);
+  takeMadeFrameRef.current = takeMadeFrame;
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
     // The dab's preview must not sit over the first strokes.
@@ -10255,6 +10329,7 @@ export function CanvasView() {
       }
     }
 
+    if (takeMadeFrameRef.current(event)) return;
     onPointerDown(event);
     if (
       dirtyRef.current
@@ -10268,6 +10343,10 @@ export function CanvasView() {
   const verticalRulerTicks = useRulerTicks(rulersShown, document?.height ?? 0, canvasSize.height, viewport.panY, viewport.zoom);
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;
+  // One bar per selection: where the next-steps strip stands it carries these actions, and this bar covers its absences.
+  const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
+  const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
+  const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
   const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border floating-material p-1 shadow-xl shadow-black/20
     ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
     ${experienceMode === 'essentials'
@@ -10627,7 +10706,7 @@ export function CanvasView() {
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
       aria-label="Canvas workspace"
-      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
+      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : shownCursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
@@ -10645,7 +10724,7 @@ export function CanvasView() {
       id="canvas-workspace"
       style={{ cursor: annotationPlacementActive || pixelProvenancePlacementActive
         ? canvasCursor('cursor-crosshair', { tool: null })
-        : canvasCursor(cursorClass, { tool: activeTool, pen: penCursorState }) }}
+        : canvasCursor(shownCursorClass, { tool: activeTool, pen: penCursorState }) }}
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
@@ -10673,10 +10752,12 @@ export function CanvasView() {
       }}
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
-      onPointerLeave={clearPointerCursor}
+      onPointerLeave={() => { clearPointerCursor(); setMadeFrameCursor(null); }}
       onPointerMove={(event) => {
-        if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
-        else {
+        if (canvasPointerBoundary.ownsPointerEvent(event)) {
+          onPointerMove(event);
+          trackMadeFrame(event);
+        } else {
           clearHealEdgeReadout();
           if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
           if (pickerLoupeRef.current) pickerLoupeRef.current.hidden = true;
@@ -11222,7 +11303,7 @@ export function CanvasView() {
       {document && transformingSelection ? (
         <Suspense fallback={null}><TransformSelection barClassName={selectionHudClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && (selectionBounds || selectionIsEmpty) && !transformingSelection ? (
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
         <div
           className={selectionHudClass}
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
