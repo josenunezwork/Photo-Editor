@@ -2,7 +2,7 @@ import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
-import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
+import { inspectCredentialSafePlainPngBase64 } from './methodCredentialSafePng';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
   resolveReplacementMarkInsets,

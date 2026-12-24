@@ -14,6 +14,113 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### One day of changes to the editor (2026-12-24)
+
+#### Opening and tabs
+- On **Start**, drop photos anywhere: the whole window becomes one target that says what will happen.
+- **Start** shows your recent files as large pictures you can walk with the arrow keys.
+- **New Canvas** draws each size as a page in its own proportions, with the sizes you used last first.
+- Opening a project photo that is already open shows its tab, with your unsaved edits, instead of opening it twice.
+- **Save Project As…** says **Saving…** while the file is written.
+- A picture you paste as a new document, and text you are still typing, are asked about before they are closed or lost.
+- A canvas or project photo you have not changed closes without a question.
+- Hold **Option** while dropping a photo to open it in its own tab.
+
+#### The photo and the tools
+- In Pro, the tools stand in one column. Related tools share a place: hold it to see the others.
+- The first time you pick a tool, a small drawing shows its gesture. **Show hints** behind **?** in the status bar turns these off.
+- Each tool's options are one short row, with the rest behind **More** and a dot there when something in it is changed.
+- The brush starts at **Flow** 100%, so one pass is solid. It was 35%.
+- The brush ring shows the paint, a new size or hardness, and whether the tool adds or takes away.
+- **Caps Lock** swaps the brush ring for a fine crosshair.
+- **Crop** is ready as soon as you pick it, and picking it no longer moves the photo.
+- Every crop ratio is drawn as its shape, and dragging outside the frame straightens the photo.
+- Right-click on the photo names what is under the pointer and offers what fits it.
+- **Canvas Size**: pull the new edges on the photo itself.
+- **Image Size**, **Rotate** and **Trim** stand beside the photo, show the result on it, and keep their settings when you press the photo.
+- Drag the zoom figure to zoom, or open a small map of the photo from the view bar to move around.
+- A guide you drag says how far it is from its neighbors and catches at the thirds.
+- After a click on the photo, letters pick tools even with **Ask** open. Press **/** or click the box to type to Ask.
+- Holding **Space** and dragging pans the photo right after it opens.
+- **Clone**, **Healing Brush** and **Remove Red-eye** work on a layer that is turned, resized or flipped.
+- A press while the photo is still gliding stops it and paints, selects or types right there.
+
+#### Selecting and moving
+- While you drag a selection, the pointer shows whether it adds, subtracts or intersects.
+- The strip over the photo offers next steps for what is in hand: a selection, a shape, text or several layers.
+- Rest on a next step such as **Crop to Selection** to see it on the photo first.
+- A handle grows and takes color under the pointer, and a snap line lights up as it catches.
+- The rulers mark the reach of a layer while you drag it.
+- With an area selected, the **Move** tool and the arrow keys move its pixels. Hold **Option** while dragging to copy them.
+
+#### Layers
+- Deleting a layer in the **Layers** panel no longer asks first. The notice offers **Undo**.
+- Hiding a layer puts an **Undo** on its row that shows again exactly what you hid.
+- Drag down the locks to lock several layers.
+- Rest on a layer's row to see its outline on the photo.
+- **Delete** on the photo removes the chosen layer, with **Undo**, or says why it cannot.
+- Thumbnails show the whole layer, and small layers are shown close up.
+- Each blend mode in the list shows this photo wearing it.
+- In Pro, the **Layers** panel keeps rows in sight whatever else is open.
+- In Pro, **Adjust** takes the height its settings need while you work in them and gives it back when you leave. A divider you placed stays.
+- **History** has a timeline to drag along, puts runs of one action in one row, and says what changed with the figure.
+
+#### Adjust and Looks
+- Each look is a small picture of the open photo, and so is each choice in **Add adjustment**.
+- Choosing another look replaces the one before it, from the grid, Search Commands or the strip, and a reopened project still shows which look is on.
+- Rest on a choice in **Add adjustment** to try it on the photo.
+- Style presets show on the photo while you rest on them, and picking a second one replaces the first.
+- Reset or delete any adjustment from its own row.
+- **Curves** and **Levels** show the tone under the pointer.
+- Any value can be dragged, typed as a sum such as 20+5, or put back with a double-click on its slider.
+- Slider tracks show what they measure, and every angle uses the same dial, which catches at right angles.
+- A mask's feather and density show on the photo as you set them.
+- **Scopes** mark lost shadows and highlights, read the value under the pointer, and follow a slider without stutter.
+
+#### Text and shapes
+- A shape or text keeps its handles after you make it. Arrow keys move it and **Delete** removes it.
+- The options row changes the framed shape or text live, with one **Undo** step for each drag.
+- Fill, outline and width can be changed on 12 and 24 MP photos too.
+- Text keeps one frame while you type and after, its corners scale it, and **Esc** keeps the words.
+
+#### Color
+- The picker has a larger square, colors from the photo, and an eyedropper that reads the photo.
+- Rest on a swatch to try the color and read its name.
+- White and black swatches keep a visible edge.
+
+#### Filters
+- Filters show on the photo itself while you set them, with presets as pictures of this photo.
+- A click outside a filter no longer closes it.
+- Recent filters are listed in the **Filter** menu.
+
+#### Export
+- **Export** opens ready to save, with less-used settings under **More options**.
+- Each format shows the size of its file.
+- Zoom and drag the preview, and compare it with the original across a divider at 100%.
+
+#### Ask
+- For a set of photos, look at the first result and use **Say What's Wrong** to correct it before the rest are sent.
+- Words such as "this" and "here" mean the area you marked, and after a **Keep** the next request uses the area marked now.
+- Paid pictures keep more fine detail, and large photos keep their own shape.
+- Dark things added on a plain background keep their true color.
+- When the first paid try at removing something fails, the second says what was wrong with it.
+- When a plan is used up, Ask names it, says when it is back if that is known, and holds **Send Again** until then.
+
+#### Preferences and layout
+- Dialogs can be dragged by the header, reopen where you left them, and no longer blur the photo.
+- Type in an open menu to filter it, and read under an unavailable row why it is off.
+- Notices that only ask you to do something first leave by themselves. Real failures stay until you dismiss them or the attempt works.
+- **Keyboard Shortcuts** jumps to a group, and the status bar's **?** lists what the tool in hand can do.
+- Scroll bars are easier to see in both themes, and so are unavailable words and the keyboard ring in the light theme.
+- At most three notices show at once; the rest fold into one line.
+
+#### The Mac app
+- The window buttons sit in the app's top row, which drags the window, and the window reopens where it was.
+- The menu bar has the editor's commands, and the window is named after the photo.
+- **Command+M** opens **Curves**, and **Control+Command+M** minimizes the window.
+- One **Power** screen says what does the thinking, what makes pictures and which accounts are ready.
+- AI tools installed with a version manager are found, and a tool that is refused says why.
+
 ### Two days of changes across the app (2026-12-20 to 2026-12-22)
 
 #### Ask

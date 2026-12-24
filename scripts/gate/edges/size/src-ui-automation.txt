@@ -2,4 +2,4 @@
 2274 src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx
 3296 src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx
 3505 src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx
-3705 src/ui/automation/jobs/AutomationJobsDialog.tsx
+3705 src/ui/automation/jobs/ActivityDialog.tsx

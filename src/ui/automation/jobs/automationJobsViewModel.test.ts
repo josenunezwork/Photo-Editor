@@ -7,7 +7,7 @@ import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMis
 import type { ProjectTargetPredicateV1 } from '@/lib/automation/project/projectTargetCriteria';
 import type { LibraryProject } from '@/lib/library/types';
 
-import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsDialogCopy';
+import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './activityDialogCopy';
 
 import {
   automationJobBatchProgress,
@@ -39,7 +39,7 @@ import {
   canResumeAutomationJob,
   AUTOMATION_JOB_LATE_CANCEL_COPY,
   automationJobLateCancelNotice,
-} from './automationJobsDialogModel';
+} from './activityDialogModel';
 
 function job(
   status: AutomationJobRecord['status'],

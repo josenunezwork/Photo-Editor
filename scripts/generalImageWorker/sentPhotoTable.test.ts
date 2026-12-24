@@ -210,8 +210,9 @@ describe('the same rule through a whole turn', () => {
 
 describe('no marked area', () => {
   /** The pictures main sent for these rows before this rule existed (recorded there with this same table). */
+  // Recorded again when sent pictures took the clamped Catmull-Rom resize (cx/pq-sharp-resize): only resized pixels changed.
   const MAIN: Readonly<Record<ServiceName, string>> = {
-    openai: '1288ab35966083d0', 'gemini tagged mask': 'c7d88a2f8749311a', 'gemini envelope': '8cb9401d6787b119', 'gemini lite first': 'a481bb53b2b10e19',
+    openai: 'e4b6eea06bd7e860', 'gemini tagged mask': '2e7530c02d2327e6', 'gemini envelope': '307aa31cf37f6c50', 'gemini lite first': 'fffcf58dc58cc93d',
   };
   it.each(Object.keys(SERVICES) as ServiceName[])('%s: never asked, and the same pictures leave as before', async name => {
     const digest = createHash('sha256');

@@ -291,7 +291,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
         </div>
         {/* Always drawn, so the dialog holds still while a figure is typed. */}
         <div className="space-y-2">
-          <div className={'space-y-2' + (growing.length > 0 ? '' : ' opacity-50')} {...(growing.length > 0 ? null : INERT)}>
+          <div className={'space-y-2' + (growing.length > 0 ? '' : ' opacity-dim')} {...(growing.length > 0 ? null : INERT)}>
             <div className={DIALOG_SECTION_LABEL_CLASS}>New space</div>
             <ToggleGroup
               items={[
@@ -380,7 +380,7 @@ function AnchorPad({ anchor, changes, onChange }: {
             >
               {selected ? null : arrow !== null
                 ? <ArrowUp aria-hidden="true" size={13} strokeWidth={2} style={{ transform: `rotate(${String(arrow)}deg)` }} />
-                : <span className="h-1 w-1 rounded-full bg-current opacity-70" />}
+                : <span className="h-1 w-1 rounded-full bg-current" />}
             </button>
           </Tooltip>
         );

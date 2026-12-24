@@ -9,7 +9,7 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { DELETE_LOOK_COPY, DELETED_LOOKS_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), remove: vi.fn(), use: vi.fn(), removeLook: vi.fn(), deletedLooks: vi.fn(), restore: vi.fn() }));
@@ -50,7 +50,7 @@ async function openDelete(use: Promise<ReadonlyMap<string, LookVersionUse> | nul
   ports.coverage.mockReturnValue(new Map());
   ports.remove.mockResolvedValue(undefined);
   ports.use.mockReturnValue(use);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const user = userEvent.setup();
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
@@ -142,7 +142,7 @@ it('keeps saying drafts can still be kept when the only newer saved version is a
   ports.coverage.mockReturnValue(new Map());
   ports.remove.mockResolvedValue(undefined);
   ports.use.mockReturnValue(Promise.resolve(new Map([[version.contentDigest, use]])));
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const user = userEvent.setup();
   await screen.findByText(method.name);
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
@@ -213,7 +213,7 @@ async function deleteOnlyLook() {
   ports.coverage.mockReturnValue(new Map());
   ports.use.mockResolvedValue(new Map());
   const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const user = userEvent.setup();
   await screen.findByText('Studio');
   await user.click(screen.getByRole('button', { name: COPY.reviewMore }));
@@ -249,7 +249,7 @@ it('opens on the list, not on samples, when every look is in Recently deleted', 
   ports.coverage.mockReturnValue(new Map());
   ports.deletedLooks.mockResolvedValue([{ deletionId: 'deletion', methodId: 'studio', name: 'Studio', versions: 2, deletedAt: Date.now() }]);
   const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [] };
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: DELETED_LOOKS_COPY.toggle(1) }));
   expect(screen.getByText('2 versions · Deleted just now')).toBeTruthy();

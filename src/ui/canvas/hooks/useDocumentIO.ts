@@ -87,7 +87,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { assertSnapshotFits } from './photoAtSave';
+import { captureOpenPhoto } from './captureOpenPhoto';
 import { fileSavePolicy } from './fileSavePolicy';
 import { useCloseAfterSave } from './useCloseAfterSave';
 import { DOCUMENT_DEPTH_COPY, PROJECT_SAVE_CLOSE_REASON, PROJECT_SAVE_WAITING_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveOvertakenReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
@@ -119,8 +119,8 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
-import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { pendingPhotoSave, readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
@@ -136,7 +136,6 @@ import type {
   EditorDocumentSession,
 } from '@/state/editorStore';
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
@@ -157,6 +156,8 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
+import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
@@ -427,6 +428,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
+  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readProjectCollectionSave, recordSave: recordProjectCollectionSave });
+  useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -644,7 +647,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
           flushSync(() => announceAskPhotoOpened(nextDocument.id));
           setLoadedDocument(nextDocument, {
-            dirty: false,
+            // A pasted picture is in no file: until it is saved, this tab holds the only copy.
+            dirty: options.pasted === true,
             savedProjectName: null,
             transitionToken,
             reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
@@ -1260,7 +1264,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
       }
       setLoadedDocument(nextDocument, {
-        dirty: true,
+        dirty: false,
         savedProjectName: null,
         startContext: 'blank-canvas',
         transitionToken,
@@ -1855,18 +1859,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     const publicationEffects: OpenPublicationEffect[] = [];
+    const title = file.name.replace(/\.[^.]+$/, '') || 'Image';
+    // Cmd+V arrives without `pasted`: only the name paste gives, and no place in Recents, tell it from a file.
+    const pasted = options.pasted ?? (options.recordRecent === false && title === PASTED_IMAGE_NAME);
     const opened = await runAsNewDocumentTab(
-      file.name.replace(/\.[^.]+$/, '') || 'Image',
+      title,
       async (transitionToken) => {
         await openImage(
           file,
           'open',
-          { ...options, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
+          { ...options, pasted, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
       },
       {
-        origin: { kind: 'opened-file', name: file.name },
+        origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
         onFailure: options.onOpenFailure,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
@@ -2564,15 +2571,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const closeDocumentTab = useCallback(async (tabId: string, observer?: DocumentTabTransitionObserver, storagePressure = false) => {
     let outcome: DocumentTabTransitionOutcome = { disposition: 'refused', code: 'busy' };
     let observationError: unknown;
+    // The tab strip, which passes an observer, says why in its own notice; a second one on top hid it.
+    const refuse = (code: DocumentTabTransitionOutcome['code'], reason: string) => {
+      outcome = { disposition: 'refused', code, reason };
+      if (!observer) showToast(reason, 'refused');
+    };
+    const refuseWhileEditing = (): boolean => {
+      if (!sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0) return false;
+      refuse('edit', documentTabChangeBlockedMessage());
+      return true;
+    };
     try {
       const saves = waitForSavesOf(tabId);
       if (saves && !await saves) return;
       if (tabOperationBusyRef.current || closeInFlightRef.current) return;
-      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-        outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-        if (!observer) showToast(outcome.reason!, 'refused');
-        return;
-      }
+      if (refuseWhileEditing()) return;
       const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
       if (!closingTab) {
         outcome = { disposition: 'refused', code: 'missing' };
@@ -2652,8 +2665,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const refuseWhileSaving = (): boolean => {
         const saving = saveInFlightRef.current;
         if (!saving.has(tabId) && !(saving.size > 0 && documentFileHandlesRef.current.has(tabId))) return false;
-        outcome = { disposition: 'refused', code: 'save', reason: PROJECT_SAVE_CLOSE_REASON };
-        showToast(PROJECT_SAVE_CLOSE_REASON, 'info');
+        refuse('save', PROJECT_SAVE_CLOSE_REASON);
         return true;
       };
       if (refuseWhileSaving()) return;
@@ -2671,8 +2683,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
           if (!currentTab || activeDocumentTabIdRef.current !== tabId
             || useEditorStore.getState().document !== copy.document) {
-            outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
-            showToast(outcome.reason!, 'info');
+            refuse('changed', CLOSE_DOCUMENT_DIALOG_COPY.copyChanged);
             return;
           }
           if (beforeCopyTabId !== tabId) {
@@ -2708,11 +2719,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
         }
-        if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-          outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-          if (!observer) showToast(outcome.reason!, 'refused');
-          return;
-        }
+        if (refuseWhileEditing()) return;
         if (closeChoice.action === 'switch-to-save') await switchDocumentTab(tabId, observer ? (observation) => {
           observeDocumentTabTransition(observer, () => observation.phase === 'settled'
             ? { phase: 'switch-to-save', outcome: observation.outcome } : observation);
@@ -2742,11 +2749,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         // No save can start once this close holds the editor, below.
         if (refuseWhileSaving()) return;
-        if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-          outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-          if (!observer) showToast(outcome.reason!, 'refused');
-          return;
-        }
+        if (refuseWhileEditing()) return;
         const currentClosingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
         if (!currentClosingTab) {
           outcome = { disposition: 'refused', code: 'missing' };
@@ -2757,8 +2760,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const closingDocument = tabId === activeId ? source.document : currentClosingTab.session?.document ?? null;
         const closingHistory = tabId === activeId ? source.history : currentClosingTab.session?.history ?? null;
         if (closingDocument !== confirmationDocument || closingHistory !== confirmationHistory) {
-          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
-          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          refuse('changed', EFFECT_DRAFT_COPY.closeChanged);
           return;
         }
         transitionToken = source.acquireDocumentTransition();
@@ -2783,8 +2785,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
         await waitForFileChecks();
         if (fileLosses() !== lossesKnown) {
-          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
-          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          refuse('changed', EFFECT_DRAFT_COPY.closeChanged);
           return;
         }
 
@@ -4686,80 +4687,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
       throw new Error('The photo changed before it could be added. Review it and try again.');
     }
-    // Never store a progressive open's 2048 px preview as the full-size layer.
-    if (fullResolutionBlockReason(capturedDocument.id) !== null) {
-      try { await awaitPendingFullResolutionUpgrade(capturedDocument.id); }
-      catch { throw new Error(FULL_RESOLUTION_COPY.failed); }
-    }
-
-    const library = await loadProjectDocuments();
-    const { saveProjectDocumentSnapshotDetailed, saveProjectDocumentSnapshotAtIdV1, discardFreshProjectDocumentSnapshotV1 } = library;
-
-    if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
-    }
-
-    // The capacity gate deliberately comes before *any* readback. In particular,
-    // an editable request must never silently become a flattened one just because
-    // the exact capture would exceed this device's snapshot limits.
-    await assertSnapshotFits(library, capturedDocument, fidelity);
-
-    const stored = await settleMissingMasks({ document: capturedDocument, tabId: activeDocumentTabIdRef.current, masks: compositor,
+    return captureOpenPhoto(capturedDocument, { compositor, fidelity, noteMaskLeftOut: noteSaveLeftMaskOut, ownedFresh: request.ownedFresh === true,
+      showToast, tabId: activeDocumentTabIdRef.current,
       isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
-
-    if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
-    }
-
-    // Fence every GPU readback and the durable write entry point. The storage
-    // helper reads synchronously through these callbacks before its first await.
-    const assertCaptureStillMatches = (): void => {
-      if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-        throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
-      }
-    };
-
-    assertCaptureStillMatches();
-    const composite = readPixelOnlyDocumentOutput(
-      'library-flattened-snapshot',
-      capturedDocument,
-      (target) => compositor.readCompositePixelsSrgb(target),
-    );
-    assertCaptureStillMatches();
-    const saveSnapshot = request.ownedFresh
-      ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
-      : saveProjectDocumentSnapshotDetailed;
-    const saved = await saveSnapshot({
-      document: stored.document,
-      fidelity,
-      composite,
-      readLayerPixels: (layer) => {
-        assertCaptureStillMatches();
-        return compositor.readLayerPixelsSrgb(layer);
-      },
-      readMaskPixels: (layer) => {
-        assertCaptureStillMatches();
-        return compositor.readMaskPixelsSrgb(layer);
-      },
-    });
-
-    try { assertCaptureStillMatches(); }
-    catch (error) {
-      if (request.ownedFresh) await discardFreshProjectDocumentSnapshotV1(saved as AuthoritativeSavedProjectDocumentSnapshot);
-      throw error;
-    }
-
-    // The storage boundary computes and persists the classification. Keep this
-    // assertion at the Canvas boundary so a future storage regression cannot
-    // turn an explicit editable capture into a misleading flattened reference.
-    if (saved.fidelity !== fidelity) {
-      throw new Error('Library snapshot storage did not preserve the requested fidelity.');
-    }
-
-    noteSaveLeftMaskOut(capturedDocument, stored.unreadable.length > 0);
-    reportLostMasks(stored, 'saved', showToast);
-
-    return saved as AuthoritativeSavedProjectDocumentSnapshot;
   }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
 
   /**
