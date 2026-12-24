@@ -93,27 +93,20 @@ export function paintHistogram(stage: ScopeStage, histogram: HistogramData): voi
   context.stroke(trace(smoothed.luminance!));
 }
 
-/** Tones lost at black and at white, as a bar on that end of a histogram. */
+/** Tones lost at black and at white, as a bar on that end of a histogram; `shown` takes the ink of its marks on the photo. */
 export function paintHistogramClipping(
   { context, height, inks, px, width }: ScopeStage,
-  shadows: boolean,
-  highlights: boolean,
-  active?: { readonly shadows: boolean; readonly highlights: boolean },
+  shadows: boolean | 'shown',
+  highlights: boolean | 'shown',
 ): void {
-  if (active?.shadows) {
-    context.fillStyle = inks.blue;
-    context.fillRect(0, 0, 3 * px, height);
-  } else if (shadows) {
-    context.fillStyle = inks.warn;
-    context.fillRect(0, 0, 2 * px, height);
-  }
-  if (active?.highlights) {
-    context.fillStyle = inks.red;
-    context.fillRect(width - 3 * px, 0, 3 * px, height);
-  } else if (highlights) {
-    context.fillStyle = inks.warn;
-    context.fillRect(width - 2 * px, 0, 2 * px, height);
-  }
+  const bar = (end: boolean | 'shown', ink: string, atWhite: boolean) => {
+    if (!end) return;
+    const wide = (end === 'shown' ? 3 : 2) * px;
+    context.fillStyle = end === 'shown' ? ink : inks.warn;
+    context.fillRect(atWhite ? width - wide : 0, 0, wide, height);
+  };
+  bar(shadows, inks.blue, false);
+  bar(highlights, inks.red, true);
 }
 
 export interface SampledPhotoTone {
@@ -151,10 +144,6 @@ export function paintClippingOverlay(
   const { width, height, data } = source;
   if (width === 0 || height === 0) return;
   const image = context.createImageData(width, height);
-  if (!show.shadows && !show.highlights) {
-    context.putImageData(image, 0, 0);
-    return;
-  }
   const out = image.data;
   const shadowInk = hexRgb(inks.blue);
   const highlightInk = hexRgb(inks.red);

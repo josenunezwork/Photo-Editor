@@ -93,11 +93,8 @@ function PhotoScopes() {
   const photoValueRef = useRef<HTMLSpanElement | null>(null);
   const sampleRef = useRef(sample);
   const documentSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
-  const pointerOverGraphRef = useRef(false);
-  const pointerOverGraph = pointer !== null;
   sampleRef.current = sample;
   documentSizeRef.current = { width: documentWidth, height: documentHeight };
-  pointerOverGraphRef.current = pointerOverGraph;
 
   const paintKey = usePaintKey(canvas);
   const measured = useMemo(() => (sample ? {
@@ -118,18 +115,6 @@ function PhotoScopes() {
     if (mode === 'vectorscope') setClippingOverlay(CLIPPING_OFF);
   }, [mode]);
 
-  // Once an edit settles at zero lost pixels, release that switch so a 0% figure stays quiet.
-  useEffect(() => {
-    if (!measured || sample?.live) return;
-    setClippingOverlay((current) => {
-      const nextShadows = current.shadows && measured.clipping.shadows.any > 0;
-      const nextHighlights = current.highlights && measured.clipping.highlights.any > 0;
-      return nextShadows === current.shadows && nextHighlights === current.highlights
-        ? current
-        : { shadows: nextShadows, highlights: nextHighlights };
-    });
-  }, [measured, sample?.live]);
-
   // Listen to the canvas pointer feed outside React state so moving across the photo causes zero renders.
   useEffect(() => {
     if (mode !== 'histogram') {
@@ -146,7 +131,7 @@ function PhotoScopes() {
       const cursor = canvasPointer();
       const currentSample = sampleRef.current;
       const size = documentSizeRef.current;
-      if (!cursor || !currentSample || size.width <= 0 || size.height <= 0 || pointerOverGraphRef.current) {
+      if (!cursor || !currentSample || size.width <= 0 || size.height <= 0) {
         mark.hidden = true;
         return;
       }
@@ -165,7 +150,7 @@ function PhotoScopes() {
     };
     sync();
     return subscribeCanvasPointer(sync);
-  }, [mode, sample, documentWidth, documentHeight, pointerOverGraph]);
+  }, [mode, sample, documentWidth, documentHeight]);
 
   useLayoutEffect(() => {
     const context = canvas?.getContext('2d');
@@ -184,9 +169,8 @@ function PhotoScopes() {
       paintHistogram(stage, measured.histogram);
       paintHistogramClipping(
         stage,
-        measured.clipping.shadows.any > CLIPPING_MARK_SHARE,
-        measured.clipping.highlights.any > CLIPPING_MARK_SHARE,
-        clippingOverlay,
+        clippingOverlay.shadows && measured.clipping.shadows.any > 0 ? 'shown' : measured.clipping.shadows.any > CLIPPING_MARK_SHARE,
+        clippingOverlay.highlights && measured.clipping.highlights.any > 0 ? 'shown' : measured.clipping.highlights.any > CLIPPING_MARK_SHARE,
       );
     } else if (mode === 'waveform') paintWaveform(stage, sample.source);
     else if (mode === 'parade') paintParade(stage, sample.source);
@@ -252,7 +236,7 @@ function PhotoScopes() {
     <div className="flex h-full min-h-[168px] flex-col gap-1.5 p-2 pb-1.5">
       {showClippingOverlay && sample ? (
         <ScopeClippingOverlay
-          fallbackSource={sample.source}
+          measured={sample.source}
           highlights={clippingOverlay.highlights}
           live={sample.live}
           shadows={clippingOverlay.shadows}
@@ -287,9 +271,10 @@ function PhotoScopes() {
             )}
             {graph}
           </div>
-          <div className="numeric flex h-5 shrink-0 items-center justify-between gap-1 text-[11px] text-secondary">
-            {measured ? pointer ? <PointedLevel histogram={measured.histogram} mode={mode} pointer={pointer} /> : (
-              <>
+          <div className="numeric relative h-5 shrink-0 text-[11px] text-secondary">
+            {measured ? (
+              // Only faded while the pointer reads the graph: unmounting a switch would drop the keyboard focus on it.
+              <div className={clsx('flex h-full items-center justify-between gap-1', pointer && 'opacity-0')}>
                 <ClippingReading
                   active={clippingOverlay.shadows}
                   end="shadows"
@@ -302,7 +287,12 @@ function PhotoScopes() {
                   onToggle={() => toggleClipping('highlights')}
                   share={measured.clipping.highlights}
                 />
-              </>
+              </div>
+            ) : null}
+            {measured && pointer ? (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-between gap-2">
+                <PointedLevel histogram={measured.histogram} mode={mode} pointer={pointer} />
+              </div>
             ) : null}
           </div>
         </>
@@ -330,7 +320,8 @@ function ClippingReading({ active, end, onToggle, share }: {
   onToggle: () => void;
   share: ClippedShare;
 }) {
-  const zero = share.any === 0 && !active;
+  // A switch that is on stays on at zero, so the marks come back when the next change loses detail again.
+  const idle = share.any === 0 && !active;
   const lost = share.any > CLIPPING_MARK_SHARE;
   const activeInk = end === 'shadows' ? 'text-graph-blue' : 'text-graph-red';
   const mark = (
@@ -357,34 +348,25 @@ function ClippingReading({ active, end, onToggle, share }: {
     </>
   );
 
-  if (zero) {
-    return (
-      <span
-        className="inline-flex h-5 items-center gap-1.5 whitespace-nowrap text-muted opacity-dim select-none"
-        data-scope-clipping-zero={end}
-      >
-        {label}
-      </span>
-    );
-  }
-
   return (
     <Tooltip
-      content={active ? `Hide lost ${end} on photo` : `Show lost ${end} on photo`}
-      detail={`Red ${shareLabel(share.red)}, green ${shareLabel(share.green)}, blue ${shareLabel(share.blue)}`}
+      content={idle ? `No ${end} lost` : `${active ? 'Hide' : 'Show'} lost ${end} on the photo`}
+      detail={idle ? undefined : `Red ${shareLabel(share.red)}, green ${shareLabel(share.green)}, blue ${shareLabel(share.blue)}`}
       side="top"
     >
       <button
+        aria-disabled={idle || undefined}
         aria-pressed={active}
         className={clsx(
           'btn btn-ghost focus-ring mo-press inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-inner px-1.5 text-[11px] transition-colors duration-[var(--mo-hover)]',
           end === 'shadows' ? '-ml-1.5' : '-mr-1.5',
-          active
+          idle ? 'cursor-default text-muted' : active
             ? 'bg-accent-surface-strong text-primary hover:bg-accent-surface-strong-hover'
             : 'text-secondary hover:bg-button-fill hover:text-primary',
         )}
         data-scope-clipping-toggle={end}
-        onClick={onToggle}
+        onClick={idle ? undefined : onToggle}
+        tabIndex={idle ? -1 : 0}
         type="button"
       >
         {label}
