@@ -45,10 +45,11 @@ import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } fr
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_GRIP_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { Spot } from '@/ui/primitives/Spot';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { useDialogPlace } from '@/ui/primitives/dialogPlace';
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
@@ -1795,6 +1796,8 @@ export function ExportDialog({
   useDialogFocusRestore(open);
 
   const closeTooltip = useQuietCloseTooltip(open);
+  // Dragged by its header and back where it was left, as the dialogs built on the shared Dialog are.
+  const place = useDialogPlace({ name: EXPORT_IMAGE_COPY.title, remember: true, seat: undefined });
   // A refusal is an answer. Each sentence is written once and then reaches the
   // user twice: as the tooltip while the control is live, and inside the
   // accessible name once `disabled` has killed every route into that tooltip.
@@ -1927,7 +1930,7 @@ export function ExportDialog({
         {/* The surface comes from the shared builder; only the two-line header and
             the status-carrying footer stay bespoke, because they are legitimately
             different from the 420px form shell. */}
-        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} ref={place.bindOverlay} />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={dialogSurfaceClass({
@@ -1966,10 +1969,11 @@ export function ExportDialog({
               target.select();
             }
           }}
+          ref={place.bindSurface}
         >
           {/* The shared header insets 12 px; this body insets 16 px (px-4), the same as the footer, so the header starts where the body does.
               The right stays 12 px: the close button's own padding puts its glyph on the body's right edge. */}
-          <div className={DIALOG_HEADER_RICH_CLASS}>
+          <div {...place.header} className={`${DIALOG_HEADER_RICH_CLASS} ${DIALOG_HEADER_GRIP_CLASS}`}>
             <div className="flex min-w-0 items-center gap-3">
               <DialogIconTile icon={Download} tone="tool" />
               <DialogPrimitive.Title className="shrink-0 text-[15px] font-semibold leading-5 text-primary">{EXPORT_IMAGE_COPY.title}</DialogPrimitive.Title>
