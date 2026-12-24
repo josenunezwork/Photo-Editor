@@ -68,8 +68,30 @@ listener, its dependency list and the quick mask tint stay, so no hook or repain
 | `overlay/cropFramePainters.ts` (existing) | Also `drawCropShield`, the shade over what a crop drops |
 | `overlay/rectMeasurementPainters.ts` | `drawRect`, `drawSizeChip` and `drawRectMeasurement`: a dragged rectangle and the chip with its size |
 
-Later steps (three JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed
-as first planned.
+## `src/ui/canvas/CanvasView.tsx`, third landing: regions of the JSX, then callbacks
+
+Draft. The owner asked for these last two cuts and confirmed them on 24 December 2026. State, refs and effects stay in
+`CanvasView`; a part is handed the ref object itself, never its value, because two of those refs are observed and
+schedule a repaint when they are set. A region renders in the place it stood, always, with its condition inside it.
+
+| Part | Holds |
+|---|---|
+| `overlay/CropActionStripSeat.tsx` | The crop strip in its row above the canvas, and what its controls do to the crop box |
+| `overlay/InlineTextSeat.tsx` | Text being typed on the photo: its input, its frame and the strip that ends the edit |
+| `ArchiveImportDialogs.tsx` | The progress, the result and the empty-import questions of a project archive being imported |
+| `hooks/useTiledSessionRestore.ts` | `restoreTiledSession`: opens a recovery checkpoint stored as tiles |
+| `hooks/useContentAwareScale.ts` | `contentAwareScale`: carves the photo to a new size in one cancellable job |
+| `hooks/useReviewedMaskFills.ts` | The fill, the opaque cover and the blur of a mask that was reviewed first |
+| `hooks/useCompositeSnapshot.ts` | `snapshotComposite` and `captureHistoryThumbnail`: a picture of the photo as it looks now, and History's small one |
+
+A callback's hook is called where the callback stood, and its dependency list is the one it had. Lint knows a ref made in the
+same component is stable but not one that is passed in, so a list that leaves such a ref out carries a directive saying so.
+These parts may import an earlier part of the same file; nothing else does.
+
+`runSelectionFill`, and `contentAwareFill` that wraps it, were planned for `useReviewedMaskFills.ts` and stay in `CanvasView`:
+another change was being made to the first on the day. `CanvasReviewDialogs` was vetoed: three unrelated dialogs under one
+name. The History thumbnail effect, the editor coach's hooks and `inspectImage` stay together in `CanvasView`, as the seam
+check asked.
 
 ## `src/ui/layout/MenuBar.tsx`, first landing
 

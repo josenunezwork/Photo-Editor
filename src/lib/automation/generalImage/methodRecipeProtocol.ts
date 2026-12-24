@@ -7,6 +7,7 @@ import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidat
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { inspectPlainPngBase64 } from '@/lib/image/plainPng';
 import type { SavedCapability } from './capability/capabilityProof';
+import { BEARER_VALUE_PATTERN, inspectCredentialSafePlainPngBase64 } from './methodCredentialSafePng';
 import type { GeneralImageMethodParameter } from './methodTypes';
 import {
   GENERAL_IMAGE_METHOD_CAPABILITY_LIMITS as CAP_LIMIT,
@@ -26,7 +27,6 @@ const integer = (v: unknown, max: number): v is number => number(v, 1, max) && N
 const integerRange = (v: unknown, min: number, max: number): v is number => number(v, min, max) && Number.isSafeInteger(v);
 const oneOf = (v: unknown, values: readonly string[]): v is string => typeof v === 'string' && values.includes(v);
 const LOGO_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
-const BEARER_VALUE_PATTERN = /\bBearer[\t\n\r \u00A0\u2028\u2029]+\S+/i;
 const CAPABILITY_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const CAPABILITY_STD_REVISIONS = ['capability-std-v1', 'capability-std-v2'] as const;
 const CAPABILITY_INPUT_KINDS = ['photo-rgba8', 'photo-and-set-summary'] as const;
@@ -257,27 +257,6 @@ export async function verifyMethodCapabilityBindingDigests(
   const { contentDigest, ...withoutContentDigest } = binding;
   const expectedContentDigest = await computeMethodCapabilityBindingDigest(withoutContentDigest);
   return expectedContentDigest === contentDigest;
-}
-
-function bytesToLatin1(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 0x4000) {
-    out += String.fromCharCode(...bytes.subarray(i, i + 0x4000));
-  }
-  return out;
-}
-
-/** Runs the same plain-PNG and credential-safety checks used for stored replacement logos. */
-export function inspectCredentialSafePlainPngBase64(pngBase64: string): ReturnType<typeof inspectPlainPngBase64> {
-  if (hasPortableCredentialOrToken(pngBase64) || BEARER_VALUE_PATTERN.test(pngBase64)) return null;
-  const plainPng = inspectPlainPngBase64(pngBase64, {
-    maxBytes: MARK_LIMIT.maxPngBytes,
-    maxDimension: MARK_LIMIT.maxDimension,
-  });
-  if (!plainPng) return null;
-  const latin1 = bytesToLatin1(plainPng.bytes);
-  if (hasPortableCredentialOrToken(latin1) || BEARER_VALUE_PATTERN.test(latin1)) return null;
-  return plainPng;
 }
 
 function validMarginText(value: unknown): boolean {

@@ -139,7 +139,7 @@ export function NextStepsStripMount({
 
     const preset = contextualPreviewPreset(suggestion.preview, () => (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer));
 
-    if (preset && actions.previewLookPreset({ kind: 'show', layerId: layer.id, preset })) {
+    if (preset && actions.previewLookPreset({ kind: 'show', layerId: layer.id, preset, strength: suggestion.preview.kind === 'look' ? 1 : undefined })) {
       auditionRef.current = { layerId: layer.id, presetId: preset.id };
     }
   }, []);

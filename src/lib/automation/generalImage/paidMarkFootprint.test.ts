@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerLiftedLettering, completePaidMarkFootprint } from './paidMarkFootprint';
+import { answerLiftedLettering, buildRemovalZone, completePaidMarkFootprint } from './paidMarkFootprint';
 
 it('recovers pinholes and the collar with exact protection on a touching neighbour', () => {
   const width = 48;
@@ -136,4 +136,16 @@ describe('answerLiftedLettering ties a lifted piece to the caption (review 6)', 
     const line = (x: number, y: number) => x >= 117 && x < 145 && y >= 29 && y < 32;
     expect(run({ found, opening: { x0: 114, x1: 200, level: 40 }, part: line })).toEqual({ inPart: 17 * 3, total: 17 * 3 });
   });
+});
+
+it('names the measured cast shadow in the zone, and nothing when none was measured', () => {
+  const width = 300, height = 300, plane = (x0: number, y0: number, x1: number, y1: number) =>
+    Uint8Array.from({ length: width * height }, (_, i) => i % width >= x0 && i % width < x1 && Math.floor(i / width) >= y0 && Math.floor(i / width) < y1 ? 255 : 0);
+  const core = plane(120, 120, 180, 160), castShadow = plane(125, 150, 185, 175), plaques = plane(125, 168, 185, 175);
+  const zone = buildRemovalZone({ width, height, core, castShadow, plaques, relightPer1024Px: 100 })!;
+  const count = (mask: Uint8Array) => mask.reduce((sum, value) => sum + (value ? 1 : 0), 0);
+  // Past the target and off the protected part: 5 px beside rows 150-159, then the full 60 px down to row 167.
+  expect(count(zone.shadow!)).toBe(5 * 10 + 60 * 8);
+  const bare = { width, height, core, plaques, relightPer1024Px: 100 };
+  for (const none of [null, new Uint8Array(width * height), plane(130, 130, 150, 150)]) expect(buildRemovalZone({ ...bare, castShadow: none })!.shadow).toBeUndefined();
 });

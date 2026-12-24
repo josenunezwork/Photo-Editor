@@ -120,8 +120,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --elevation-floating:    0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.2), 0 16px 36px -10px rgba(0, 0, 0, 0.55);
 --scrim:                 rgba(0, 0, 0, 0.52);        /* behind a dialog or drawer */
 --hairline-fine:         rgba(255, 255, 255, 0.14);  /* divider ink where the line is half a CSS pixel */
---scroll-thumb:          rgba(255, 255, 255, 0.2);
---scroll-thumb-hover:    rgba(255, 255, 255, 0.34);
+--scroll-thumb:          rgba(255, 255, 255, 0.36);
+--scroll-thumb-hover:    rgba(255, 255, 255, 0.5);
 --z-page:                30;    /* layers, lowest first: see Layers */
 --z-cover:               40;
 --z-notice:              45;
@@ -269,8 +269,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06), 0 14px 32px -10px rgba(0, 0, 0, 0.24);
   --scrim: rgba(0, 0, 0, 0.34);
   --hairline-fine: rgba(0, 0, 0, 0.2);
-  --scroll-thumb: rgba(0, 0, 0, 0.24);
-  --scroll-thumb-hover: rgba(0, 0, 0, 0.4);
+  --scroll-thumb: rgba(0, 0, 0, 0.46);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.6);
   --checker-tint: rgba(0, 0, 0, 0.06);
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
