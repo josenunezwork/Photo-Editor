@@ -5,7 +5,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
-import { READOUT_FONT, READOUT_TEXT, drawHandle, drawReadoutPlate, readoutTextWidth } from '@/ui/canvas/overlay/markPainters';
+import { READOUT, drawHandle, drawReadout } from '@/ui/canvas/overlay/markPainters';
 import { overlayRepaint } from '@/ui/canvas/overlay/overlayMotion';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
@@ -219,20 +219,11 @@ function drawPointerReadout(
   canvasSize: { readonly width: number; readonly height: number },
   mode: SelectionCombineMode = 'replace',
 ): void {
-  const padX = 6;
-  const height = 20;
   const markRoom = mode === 'replace' ? 0 : MODE_MARK_SIZE + 5;
-
+  const { left, top, bottom } = drawReadout(context, label, (size) => pointerSizeReadoutPlacement(pointerScreen, size, canvasSize), markRoom);
+  if (mode === 'replace') return;
   context.save();
-  context.font = READOUT_FONT;
-  context.textBaseline = 'middle';
-  const width = Math.ceil(readoutTextWidth(context, label)) + padX * 2 + markRoom;
-  const { x, y } = pointerSizeReadoutPlacement(pointerScreen, { width, height }, canvasSize);
-
-  drawReadoutPlate(context, x, y, width, height);
-  context.fillStyle = READOUT_TEXT;
-  context.fillText(label, x + padX + markRoom, y + height / 2);
-  if (mode !== 'replace') drawModeMark(context, mode, { x: x + padX + MODE_MARK_SIZE / 2, y: y + height / 2 });
+  drawModeMark(context, mode, { x: left + READOUT.padX + MODE_MARK_SIZE / 2, y: (top + bottom) / 2 });
   context.restore();
 }
 
@@ -258,7 +249,7 @@ function drawModeMark(context: CanvasRenderingContext2D, mode: Exclude<Selection
   }
   context.lineCap = mode === 'intersect' ? 'round' : 'butt';
   context.lineWidth = 2;
-  context.strokeStyle = READOUT_TEXT;
+  context.strokeStyle = READOUT.text;
   context.stroke();
 }
 

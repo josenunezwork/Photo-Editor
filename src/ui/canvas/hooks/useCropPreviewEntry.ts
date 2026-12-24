@@ -49,8 +49,12 @@ export function cropCoversPhoto(rect: RectShape, photo: { width: number; height:
   return !angle && near(rect.x, 0) && near(rect.y, 0) && near(rect.w, photo.width) && near(rect.h, photo.height);
 }
 
-/** What a press at `point` would do. A box round the whole photo has nowhere to move, so a drag inside it draws a new one. */
-export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0) {
+/**
+ * What a press at `point` would do; null, outside the box, turns the photo. A box round the whole photo has nowhere to
+ * move, so a drag inside it draws a new one, and `redraw` (Command or Control held) draws one from anywhere.
+ */
+export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0, redraw = false) {
+  if (redraw) return 'draw';
   const target = hitCropTarget(rect, point, zoom);
   return target === 'move' && cropCoversPhoto(rect, photo, angle) ? 'draw' : target;
 }
@@ -176,6 +180,13 @@ export function useCropPreviewEntry(ports: Ports) {
     }
     const focusGeometry = ports.completionRef.current?.focusGeometry;
     if (!focusGeometry) return false;
+    if (active.closest('[data-crop-ratio]')) {
+      // Trying shapes one after another: arrow keys stay in the row, and after a click Enter and the arrows are the frame's.
+      entry.pendingFocus = false;
+      entry.opener = null;
+      if (!active.matches(':focus-visible')) workspace?.focus({ preventScroll: true });
+      return true;
+    }
     // Consume before focus dispatch: synchronous focus handlers cannot replay it.
     entry.pendingFocus = false;
     entry.opener = null;

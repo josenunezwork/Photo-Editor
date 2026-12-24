@@ -30,6 +30,46 @@ export function resolveNumericDraft(draft: string | null, currentValue: number):
   return parsed;
 }
 
+export type NumberEntryReader = (text: string, current: number) => number | null;
+
+interface NumberEntryField {
+  readonly min?: number | string;
+  readonly max?: number | string;
+  readonly step?: number | string;
+  readonly unit?: string;
+}
+
+const boundOf = (bound: number | string | undefined): number => (bound === undefined || bound === '' ? Number.NaN : Number(bound));
+
+/**
+ * What typed text means in a number field, around the field's own `read`:
+ * - "-5" takes five away where the field cannot hold a negative number (where it can, it is minus five);
+ * - the field's own unit may be typed back ("64 px", "45 deg"), and "px" where the field prints none;
+ * - "50%" is halfway along the range of a bounded field that does not count in percent itself.
+ * The last two are asked only when `read` cannot read the text, so a field with its own units keeps their meaning.
+ */
+export function readNumberEntry(text: string, current: number, read: NumberEntryReader, field: NumberEntryField): number | null {
+  const typed = text.trim().replace(/−/g, '-');
+  const min = boundOf(field.min);
+  const direct = read(text, current);
+  if (direct !== null) {
+    const takesAway = direct < 0 && min >= 0 && typed.startsWith('-') && Number.isFinite(current);
+    return takesAway ? read('+' + typed, current) ?? direct : direct;
+  }
+
+  const unit = field.unit?.trim().toLowerCase();
+  const own = unit === '°' || unit === 'deg' ? ['°', 'deg'] : [unit || 'px'];
+  const suffix = own.find((name) => typed.length > name.length && typed.toLowerCase().endsWith(name));
+  if (suffix) return readNumberEntry(typed.slice(0, -suffix.length), current, read, { min: field.min });
+
+  const share = /^(\d+\.?\d*|\.\d+)\s*%$/.exec(typed);
+  const max = boundOf(field.max);
+  if (!share || !Number.isFinite(min) || !Number.isFinite(max)) return null;
+  const step = boundOf(field.step);
+  const along = ((max - min) * Number(share[1])) / 100;
+  return Number((min + (step > 0 ? Math.round(along / step) * step : along)).toFixed(6));
+}
+
 /**
  * Marks the input a draft-then-commit field is currently holding an uncommitted
  * edit in. Present only while a draft exists, so it is a live fact about state

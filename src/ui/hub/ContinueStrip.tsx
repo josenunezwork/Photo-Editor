@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { clsx } from 'clsx';
 import { ChevronRight } from 'lucide-react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
@@ -29,8 +30,7 @@ export interface ContinueStripProps {
 /**
  * The "Continue editing" strip that renders above the active pane in every hub
  * section whenever ≥1 live document tab is open. One card per document tab —
- * title + a dirty dot, deliberately no thumbnail (the strip is a lightweight
- * "jump back in" affordance, not a gallery). Clicking a card returns to that tab
+ * a small picture of the photo as it stands, its title and a dirty dot. Clicking a card returns to that tab
  * in the editor via `onContinue`. Renders nothing when no document tab exists.
  */
 export function ContinueStrip({ activeTabId = null, tabs, onContinue }: ContinueStripProps) {
@@ -112,7 +112,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                 <button
                   aria-current={card.isCurrent ? 'page' : undefined}
                   aria-label={CONTINUE_STRIP_COPY.cardName(card.title, card.tabNumber, cardDirty)}
-                  className="btn btn-quiet group focus-ring mo-press flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-transparent bg-button-fill px-2.5 py-1 text-left font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  className={clsx('btn btn-quiet group focus-ring mo-press flex max-w-[260px] shrink-0 snap-start items-center gap-2 rounded border border-transparent bg-button-fill py-1 pr-2.5 text-left font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover', card.preview ? 'pl-1' : 'pl-2.5')}
                   data-hub-tab-card={card.tabId}
                   data-hub-tab-current={card.isCurrent ? 'true' : undefined}
                   onClick={() => onContinue(card.tabId)}
@@ -121,6 +121,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   onPointerEnter={warmEditorEntry}
                   type="button"
                 >
+                  {card.preview ? <img alt="" className="h-7 w-9 shrink-0 rounded-inner object-cover" decoding="async" draggable={false} src={card.preview} /> : null}
                   {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
                   {cardDirty ? (
                     <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />

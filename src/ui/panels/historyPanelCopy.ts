@@ -232,8 +232,19 @@ export const HISTORY_SEARCH_CLEAR_LABEL = 'Clear history search';
 export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
 export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
 export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
-/** Above the first undone step: what the dimmed rows are, and when they go away. */
-export const HISTORY_UNDONE_DIVIDER = 'Undone · your next edit removes these';
+export const HISTORY_NOW_LABEL = 'Now';
+export const HISTORY_NO_EDITS_TITLE = 'No edits yet';
+export const HISTORY_NO_EDITS_BODY = 'Each change you make appears here. Click a step to go back to it, or drag along the list.';
+export const HISTORY_RUN_KEYS_HINT = 'Right Arrow shows each step';
+
+/** Under the list while it holds undone steps: what the dimmed rows are, and when they go away. */
+export function historyUndoneNote(count: number): string {
+  return count === 1 ? 'Your next edit removes the undone step.' : `Your next edit removes the ${countNoun(count, 'undone step')}.`;
+}
+
+export function historyRunToggleLabel(folded: boolean, count: number): string {
+  return folded ? `Show all ${countNoun(count, 'step')}` : `Fold ${countNoun(count, 'step')} into one row`;
+}
 export const HISTORY_TIMELINE_LABEL = 'History timeline';
 
 export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {

@@ -1,4 +1,5 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
+import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
@@ -15,7 +16,6 @@ import {
   type MutableRefObject,
   type PointerEvent,
 } from 'react';
-import { useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
 import { publishHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -214,7 +214,6 @@ import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle'
 import {
   clampRectToDocument,
   cropCursorClass,
-  cropPressTurns,
   cropTurnCursor,
   cursorClassForTransformHandle,
   turningCursorClass,
@@ -301,7 +300,7 @@ import {
   updateMovedLayerOffsets,
 } from './gestureGeometry';
 import { placementSnapLines, snapPlacementPoint } from './placementSnap';
-import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun, type WheelStep } from './canvasNavigation';
+import { panWithinReach, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
@@ -310,8 +309,10 @@ import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
+import { madeTextAt } from '@/ui/canvas/madeFrame';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
+import { useCanvasWheel } from './useCanvasWheel';
 import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
 import { trackLineStart, CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
@@ -347,6 +348,8 @@ import type {
   SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
+import { createLiveGeometryFields, keepDraggedSetFrame, type DragPreview } from './liveGeometryFields';
+import { flickVelocity, startPanCoast, trackPan } from './panCoast';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared gesture policies         — Constants, pressure normalization, refusal gates, and brush defaults precede raster side effects.
@@ -2588,10 +2591,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   } = state;
   const brushAdjust = useBrushAdjustGesture(brushHudRef);
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
-  const wheelRunRef = useRef<WheelRun | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
-  const wheelFrameRef = useRef(0);
   const dragViewRef = useRef<OncePerFrame | null>(null);
+  const stopPanCoastRef = useRef<(() => void) | null>(null);
   /**
    * One run of Direct Selection arrow-key nudges. `key` matches the coalesce
    * key of the History entry the run keeps replacing; `undoDocument` is the
@@ -2770,10 +2772,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   //    land on top of the restored document.
   //  - `flushPreviewDocument` settles the store synchronously; `endPointer`
   //    calls it before the move commit reads the document back out.
-  const pendingPreviewRef = useRef<Readonly<{
-    before: EditorDocument;
-    next: EditorDocument;
-  }> | null>(null);
+  const pendingPreviewRef = useRef<DragPreview | null>(null);
+  const [liveFields] = useState(createLiveGeometryFields);
   const dragPreviewLineageRef = useRef<Readonly<{
     before: EditorDocument;
     current: EditorDocument;
@@ -2801,13 +2801,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Escape the store may still hold the very object that preview overrides.
     dragPreviewDocumentRef.current = null;
     dirtyRef.current = true;
+    liveFields.rest();
     previewDocument(next);
-  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, previewDocument]);
+  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, liveFields, previewDocument]);
 
-  const publishOwnedDragPreview = useCallback((pending: Readonly<{
-    before: EditorDocument;
-    next: EditorDocument;
-  }> | null) => {
+  const publishOwnedDragPreview = useCallback((pending: DragPreview | null) => {
+    liveFields.rest();
     if (!pending) {
       return;
     }
@@ -2827,12 +2826,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    keepDraggedSetFrame(pending, useEditorStore.getState().selectedLayerIds);
     previewDocument(pending.next);
     dragPreviewLineageRef.current = {
       before: pending.before,
       current: pending.next,
     };
-  }, [previewDocument]);
+  }, [liveFields, previewDocument]);
 
   const flushPreviewDocument = useCallback(() => {
     cancelPreviewFrame();
@@ -2846,8 +2846,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, publishOwnedDragPreview]);
 
-  const schedulePreviewDocument = useCallback((before: EditorDocument, next: EditorDocument) => {
-    pendingPreviewRef.current = { before, next };
+  const schedulePreviewDocument = useCallback((before: EditorDocument, next: EditorDocument, corners?: TransformCorners) => {
+    pendingPreviewRef.current = { before, next, corners };
 
     if (previewFrameRef.current !== null) {
       return;
@@ -2866,6 +2866,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         preview: pending.next,
       };
       dirtyRef.current = true;
+      const live = useEditorStore.getState();
+      if (live.document === dragPreviewDocumentRef.current.before) {
+        liveFields.show(pending, live.selectedLayerIds);
+      }
       if (previewRestTimerRef.current !== null) window.clearTimeout(previewRestTimerRef.current);
       previewRestTimerRef.current = window.setTimeout(() => {
         previewRestTimerRef.current = null;
@@ -2874,14 +2878,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         publishOwnedDragPreview(resting);
       }, DRAG_PREVIEW_REST_PUBLISH_MS);
     });
-  }, [dirtyRef, dragPreviewDocumentRef, publishOwnedDragPreview]);
+  }, [dirtyRef, dragPreviewDocumentRef, liveFields, publishOwnedDragPreview]);
 
   useEffect(() => () => {
     cancelPreviewFrame();
+    liveFields.rest();
     pendingPreviewRef.current = null;
     dragPreviewLineageRef.current = null;
     dragPreviewDocumentRef.current = null;
-  }, [cancelPreviewFrame, dragPreviewDocumentRef]);
+  }, [cancelPreviewFrame, dragPreviewDocumentRef, liveFields]);
 
   const copyTarget = useCallback(
     (target: DrawableTarget, backupId: string) => {
@@ -6602,6 +6607,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // itself, and the render loop would keep drawing the abandoned drag.
     dragPreviewDocumentRef.current = null;
     dirtyRef.current = true;
+    liveFields.rest();
     const live = useEditorStore.getState().document;
     const lineage = dragPreviewLineageRef.current;
     dragPreviewLineageRef.current = null;
@@ -6615,7 +6621,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     previewDocument(before);
     return true;
-  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, previewDocument]);
+  }, [cancelPreviewFrame, dirtyRef, dragPreviewDocumentRef, liveFields, previewDocument]);
 
   const commitQuadTransform = useCallback(
     (draft: TransformInteraction) => {
@@ -6936,17 +6942,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const point = getLocalPoint(event.clientX, event.clientY);
     const docPoint = screenToDocument(point);
-
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
-      return;
-    }
-
-    const layerIds = layersAtDocumentPoint(document, docPoint).map((layer) => layer.id);
-
-    if (layerIds.length === 0) {
-      return;
-    }
-
     event.preventDefault();
     const blocked = fullResolutionBlockReason(document.id);
     if (blocked) {
@@ -6956,13 +6951,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
+    const live = useEditorStore.getState();
+    // Committing the text above may have published a new document.
+    const { thing, layerIds, activate } = canvasThingAt({
+      document: live.document ?? document, point: docPoint, tool: activeTool, autoSelect: toolOptions.moveAutoSelect, selectedLayerIds: live.selectedLayerIds,
+      keepLayer: interaction !== null || quickMaskActive || live.activeEditTarget?.kind === 'mask',
+      guidesLive: activeTool === 'move' && showGuides && !(showRulers && pointIsOnRulers(point)), zoom: viewport.zoom,
+    });
     const picker = { x: point.x, y: point.y, layerIds };
     const area = { documentId: document.id, x: docPoint.x, y: docPoint.y };
     // Ask, while open, marks what is under the pointer and shows that mark's menu instead.
-    if (announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
+    if (layerIds.length > 0 && announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
       return;
     }
-    setLayerPicker({ ...picker, point: area });
+    if (activate && thing.kind === 'layers') live.setLayerSelection(live.selectedLayerIds, activate);
+    else if (activate) live.setActiveLayer(activate);
+    if (thing.kind === 'guide') setSelectedGuideId(thing.guideId);
+    setLayerPicker({ ...picker, point: { ...area, thing } });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -7261,6 +7266,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         panY: viewport.panY,
         lastX: point.x,
         lastY: point.y,
+        trail: [{ x: point.x, y: point.y, at: event.timeStamp }],
         written: viewport,
       };
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -7302,7 +7308,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) : null;
+      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) : null;
 
       if (target && target !== 'draw') {
         const started = startRectPointer(event, {
@@ -7321,7 +7327,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (started) setCropHoverTarget(target);
         return;
       }
-      if (!target && rectHasArea(cropRect) && cropPressTurns(cropRect, docPoint, viewport.zoom, document)) {
+      if (!target && rectHasArea(cropRect)) {
         if (startRectPointer(event, {
           ...interaction, current: docPoint, turn: { pointerId: event.pointerId, start: docPoint, baseAngle: interaction.angle ?? 0 },
         })) setCropHoverTarget(cropTurnCursor(docPoint, document));
@@ -7582,7 +7588,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'text') {
-      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
+      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint)
+        ?? madeTextAt(document, useEditorStore.getState().selectedLayerIds, docPoint, viewport.zoom);
 
       if (existingTextLayer) {
         // Consume an existing text target even if its edit cannot start, so
@@ -8045,6 +8052,26 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     pan.lastY = point.y;
     pan.written = useEditorStore.getState().viewport;
   };
+  /** A flicked photo slides on. Anything else that moves the view, a new photo or a tab switch ends it. */
+  const coastPan = (velocity: LocalPoint, lastMoveAt: number) => {
+    const start = useEditorStore.getState();
+    let written = start.viewport;
+    stopPanCoastRef.current?.();
+    stopPanCoastRef.current = startPanCoast(velocity, lastMoveAt, (distance) => {
+      const live = useEditorStore.getState();
+      if (live.viewport !== written || !live.document || live.document.id !== start.document?.id
+        || live.documentReplacementEpoch !== start.documentReplacementEpoch || tabOperationBusyRef.current) return false;
+      const wanted = { panX: start.viewport.panX + distance.x, panY: start.viewport.panY + distance.y };
+      setViewport(panWithinReach(written, wanted, live.document, live.canvasSize));
+      written = useEditorStore.getState().viewport;
+      return true;
+    }, (press) => {
+      const workspace = containerRef.current;
+      // The Hand takes hold of the moving photo; for any other tool the press only stops it.
+      return workspace !== null && isCanvasToolTarget({ target: press.target, currentTarget: workspace })
+        && press.button === 0 && !spacePressedRef.current && useEditorStore.getState().activeTool !== 'hand';
+    });
+  };
   /** One view change per frame: each one re-renders the canvas, and two fingers send two events per frame. */
   const dragView = (apply: () => void) => (dragViewRef.current ??= createOncePerFrame()).run(apply);
 
@@ -8123,6 +8150,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
+      trackPan(pan.trail, { x: point.x, y: point.y, at: event.timeStamp });
       dragView(() => panTo(pan, point));
       event.preventDefault();
       return;
@@ -8181,7 +8209,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           if (!rectHasArea(cropRect)) return null;
-          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
+          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) ?? cropTurnCursor(docPoint, document);
         })()
       : null;
 
@@ -8516,7 +8544,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!next) return;
       setInteraction({ ...interaction, pendingPressClient: undefined, current: docPoint, corners: step.corners, rotation: step.rotation, marks: step.marks });
       if (set) layerSetCornersRef.current = step.corners;
-      schedulePreviewDocument(before, next);
+      schedulePreviewDocument(before, next, set ? step.corners : undefined);
       return;
     }
 
@@ -8807,6 +8835,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (pan && pan.pointerId === event.pointerId) {
       panRef.current = null;
       setIsPanning(false);
+      const flick = event.type === 'pointerup' && !cancelledBecauseHidden ? flickVelocity(pan.trail, event.timeStamp) : null;
+      if (flick) coastPan(flick, pan.trail.at(-1)!.at);
 
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -9805,59 +9835,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
-  const applyWheelStep = (step: WheelStep) => {
-    if (step.kind === 'zoom') {
-      zoomByAt(step.factor, step);
-      return;
-    }
-    const { viewport: live, document: liveDocument, canvasSize } = useEditorStore.getState();
-    if (liveDocument) {
-      setViewport(panWithinReach(live, { panX: live.panX + step.dx, panY: live.panY + step.dy }, liveDocument, canvasSize));
-    }
-  };
-  // Each view change re-renders the canvas. The first step shows at once; the rest of a burst share one change per frame.
-  const drawWheelFrame = (documentId: string) => {
-    wheelFrameRef.current = window.requestAnimationFrame(() => {
-      wheelFrameRef.current = 0;
-      const queue = wheelQueueRef.current;
-      wheelQueueRef.current = [];
-      const live = useEditorStore.getState();
-      // Fit pressed, another photo opened or a tab switch under way: the steps were aimed at a view that is gone.
-      if (!queue.length || tabOperationBusyRef.current || live.viewportFollowsCanvas || live.document?.id !== documentId) return;
-      queue.forEach(applyWheelStep);
-      drawWheelFrame(documentId);
-    });
-  };
   useEffect(() => () => {
     dragViewRef.current?.drop();
-    window.cancelAnimationFrame(wheelFrameRef.current);
-    wheelFrameRef.current = 0;
-    wheelQueueRef.current = [];
+    stopPanCoastRef.current?.();
   }, []);
-
-  const setWheelTarget = useNativeWheelRef((event) => {
-    const workspace = containerRef.current;
-    const zoomsPhoto = document && workspace && isCanvasToolTarget({ target: event.target, currentTarget: workspace });
-    if (!zoomsPhoto && !event.ctrlKey) return;
-    event.preventDefault();
-    if (!zoomsPhoto) return;
-    if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) wheelRunRef.current = nextWheelRun(event, wheelRunRef.current);
-    const step = wheelStep(event, wheelRunRef.current, getLocalPoint(event.clientX, event.clientY),
-      { width: workspace.clientWidth, height: workspace.clientHeight });
-    if (!step) return;
-    zoomRegionGesture?.cancel();
-    dragViewRef.current?.flush();
-    if (wheelFrameRef.current) {
-      wheelQueueRef.current = queueWheelStep(wheelQueueRef.current, step);
-      return;
-    }
-    applyWheelStep(step);
-    drawWheelFrame(document.id);
+  useCanvasWheel(wheelQueueRef, {
+    containerRef,
+    document,
+    getLocalPoint,
+    onStep: () => {
+      zoomRegionGesture?.cancel();
+      dragViewRef.current?.flush();
+    },
+    tabOperationBusyRef,
+    zoomByAt,
   });
-  useEffect(() => {
-    setWheelTarget(containerRef.current);
-    return () => setWheelTarget(null);
-  }, [containerRef, setWheelTarget]);
 
   const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.turn && document ? cropTurnCursor(interaction.current, document) : interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);

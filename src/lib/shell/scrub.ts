@@ -2,6 +2,11 @@
 // like After Effects / Blender / Photoshop. Kept framework-free and deterministic so
 // the interaction can be unit-tested independently of the React handlers that drive it.
 
+import { scrubMultiplier, type ScrubModifiers } from './scrubGesture';
+
+export { isScrubGesture, scrubMultiplier } from './scrubGesture';
+export type { ScrubModifiers } from './scrubGesture';
+
 export interface ScrubConfig {
   /** Smallest increment the value can take (the snap grid). */
   step: number;
@@ -11,26 +16,7 @@ export interface ScrubConfig {
   pixelsPerStep?: number;
 }
 
-export interface ScrubModifiers {
-  /** Fine/coarse modifiers, mirroring the app-wide convention (Shift = coarse, Alt = fine). */
-  shift?: boolean;
-  alt?: boolean;
-}
-
 const DEFAULT_PIXELS_PER_STEP = 4;
-
-/** Coarse (Shift ×10) / fine (Alt ×0.1) sensitivity multiplier. Shift wins if both are held. */
-export function scrubMultiplier(modifiers: ScrubModifiers = {}): number {
-  if (modifiers.shift) {
-    return 10;
-  }
-
-  if (modifiers.alt) {
-    return 0.1;
-  }
-
-  return 1;
-}
 
 /**
  * Compute the next value for a scrub gesture.
@@ -56,9 +42,4 @@ export function scrubValue(
   const normalized = Number(clamped.toFixed(6));
 
   return normalized === 0 ? 0 : normalized;
-}
-
-/** Whether a pointer has moved far enough from the press origin to count as a scrub (vs. a click). */
-export function isScrubGesture(deltaX: number, deltaY: number, threshold = 3): boolean {
-  return Math.abs(deltaX) > threshold || Math.abs(deltaY) > threshold;
 }

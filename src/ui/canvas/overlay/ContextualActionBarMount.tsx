@@ -12,7 +12,7 @@ import {
   loadContextualActionBarCollapsed,
   persistContextualActionBarCollapsed,
 } from '@/lib/shell/contextualActionBar';
-import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import type { ContextualCommandSuggestion, ContextualPlacePreview } from '@/lib/shell/contextualCommands';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -20,6 +20,16 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
 
 const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
+
+/** The marks are drawn by code that loads on the first hover, which may end before it arrives. */
+function auditionPlace(place: ContextualPlacePreview): { hide: () => void } {
+  let hidden = false;
+  let hide: (() => void) | null = null;
+  void import('./placePreview').then(({ showPlacePreview }) => {
+    if (!hidden) hide = showPlacePreview(place);
+  }).catch(() => undefined);
+  return { hide: () => { hidden = true; hide?.(); } };
+}
 
 interface ContextualActionBarMountProps {
   commandCount: number;
@@ -79,6 +89,7 @@ export function ContextualActionBarMount({
   const canvasActionsRef = useRef(canvasActions);
   canvasActionsRef.current = canvasActions;
   const auditionRef = useRef<{ layerId: string; presetId: string } | null>(null);
+  const placeRef = useRef<{ hide: () => void } | null>(null);
 
   // Copying only the selected area has no menu command of its own, so the strip is where it is offered.
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => (hasSelection ? [...suggestions.slice(0, 2), {
@@ -109,7 +120,15 @@ export function ContextualActionBarMount({
       actions?.previewLookPreset({ kind: 'hide', layerId: shown.layerId, presetId: shown.presetId });
     }
 
+    placeRef.current?.hide();
+    placeRef.current = null;
+
     if (!suggestion?.preview || !actions) {
+      return;
+    }
+
+    if (suggestion.preview.kind === 'place') {
+      placeRef.current = auditionPlace(suggestion.preview.place);
       return;
     }
 

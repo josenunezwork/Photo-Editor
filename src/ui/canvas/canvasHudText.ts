@@ -77,14 +77,7 @@ export function moveDistanceText({ x, y }: { readonly x: number; readonly y: num
   return [...(parts.length > 0 ? parts : ['0 px']), ...(centered ? ['Centered'] : [])].join(' · ');
 }
 
-/**
- * Width of a HUD panel that fits its widest line plus padding, never narrower
- * than `minWidth` and never wider than the canvas less a 6 px margin each side.
- */
-export function hudPanelWidth(textWidths: readonly number[], padding: number, canvasWidth: number, minWidth = 0): number {
-  const widest = textWidths.reduce((max, width) => (Number.isFinite(width) ? Math.max(max, width) : max), 0);
-  const wanted = Math.max(minWidth, Math.ceil(widest + padding));
-  const available = Math.max(0, canvasWidth - 12);
-
-  return Math.min(wanted, available);
+/** A readout cut into what is read (numbers, arrows, words) and what is glanced past (units, axis letters, separators). */
+export function readoutParts(text: string): { readonly text: string; readonly quiet: boolean }[] {
+  return text.split(/(\bpx\b|[·×]|\b[xy](?= -?\d))/u).flatMap((part, index) => (part ? [{ text: part, quiet: index % 2 === 1 }] : []));
 }

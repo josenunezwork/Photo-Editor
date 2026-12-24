@@ -1,9 +1,9 @@
 import type { ContextualCommandSuggestion, ContextualSuggestionPreview } from './contextualCommands';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
-import { autoContrastMap } from '@/lib/autoEnhance';
 import type { HistogramData } from '@/model/Histogram';
 import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
 import { countNoun } from './copyFormat';
+import { menuEffectPreviewPreset } from './menuEffectPreview';
 import type { ExperienceMode } from './experienceMode';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { ToolId } from '@/model/EditorValueTypes';
@@ -99,6 +99,8 @@ export interface ContextualActionBarDisclosureMeta {
 export interface ContextualActionBarAskMeta {
   ariaLabel: string;
   label: string;
+  /** For a strip too narrow for the full label. */
+  shortLabel: string;
   tooltip: string;
 }
 
@@ -114,14 +116,15 @@ export function contextualActionBarAskMeta(hasSelection: boolean): ContextualAct
   return {
     ariaLabel: label + ' Open Ask to describe a change to ' + subject + '; nothing changes until you keep a draft.',
     label,
+    shortLabel: 'Ask…',
     tooltip: 'Describe a change to ' + subject + ' and review the draft on your photo.',
   };
 }
 
 /**
  * The look-slot preset that auditions a suggestion: the shipped look itself,
- * or for Auto Contrast the one Levels node the command would append, with the
- * values it would compute from the same layer histogram. `captureHistogram`
+ * or for an automatic correction the one node the command would append, with
+ * the values it would compute from the same layer histogram. `captureHistogram`
  * is a read; a missing or empty histogram means the command would refuse, so
  * there is nothing to audition. The click still runs the command itself and
  * recomputes the identical values, so the audition shows what the click keeps.
@@ -130,22 +133,14 @@ export function contextualPreviewPreset(
   preview: ContextualSuggestionPreview,
   captureHistogram: () => HistogramData | null | undefined,
 ): OpPreset | null {
+  if (preview.kind === 'place') return null;
   if (preview.kind === 'look') {
     return OP_PRESETS.find((preset) => preset.id === preview.presetId) ?? null;
   }
-
-  const histogram = captureHistogram();
-
-  if (!histogram || histogram.sampleCount === 0) {
-    return null;
-  }
-
-  return {
-    id: 'contextual-preview:auto-contrast',
-    label: 'Auto Contrast',
-    nodes: [{ params: { levels: autoContrastMap(histogram) }, type: 'levels' }],
-  };
+  return menuEffectPreviewPreset({ auto: preview.auto }, AUTO_PREVIEW_LABELS[preview.auto], captureHistogram);
 }
+
+const AUTO_PREVIEW_LABELS = { color: 'Auto Color', contrast: 'Auto Contrast', 'white-balance': 'Auto White Balance' } as const;
 
 export interface ContextualActionBarRecentCommandAdapter {
   load: () => readonly string[];
@@ -218,7 +213,6 @@ export function contextualActionBarItemMetas(
       shortcut,
       suggestion,
       tooltip: rationale.replace(/[.!?]$/, '')
-        + (suggestion.preview ? ' · Hover to preview' : '')
         + (shortcut ? ' (' + shortcut + ')' : ''),
     };
   });

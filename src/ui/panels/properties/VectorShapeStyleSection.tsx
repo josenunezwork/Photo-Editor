@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { clsx } from 'clsx';
+import { InspectorMetricCell } from './InspectorMetricCell';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelNotes';
@@ -237,9 +238,10 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   </div>
 
                   {gradient.kind === 'linear' ? (
-                    <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-                      <span className="text-[11px] text-muted">{COPY.angle}</span>
+                    <InspectorMetricCell disabled={editDisabled}>
                       <DraftNumberInput
+                        className="!text-primary"
+                        variant="inline"
                         disabled={editDisabled}
                         label={COPY.gradientAngle}
                         math
@@ -258,7 +260,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                         step={1}
                         value={gradient.angleDeg}
                       />
-                    </div>
+                    </InspectorMetricCell>
                   ) : null}
                 </>
               ) : null}
@@ -288,9 +290,10 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
 
           {shape.stroke.enabled ? (
             <>
-              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-                <span className="text-[11px] text-muted">{COPY.width}</span>
+              <InspectorMetricCell disabled={editDisabled}>
                 <DraftNumberInput
+                  className="!text-primary"
+                  variant="inline"
                   disabled={editDisabled}
                   label={COPY.strokeWidth}
                   math
@@ -305,7 +308,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   step={1}
                   value={shape?.stroke.width ?? 0}
                 />
-              </div>
+              </InspectorMetricCell>
               <ClampNotice text={noticeFor('width')} />
 
               <div className="grid grid-cols-3 gap-2">
@@ -350,9 +353,10 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 </div>
               </div>
 
-              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-                <span className="text-[11px] text-muted">{COPY.dash}</span>
+              <InspectorMetricCell disabled={editDisabled}>
                 <DraftNumberInput
+                  className="!text-primary"
+                  variant="inline"
                   disabled={editDisabled}
                   label={COPY.strokeDash}
                   math
@@ -375,7 +379,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   step={1}
                   value={vectorStrokeDashLength(shape?.stroke ?? {})}
                 />
-              </div>
+              </InspectorMetricCell>
               <ClampNotice text={noticeFor('dash')} />
 
               {customDash ? <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p> : null}
@@ -384,9 +388,10 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
 
           {rect ? (
             <>
-              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-                <span className="text-[11px] text-muted">{COPY.corners}</span>
+              <InspectorMetricCell disabled={editDisabled}>
                 <DraftNumberInput
+                  className="!text-primary"
+                  variant="inline"
                   disabled={editDisabled}
                   label={COPY.cornerRadius}
                   math
@@ -401,7 +406,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   step={1}
                   value={Math.round(rect.radius)}
                 />
-              </div>
+              </InspectorMetricCell>
               <ClampNotice text={noticeFor('radius')} />
             </>
           ) : null}
@@ -526,7 +531,7 @@ function VectorColorField({
     <Tooltip content={vectorStyleColorLabel(label, color)} open={picking ? false : undefined} side="bottom">
       <div
         className={clsx(
-          'flex h-7 items-center gap-2 rounded bg-panel px-2 text-[12px] text-secondary',
+          'flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-[12px] text-secondary',
           disabled && 'cursor-default text-muted',
         )}
       >
