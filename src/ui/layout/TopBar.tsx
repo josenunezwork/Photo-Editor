@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 
 import { Box, Search } from 'lucide-react';
 
@@ -9,7 +9,7 @@ import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 /** The app's mark and name; in the editor it goes to the Project Hub. */
-export function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: boolean; onOpenHub: () => void }) {
+function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: boolean; onOpenHub: () => void }) {
   return (
     <button
       aria-current={hubOpen ? 'page' : undefined}
@@ -65,7 +65,7 @@ function WorkspaceSwitch({ mode, onChange }: { mode: ExperienceMode; onChange: (
  * The row's right-hand controls, on plain props and stable handlers so a
  * document or colour change re-renders none of their tooltips.
  */
-export const TopBarLaunchers = memo(function TopBarLaunchers({
+const TopBarLaunchers = memo(function TopBarLaunchers({
   commandCount, experienceMode, hubOpen, launch, paletteLauncherRef, paletteOpen = false,
 }: {
   commandCount: number;
@@ -103,3 +103,25 @@ export const TopBarLaunchers = memo(function TopBarLaunchers({
     </>
   );
 });
+
+/**
+ * The top row: the brand, then the menus handed in as `children`, then the Ask and account controls and the launchers.
+ * The Mac app finds this row by `data-editor-menu-bar` and drags the window by it, so every control here is a real button, link or field.
+ */
+export function TopBar({ accountAndAsk, brand, children, launchers }: {
+  accountAndAsk: ReactNode;
+  brand: ComponentProps<typeof TopBarBrand>;
+  children: ReactNode;
+  launchers: ComponentProps<typeof TopBarLaunchers>;
+}) {
+  return (
+    <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
+      <TopBarBrand {...brand} />
+      {children}
+      <div className="ml-auto flex h-full shrink-0 items-center">
+        {accountAndAsk}
+        <TopBarLaunchers {...launchers} />
+      </div>
+    </header>
+  );
+}

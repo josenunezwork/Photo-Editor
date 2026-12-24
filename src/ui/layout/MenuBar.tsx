@@ -160,7 +160,7 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
-import { TopBarBrand, TopBarLaunchers } from '@/ui/layout/TopBarParts';
+import { TopBar } from '@/ui/layout/TopBar';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { menuPhotoActionCommand } from './menuPhotoActionCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
@@ -4774,15 +4774,34 @@ export function MenuBar() {
         suggestions={contextualSuggestions}
         visible={contextualActionBarVisible}
       />
-      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
-        <TopBarBrand
-          hubOpen={hubOpen}
-          name={appHeaderName(getPlatformHost())}
-          onOpenHub={() => {
+      <TopBar
+        accountAndAsk={(
+          <>
+            {LocalAgentRunShortcut && !hubOpen ? (
+              <Suspense fallback={null}>
+                <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
+              </Suspense>
+            ) : null}
+            {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
+          </>
+        )}
+        brand={{
+          hubOpen,
+          name: appHeaderName(getPlatformHost()),
+          onOpenHub: () => {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
             else openProjectHub();
-          }}
-        />
+          },
+        }}
+        launchers={{
+          commandCount: searchPaletteCommands.length,
+          experienceMode,
+          hubOpen,
+          launch: launcherHandlers,
+          paletteLauncherRef: commandPaletteLauncherRef,
+          paletteOpen: commandPaletteOpen,
+        }}
+      >
         {menuRowOverflow.present ? (
           <Tooltip content={MENU_BAR_COPY.earlierMenus} side="bottom">
             <button
@@ -4836,23 +4855,7 @@ export function MenuBar() {
             </button>
           </Tooltip>
         ) : null}
-        <div className="ml-auto flex h-full shrink-0 items-center">
-          {LocalAgentRunShortcut && !hubOpen ? (
-            <Suspense fallback={null}>
-              <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
-            </Suspense>
-          ) : null}
-          {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
-          <TopBarLaunchers
-            commandCount={searchPaletteCommands.length}
-            experienceMode={experienceMode}
-            hubOpen={hubOpen}
-            launch={launcherHandlers}
-            paletteLauncherRef={commandPaletteLauncherRef}
-            paletteOpen={commandPaletteOpen}
-          />
-        </div>
-      </header>
+      </TopBar>
 
       <LayerDuplicateLoadBoundary workflow={layerDuplicateWorkflow}>
         {layerDuplicateWorkflow.review ? <DuplicateLayerDialog workflow={layerDuplicateWorkflow} onLoadClose={() => { if (layerDuplicateWorkflow.review) layerDuplicateWorkflow.close(layerDuplicateWorkflow.review.admission.visit); }} /> : null}
