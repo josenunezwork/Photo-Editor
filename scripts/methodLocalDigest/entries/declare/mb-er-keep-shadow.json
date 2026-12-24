@@ -1,0 +1,10 @@
+{
+  "lane": "mb-er-keep-shadow",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/project/jobs/projectMethodCandidate.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The picture a Look approves is drawn by the same arithmetic: applyShadowToBackground also writes down the opacity it has just used, and nothing reads it back into the picture. On 45 drawn scenes, run directly, as a review draft and finished from it, every status, check, hold and picture digest is identical to main's (receipts compared byte for byte). Only the separate shadow layer that Keep files next to the approved picture changes: it is now that opacity instead of a second extraction from the photo. projectMethodCandidate.ts accepts and digests the new grid marker; a record stored without it validates and digests as before."
+}
