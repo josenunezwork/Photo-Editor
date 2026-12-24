@@ -487,6 +487,11 @@ describe('CLIs installed with a version manager', () => {
     // A version manager's copy, a file that is itself open, and one that could not run anyway.
     chmodSync(put(`${NVM}/v22.4.1/bin/claude`, says('2.1.346')), 0o757);
     expect(accountRefusal('claude', person)).toBe(`~/${NVM}/v22.4.1/bin/claude`);
+    // One tool's refusal does not hide another in the same folder.
+    const gemini = nodePath.join(person, '.local/bin/gemini');
+    chmodSync(agy, 0o757);
+    expect(accountCandidates(person).agy).not.toContain(agy);
+    expect(accountCandidates(person).gemini).toContain(gemini);
     chmodSync(agy, 0o644);
     expect(accountRefusal('agy', person)).toBeNull();
     rmSync(agy);

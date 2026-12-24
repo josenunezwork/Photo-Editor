@@ -236,15 +236,18 @@ export function versionManagerPaths(
   ];
 }
 
+/** The folders every CLI is looked for in, in order of preference: Homebrew's two, then this person's own two. */
+export function fixedCliFolders(home: string): readonly string[] {
+  return ['/opt/homebrew/bin', '/usr/local/bin', nodePath.join(home, '.local', 'bin'), nodePath.join(home, '.npm-global', 'bin')];
+}
+
 /** Executable locations per runner, in order of preference: the fixed folders, then the version managers' folders. */
 export function candidatePaths(home: string = homedir(), files: CliFiles = NODE_FILES): Readonly<Record<AiRunnerKind, readonly string[]>> {
-  const local = nodePath.join(home, '.local', 'bin');
-  const npmGlobal = nodePath.join(home, '.npm-global', 'bin');
+  const folders = fixedCliFolders(home);
   // A copy in the person's own folders that fails the full rule is not listed, so no caller can pick it.
   const allowed = (path: string): boolean => files.lstat(path) === null || canRunCli(path, files);
   const at = (name: string, extra: readonly string[] = []) => Object.freeze([
-    nodePath.join('/opt/homebrew/bin', name), nodePath.join('/usr/local/bin', name),
-    ...[nodePath.join(local, name), nodePath.join(npmGlobal, name)].filter(allowed), ...extra,
+    ...folders.map(folder => nodePath.join(folder, name)).filter(path => !path.startsWith(`${home}/`) || allowed(path)), ...extra,
   ]);
   return Object.freeze({
     codex: at('codex', versionManagerPaths(home, 'codex', files)),

@@ -28,7 +28,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, canRunCli, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
+import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -109,11 +109,10 @@ interface Found {
 /** The candidate executables per id: the catalogue's for claude, codex and agy; the same folders for gemini. */
 export function accountCandidates(home: string): Readonly<Record<DesktopAccountCliId, readonly string[]>> {
   const catalogue = candidatePaths(home);
-  const dirs = catalogue.agy.map(path => nodePath.dirname(path));
   return Object.freeze({
     claude: catalogue.claude,
     codex: catalogue.codex,
-    gemini: Object.freeze([...dirs.map(dir => nodePath.join(dir, 'gemini')), ...versionManagerPaths(home, 'gemini')]),
+    gemini: Object.freeze([...fixedCliFolders(home).map(folder => nodePath.join(folder, 'gemini')), ...versionManagerPaths(home, 'gemini')]),
     agy: catalogue.agy,
   });
 }
@@ -123,8 +122,7 @@ export function accountCandidates(home: string): Readonly<Record<DesktopAccountC
  * another account can change, with the home folder written `~`. Null when there is no such copy.
  */
 export function accountRefusal(id: DesktopAccountCliId, home: string): string | null {
-  const folders = ['/opt/homebrew/bin', '/usr/local/bin', nodePath.join(home, '.local', 'bin'), nodePath.join(home, '.npm-global', 'bin')];
-  const copies = [...folders.map(folder => nodePath.join(folder, id)), ...(id === 'agy' ? [] : versionManagerPaths(home, id, undefined, existsSync))];
+  const copies = [...fixedCliFolders(home).map(folder => nodePath.join(folder, id)), ...(id === 'agy' ? [] : versionManagerPaths(home, id, undefined, existsSync))];
   // The walk follows links, so the home may appear under the name it leads to.
   let homes = [home];
   try { homes = [home, realpathSync(home)]; } catch { /* Only the name it was given. */ }
