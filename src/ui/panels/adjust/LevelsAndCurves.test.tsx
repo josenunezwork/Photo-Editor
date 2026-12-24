@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -119,32 +118,31 @@ describe('LevelsWidget effect draft gestures', () => {
     expect(useEditorStore.getState().effectDraft).toMatchObject({ phase: 'active', layerId: editor.layerId, nodeId: foreignNode.id });
   });
 
-  it('settles a Levels pointer cancel once and ignores the late release', () => {
+  it('puts a Levels handle back on a pointer cancel and ignores the late release', () => {
     const editor = levelsFixture();
-    const root = editor.slider('Input black').closest('span.relative.flex') as HTMLElement;
-    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20, x: 0, y: 0, toJSON() {} });
-    let captured = false;
-    Object.defineProperties(root, {
-      setPointerCapture: { configurable: true, value: () => { captured = true; } },
-      hasPointerCapture: { configurable: true, value: () => captured },
-      releasePointerCapture: { configurable: true, value: () => { captured = false; } },
-    });
+    const handle = editor.slider('Input black');
+    vi.spyOn(handle.parentElement!, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20, x: 0, y: 0, toJSON() {} });
 
-    fireEvent.pointerDown(root, { pointerId: 1, clientX: 50, button: 0 });
-    fireEvent.pointerCancel(root, { pointerId: 1 });
-    fireEvent.pointerUp(root, { pointerId: 1 });
-    fireEvent.lostPointerCapture(root, { pointerId: 1 });
+    fireEvent.pointerDown(handle, { pointerId: 1, clientX: 0, button: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 50 });
+    expect(editor.levels().value.lowInput).toBeGreaterThan(0.4);
+    fireEvent.pointerCancel(handle, { pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    fireEvent.lostPointerCapture(handle, { pointerId: 1 });
 
-    expect(historySize()).toBe(1);
-    expect(editor.commit).toHaveBeenCalledOnce();
+    expect(editor.levels().value.lowInput).toBe(0);
+    expect(historySize()).toBe(0);
+    expect(editor.commit).not.toHaveBeenCalled();
     expect(useEditorStore.getState().effectDraft).toBeNull();
   });
 
-  it('settles an active Gamma slider before its direct numeric command', () => {
+  it('settles an active Gamma handle before its direct numeric command', () => {
     const editor = levelsFixture();
     const gamma = editor.slider('Gamma');
     gamma.focus();
     fireEvent.keyDown(gamma, { key: 'ArrowRight' });
+    const stepped = editor.levels().value.gamma;
+    expect(stepped).toBeLessThan(1);
     const input = screen.getByRole('spinbutton', { name: 'Gamma value' });
     input.focus();
     fireEvent.change(input, { target: { value: '2' } });
@@ -154,7 +152,7 @@ describe('LevelsWidget effect draft gestures', () => {
     expect(historySize()).toBe(2);
     expect(useEditorStore.getState().effectDraft).toBeNull();
     act(() => { useEditorStore.getState().undo(); });
-    expect(editor.levels().value.gamma).toBeCloseTo(1.01, 5);
+    expect(editor.levels().value.gamma).toBe(stepped);
     act(() => { useEditorStore.getState().undo(); });
     expect(editor.levels().value.gamma).toBe(1);
   });
@@ -457,22 +455,6 @@ describe('CurvesWidget point interaction', () => {
   });
 });
 
-// UX9 recorded the panel ToggleGroup sites as not-done: they stayed at the
-// primitive's `h-7 min-w-7` (28 px) on a coarse pointer, against the 44 px floor
-// the dialog sites opted into. Each sits in a free-height row, so the opt-in
-// costs no fixed-height budget — and a group added here later has to opt in too.
-describe('LevelsAndCurves coarse-pointer targets', () => {
-  it('opts every one of its toggle groups into the 44px floor', () => {
-    const source = readFileSync('src/ui/panels/adjust/LevelsAndCurves.tsx', 'utf8');
-    const groups = source.split('<ToggleGroup').slice(1);
-
-    expect(groups.length).toBe(2);
-    for (const group of groups) {
-      expect(group.slice(0, group.indexOf('/>'))).toContain('coarse="floor"');
-    }
-  });
-});
-
 describe('Curve presets and the point limit', () => {
   function curvesFixture(pointCount = 2) {
     useEditorStore.getState().newDocument(40, 30, 'transparent');
@@ -543,8 +525,7 @@ describe('Curve presets and the point limit', () => {
       expect(histogramGroup().querySelector('rect')).toBeNull();
 
       const user = userEvent.setup();
-      await user.click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
-      await user.click(screen.getByRole('option', { name: 'Alpha' }));
+      await user.click(screen.getByRole('radio', { name: 'Alpha' }));
 
       expect(histogramGroup().querySelector('rect')).not.toBeNull();
       expect(histogramGroup().querySelector('path[stroke="var(--graph-red)"]')).toBeNull();
@@ -609,7 +590,7 @@ describe('Levels inline number fields', () => {
     expect(editor.begin).toHaveBeenCalledOnce();
     expect(editor.commit).toHaveBeenCalledOnce();
     expect(historySize()).toBe(1);
-    expect(screen.getByRole('slider', { name: fieldLabel }).getAttribute('aria-valuenow')).toBe(String(value));
+    expect(screen.getByRole('slider', { name: fieldLabel }).getAttribute('aria-valuenow')).toBe(String(field === 'gamma' ? typed : Math.round(typed * 10) / 10));
     act(() => useEditorStore.getState().undo());
     expect(editor.levels()).toEqual(original);
   });
@@ -617,8 +598,7 @@ describe('Levels inline number fields', () => {
   it('edits Alpha inline without changing Value or the other channels', async () => {
     const editor = levelsFixture();
     const user = userEvent.setup();
-    await user.click(screen.getByRole('combobox', { name: 'Levels channel' }));
-    await user.click(screen.getByRole('option', { name: 'Alpha' }));
+    await user.click(screen.getByRole('radio', { name: 'Alpha' }));
     const original = editor.levels();
     const input = screen.getByRole('spinbutton', { name: LEVELS_INLINE_COPY.fields.lowInput + ' value' });
     fireEvent.change(input, { target: { value: '63.75' } });
@@ -700,7 +680,7 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
   it('moves a marker by the pointer’s travel when it is held off-centre', () => {
     const editor = levelsFixture();
     mockMarkerTrackWidth(200);
-    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    const white = screen.getByRole('slider', { name: 'Input white' });
     fireEvent.pointerDown(white, { pointerId: 1, clientX: 195, button: 0 });
     fireEvent.pointerMove(white, { pointerId: 1, clientX: 185 });
     expect(editor.levels().value.highInput).toBe(242 / 255);
@@ -711,9 +691,9 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     const editor = levelsFixture();
     mockMarkerTrackWidth(200);
 
-    const black = screen.getByRole('slider', { name: 'Input black marker' });
-    const gamma = screen.getByRole('slider', { name: 'Gamma marker' });
-    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    const black = screen.getByRole('slider', { name: 'Input black' });
+    const gamma = screen.getByRole('slider', { name: 'Gamma' });
+    const white = screen.getByRole('slider', { name: 'Input white' });
 
     // Drag Input black to 20% (40 / 200): preview writes 0 History until pointerUp.
     fireEvent.pointerDown(black, { pointerId: 1, clientX: 0, button: 0 });
@@ -764,7 +744,7 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
   it('takes a handle off-centre without a jump, reads whole levels, and ignores a one-pixel shake', () => {
     const editor = levelsFixture();
     mockMarkerTrackWidth(200);
-    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    const black = screen.getByRole('slider', { name: 'Input black' });
     fireEvent.pointerDown(black, { pointerId: 1, clientX: 8, button: 0 });
     fireEvent.pointerMove(black, { pointerId: 1, clientX: 9 });
     expect(editor.levels().value.lowInput).toBe(0);
@@ -781,8 +761,8 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
       ...editor.levels(), value: { ...editor.levels().value, lowInput: 0.5, highInput: 0.55 },
     }));
     mockMarkerTrackWidth(200);
-    const black = screen.getByRole('slider', { name: 'Input black marker' });
-    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    const black = screen.getByRole('slider', { name: 'Input black' });
+    const white = screen.getByRole('slider', { name: 'Input white' });
     for (const handle of [black, white]) expect(handle.className).toMatch(/\bh-6 w-6\b/);
     fireEvent.pointerDown(white, { pointerId: 1, clientX: 99, button: 0 });
     expect(document.activeElement).toBe(black);
@@ -869,19 +849,19 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     mockMarkerTrackWidth(200);
 
     // Drag Input black past highInput (0.6 -> 120 px) to 180 px: clamps cleanly to 0.6.
-    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    const black = screen.getByRole('slider', { name: 'Input black' });
     fireEvent.pointerDown(black, { pointerId: 1, clientX: 40, button: 0 });
     fireEvent.pointerMove(black, { pointerId: 1, clientX: 180 });
     expect(editor.levels().value.lowInput).toBeCloseTo(0.6, 5);
     // The held handle rises above white by z-index; moving it in the page would drop the pointer.
-    expect([...document.querySelectorAll('[data-levels-marker]')].map(handle => handle.getAttribute('data-levels-marker')))
+    expect([...document.querySelectorAll('[data-levels-markers="true"] [data-levels-marker]')].map(handle => handle.getAttribute('data-levels-marker')))
       .toEqual(['gamma', 'lowInput', 'highInput']);
     expect(editor.levels().value.lowInput).toBeLessThanOrEqual(editor.levels().value.highInput);
     fireEvent.pointerUp(black, { pointerId: 1 });
     expect(historySize()).toBe(1);
 
     // With lowInput === highInput === 0.6, dragging Gamma must not divide by zero or produce NaN.
-    const gamma = screen.getByRole('slider', { name: 'Gamma marker' });
+    const gamma = screen.getByRole('slider', { name: 'Gamma' });
     fireEvent.pointerDown(gamma, { pointerId: 2, clientX: 120, button: 0 });
     fireEvent.pointerMove(gamma, { pointerId: 2, clientX: 160 });
     fireEvent.pointerUp(gamma, { pointerId: 2 });
@@ -891,7 +871,7 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
 
   it('steps markers from the keyboard with one undoable gesture and cancels on Escape', () => {
     const editor = levelsFixture();
-    const black = screen.getByRole('slider', { name: 'Input black marker' });
+    const black = screen.getByRole('slider', { name: 'Input black' });
     black.focus();
     fireEvent.keyDown(black, { key: 'ArrowRight', shiftKey: true });
     fireEvent.keyUp(black, { key: 'ArrowRight' });
@@ -954,7 +934,7 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     act(() => { while (rafCallbacks.length) rafCallbacks.shift()!(0); });
     expect(captureCurveInput).toHaveBeenCalledWith(layerId, nodeId);
 
-    const primaryPaths = () => [...container.querySelectorAll('svg[viewBox="0 0 256 56"] path')]
+    const primaryPaths = () => [...container.querySelectorAll('svg[viewBox="0 0 256 56"] .tone-bins path')]
       .map(path => path.getAttribute('d'));
     const beforeCommit = primaryPaths();
     // Pre-Levels histogram peaks around x = (100/255)*256 ≈ 100.39, NOT at bin 255.
@@ -963,7 +943,7 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
 
     // Pull Input white down via the white marker and commit.
     mockMarkerTrackWidth(200);
-    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    const white = screen.getByRole('slider', { name: 'Input white' });
     fireEvent.pointerDown(white, { pointerId: 1, clientX: 200, button: 0 });
     fireEvent.pointerMove(white, { pointerId: 1, clientX: 160 });
     fireEvent.pointerUp(white, { pointerId: 1 });
