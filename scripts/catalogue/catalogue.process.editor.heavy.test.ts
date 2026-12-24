@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { crc32 } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from './identity';
@@ -266,6 +266,55 @@ it('never cuts or shows the colour hidden under the clear pixels of a transparen
     }
     const shown = redecode({ format: 'png', bytes: await readFile(join(out, rows.find(row => row.image.id === 'exif-block')!.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
     expect([...shown.rgba.subarray((60 * 300 + 35) * 4, (60 * 300 + 35) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);
+
+/** A 16-bit RGBA PNG of 8-bit pixels: the editor opens such a file as a bitmap only, with or without an Exif chunk. */
+function png16(width: number, height: number, rgba: Uint8Array): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 16, 6, 0, 0, 0]), stride = width * 8 + 1, raw = Buffer.alloc(stride * height);
+  header.writeUInt32BE(width); header.writeUInt32BE(height, 4);
+  for (let i = 0; i < rgba.length; i++) raw.writeUInt16BE(rgba[i]! * 257, Math.floor(i / (width * 4)) * stride + 1 + (i % (width * 4)) * 2);
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+it('shows white, never the hidden black, round and through a see-through tray, in 8 and 16 bits, with or without an Exif chunk', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-see-through-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    // A light tray with two handle holes and a half-clear window; every fully clear pixel hides black.
+    const width = 600, height = 500, data = new Uint8Array(width * height * 4);
+    const inside = (x: number, y: number, left: number, top: number, right: number, bottom: number) => x >= left && x < right && y >= top && y < bottom;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (!inside(x, y, 60, 110, 540, 390) || inside(x, y, 80, 210, 110, 290) || inside(x, y, 490, 210, 520, 290)) continue;
+      data.set([170 + (x >> 4), 176, 184, inside(x, y, 200, 160, 400, 340) ? 115 : 255], (y * width + x) * 4);
+    }
+    const plain8 = Buffer.from(encodeRgba8Png({ width, height, data })), plain16 = png16(width, height, data);
+    const files = { 'plain-8': plain8, 'exif-8': withExif(plain8), 'plain-16': plain16, 'exif-16': withExif(plain16) };
+    for (const [id, bytes] of Object.entries(files)) await writeFile(join(assets, `${id}.png`), bytes);
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images: Object.keys(files).map(id => ({ id, path: `${id}.png` })) }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 600, height: 600 }],
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    expect(rows.map(row => row.status)).toEqual(Object.keys(files).map(() => 'prepared'));
+    for (const row of rows) {
+      const shown = redecode({ format: 'png', bytes: await readFile(join(out, row.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
+      // The tray keeps its size and is centred: x as in the photo, y 50 px lower.
+      const at = (x: number, y: number) => [...shown.rgba.subarray((y * 600 + x) * 4, (y * 600 + x) * 4 + 3)];
+      let darkest = 255;
+      for (let p = 0; p < shown.rgba.length; p += 4) darkest = Math.min(darkest, Math.max(shown.rgba[p]!, shown.rgba[p + 1]!, shown.rgba[p + 2]!));
+      expect.soft(darkest, `${row.image.id} darkest pixel`).toBeGreaterThan(160);
+      expect.soft([at(95, 300), at(505, 300), at(300, 100)], `${row.image.id} holes and surround`).toEqual([[255, 255, 255], [255, 255, 255], [255, 255, 255]]);
+      expect.soft(at(300, 300)[2], `${row.image.id} window lets white through`).toBeGreaterThan(at(150, 300)[2]! + 20);
+    }
   } finally {
     await rm(base, { recursive: true, force: true });
   }
