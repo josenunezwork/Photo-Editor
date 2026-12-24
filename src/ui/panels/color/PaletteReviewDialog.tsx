@@ -16,7 +16,7 @@ function ReviewColors({ colors, label }: { colors: readonly string[]; label: str
     <h3 className={DIALOG_SECTION_LABEL_CLASS}>{label}</h3>
     <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 [@media(pointer:coarse)]:grid-cols-2">
       {colors.map(color => <li className="flex min-w-0 flex-wrap items-center gap-2 rounded bg-control-fill px-2 py-1.5" key={color}>
-        <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ backgroundColor: color }} />
+        <span aria-hidden="true" className="h-5 w-5 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: color }} />
         <span className="numeric text-[11px] text-primary">{color.toUpperCase()}</span>
       </li>)}
     </ol>

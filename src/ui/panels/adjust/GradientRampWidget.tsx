@@ -228,7 +228,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
               aria-valuemin={0}
               aria-valuenow={toPercent(offset, 1)}
               aria-valuetext={`${toPercent(offset, 1)}%`}
-              className={`focus-ring absolute top-4 z-[1] h-4 w-3 touch-none rounded-[4px] border border-strong ring-2 transition-transform duration-150 ease-pro hover:scale-110 motion-reduce:transition-none ${selected ? 'z-[2] scale-110 ring-accent' : 'ring-[color:var(--bg-inset)]'} ${held?.removing ? 'opacity-40' : ''} ${held ? 'cursor-grabbing' : 'cursor-grab'}`}
+              className={`focus-ring absolute top-4 z-[1] h-4 w-3 touch-none rounded-[4px] border border-[var(--control-edge)] ring-2 transition-transform duration-150 ease-pro hover:scale-110 motion-reduce:transition-none ${selected ? 'z-[2] scale-110 ring-accent' : 'ring-[color:var(--bg-inset)]'} ${held?.removing ? 'opacity-40' : ''} ${held ? 'cursor-grabbing' : 'cursor-grab'}`}
               data-gradient-handle={stop.id}
               data-removing={held?.removing ? '' : undefined}
               data-selected={selected ? '' : undefined}

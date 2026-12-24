@@ -968,7 +968,7 @@ function PinnedColorReadouts({
                   and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
               <span
                 aria-hidden="true"
-                className="h-6 w-6 shrink-0 rounded border border-border"
+                className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]"
                 style={{ backgroundColor: lastPickedColor.hex }}
               />
               <div className="min-w-0 flex-1">
@@ -1043,7 +1043,7 @@ function PinnedColorReadoutRow({
         {/* Decorative: the hex is the visible readout in this same row. */}
         <span
           aria-hidden="true"
-          className="h-6 w-6 shrink-0 rounded border border-border"
+          className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]"
           style={{ backgroundColor: record.hex }}
         />
         <div className="min-w-0 flex-1">
@@ -2050,7 +2050,7 @@ function SwatchTooltip({ activeColor, children, color }: { activeColor: string; 
     <Tooltip
       content={(
         <span className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="flex h-3.5 w-7 shrink-0 overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--hairline)]">
+          <span aria-hidden="true" className="flex h-3.5 w-7 shrink-0 overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--control-edge)]">
             <span className="flex-1" style={{ backgroundColor: activeColor }} />
             <span className="flex-1" style={{ backgroundColor: color }} />
           </span>
@@ -2086,7 +2086,7 @@ const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function Col
       aria-pressed={active}
       className={clsx(
         'focus-ring h-6 w-full rounded border transition-[border-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11',
-        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border hover:shadow-[0_0_0_1px_var(--border-control)]',
+        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-[var(--control-edge)] hover:shadow-[0_0_0_1px_var(--border-control)]',
       )}
       data-try-color={color}
       onClick={(event) => { onClick?.(event); onSelect(); }}
@@ -2142,7 +2142,7 @@ function ColorTargetChips({ active, backgroundColor, foregroundColor, onSelect }
         className={clsx(
           'focus-ring absolute h-9 w-9 rounded',
           seat,
-          active === target ? 'z-10 shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--bg-panel)]',
+          active === target ? 'z-10 shadow-[inset_0_0_0_1px_var(--control-edge),0_0_0_2px_var(--bg-panel),0_0_0_4px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--control-edge),0_0_0_2px_var(--bg-panel)]',
         )}
         onClick={() => onSelect(target)}
         ref={(node) => { chips.current[target] = node; }}

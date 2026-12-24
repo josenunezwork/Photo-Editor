@@ -9,12 +9,14 @@ import { describe, expect, it } from 'vitest';
  */
 const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
 
-function sliceBetween(start: string, end: string): string {
-  const from = source.indexOf(start);
+const contentAwareScale = readFileSync(new URL('./hooks/useContentAwareScale.ts', import.meta.url), 'utf8');
+
+function sliceBetween(start: string, end: string, text = source): string {
+  const from = text.indexOf(start);
   expect(from, `${start} must exist`).toBeGreaterThan(-1);
-  const to = source.indexOf(end, from);
+  const to = text.indexOf(end, from);
   expect(to, `${end} must follow ${start}`).toBeGreaterThan(from);
-  return source.slice(from, to);
+  return text.slice(from, to);
 }
 
 /** The body of `runSelectionFill`, from its declaration to the first command that wraps it. */
@@ -22,9 +24,9 @@ function runSelectionFillBody(): string {
   return sliceBetween('const runSelectionFill = useCallback(', 'const contentAwareFill = useCallback(');
 }
 
-/** The body of `contentAwareScale`, from its declaration to the callback that follows it. */
+/** The body of `contentAwareScale`, from its declaration to the hook's return. */
 function contentAwareScaleBody(): string {
-  return sliceBetween('const contentAwareScale = useCallback(', 'const extractImagePalette = useCallback(');
+  return sliceBetween('const contentAwareScale = useCallback(', 'return contentAwareScale;', contentAwareScale);
 }
 
 /**

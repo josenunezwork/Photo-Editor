@@ -6,15 +6,16 @@ import { recoveryRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 
 describe('recovery mask hydration boundary', () => {
   it('uploads persisted recovery masks as top-down pixels while keeping the live bridge in native rows', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/hooks/useTiledSessionRestore.ts'), 'utf8');
     const start = source.indexOf('const restoreTiledSession = useCallback');
-    const end = source.indexOf('const restoreSessions = useCallback', start);
+    const end = source.indexOf('return restoreTiledSession;', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const restore = source.slice(start, end);
     expect(restore).toMatch(/maskPixels = await loadTiledRecoveryMaskFloat32\(snapshot, references\.mask\)/u);
     expect(restore).toMatch(/resources\.uploadMaskDataTopDown\(\s*layer\.id,\s*sourceSize\.w,\s*sourceSize\.h,\s*mask/u);
-    expect(source).toContain('uploadMask: (layerId, width, height, data) => compositor.uploadMaskData(layerId, width, height, data)');
+    const canvasView = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    expect(canvasView).toContain('uploadMask: (layerId, width, height, data) => compositor.uploadMaskData(layerId, width, height, data)');
     // The compositor's bridge first pages in lazy mask backups, then uploads in native (bottom-up) rows.
     const compositor = readFileSync(resolve(process.cwd(), 'src/engine/Compositor.ts'), 'utf8');
     const bridgeStart = compositor.indexOf('  uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {');
@@ -33,9 +34,9 @@ describe('recovery mask hydration boundary', () => {
   });
 
   it('decodes recovered layers with bounded pool concurrency, immediate upload/null release, and settled error cleanup', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
+    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/hooks/useTiledSessionRestore.ts'), 'utf8');
     const start = source.indexOf('const restoreTiledSession = useCallback');
-    const end = source.indexOf('const restoreSessions = useCallback', start);
+    const end = source.indexOf('return restoreTiledSession;', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const restore = source.slice(start, end);

@@ -84,7 +84,7 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
     const allowance = patchKind === 'remove' || patchKind === 'clean-plate' ? paidFollowAllowance(source) : undefined;
     const follow = allowance?.some(Boolean) ? allowance : null;
     const softZone = removalZone && sameCropGrid(removalZone, rgbCrop)
-      ? { core: removalZone.core, protect: removalZone.protect, ...(sent === alpha ? {} : { paste: alpha }), ...(follow ? { follow } : {}) } : null;
+      ? { core: removalZone.core, protect: removalZone.protect, ...(sent === alpha ? {} : { paste: alpha }), ...(removalZone.shadow ? { shadow: removalZone.shadow } : {}), ...(follow ? { follow } : {}) } : null;
     const reply = await ctx.runGenerative({
       ...(cropOnly ? { cropOnly: true as const } : {}),
       ...(isNearMissSecondPaidSource(source) ? { nearMiss: true as const } : {}),

@@ -16,7 +16,7 @@ import {
   automationJobsEmptyPresentation,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
-} from './automationJobsDialogCopy';
+} from './activityDialogCopy';
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
@@ -37,12 +37,12 @@ import {
   automationJobsShouldResolveExactTarget,
   automationJobCancelCopy,
   automationJobReviewAcknowledgement,
-  automationJobsDialogFooter,
-  automationJobsDialogHealthPresentation,
+  activityDialogFooter,
+  activityDialogHealthPresentation,
   automationJobsRefreshFeedback,
   automationJobsVisibleRefreshFeedback,
   refreshAutomationJobsWithoutUnhandledRejection,
-} from './AutomationJobsDialog';
+} from './ActivityDialog';
 import { automationJobsHealth } from './automationJobsHealth';
 
 describe('Automation Jobs dialog contracts', () => {
@@ -185,7 +185,7 @@ describe('Review to Jobs exact-row handoff', () => {
   });
 
   it('keeps the target prop and escaped row selector wired into the dialog effect', () => {
-    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/ActivityDialog.tsx'), 'utf8');
     expect(source).toContain('exactTarget?: AutomationJobsExactTarget | null');
     expect(source).toContain('automationJobsExactTargetSelector(exactTarget)');
     expect(source).toContain('resolvedExactTargetToken.current = exactTarget.requestToken');
@@ -194,7 +194,7 @@ describe('Review to Jobs exact-row handoff', () => {
   });
 
   it('sizes the desktop surface to its content, capped at 800px, growing downward from a fixed top', () => {
-    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/ActivityDialog.tsx'), 'utf8');
     const surface = /data-automation-jobs-dialog="true"/.test(source)
       ? source.slice(source.indexOf('<Dialog.Content'), source.indexOf('data-automation-jobs-dialog="true"'))
       : '';
@@ -208,7 +208,7 @@ describe('Review to Jobs exact-row handoff', () => {
 
 describe('retired recovery entry', () => {
   it('does not expose a recovery handoff while keeping checkpoint review', () => {
-    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/ActivityDialog.tsx'), 'utf8');
     expect(source).toContain('onOpenCheckpointReview');
     expect(source).not.toContain('Open Recovery in Agent Run');
     expect(source).not.toContain('enqueueInteractiveAgentRunRecovery');
@@ -432,7 +432,7 @@ describe('Jobs degraded-health presentation', () => {
   };
 
   it('renders fixed issue copy in precedence order without surfacing raw store errors', () => {
-    const presentation = automationJobsDialogHealthPresentation(
+    const presentation = activityDialogHealthPresentation(
       automationJobsHealth({
         ...clear,
         mutationUnconfirmed: true,
@@ -456,7 +456,7 @@ describe('Jobs degraded-health presentation', () => {
 
   it('keeps footer status from contradicting degraded and fatal health', () => {
     expect(
-      automationJobsDialogFooter(
+      activityDialogFooter(
         automationJobsHealth({ ...clear, snapshotStale: true }),
         true,
       ),
@@ -464,7 +464,7 @@ describe('Jobs degraded-health presentation', () => {
       'Check the notices above before continuing.',
     );
     expect(
-      automationJobsDialogFooter(
+      activityDialogFooter(
         automationJobsHealth({ ...clear, fatalLoadUnavailable: true }),
         true,
       ),
@@ -725,7 +725,7 @@ describe('Jobs degraded-health presentation', () => {
 
 describe('CR8 — the Jobs card mounts the pixel-check disclosure without changing its outcome copy', () => {
   const source = readFileSync(
-    join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'),
+    join(process.cwd(), 'src/ui/automation/jobs/ActivityDialog.tsx'),
     'utf8',
   );
 

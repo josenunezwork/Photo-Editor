@@ -5,7 +5,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { durationText } from '@/lib/shell/timeFormat';
 import { ACTIVITY_COPY } from './automationJobsCopy';
-import { automationJobsBatchOutcomeSummary, AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY, AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY, AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY, AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY } from './automationJobsDialogCopy';
+import { automationJobsBatchOutcomeSummary, AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY, AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY, AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY, AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY } from './activityDialogCopy';
 import { type AutomationJobOutcomeSummary, automationJobSelectedTargetCount, automationJobBatchProgress, automationJobEndedAt, type AutomationJobModelActivity, type AutomationJobThroughput, type AutomationJobBatchProgress, type AutomationJobTechnicalCorrelation, type AutomationJobProgress, type AutomationJobMissionScopePresentation, type InteractiveAgentRunJobPresentation } from '@/ui/automation/jobs/automationJobsViewModel';
 
 export function interactiveAgentRunJobPresentation(

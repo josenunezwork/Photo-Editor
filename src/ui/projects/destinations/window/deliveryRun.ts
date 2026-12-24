@@ -15,8 +15,8 @@ import { plannedBatchExportOutput } from '@/ui/projects/batch-export-review-lazy
 import { presetFolderNames, type PresetExportRun } from '@/ui/projects/batch-export-review-lazy/exportPresetBatch';
 import type { ConfirmedBatchExportReview } from '@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog';
 import type { ProjectDocumentBatchOperation } from '@/ui/projects/projectDocumentBatch';
-import { DELIVERABLES_COPY as COPY, recipeSummary } from '@/ui/projects/deliverables-lazy/deliverablesCopy';
-import type { ShownDeliveryReport } from '@/ui/projects/deliverables-lazy/deliveryReports';
+import { DELIVERABLES_COPY as COPY, recipeSummary } from '@/ui/projects/destinations/deliverablesCopy';
+import type { ShownDeliveryReport } from '@/ui/projects/destinations/deliveryReports';
 
 /** What one destination would send now, after the checks and the person's "skip these this time". */
 export interface PlannedDelivery {

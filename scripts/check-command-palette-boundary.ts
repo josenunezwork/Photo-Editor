@@ -3,45 +3,27 @@ import { resolve } from 'node:path';
 
 const dist = resolve(process.cwd(), 'dist');
 
-export type CommandPaletteArtifactKind = 'hosted' | 'standalone';
-
-export function evaluateCommandPaletteArtifact(
-  distPath = dist,
-  artifactKind: CommandPaletteArtifactKind = existsSync(resolve(distPath, 'manifest.webmanifest')) ? 'standalone' : 'hosted',
-): string[] {
+export function evaluateCommandPaletteArtifact(distPath = dist): string[] {
   const errors: string[] = [];
   const assetsPath = resolve(distPath, 'assets');
-  const manifest = resolve(distPath, 'precache-manifest.json');
+  const palettePath = resolve(distPath, 'menu-rare-lazy');
   if (!existsSync(assetsPath)) return ['Command palette boundary: missing dist/assets; run npm run build first'];
-  const paletteFile = readdirSync(assetsPath).find((file) => /^CommandPalette-[^/]+\.js$/.test(file));
-  if (!paletteFile) return ['Command palette boundary: missing emitted CommandPalette asset'];
-  let precache: unknown = [];
-  if (artifactKind === 'standalone') {
-    if (!existsSync(manifest)) return ['Command palette boundary: standalone artifact is missing dist/precache-manifest.json'];
-    try {
-      precache = JSON.parse(readFileSync(manifest, 'utf8'));
-    } catch {
-      return ['Command palette boundary: standalone precache manifest is not valid JSON'];
-    }
-    if (!Array.isArray(precache)) return ['Command palette boundary: standalone precache manifest is not an array'];
-    if (!precache.includes('./assets/' + paletteFile)) errors.push('Command palette boundary: normal standalone precache does not include ' + paletteFile);
-  }
-  const readSources = (file: string): string[] | null => {
-    const mapPath = resolve(assetsPath, file + '.map');
-    if (!existsSync(mapPath)) return null;
-    const sources = (JSON.parse(readFileSync(mapPath, 'utf8')) as { sources?: unknown }).sources;
+  const sourcesOf = (stem: string): string[] | null => {
+    const file = existsSync(palettePath) ? readdirSync(palettePath).find((name) => name.startsWith(`${stem}-`) && name.endsWith('.js.map')) : undefined;
+    if (!file) return null;
+    const sources = (JSON.parse(readFileSync(resolve(palettePath, file), 'utf8')) as { sources?: unknown }).sources;
     return Array.isArray(sources) ? sources.filter((source): source is string => typeof source === 'string') : [];
   };
-  const paletteSources = readSources(paletteFile);
-  if (!paletteSources) return ['Command palette boundary: missing sourcemap for ' + paletteFile];
-  // Ask offers editor tools through the same ranking, so the bundler may hoist ranking into a chunk both
-  // surfaces share. That chunk must then be precached too, or the palette would open without ranking offline.
-  const sharedFiles = readdirSync(assetsPath).filter((file) => /^commandPalette-[^/]+\.js$/.test(file));
-  for (const required of ['src/ui/layout/CommandPalette.tsx', 'src/lib/command/commandPalette.ts', 'src/lib/shell/favoriteCommands.ts']) {
-    if (paletteSources.some((source) => source.endsWith(required))) continue;
-    const shared = sharedFiles.find((file) => readSources(file)?.some((source) => source.endsWith(required)));
-    if (!shared) errors.push('Command palette boundary: ' + paletteFile + ' does not contain expected lazy source ' + required);
-    else if (artifactKind === 'standalone' && !(precache as unknown[]).includes('./assets/' + shared)) errors.push('Command palette boundary: normal standalone precache does not include shared ranking chunk ' + shared);
+  // The palette and its search words are stored in the background, not at install (offline-plan.ts). Ask reads the
+  // words too, so they have a chunk of their own.
+  for (const [stem, required] of [
+    ['menu-rare-palette', 'src/ui/layout/CommandPalette.tsx'],
+    ['menu-rare-palette', 'src/lib/shell/favoriteCommands.ts'],
+    ['menu-rare-command-words', 'src/lib/command/commandPalette.ts'],
+  ] as const) {
+    const sources = sourcesOf(stem);
+    if (!sources) errors.push(`Command palette boundary: missing emitted ${stem} chunk or its sourcemap`);
+    else if (!sources.some((source) => source.endsWith(required))) errors.push(`Command palette boundary: ${stem} does not contain ${required}`);
   }
 
   const entryMap = readdirSync(assetsPath).find((file) => /^index-[^/]+\.js\.map$/.test(file));
@@ -59,7 +41,7 @@ function run(): void {
     for (const error of errors) console.error(error);
     process.exitCode = 1;
   } else {
-    console.log('Command palette boundary: install-precached; ranking/favorites/presentation stay outside entry. recentCommands remains eager for NextStepsStrip.');
+    console.log('Command palette boundary: stored in the background; ranking/favorites/presentation stay outside entry. recentCommands remains eager for NextStepsStrip.');
   }
 }
 

@@ -19,7 +19,7 @@ export function useApplySavedSteps(saved: boolean, documentId: string | null, cl
   return () => {
     close();
     void Promise.all([
-      import('@/lib/shell/projectHub'), import('@/state/libraryStore'), import('@/ui/automation/projectMission/recordedStepsSource'),
+      import('@/lib/shell/projectHub'), import('@/state/libraryStore'), import('@/ui/automation/applyRecordedSteps/recordedStepsSource'),
     ]).then(([hub, library, source]) => {
       hub.openProjectHub({
         section: 'projects', projectId: link.projectId,
