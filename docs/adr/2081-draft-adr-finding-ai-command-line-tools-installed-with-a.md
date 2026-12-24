@@ -1,4 +1,4 @@
-# Draft ADR: finding AI command-line tools installed with a version manager
+# ADR 2081 — Draft ADR: finding AI command-line tools installed with a version manager
 
 **Status:** accepted (amends the location list of ADR 0267)
 

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "5dc0a6a314960c44060dd49720eba9e45ee5e99b",
-  "editorRevision": "5dc0a6a314960c44060dd49720eba9e45ee5e99b",
+  "qualifiedBase": "15c433bdb457faad455227e8f61502808eebe958",
+  "editorRevision": "15c433bdb457faad455227e8f61502808eebe958",
   "files": [
     {
       "path": "index.html",
@@ -1396,8 +1396,8 @@
     },
     {
       "path": "scripts/generalImageWorker/codexCliProcess.ts",
-      "sha256": "b36b717a2ca15b99b418162a6b7e7a8a64df1589938384e474548a4d8df36f32",
-      "bytes": 21676
+      "sha256": "abc6e9d66cae48732712eb408e726552cde7d8832d1a25351c28060d1c8d523b",
+      "bytes": 25316
     },
     {
       "path": "scripts/generalImageWorker/codexCliProtocol.ts",
