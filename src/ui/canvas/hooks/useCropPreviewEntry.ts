@@ -11,7 +11,7 @@ import { replayViewportGlide, VIEWPORT_GLIDE_MS } from '@/lib/shell/viewportGlid
 import type { RectShape } from '@/lib/rect';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
-import { rectHasArea } from '@/ui/canvas/geometry/rectTransform';
+import { hitCropTarget, rectHasArea } from '@/ui/canvas/geometry/rectTransform';
 
 import type { CanvasInteractionState } from './useCanvasInteractionState';
 import type { CanvasInteraction, RectInteraction } from './interactionTypes';
@@ -47,6 +47,12 @@ const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
 /** Whether a crop to `rect` would leave the photo as it is. */
 export function cropCoversPhoto(rect: RectShape, photo: { width: number; height: number }, angle = 0): boolean {
   return !angle && near(rect.x, 0) && near(rect.y, 0) && near(rect.w, photo.width) && near(rect.h, photo.height);
+}
+
+/** What a press at `point` would do. A box round the whole photo has nowhere to move, so a drag inside it draws a new one. */
+export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0) {
+  const target = hitCropTarget(rect, point, zoom);
+  return target === 'move' && cropCoversPhoto(rect, photo, angle) ? 'draw' : target;
 }
 
 /**

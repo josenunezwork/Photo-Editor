@@ -305,7 +305,7 @@ import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun,
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
-import { cropCoversPhoto, cropFrameAtRest } from './useCropPreviewEntry';
+import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -7302,11 +7302,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-      const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
-      // A box round the whole photo has nowhere to move, so a drag inside it draws a new one below.
-      const draws = target === 'move' && cropCoversPhoto(cropRect, document, interaction.angle);
+      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) : null;
 
-      if (target && target !== 'draw' && !draws) {
+      if (target && target !== 'draw') {
         const started = startRectPointer(event, {
           ...interaction,
           current: docPoint,
@@ -8183,10 +8181,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           if (!rectHasArea(cropRect)) return null;
-          const target = hitCropTarget(cropRect, docPoint, viewport.zoom);
-          // As the press: inside a box round the whole photo a drag draws.
-          if (target === 'move' && cropCoversPhoto(cropRect, document, interaction.angle)) return 'draw';
-          return target ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
+          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
         })()
       : null;
 
