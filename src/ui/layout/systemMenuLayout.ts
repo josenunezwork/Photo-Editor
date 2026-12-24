@@ -55,7 +55,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['Appearance', 'Diagnostics'],
   ],
   Window: [
-    ['agent-run', 'project-hub', 'open-documents', 'creative-studio'],
+    ['agent-run', 'project-hub', 'open-documents', 'next-photo', 'previous-photo', 'creative-studio'],
     ['Panels', 'Go to Panel'],
     ['collapse-all-panels', 'expand-all-panels', 'copy-workspace-summary'],
     ['reset-workspace'],

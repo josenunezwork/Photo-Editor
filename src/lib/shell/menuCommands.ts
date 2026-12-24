@@ -29,7 +29,7 @@ export const HUB_EDIT_ENTRY_COMMAND_TITLES: readonly string[] = ['Undo Project C
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
 const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];
-export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents', 'Ask'];
+export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents', 'Next Photo', 'Previous Photo', 'Ask'];
 
 export function isHubMenuCommandTitle(group: string, title: string): boolean {
   return group === 'Help'

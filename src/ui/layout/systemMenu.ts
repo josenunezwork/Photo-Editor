@@ -2,11 +2,11 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { DesktopEditCommand, DesktopEditing, DesktopMenu, DesktopMenuCommand } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformWindowSection } from '@/lib/platform/host/platformHost';
-import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { PLAIN_MENU_LABEL_WORDS } from '@/lib/shell/plainMenuLabels';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { personCommands } from './menuBar/personCommands';
+import { menusAreCovered } from './menusAreCovered';
 import { SYSTEM_MENU_ASKS, SYSTEM_MENU_LAYOUT, SYSTEM_MENU_OMITS } from './systemMenuLayout';
 
 type Row = DesktopMenuCommand | null;
@@ -35,11 +35,6 @@ function rowLabel(command: PaletteCommand): string {
   const asks = `${command.title}…`;
   const opensDialog = command.automation?.requiresInput || SYSTEM_MENU_ASKS.has(rowId(command));
   return menuWords(PLAIN_MENU_LABEL_WORDS[asks] ?? PLAIN_MENU_LABEL_WORDS[command.title] ?? (opensDialog ? asks : command.title));
-}
-
-/** The editor's own menus are out of reach: a dialog is open, or the page is held while work runs. */
-function menusAreCovered(): boolean {
-  return hasOpenModalLayer() || document.querySelector('[data-editor-menu-bar]')?.closest('[inert]') != null;
 }
 
 const NO_TEXT_INPUT = /^(?:checkbox|radio|range|color|button|submit|reset|file|image)$/u;

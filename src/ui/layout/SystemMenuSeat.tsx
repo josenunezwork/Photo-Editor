@@ -1,13 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { startPhotoKeys } from './stepPhoto';
 
-/** Fills the system's own menu bar. Mounted only where there is one (the Mac app). */
+/** Fills the system's own menu bar and hears the keys that go with its tabs. Mounted only where there is one (the Mac app). */
 export function SystemMenuSeat() {
   const actions = useCanvasActions();
   const latestActions = useRef(actions);
   latestActions.current = actions;
+  useLayoutEffect(() => startPhotoKeys(() => latestActions.current), []);
   useEffect(() => {
     const { systemMenu } = getPlatformHost().window;
     if (!systemMenu) return;

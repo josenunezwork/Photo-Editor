@@ -275,6 +275,10 @@ pixels.
 Click a tab, or use the keyboard inside the tab list: **Left/Right arrow** move between tabs,
 **Home** and **End** jump to the first and last, **Delete** or **Backspace** closes the active tab.
 
+**Window ▸ Next Photo** and **Window ▸ Previous Photo** go through the open photos in the order of the tabs and
+start again at the end. In the Mac app their keys are **Ctrl+Tab** and **Ctrl+Shift+Tab**; quick presses count, and the
+last photo is the one that stays. In a browser those keys belong to the browser's own tabs.
+
 The strip announces when an operation is busy. After a switch or close started from the strip,
 focus follows the document that actually remains active once the operation settles. A refused
 switch or canceled close keeps the original active tab; moving focus elsewhere while waiting
