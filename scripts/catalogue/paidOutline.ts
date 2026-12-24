@@ -14,7 +14,7 @@ import type { PaidDoor, PaidRefusal } from '../quality/paidDoor';
 import type { SentPhotos } from '../quality/sentPhotos';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
-import { openPaidOutlineLedger, type PaidOutlinePricing, type PaidOutlineSettlement } from './paidOutlineSpend';
+import { openPaidOutlineLedger, type PaidOutlineLedger, type PaidOutlinePricing, type PaidOutlineSettlement } from './paidOutlineSpend';
 import { atomic, directory } from './storage';
 
 /**
@@ -94,7 +94,7 @@ function mattePng(alpha: Uint8Array, width: number, height: number): Buffer {
   return PNG.sync.write(png);
 }
 
-export async function runPaidOutline(input: {
+export interface PaidOutlineRun {
   /** The folder of originals and the release output folder. */
   readonly input: string; readonly out: string;
   readonly rows: readonly MethodRunRow[];
@@ -118,7 +118,9 @@ export async function runPaidOutline(input: {
   readonly log?: (line: string) => void;
   /** Told of each photo as it is finished with. */
   readonly done?: (photo: PaidOutlinePhoto) => void;
-}): Promise<PaidOutlineOutcome> {
+}
+
+export async function runPaidOutline(input: PaidOutlineRun): Promise<PaidOutlineOutcome> {
   const model = input.model ?? GEMINI_OUTLINE_MODEL;
   const reserveMicros = input.pricing.reserve(model) ?? 0;
   if (input.capMicros !== undefined && (!Number.isSafeInteger(reserveMicros) || reserveMicros < 1)) {
@@ -126,10 +128,17 @@ export async function runPaidOutline(input: {
   }
   const root = join(input.out, 'outline'), mattes = join(root, 'mattes'), receipts = join(root, 'receipts');
   for (const path of [root, mattes, receipts]) await directory(path);
+  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros ?? 1);
+  // Everything after the opening is in here, so also a run that fails while it reads earlier answers closes its record.
+  try { return await outlineWith(input, ledger, { model, reserveMicros, root, mattes, receipts }); } finally { await ledger.close(); }
+}
+
+async function outlineWith(input: PaidOutlineRun, ledger: PaidOutlineLedger, { model, reserveMicros, root, mattes, receipts }: {
+  readonly model: string; readonly reserveMicros: number; readonly root: string; readonly mattes: string; readonly receipts: string;
+}): Promise<PaidOutlineOutcome> {
   const candidates = paidOutlineCandidates(input.rows);
   const photos = new Map<string, PaidOutlinePhoto>();
   const pending: MethodRunRow[] = [];
-  const ledger = await openPaidOutlineLedger(join(root, 'spend-ledger.jsonl'), input.capMicros ?? 1);
   const capMicros = input.capMicros ?? ledger.lastCapMicros() ?? 0;
   for (const row of candidates) {
     if (input.capMicros !== undefined) await input.photos?.bring(row.sourceSha256!, root);
@@ -222,17 +231,15 @@ export async function runPaidOutline(input: {
     await input.photos?.answered(sha, root);
     return done({ status: result.status, ...(result.status === 'refused' ? { reason: result.reason } : {}), left: true, ...(actual === null ? { costUnread: true as const } : {}) });
   };
-  try {
-    const queue = [...pending];
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(input.concurrency ?? 3, 4, queue.length)) }, async () => {
-      for (let row = queue.shift(); row; row = queue.shift()) {
-        await one(row);
-        const photo = photos.get(row.source)!;
-        input.log?.(`Paid outline ${photo.status} ${JSON.stringify(row.source)}${photo.reason ? ` (${photo.reason})` : ''}`);
-        input.done?.(photo);
-      }
-    }));
-  } finally { await ledger.close(); }
+  const queue = [...pending];
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(input.concurrency ?? 3, 4, queue.length)) }, async () => {
+    for (let row = queue.shift(); row; row = queue.shift()) {
+      await one(row);
+      const photo = photos.get(row.source)!;
+      input.log?.(`Paid outline ${photo.status} ${JSON.stringify(row.source)}${photo.reason ? ` (${photo.reason})` : ''}`);
+      input.done?.(photo);
+    }
+  }));
   const list = candidates.flatMap(row => photos.get(row.source) ?? []);
   const count = (status: PaidOutlinePhoto['status']) => list.filter(photo => photo.status === status).length;
   const after = ledger.committedMicros();

@@ -397,8 +397,7 @@ export async function removeCatalogueClassCascade(input: string, output: string,
     try {
       await sandbox?.close();
     } finally {
-      await ledger?.close();
-      await door?.close();
+      try { await ledger?.close(); } finally { await door?.close(); }
     }
   }
   const spent = batch?.snapshot() ?? ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };

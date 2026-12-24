@@ -276,8 +276,9 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
   await mkdir(lock);
   try {
     const label = SHEET_NAMES[mode];
-    const ledger = await openCleanPlateLedger(await checkedOutput(join(out, 'spend-ledger.jsonl')), cap!);
     const door = quality?.sending && await openRunCropDoor(quality.sending, out);
+    // Opened last: nothing may fail between here and the block that closes it.
+    const ledger = await openCleanPlateLedger(await checkedOutput(join(out, 'spend-ledger.jsonl')), cap!);
     try {
       await saveJson(join(out, `${label}-started.json`), { revision, reference: run.reference, spend: ledger.snapshot() });
       const rows: OutRow[] = [];
@@ -349,8 +350,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
       return { ...receipt.spend, attemptedHere: rows.filter(row => row.outcome !== 'kept-here').length - feasibilityCounts.classH,
         rendered: rows.filter(row => row.nativeSha256).length, feasibilityCounts };
     } finally {
-      await ledger.close();
-      await door?.close();
+      try { await ledger.close(); } finally { await door?.close(); }
     }
   } finally {
     await rmdir(lock);

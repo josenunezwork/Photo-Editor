@@ -16,6 +16,7 @@ import { folderPlace, qualityChoiceDirectory, saveQualityChoice } from './choice
 import { maySend } from './maySend';
 import { cropLines, cropRecord, endedCropRecord, openCropDoor } from './cropDoor';
 import { askBeforeSending, openPaidDoor, type AskOptions, type PaidDoorOptions, type PaidReply } from './paidDoor';
+import { openFilesUnder } from './openFiles.testFixture';
 import { lookForPeople, type PeopleLook } from './peopleBeforeSending';
 import { sentPhotos } from './sentPhotos';
 
@@ -24,7 +25,15 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'quality-')); directory = join(root, 'choices'); folder = join(root, 'photos');
   await mkdir(folder);
 });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+// A run closes its spending record at its end; here the end is the end of the test.
+const ledgers: { close(): Promise<void> }[] = [];
+const closing = <T extends { close(): Promise<void> }>(ledger: T): T => { ledgers.push(ledger); return ledger; };
+afterEach(async () => {
+  for (const ledger of ledgers.splice(0)) await ledger.close();
+  const left = openFilesUnder(root);
+  await rm(root, { recursive: true, force: true });
+  expect(left).toEqual([]);
+});
 
 const yes = async (limitMicros = 2_000_000, at = folder) => saveQualityChoice(directory, await folderPlace(at), { quality: 'best', limitMicros });
 const no = async (at = folder) => saveQualityChoice(directory, await folderPlace(at), { quality: 'this-mac', limitMicros: 2_000_000 });
@@ -125,7 +134,7 @@ describe('the door', () => {
   const bytes = new TextEncoder().encode('a photo'), sha256 = hash(bytes), HOLD = 100;
   const setup = async (options: Partial<PaidDoorOptions> = {}, look: () => Promise<PeopleLook> = async () => 'clear') => {
     await mkdir(join(root, 'out'), { recursive: true });
-    const ledger = await openPaidOutlineLedger(join(root, 'out', 'spend-ledger.jsonl'), 1_000_000, null);
+    const ledger = closing(await openPaidOutlineLedger(join(root, 'out', 'spend-ledger.jsonl'), 1_000_000, null));
     const send = vi.fn(async () => ({ httpStatus: 200, body: null }));
     const door = openPaidDoor({ directory, place: await folderPlace(folder), use: PAID_CUTOUT, people: { look }, unattended: false, photos: null, record: { folder: join(root, 'out'), shared: null }, send, ...options });
     const go = (photo = bytes, id = hash(photo)) => door({ bytes: photo, sha256: id, body: {} as never, worstCaseMicros: HOLD, ledger });
@@ -197,7 +206,7 @@ describe('photos that left before', () => {
   const bytes = new TextEncoder().encode('a photo'), sha256 = hash(bytes);
   const open = async (name: string, options: Partial<PaidDoorOptions> = {}, reply: () => Promise<PaidReply> = async () => ({ httpStatus: 200, body: null })) => {
     const out = join(root, name); await mkdir(out, { recursive: true });
-    const ledger = await openPaidOutlineLedger(join(out, 'spend-ledger.jsonl'), 1_000_000, null), send = vi.fn(reply), photos = sentPhotos(join(root, 'sent'), PAID_CUTOUT.sends);
+    const ledger = closing(await openPaidOutlineLedger(join(out, 'spend-ledger.jsonl'), 1_000_000, null)), send = vi.fn(reply), photos = sentPhotos(join(root, 'sent'), PAID_CUTOUT.sends);
     const door = openPaidDoor({ directory, place: await folderPlace(folder), use: PAID_CUTOUT, people: { look: async () => 'clear' }, unattended: false, photos, record: { folder: out, shared: null }, send, ...options });
     return { send, photos, go: () => door({ bytes, sha256, body: {} as never, worstCaseMicros: 100, ledger }) };
   };
@@ -271,7 +280,7 @@ describe('crops for a clean plate', () => {
     await writeFile(path, 'a photo');
     const photos = sentPhotos(join(root, 'sent'), CLEAN_PLATE.sends);
     const ask = askBeforeSending({ directory, place: await folderPlace(folder), use: CLEAN_PLATE, unattended: false, people: { look: async () => look }, photos, record: { folder: out, tool: 'clean-plate', shared: null }, ...options });
-    const door = openCropDoor({ folder: out, ask, answered: photos.answered }), ledger = await openCleanPlateLedger(join(out, 'spend-ledger.jsonl'), 3_000_000, null);
+    const door = openCropDoor({ folder: out, ask, answered: photos.answered }), ledger = closing(await openCleanPlateLedger(join(out, 'spend-ledger.jsonl'), 3_000_000, null));
     const leaves = door.photo({ name: 'a.jpg', path, sha256: hash(await readFile(path)) });
     const next = async (send: () => Promise<SingleCallReply>) => {
       await writeFile(join(root, 'next.jpg'), 'another photo');

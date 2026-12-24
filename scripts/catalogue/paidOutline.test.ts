@@ -9,6 +9,7 @@ import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { holdThenSend, type PaidReply, type PaidSender } from '../quality/paidDoor';
 import { keyWrapperNeverStarted, nothingLeft } from '../quality/neverSent';
+import { openFilesUnder } from '../quality/openFiles.testFixture';
 import { paidOutlineCandidates, runPaidOutline as run } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING, openPaidOutlineLedger, paidOutlineSpendCap, type PaidOutlinePricing } from './paidOutlineSpend';
 import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, releaseSummaryText, runCatalogueRelease } from './release';
@@ -272,6 +273,15 @@ describe('paid outline: spend', () => {
     const send = provider();
     await expect(runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send, model: 'some-other-model' })).rejects.toThrow('no price');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('closes its spending record also when the run fails before or during the first photo', async () => {
+    const { input, out, rows } = await folder(['a.png']);
+    const lost = () => { throw new Error('lost'); };
+    for (const failing of [{ log: lost }, { photos: { bring: lost } as never }, { done: lost }]) {
+      await expect(runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send: provider(), ...failing })).rejects.toThrow('lost');
+      expect(openFilesUnder(out)).toEqual([]);
+    }
   });
 
   it('counts a reservation an interrupted run left open, in full', async () => {
