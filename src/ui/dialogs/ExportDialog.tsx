@@ -166,7 +166,7 @@ function availableExportScope(
 
 // ── 2. Dialog Contracts and Defaults ────────────────────────────────────────
 
-interface ExportDialogProps {
+export interface ExportDialogProps {
   exportBackground: ExportBackground;
   exportFileName: string;
   exportFormat: ExportFormat;

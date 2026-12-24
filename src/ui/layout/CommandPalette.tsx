@@ -65,7 +65,7 @@ import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteS
 import { BUTTON_CHIP, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
-interface CommandPaletteProps {
+export interface CommandPaletteProps {
   open: boolean;
   commands: PaletteCommand[];
   contextualSuggestions: readonly ContextualCommandSuggestion[];

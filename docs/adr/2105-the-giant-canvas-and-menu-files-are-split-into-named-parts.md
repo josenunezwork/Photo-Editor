@@ -8,9 +8,10 @@ Decided by the owner, 24 December 2026. Amends ADR 0068 (`docs/adr/0068-delibera
 In the owner's words: "these files force one lane at a time. The goal is that two lanes can work in the canvas
 or the menus at once, and that each part has a name a reader would guess."
 
-ADR 0068's binding forces still hold for the code that stays: the press, move and release chain, the effect
-order and the menu memo are statement-order semantics and are not cut. What is moved out is code at module
-level, with no hook, ref or effect of its own, that only the file's coordinator calls.
+ADR 0068's binding forces still hold for the code that stays: the press, move and release chain and the effect
+order are statement-order semantics and are not cut. The menu memo, its order and its dependency list stay
+whole; a menu's rows may be a plain function called inside it. What is moved out is code at module level, with
+no hook, ref or effect of its own, that only the file's coordinator calls.
 
 ## How a part is moved
 
@@ -70,9 +71,24 @@ listener, its dependency list and the quick mask tint stay, so no hook or repain
 Later steps (three JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed
 as first planned.
 
-## `MenuBar.tsx`
+## `src/ui/layout/MenuBar.tsx`, first landing
 
-Split the same way, after its own seam check names its parts and the order.
+The parts are in `src/ui/layout/menuBar/`. The memo that builds the menus keeps its order and its dependency list. A menu
+with its own file is a plain function called inside the memo, in the place its rows stood. It is handed what
+it reads as shorthand names only: lint then still checks the dependency list, and no value can be passed under
+another's name, which no test would notice.
+
+| Part | Holds |
+|---|---|
+| `lazyMenuBarDialogs.ts` | The dialogs and hosts the menu bar opens, each loaded on first use |
+| `MenuBarMenu.tsx` | One menu of the bar: its trigger and its dropdown |
+| `menuCommandTitle.ts` | The registered title and palette id behind a row |
+| `selectMenu.ts`, `viewMenu.ts`, `windowMenu.ts`, `filterMenu.ts`, `imageMenu.ts`, `fileMenu.ts` | The rows of the menu each is named for |
+| `layerMaskRows.ts` | The Layer menu's mask rows |
+| `paletteCommandList.ts` | The commands Search Commands and Ask read |
+
+Edit and the rest of Layer stay in the file: each reads so many values that the call would be longer than most
+menus. The Help menu (two rows), the dialogs' mounting and the menu row's open and focus state stay too.
 
 ## What keeps the files from growing back
 

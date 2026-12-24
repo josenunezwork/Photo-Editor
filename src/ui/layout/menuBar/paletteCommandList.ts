@@ -1,0 +1,230 @@
+import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import { OP_PRESETS } from '@/engine/ops/presets';
+import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
+import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
+import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
+import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
+import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
+import { menuItemRequiresInput } from '@/lib/shell/menuCommands';
+import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
+import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
+import type { ToolId } from '@/model/EditorValueTypes';
+import type { EditorState } from '@/state/editorStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
+import { menuCommandTitle, menuLeafPaletteId } from '@/ui/layout/menuBar/menuCommandTitle';
+import { plainRowOriginalLabel, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
+import type { DropdownItem } from '@/ui/primitives/Dropdown';
+
+export type CommandAliasLookup = (title: string) => string | undefined;
+
+const visibleDialogCommandTitles = new Set([
+  'About GIMPshop Web',
+  'Apply Layer Mask',
+  'Clear History',
+  'Crop to Selection',
+  'Delete Layer',
+  'Delete Layer Mask',
+  'Flatten Image',
+  'Keyboard Shortcuts',
+  'Merge Down',
+  'Reset Workspace',
+]);
+
+function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem, path: string) => void, path = ''): void {
+  for (const item of items) {
+    if (item.children?.length) {
+      forEachDropdownLeaf(item.children, visit, path + ' › ' + item.label);
+      continue;
+    }
+
+    visit(item, path);
+  }
+}
+
+const pickerPaletteOptions = [
+  { id: 'target-foreground', title: 'Color Picker: Sample Foreground', options: { pickerTarget: 'foreground' } },
+  { id: 'target-background', title: 'Color Picker: Sample Background', options: { pickerTarget: 'background' } },
+  { id: 'source-merged', title: 'Color Picker: Source Merged', options: { pickerSampleMerged: true } },
+  { id: 'source-layer', title: 'Color Picker: Source Layer', options: { pickerSampleMerged: false } },
+  { id: 'sample-point', title: 'Color Picker: Point Sample', options: { pickerSampleSize: 1 } },
+  { id: 'sample-3x3', title: 'Color Picker: 3×3 Average', options: { pickerSampleSize: 3 } },
+  { id: 'sample-5x5', title: 'Color Picker: 5×5 Average', options: { pickerSampleSize: 5 } },
+] as const;
+
+export interface PaletteCommandListContext extends Pick<EditorState,
+  'applyPreset' | 'applyTextStylePreset' | 'customLayerStylePresets' | 'customPresets' | 'customTextStylePresets' |
+  'setActiveTool' | 'updateToolOptions'
+> {
+  actions: CanvasActions | null;
+  applyLayerStylePreset: (presetId: string) => void;
+  canApplyLayerStylePreset: boolean;
+  canApplyLookPreset: boolean;
+  canApplyTextStylePreset: boolean;
+  commandAliasKeywords: CommandAliasLookup | null;
+  hasActiveLayer: boolean;
+  hasDocument: boolean;
+  layerStylePresetRefusal: string | null;
+  menusWithDisabledReasons: readonly WorkspaceMenu[];
+  openHistogram: () => void;
+  openLooks: () => void;
+}
+
+/** The commands Search Commands and Ask read, in the order they list them. */
+export function paletteCommandList(context: PaletteCommandListContext): PaletteCommand[] {
+  const {
+    actions, applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
+    canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
+    hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool,
+    updateToolOptions,
+  } = context;
+  const paletteCommands: PaletteCommand[] = [];
+  const { runEdit } = inlineTextDraftAdmission(actions);
+
+  for (const menu of menusWithDisabledReasons) {
+    // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
+    const places = new Map<string, string>();
+    forEachDropdownLeaf(menu.items, (item, path) => {
+      if (item.label === '-') return;
+      const place = menu.label + path;
+      places.set(menuCommandTitle(item), place);
+      const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+      if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
+    });
+    forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
+      const onSelect = item.onSelect;
+
+      if (item.label === '-' || !onSelect || item.menuOnly) {
+        return;
+      }
+
+      const title = menuCommandTitle(item);
+
+      const automation = item.humanOnly ? undefined : editorCommandAutomationMeta(menu.label, title, {
+        id: item.commandId,
+        requiresInput: menuItemRequiresInput(item.opensDialog, title, visibleDialogCommandTitles),
+        // Declared at the definition site above when the command is destructive
+        // or externally visible; undeclared items fall back to title inference.
+        ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
+      });
+
+      const menuPath = places.get(title);
+      const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
+
+      paletteCommands.push({
+        ...(automation ? { automation } : {}),
+        ...(item.humanOnly ? { humanOnly: true } : {}),
+        ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
+        id: menuLeafPaletteId(menu.label, item, automation?.id),
+        title,
+        ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
+        group: menu.label,
+        ...(menuPath ? { menuPath } : {}),
+        shortcut: item.shortcut,
+        keywords: joinCommandKeywords(
+          item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
+            : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
+            : item.actionKey?.startsWith('appearance:') ? 'theme appearance mode color scheme'
+            : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
+            : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
+          commandAliasKeywords?.(title),
+        ),
+        enabled: !item.disabled && !appearanceInUse,
+        ...(appearanceInUse ? { disabledReason: APPEARANCE_COPY.alreadyOn } : item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+        ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
+        run: onSelect,
+      });
+    });
+  }
+
+  paletteCommands.push({
+    id: 'human:inspector:histogram',
+    title: HISTOGRAM_COPY.title,
+    group: 'View',
+    keywords: 'tone readout',
+    humanOnly: true,
+    managesFocusOnClose: true,
+    enabled: hasActiveLayer,
+    ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? HISTOGRAM_COPY.needsLayer : menuCommandsCopy.openOrCreateDocument }),
+    run: openHistogram,
+  });
+
+  paletteCommands.push({
+    id: 'human:inspector:looks',
+    title: 'Browse Looks',
+    group: 'Looks',
+    keywords: 'looks effect presets styles filter gallery preview audition',
+    humanOnly: true,
+    managesFocusOnClose: true,
+    enabled: hasActiveLayer,
+    ...(hasActiveLayer ? {} : { disabledReason: hasDocument ? 'Select a layer to browse looks' : menuCommandsCopy.openOrCreateDocument }),
+    run: openLooks,
+  });
+
+  for (const toolId of Object.keys(TOOL_LABELS) as ToolId[]) {
+    paletteCommands.push({
+      id: `tool:${toolId}`,
+      actionKey: `tool:${toolId}`,
+      title: commandPaletteToolTitle(toolId, TOOL_LABELS[toolId]),
+      group: 'Tools',
+      shortcut: TOOL_SHORTCUTS[toolId],
+      keywords: joinCommandKeywords('tool select', commandAliasKeywords?.(TOOL_LABELS[toolId])),
+      enabled: true,
+      run: () => setActiveTool(toolId),
+    });
+  }
+
+  paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
+
+  for (const option of pickerPaletteOptions) {
+    paletteCommands.push({
+      id: `tool-options:picker:${option.id}`,
+      title: option.title,
+      group: 'Tool Options',
+      keywords: commandAliasKeywords?.(option.title),
+      enabled: true,
+      run: () => {
+        setActiveTool('picker');
+        updateToolOptions(option.options);
+      },
+    });
+  }
+
+  for (const preset of [...OP_PRESETS, ...customPresets]) {
+    const meta = lookPresetPaletteCommandMeta(preset, canApplyLookPreset);
+
+    paletteCommands.push({
+      ...meta,
+      run: () => applyPreset(preset.id),
+    });
+  }
+
+  for (const preset of [...LAYER_STYLE_PRESETS, ...customLayerStylePresets]) {
+    const meta = layerStylePresetPaletteCommandMeta(preset, canApplyLayerStylePreset);
+
+    paletteCommands.push({
+      ...meta,
+      disabledReason: layerStylePresetRefusal ?? meta.disabledReason,
+      run: () => runEdit(() => applyLayerStylePreset(preset.id)),
+    });
+  }
+
+  for (const preset of [...TEXT_STYLE_PRESETS, ...customTextStylePresets]) {
+    const meta = textStylePresetPaletteCommandMeta(preset, canApplyTextStylePreset);
+
+    paletteCommands.push({
+      ...meta,
+      run: () => runEdit(() => applyTextStylePreset(preset.id)),
+    });
+  }
+
+  // Menu rows write their reason unconditionally beside `disabled`. A command that can run has none: every
+  // reader (palette, Ask's tool buttons, the automation descriptor) may then show a reason whenever it has one.
+  return paletteCommands.map((command): PaletteCommand => {
+    if (!command.enabled || command.disabledReason === undefined) return command;
+    const { disabledReason: _unused, ...runnable } = command;
+    return runnable;
+  });
+}
