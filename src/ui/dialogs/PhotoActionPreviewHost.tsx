@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { Eye } from 'lucide-react';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   wholeLayerFilterCoverage,
   type WholeLayerFilterCoverage,
@@ -17,34 +17,99 @@ import { BeforePill, BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import { LOUPE_FILTERS, LOUPE_HEIGHT, LOUPE_WIDTH, loupeRegion, mostDetailedPoint, type PixelSize } from './photoActionLoupePlan';
+import { openPhotoActionCanvasPreview, type PhotoActionCanvasPreview } from './photoActionCanvasPreview';
 import { PhotoActionLoupe } from './PhotoActionLoupe';
+import { PhotoActionPresetRow } from './PhotoActionPresetRow';
 import {
   downsamplePreviewRgba,
+  leastPreviewEdge,
   paintPreviewPixels,
   scalePhotoActionPreviewParams,
+  type PreviewFrame,
 } from './photoActionPreviewParams';
+import { photoActionPresets } from './photoActionPresets';
+import { whenPhotoActionApplyEnds } from './photoActionSessionMemory';
+import { PhotoActionValuesContext } from './photoActionSharedState';
+import { createPhotoVeil, type PhotoVeil } from './photoActionVeil';
+import { isOverCanvas, isPhotoSheetBackdrop } from './photoSheet';
 
 const REFINED_MAX_EDGE = 640;
 const DRAFT_MAX_EDGE = 256;
 const REFINE_DEBOUNCE_MS = 90;
 /** How long the shown frame may lag the settings before the preview says it is working. */
-const BUSY_NOTICE_DELAY_MS = 400;
+const BUSY_NOTICE_DELAY_MS = 250;
+/** The sharpest preview drawn on the photo; past it a closer zoom shows it softer and the 100% view is the judge. */
+const PHOTO_MAX_EDGE = 2048;
+/** Sizes a drag may preview at on the photo, sharpest first; the settled frame always has the photo's own size on screen. */
+const PHOTO_DRAFT_EDGES = [1280, 960, 640, 448, 320] as const;
+/** Sizes above the screen's own for a filter whose marks would not survive it; the photo's own drawing reduces the result. */
+const PHOTO_MARK_EDGES = [2048, 3072] as const;
+/** What one frame of a drag may cost the worker. */
+const PHOTO_DRAFT_BUDGET_MS = 60;
+/** The veil waits this long after Apply, so quick work shows none. */
+const APPLY_SHEEN_DELAY_MS = 150;
 const PREVIEW_UNAVAILABLE_NOTICE = 'Live preview unavailable — applying the filter still works.';
 
 type PreviewTier = 'draft' | 'refined';
 
-interface PreviewFrame {
+interface SampleTier {
   readonly width: number;
   readonly height: number;
-  readonly data: Uint8ClampedArray | Uint8Array;
+  readonly data: Uint8Array;
+  readonly coverage: WholeLayerFilterCoverage;
 }
 
 interface SampleTierBuffers {
   readonly sourceLongEdge: number;
-  readonly draft: { readonly width: number; readonly height: number; readonly data: Uint8Array };
-  readonly refined: { readonly width: number; readonly height: number; readonly data: Uint8Array };
-  readonly draftCoverage: WholeLayerFilterCoverage;
-  readonly refinedCoverage: WholeLayerFilterCoverage;
+  readonly refined: SampleTier;
+  /** The same picture at a long edge of at most `edge`, larger than `refined` too; each size is made once. */
+  readonly at: (edge: number) => SampleTier;
+  /** The sharpest picture made so far. Reading a larger one stops the page for a moment, so a drag never does. */
+  readonly sharpest: () => SampleTier;
+}
+
+/** The layer's longest side on screen, in device pixels: a preview with fewer would look soft beside the photo. */
+function screenEdge(): number {
+  const { document, viewport } = useEditorStore.getState();
+  const layer = activeLayerOf(document);
+  const shown = layer ? Math.max(layer.size.w, layer.size.h) * viewport.zoom * (window.devicePixelRatio || 1) : 0;
+  return Math.min(PHOTO_MAX_EDGE, Math.max(REFINED_MAX_EDGE, Math.ceil(shown)));
+}
+
+type LayerSample = NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>;
+
+function sampleTiers(
+  method: string,
+  sampled: LayerSample,
+  resample: (edge: number) => LayerSample | null,
+): SampleTierBuffers {
+  const current = useEditorStore.getState().document;
+  const layer = activeLayerOf(current);
+  const withCoverage = (pixels: { readonly width: number; readonly height: number; readonly data: Uint8Array }): SampleTier => ({
+    ...pixels,
+    coverage: layer?.type === 'raster'
+      ? wholeLayerFilterCoverage(method, 'selection', { ...layer, sourceSize: { w: pixels.width, h: pixels.height } }, pixels, current?.selection ?? null)
+      : 'whole',
+  });
+  const refined = withCoverage({ width: sampled.pixels.width, height: sampled.pixels.height, data: sampled.pixels.data });
+  const sourceLongEdge = Math.max(sampled.sourceWidth, sampled.sourceHeight);
+  const made = new Map<number, SampleTier>();
+  return {
+    at: (edge) => {
+      const have = Math.max(refined.width, refined.height);
+      if (have === Math.min(edge, sourceLongEdge)) return refined;
+      const known = made.get(edge);
+      if (known) return known;
+      const larger = edge > have ? resample(edge)?.pixels : null;
+      if (edge > have && !larger) return refined;
+      const tier = withCoverage(larger ?? downsamplePreviewRgba(refined, edge));
+      made.set(edge, tier);
+      return tier;
+    },
+    refined,
+    sharpest: () => [...made.values()].reduce((best, tier) => (tier.width > best.width ? tier : best), refined),
+    sourceLongEdge,
+  };
 }
 
 interface QueuedPreviewJob {
@@ -62,6 +127,9 @@ interface LoupeAim {
   readonly center: { readonly x: number; readonly y: number };
   readonly photo: PixelSize;
 }
+
+/** The longer side of the map over the 100% view. */
+const MAP_SIDE = 84;
 
 /** How a photo action limits itself to the selection on the full-size layer, as Apply works it out. */
 function fullSizeCoverage(method: string, photo: PixelSize): WholeLayerFilterCoverage {
@@ -143,7 +211,8 @@ function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAi
 }
 
 /**
- * Live draft + refined worker preview for parameterised whole-layer filters.
+ * Live draft + refined worker preview for parameterised whole-layer filters, drawn on the photo itself.
+ * Where the photo cannot show it (the layer is hidden, a before/after view is on), a small picture in the dialog does.
  *
  * Captures one bounded GPU-downsampled sRGB sample of the active raster layer
  * on open, streams 256 px draft worker updates while controls move, and refines
@@ -156,13 +225,17 @@ export function PhotoActionPreviewHost({
   createWorkerHost = defaultCreateWorkerHost,
   label,
   method,
-  values,
+  values: chosenValues,
 }: {
   readonly createWorkerHost?: () => Promise<WholeLayerFilterWorkerHost>;
   readonly label: string;
   readonly method: string;
   readonly values: EditorCommandParameters;
 }) {
+  const port = useContext(PhotoActionValuesContext);
+  // The preset under the pointer, shown on the photo until the pointer leaves it.
+  const [hovered, setHovered] = useState<EditorCommandParameters | null>(null);
+  const values = hovered ?? chosenValues;
   const actions = useOptionalCanvasActions();
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
@@ -181,8 +254,17 @@ export function PhotoActionPreviewHost({
   const deferredRefineRef = useRef<QueuedPreviewJob | null>(null);
   const inFlightTierRef = useRef<PreviewTier | null>(null);
   const latestValuesRef = useRef(values);
+  /** Set while the preview is drawn on the photo; null while the dialog's own small picture shows it. */
+  const onPhotoRef = useRef<PhotoActionCanvasPreview | null>(null);
+  const veilRef = useRef<PhotoVeil | null>(null);
+  /** What the filter last cost per pixel, which picks the size a drag previews at. */
+  const costRef = useRef<number | null>(null);
+  /** The settings the last full-tier frame was made with: a drag of a cheap filter needs no second pass. */
+  const sharpForRef = useRef<EditorCommandParameters | null>(null);
 
+  const loupeGrab = useRef<{ readonly fromX: number; readonly fromY: number; readonly id: number } | null>(null);
   const [hasSample, setHasSample] = useState(false);
+  const [onPhoto, setOnPhoto] = useState(false);
   const [ratio, setRatio] = useState(1);
   const [loupe, setLoupe] = useState<LoupeAim | null>(null);
   const [comparingOriginal, setComparingOriginal] = useState(false);
@@ -202,10 +284,12 @@ export function PhotoActionPreviewHost({
 
   const showOriginal = () => {
     if (comparingOriginalRef.current) return;
-    const original = buffersRef.current?.refined ?? buffersRef.current?.draft;
+    const original = buffersRef.current?.refined;
     if (!original) return;
     comparingOriginalRef.current = true;
     setComparingOriginal(true);
+    onPhotoRef.current?.hide();
+    veilRef.current?.setBefore(true);
     paintPreviewPixels(canvasRef.current, original.width, original.height, original.data);
   };
 
@@ -213,15 +297,28 @@ export function PhotoActionPreviewHost({
     if (!comparingOriginalRef.current) return;
     comparingOriginalRef.current = false;
     setComparingOriginal(false);
-    const frame = filteredFrameRef.current ?? buffersRef.current?.refined ?? buffersRef.current?.draft;
-    if (frame) {
-      paintPreviewPixels(canvasRef.current, frame.width, frame.height, frame.data);
-    }
+    veilRef.current?.setBefore(false);
+    paintFrame(filteredFrameRef.current ?? buffersRef.current?.refined ?? null);
   };
+
+  /** Draws a filtered frame wherever the preview is; a photo that stops taking it hands over to the dialog's picture. */
+  const paintFrame = (frame: PreviewFrame | null) => {
+    if (!frame) return;
+    if (onPhotoRef.current && filteredFrameRef.current && !onPhotoRef.current.show(frame)) {
+      onPhotoRef.current.dispose();
+      onPhotoRef.current = null;
+      setOnPhoto(false);
+    }
+    if (!onPhotoRef.current) paintPreviewPixels(canvasRef.current, frame.width, frame.height, frame.data);
+  };
+  const paintFrameRef = useRef(paintFrame);
+  paintFrameRef.current = paintFrame;
 
   const beforePress = useBeforePress({ showing: comparingOriginal, onChange: showing => { if (showing) showOriginal(); else showFiltered(); } });
   const showFilteredRef = useRef(showFiltered);
   showFilteredRef.current = showFiltered;
+  const showOriginalRef = useRef(showOriginal);
+  showOriginalRef.current = showOriginal;
   // A changed setting is a wish to see its effect, so it ends a Before left on by a click.
   useEffect(() => { showFilteredRef.current(); }, [values]);
 
@@ -268,8 +365,10 @@ export function PhotoActionPreviewHost({
         pumpingRef.current = false;
         return;
       }
-      const source = nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.draft;
-      const coverage = nextJob.tier === 'refined' ? latestBuffers.refinedCoverage : latestBuffers.draftCoverage;
+      const source = !onPhotoRef.current
+        ? nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.at(DRAFT_MAX_EDGE)
+        : photoTier(latestBuffers, nextJob, costRef.current);
+      const { coverage } = source;
       const previewEdge = Math.max(source.width, source.height);
       const scaledParams = scalePhotoActionPreviewParams(
         nextJob.method,
@@ -284,6 +383,7 @@ export function PhotoActionPreviewHost({
       ));
       let outcome;
       inFlightTierRef.current = nextJob.tier;
+      const startedAt = performance.now();
       try {
         outcome = await host.run({
           coverage,
@@ -309,16 +409,16 @@ export function PhotoActionPreviewHost({
       // A slow refine of settings the person has since moved past never reaches the preview: the draft of the
       // newer settings is next, and the preview only moves forward.
       const supersededRefine = nextJob.tier === 'refined' && nextJob.values !== latestValuesRef.current;
+      if (outcome.kind === 'ok') costRef.current = (performance.now() - startedAt) / (source.width * source.height);
       if (outcome.kind === 'ok' && !supersededRefine) {
         readyRef.current = true;
+        if (source === photoTier(latestBuffers, { ...nextJob, tier: 'refined' }, null)) sharpForRef.current = nextJob.values;
         filteredFrameRef.current = {
           width: outcome.width,
           height: outcome.height,
           data: outcome.data,
         };
-        if (!comparingOriginalRef.current) {
-          paintPreviewPixels(canvasRef.current, outcome.width, outcome.height, outcome.data);
-        }
+        if (!comparingOriginalRef.current) paintFrameRef.current(filteredFrameRef.current);
         setPreviewError(null);
         setPreviewState((prev) => ({
           ready: true,
@@ -351,47 +451,39 @@ export function PhotoActionPreviewHost({
     comparingOriginalRef.current = false;
     setComparingOriginal(false);
     setPreviewError(null);
-    const sampled = actionsRef.current?.sampleActiveLayerPixels?.(REFINED_MAX_EDGE) ?? null;
+    const lost = () => {
+      onPhotoRef.current?.dispose();
+      onPhotoRef.current = null;
+      if (disposedRef.current) return;
+      setOnPhoto(false);
+      veilRef.current?.setWorking(false);
+    };
+    const canvasPreview = openPhotoActionCanvasPreview(actionsRef.current?.previewTransientDocument, lost);
+    const sampled = actionsRef.current?.sampleActiveLayerPixels?.(canvasPreview ? screenEdge() : REFINED_MAX_EDGE) ?? null;
+    costRef.current = null;
+    sharpForRef.current = null;
     if (!sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
+      canvasPreview?.dispose();
       buffersRef.current = null;
       setHasSample(false);
       setLoupe(null);
       return;
     }
-    const refined = {
-      width: sampled.pixels.width,
-      height: sampled.pixels.height,
-      data: sampled.pixels.data,
-    };
-    const draft = downsamplePreviewRgba(refined, DRAFT_MAX_EDGE);
-    const currentDocument = useEditorStore.getState().document;
-    const activeLayer = activeLayerOf(currentDocument);
-    const selection = currentDocument?.selection ?? null;
-    const coverageForTier = (tier: { readonly width: number; readonly height: number }): WholeLayerFilterCoverage => (
-      activeLayer && activeLayer.type === 'raster'
-        ? wholeLayerFilterCoverage(
-            method,
-            'selection',
-            { ...activeLayer, sourceSize: { w: tier.width, h: tier.height } },
-            tier,
-            selection,
-          )
-        : 'whole'
-    );
-    buffersRef.current = {
-      sourceLongEdge: Math.max(sampled.sourceWidth, sampled.sourceHeight),
-      draft,
-      refined,
-      draftCoverage: coverageForTier(draft),
-      refinedCoverage: coverageForTier(refined),
-    };
+    onPhotoRef.current = canvasPreview;
+    setOnPhoto(canvasPreview !== null);
+    const veil = canvasPreview ? createPhotoVeil() : null;
+    veilRef.current = veil;
+    const buffers = sampleTiers(method, sampled, (edge) => actionsRef.current?.sampleActiveLayerPixels?.(edge) ?? null);
+    const { refined } = buffers;
+    const draft = buffers.at(DRAFT_MAX_EDGE);
+    buffersRef.current = buffers;
     setRatio(refined.width / refined.height);
     setHasSample(true);
     const photo = { width: sampled.sourceWidth, height: sampled.sourceHeight };
     // A photo that fits the loupe whole gains nothing from a second view.
     const wantsLoupe = LOUPE_FILTERS[method] !== undefined && actionsRef.current?.readActiveLayerPixels !== undefined
       && Math.min(photo.width, photo.height) > 1 && (photo.width > LOUPE_WIDTH || photo.height > LOUPE_HEIGHT);
-    const covered = buffersRef.current.refinedCoverage;
+    const covered = refined.coverage;
     setLoupe(wantsLoupe
       ? { center: mostDetailedPoint(refined, photo, typeof covered === 'string' ? null : covered.rect), photo }
       : null);
@@ -399,6 +491,15 @@ export function PhotoActionPreviewHost({
     if (!readyRef.current) {
       paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
     }
+    return () => {
+      const shown = onPhotoRef.current;
+      onPhotoRef.current = null;
+      veilRef.current = null;
+      veil?.setBefore(false);
+      const sheen = window.setTimeout(() => veil?.setWorking(true), APPLY_SHEEN_DELAY_MS);
+      const end = () => { window.clearTimeout(sheen); shown?.dispose(); veil?.dispose(); };
+      if (!shown || !whenPhotoActionApplyEnds(end)) end();
+    };
   }, [method]);
 
   // The canvas only mounts once `hasSample` is true, so the sampling effect's
@@ -406,10 +507,71 @@ export function PhotoActionPreviewHost({
   // here, right after the canvas mounts, unless a worker result already landed.
   useLayoutEffect(() => {
     if (!hasSample || readyRef.current) return;
-    const draft = buffersRef.current?.draft;
+    const draft = buffersRef.current?.at(DRAFT_MAX_EDGE);
     if (!draft) return;
     paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
   }, [hasSample]);
+
+  // The dialog's picture has only just mounted when the photo hands the preview over.
+  useLayoutEffect(() => {
+    const frame = filteredFrameRef.current;
+    if (!onPhoto && frame) paintPreviewPixels(canvasRef.current, frame.width, frame.height, frame.data);
+  }, [onPhoto]);
+
+  // A closer zoom asks for a sharper preview.
+  useEffect(() => {
+    if (!onPhoto) return;
+    let timer = 0;
+    const stop = useEditorStore.subscribe((next, before) => {
+      if (next.viewport.zoom === before.viewport.zoom) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const buffers = buffersRef.current;
+        if (!buffers || !onPhotoRef.current) return;
+        const have = Math.max(buffers.refined.width, buffers.refined.height);
+        const wanted = Math.min(screenEdge(), buffers.sourceLongEdge);
+        if (wanted <= have * 1.2) return;
+        const sampled = actionsRef.current?.sampleActiveLayerPixels?.(wanted);
+        if (!sampled) return;
+        buffersRef.current = sampleTiers(method, sampled, (edge) => actionsRef.current?.sampleActiveLayerPixels?.(edge) ?? null);
+        sharpForRef.current = null;
+        queuedJobRef.current = { method, tier: 'refined', values: latestValuesRef.current };
+        pumpQueueRef.current();
+      }, 160);
+    });
+    return () => { window.clearTimeout(timer); stop(); };
+  }, [method, onPhoto]);
+
+  // While the sheet is open the photo behind it still zooms and pans, and a press held on it shows Before.
+  useEffect(() => {
+    if (!onPhoto) return;
+    let holding = false;
+    const onBackdrop = (event: MouseEvent) => isPhotoSheetBackdrop(event.target) && isOverCanvas(event.clientX, event.clientY);
+    const press = (event: globalThis.PointerEvent) => {
+      if (event.button !== 0 || comparingOriginalRef.current || !onBackdrop(event)) return;
+      holding = true;
+      showOriginalRef.current();
+    };
+    const release = () => { if (holding) { holding = false; showFilteredRef.current(); } };
+    const wheel = (event: WheelEvent) => {
+      if (!onBackdrop(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      globalThis.document.querySelector('[data-canvas-tool-surface]')?.dispatchEvent(new WheelEvent('wheel', event));
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', release);
+    window.addEventListener('wheel', wheel, { capture: true, passive: false });
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', release);
+      window.removeEventListener('wheel', wheel, true);
+    };
+  }, [onPhoto]);
 
   // Schedule immediate draft update + debounced 640 px refine whenever values change.
   useEffect(() => {
@@ -432,7 +594,7 @@ export function PhotoActionPreviewHost({
 
     const timer = window.setTimeout(() => {
       refineTimerRef.current = null;
-      if (disposedRef.current || !buffersRef.current) return;
+      if (disposedRef.current || !buffersRef.current || sharpForRef.current === values) return;
       const refine: QueuedPreviewJob = { method, tier: 'refined', values };
       // Never replace a draft that has not run yet: it waits for the running job, and the refine follows it.
       if (queuedJobRef.current?.tier === 'draft') {
@@ -476,18 +638,21 @@ export function PhotoActionPreviewHost({
     const timer = window.setTimeout(() => setSlow(true), BUSY_NOTICE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [behind, previewState.seq]);
+  useEffect(() => { veilRef.current?.setWorking(onPhoto && behind && slow); }, [behind, onPhoto, slow]);
 
   if (!hasSample) return null;
 
+  // With the filter on the photo itself, the small picture only says where the 100% view is.
+  const inset = onPhoto && loupe !== null;
   const main = (
     <div
       aria-busy={behind || undefined}
-      className="relative min-w-0 flex-1 overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-hairline"
+      className="relative overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-hairline"
       data-photo-action-preview-container="true"
     >
       <div
-        className={`flex items-center justify-center ${loupe ? '' : 'h-[clamp(176px,30vh,272px)]'}`}
-        style={{ containerType: 'size', ...(loupe ? { height: LOUPE_HEIGHT } : {}) }}
+        className={`flex items-center justify-center ${inset ? '' : 'h-[clamp(152px,24vh,204px)]'}`}
+        style={{ containerType: 'size', ...(inset ? { height: MAP_SIDE / Math.max(1, ratio), width: MAP_SIDE * Math.min(1, ratio) } : {}) }}
       ><canvas
         aria-label={`${label} live preview`}
         // The picture's own shape, so the transparency pattern shows through the picture and never beside it.
@@ -500,8 +665,8 @@ export function PhotoActionPreviewHost({
         style={fitPicture(ratio)}
       /></div>
       {loupe ? <LoupeAreaPicker aim={loupe} onAim={(center) => setLoupe({ center, photo: loupe.photo })} /> : null}
-      {comparingOriginal ? <BeforePill className="left-2 top-2" /> : null}
-      {previewError ? (
+      {comparingOriginal && !inset ? <BeforePill className="left-2 top-2" /> : null}
+      {previewError && !inset ? (
         <p
           className="absolute inset-x-2 bottom-2 rounded bg-[color-mix(in_srgb,var(--bg-elevated)_92%,transparent)] px-2.5 py-1.5 text-[11px] leading-4 text-primary shadow-sm ring-1 ring-inset ring-hairline backdrop-blur-sm"
           data-photo-action-preview-error="true"
@@ -510,7 +675,7 @@ export function PhotoActionPreviewHost({
           {previewError}
         </p>
       ) : null}
-      {behind && slow ? (
+      {behind && slow && !inset ? (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute bottom-2 left-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] px-2.5 text-[11px] font-medium text-secondary shadow-sm ring-1 ring-inset ring-hairline backdrop-blur-sm"
@@ -520,31 +685,63 @@ export function PhotoActionPreviewHost({
           Updating…
         </span>
       ) : null}
-      {previewState.ready && !previewError ? (
-        <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : BEFORE_COPY.tip} side="top"><button
-          aria-pressed={comparingOriginal}
-          className={
-            'focus-ring absolute bottom-2 right-2 inline-flex h-6 select-none items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium backdrop-blur-sm transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98] ' +
-            (comparingOriginal
-              ? 'bg-action text-on-action shadow-sm'
-              : 'bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] text-primary shadow-sm ring-1 ring-inset ring-hairline hover:bg-elevated')
-          }
-          data-photo-action-preview-compare={comparingOriginal ? 'before' : 'after'}
-          {...beforePress}
-          type="button"
-        >
-          <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-          <span>{BEFORE_COPY.before}</span>
-        </button></Tooltip>
-      ) : null}
     </div>
   );
 
+  const presets = port ? photoActionPresets(method) : [];
+  // One row whatever the filter, so Before stands in the same place in every dialog.
+  const heading = (
+    <div className="flex h-7 items-center justify-between">
+      <span className="text-[12px] leading-4 text-secondary">{presets.length > 0 ? 'Presets' : ''}</span>
+      <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : onPhoto ? 'Click to compare. Or hold the photo' : BEFORE_COPY.tip} side="top"><button
+        aria-pressed={comparingOriginal}
+        className={
+          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium disabled:opacity-50 '
+          + (comparingOriginal ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
+        }
+        data-photo-action-preview-compare={comparingOriginal ? 'before' : 'after'}
+        disabled={!previewState.ready || previewError !== null}
+        {...beforePress}
+        type="button"
+      >
+        <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+        <span>{BEFORE_COPY.before}</span>
+      </button></Tooltip>
+    </div>
+  );
+  const presetRow = port && presets.length > 0 ? (
+    <PhotoActionPresetRow
+      createWorkerHost={createWorkerHost}
+      method={method}
+      onHover={setHovered}
+      onPick={port.onValuesChange}
+      presets={presets}
+      ready={previewState.ready || previewError !== null}
+      values={chosenValues}
+    />
+  ) : null;
+
+  // The 100% view moves under the hand like the photo does.
+  const loupeDrag = {
+    onLostPointerCapture: () => { loupeGrab.current = null; },
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      if (event.button > 0 || !loupe || (event.target as Element).closest('[data-photo-action-loupe-map]')) return;
+      const region = loupeRegion(loupe.center, loupe.photo);
+      loupeGrab.current = { fromX: event.clientX + region.x + region.w / 2, fromY: event.clientY + region.y + region.h / 2, id: event.pointerId };
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture. */ }
+    },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      const grab = loupeGrab.current;
+      if (!grab || !loupe || grab.id !== event.pointerId) return;
+      const region = loupeRegion({ x: grab.fromX - event.clientX, y: grab.fromY - event.clientY }, loupe.photo);
+      setLoupe({ center: { x: region.x + region.w / 2, y: region.y + region.h / 2 }, photo: loupe.photo });
+    },
+    onPointerUp: () => { loupeGrab.current = null; },
+  };
+
   const read = actions?.readActiveLayerPixels;
-  if (!loupe || !read) return main;
-  return (
-    <div className="flex gap-2">
-      {main}
+  const detail = loupe && read ? (
+    <div className="relative touch-none cursor-grab active:cursor-grabbing" {...loupeDrag}>
       <PhotoActionLoupe
         before={comparingOriginal}
         center={loupe.center}
@@ -556,6 +753,35 @@ export function PhotoActionPreviewHost({
         read={read}
         values={values}
       />
+      {inset ? <div className="absolute right-1.5 top-1.5 cursor-default rounded-floating shadow-md" data-photo-action-loupe-map="true">{main}</div> : null}
+    </div>
+  ) : null;
+  return (
+    <div className="space-y-2" data-photo-action-preview-on={onPhoto ? 'photo' : 'dialog'}>
+      {onPhoto ? null : main}
+      {detail}
+      {onPhoto && previewError ? <p className="text-[12px] leading-4 text-secondary" role="status">{previewError}</p> : null}
+      {heading}
+      {presetRow}
     </div>
   );
+}
+
+/** The size one job on the photo runs at: never under what its marks need, whatever the drag would like. */
+function photoTier(buffers: SampleTierBuffers, job: QueuedPreviewJob, cost: number | null): SampleTier {
+  const { refined, sourceLongEdge } = buffers;
+  const full = Math.max(refined.width, refined.height);
+  const least = leastPreviewEdge(job.method, job.values, sourceLongEdge);
+  const sharpest = buffers.sharpest();
+  if (least > full && job.tier === 'draft' && Math.max(sharpest.width, sharpest.height) < least) return sharpest;
+  if (least > full) return buffers.at(Math.min(sourceLongEdge, PHOTO_MARK_EDGES.find((edge) => edge >= least) ?? 3072));
+  return job.tier === 'refined' ? refined : buffers.at(Math.min(full, Math.max(least, photoDraftEdge(refined, cost))));
+}
+
+/** The sharpest size whose last known cost fits a frame of a drag; a filter not yet timed starts in the middle. */
+function photoDraftEdge(refined: SampleTier, cost: number | null): number {
+  const full = Math.max(refined.width, refined.height);
+  if (cost === null) return 640;
+  const pixels = (edge: number) => refined.width * refined.height * Math.min(1, edge / full) ** 2;
+  return [full, ...PHOTO_DRAFT_EDGES].find((edge) => pixels(edge) * cost <= PHOTO_DRAFT_BUDGET_MS) ?? 320;
 }

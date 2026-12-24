@@ -102,7 +102,7 @@ import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext'
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
-import { rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
+import { endPhotoActionApply, rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
@@ -916,7 +916,7 @@ export function MenuBar() {
     const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
     void Promise.resolve(run?.(undefined, values, 'selection')).then((outcome) => {
       if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
-    });
+    }).finally(endPhotoActionApply);
   }, [actions, photoAction, photoActionValues]);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');

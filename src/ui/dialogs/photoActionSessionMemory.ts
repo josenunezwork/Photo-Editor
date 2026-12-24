@@ -49,3 +49,26 @@ export function rememberedPhotoActionValues(method: string): EditorCommandParame
 export function forgetPhotoActionValues(): void {
   applied.clear();
 }
+
+/**
+ * Apply closes the dialog before the full-size work starts. Its preview stays on the photo meanwhile, so the person
+ * never sees the old picture come back between the two. `end` must run however the work ends.
+ */
+let applying = false;
+const applyEnds = new Set<() => void>();
+
+export function beginPhotoActionApply(): void {
+  applying = true;
+}
+
+export function endPhotoActionApply(): void {
+  applying = false;
+  for (const settle of [...applyEnds]) settle();
+  applyEnds.clear();
+}
+
+/** Runs `settle` once when the apply in progress ends; false, and never, when none is in progress. */
+export function whenPhotoActionApplyEnds(settle: () => void): boolean {
+  if (applying) applyEnds.add(settle);
+  return applying;
+}
