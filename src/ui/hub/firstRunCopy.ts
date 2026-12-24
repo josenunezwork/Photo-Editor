@@ -4,7 +4,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const FIRST_RUN_COPY = Object.freeze({
   /** Above the door until this device has a project or a recent file: what the app is for, in one line. */
   promise: 'Edit one photo, or give a whole set the same look.',
-  dropHere: 'Drop photos here',
+  dropHere: 'Drop photos anywhere',
   choose: 'Choose Photos…',
   sampleRow: 'Try a sample',
   samplePhoto: 'Sample photo',
@@ -22,10 +22,9 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesOpenHint: 'Opens your sample project of six product photos drawn on this device',
   trySamplesBusy: 'Making the sample project…',
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
-  dropTitle: 'Drop photos anywhere',
-  /** The held files are known photos, so the drag says its one outcome instead of `dropTitle` and `dropDetail`. */
-  dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to start a project with ${countNoun(count, 'photo')}`,
-  /** What a drop does. Only a drop: Choose Photos… opens each photo in a tab, which `doorDetail` adds beside that button. */
-  dropDetail: 'Drop one photo to open it in the editor. Drop several, or a folder of them, to start a project.',
-  doorDetail: 'Drop one photo to open it in the editor. Drop several, or a folder of them, to start a project. Chosen photos each open in a tab.',
+  /** The held files are known photos, so the drag says its one outcome instead of `dropHere` and `dropDetail`. */
+  dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to make a project of ${countNoun(count, 'photo')}`,
+  /** What a drop does. Only a drop: Choose Photos… opens each photo in a tab, which `chooseHint` says on that button. */
+  dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
+  chooseHint: 'Choose photos or a .gimpshop project. Each opens in its own tab.',
 });
