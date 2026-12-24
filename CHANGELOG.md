@@ -62,6 +62,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Thumbnails show the whole layer, and small layers are shown close up.
 - Each blend mode in the list shows this photo wearing it.
 - In Pro, the **Layers** panel keeps rows in sight whatever else is open.
+- In Pro, **Adjust** takes the height its settings need while you work in them and gives it back when you leave. A divider you placed stays.
 - **History** has a timeline to drag along, puts runs of one action in one row, and says what changed with the figure.
 
 #### Adjust and Looks
