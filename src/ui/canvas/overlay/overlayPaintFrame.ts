@@ -1,5 +1,5 @@
 import type { Document as EditorDocument } from '@/model/Document';
-import type { ToolId, ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
+import type { PickedColorReadout, ToolId, ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { GuideSnapMark } from '@/lib/shell/guideSnap';
@@ -23,4 +23,7 @@ export interface OverlayPaintFrame {
   readonly guideDraft: GuideDragSession | null;
   readonly selectedGuideId: string | null;
   readonly snapMarks: readonly GuideSnapMark[] | null;
+  /** The ref itself: the pointer moves without a new loop. */
+  readonly brushCursorRef: { readonly current: LocalPoint | null };
+  readonly lastPickedColor: PickedColorReadout | null;
 }
