@@ -393,3 +393,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2068 | [In a follow-up chain, only the person's newest words may ask for a paid picture](2068-in-a-follow-up-chain-only-the-person-s-newest-words-may-ask.md) |
 | 2069 | [Draft ADR — A font counts as there only when the device draws it](2069-draft-adr-a-font-counts-as-there-only-when-the-device-draws.md) |
 | 2070 | [Draft ADR mb-er-desk-files: the desktop app's own page may use the files a person gives it](2070-draft-adr-mb-er-desk-files-the-desktop-app-s-own-page-may.md) |
+| 2071 | [ADR draft (mb-er-paid-outline-look): a picture with a paid outline is a draft, never a release](2071-adr-draft-mb-er-paid-outline-look-a-picture-with-a-paid.md) |
