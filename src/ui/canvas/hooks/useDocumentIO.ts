@@ -154,6 +154,7 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
@@ -422,6 +423,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
+  useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -639,7 +641,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
           flushSync(() => announceAskPhotoOpened(nextDocument.id));
           setLoadedDocument(nextDocument, {
-            dirty: false,
+            // A pasted picture is in no file: until it is saved, this tab holds the only copy.
+            dirty: options.pasted === true,
             savedProjectName: null,
             transitionToken,
             reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
@@ -1850,18 +1853,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     const publicationEffects: OpenPublicationEffect[] = [];
+    const title = file.name.replace(/\.[^.]+$/, '') || 'Image';
+    // Cmd+V arrives without `pasted`: only the name paste gives, and no place in Recents, tell it from a file.
+    const pasted = options.pasted ?? (options.recordRecent === false && title === PASTED_IMAGE_NAME);
     const opened = await runAsNewDocumentTab(
-      file.name.replace(/\.[^.]+$/, '') || 'Image',
+      title,
       async (transitionToken) => {
         await openImage(
           file,
           'open',
-          { ...options, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
+          { ...options, pasted, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
       },
       {
-        origin: { kind: 'opened-file', name: file.name },
+        origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
         onFailure: options.onOpenFailure,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
