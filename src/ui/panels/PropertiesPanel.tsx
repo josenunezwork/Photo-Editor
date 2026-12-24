@@ -3469,7 +3469,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   const { admitEdit, runEdit } = inlineTextDraftAdmission(actions);
   const documentId = useEditorStore((state) => state.document?.id ?? null);
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
-  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
+  const applyLayerStylePreset = useEditorStore((state) => state.swapLayerStylePreset);
   const toggleLayerStyle = useEditorStore((state) => state.toggleLayerStyle);
   const duplicateLayerStyle = useEditorStore((state) => state.duplicateLayerStyle);
   const setLayerStylesEnabled = useEditorStore((state) => state.setLayerStylesEnabled);

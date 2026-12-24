@@ -598,10 +598,10 @@ describe('layer styles only go where they can be seen', () => {
   it('replaces what the last preset added, keeps styles added by hand, and one Undo brings the first back', () => {
     install([raster('pixels')], 'pixels');
     store().addLayerStyle('stroke');
-    store().applyLayerStylePreset('soft-shadow');
+    store().swapLayerStylePreset('soft-shadow');
     const first = layerById('pixels').styles;
 
-    store().applyLayerStylePreset('neon');
+    store().swapLayerStylePreset('neon');
     expect(layerById('pixels').styles.map((style) => style.type)).toEqual(['stroke', 'outer-glow', 'stroke']);
 
     store().undo();
