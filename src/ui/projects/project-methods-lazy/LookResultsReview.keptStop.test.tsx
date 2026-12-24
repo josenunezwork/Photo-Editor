@@ -201,7 +201,7 @@ it('Stop after the third photo leaves 3 undone and 9 kept, and a second press un
   reset();
   undo.mockImplementation(async (_job: string, ordinal: number) => putBack(ordinal));
   renderReview();
-  await screen.findByRole('region', { name: COPY.keptSection(TOTAL) });
+  await screen.findByRole('region', { name: REVIEW_COPY.keptResults(TOTAL) });
   for (const ordinal of first) {
     showAll();
     const button = await within(tile(IDS[ordinal]!)).findByRole('button', { name: COPY.undo });
@@ -213,11 +213,11 @@ it('Stop after the third photo leaves 3 undone and 9 kept, and a second press un
   expect(stored()).toEqual(bulkRecords);
 });
 
-it('leaves Undo All Kept and its dialog Stop unchanged: no footer Stop, the dialog stops before the next photo', async () => {
+it('leaves Undo Every Keep and its dialog Stop unchanged: no footer Stop, the dialog stops before the next photo', async () => {
   const gate = holdNthUndo(2);
   const footer = renderReview();
   const user = userEvent.setup();
-  await screen.findByRole('region', { name: COPY.keptSection(TOTAL) });
+  await screen.findByRole('region', { name: REVIEW_COPY.keptResults(TOTAL) });
   await user.click(await footer.findByRole('button', { name: REVIEW_COPY.moreLabel }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.undoAllKept(TOTAL) }));
   const dialog = within(await screen.findByRole('alertdialog', { name: COPY.undoAllTitle }));

@@ -4126,7 +4126,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           requestAnimationFrame(() => useLibraryStore.getState().selectHubProject(created.id));
         }}
         onSaved={message => { setSetupDialog(null); actions?.showToast(message, 'success'); }} project={project} /> : null}
-      {methodsOpen ? <Suspense fallback={null}><ProjectLooksDialog key={methodReviewVisit} actions={actions} onClose={() => {
+      {methodsOpen ? <Suspense fallback={null}><ProjectLooksDialog key={methodReviewVisit} actions={actions} fixKinds={photoFixKinds} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;

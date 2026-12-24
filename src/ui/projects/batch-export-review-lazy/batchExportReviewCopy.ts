@@ -89,6 +89,13 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     },
   },
   scopeLabel: 'Photos to include',
+  /**
+   * The photos these choices write are the ones whose saved picture has a look: a reject among them goes out, a photo
+   * left out or finished by hand does not. That is not the page's "kept", so the words do not say kept.
+   */
+  withLook: 'Photos with a look',
+  withNamedLook: (lookName: string, fixed: number) => `Photos with “${lookName}”${fixed > 0 ? ` and ${countText(fixed)} you fixed` : ''}`,
+  remainingWithLook: 'Remaining photos with a look',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
   /** A dimmed choice says why. Kept photos are not known to be none until the look states have been read. */
   scopeOptionEmpty: (label: string, id: string, lookStatus: 'loading' | 'unavailable' | 'ready') => {
@@ -108,8 +115,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
       elsewhere === 0 ? '' : ` and ${elsewhere === 1 ? 'the other is' : 'the others are'} on another device`}, so there is nothing to export.`,
   // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
   // whole project being checked while photos outside the scope still were not.
-  scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a kept look`
-    : `${countNoun(kept, 'photo')} with a kept look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} you`,
+  scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a look`
+    : `${countNoun(kept, 'photo')} with a look · ${countNoun(needsCheck, 'photo')} still ${needsCheck === 1 ? 'needs' : 'need'} you`,
   moreOptionsSummary: (conflict: string | null, list: boolean, audit: boolean) => {
     const on = [list ? 'list (CSV)' : '', audit ? 'audit (CSV)' : ''].filter(Boolean).join(' and ');
     const extra = on ? on.charAt(0).toUpperCase() + on.slice(1) : '';

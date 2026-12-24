@@ -7,7 +7,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import type { RgbaPixels } from '@/ui/projects/project-methods-lazy/RgbaView';
-import { pendingAfterPixels, SamplePair } from './CatalogueLookProposal';
+import { SamplePair } from './CatalogueLookProposal';
 
 const EDGE = 900, OUT = 720;
 const WHITE = '#ffffff', GREY = '#f2f2f2', CUSTOM = '#1f3a5f';
@@ -74,20 +74,34 @@ describe('the suggested look’s After', () => {
     expect(after().querySelector('[role="img"]')).not.toBeNull();
   });
 
-  it('stands on the new backdrop at once when the background is changed, before the new result is made', async () => {
-    const definition = await look(WHITE, 'keep');
-    const sample = await runLocalMethod(definition, drawn());
-    if (sample.status !== 'checks-passed') throw new Error(sample.receipt.failures.join());
-    for (const backdrop of [WHITE, GREY, CUSTOM]) {
-      cleanup();
-      pair({ state: 'waiting', trial: trialOf(sample.candidate), updating: 'waiting', backdrop });
-      expect(corners(shownAfter())).toEqual(Array.from({ length: 4 }, () => rgb(backdrop)));
-      expect(after().querySelector('canvas')!.className).not.toContain('opacity');
-    }
-  });
-
-  it('keeps the old result as it is while a typed colour is not one yet', () => {
-    const pixels = { width: 1, height: 1, rgba: new Uint8Array([1, 2, 3, 255]) };
-    expect(pendingAfterPixels(pixels, [255, 255, 255], '#ff')).toBe(pixels);
-  });
+  // The product is a dark red (150, 50, 40). Each case is a look changed from one background class to another.
+  const classes = { white: WHITE, dark: '#000000', navy: CUSTOM, saturated: '#00ff40', 'the product’s own colour': '#963228' };
+  it.each(Object.keys(classes).flatMap(to => [WHITE, CUSTOM].flatMap(from => [false, true].map(still => [to, from, still] as const))))(
+    'while a %s background replaces %s, shows the last real result and says so (reduced motion: %s)', async (to, from, still) => {
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: still && query.includes('reduced-motion'), addEventListener: () => undefined, removeEventListener: () => undefined }));
+      const [old, next] = await Promise.all([from, classes[to as keyof typeof classes]].map(async background => {
+        const made = await runLocalMethod(await look(background, 'remove'), drawn());
+        const candidate = made.status === 'checks-passed' ? made.candidate : made.status === 'needs-check' ? made.draft : undefined;
+        if (!candidate) throw new Error(made.receipt.failures.join());
+        return candidate;
+      }));
+      const view = pair({ state: 'done', trial: trialOf(old!), lookKey: 'old' });
+      const real = Buffer.from(shownAfter().rgba);
+      expect(after().textContent).toContain('After');
+      const show = (props: Partial<Parameters<typeof SamplePair>[0]>) =>
+        view.rerender(<ul><SamplePair onEnlarge={() => undefined} photo={photo} refId="p" state="waiting" trial={undefined} {...props} /></ul>);
+      for (const updating of ['waiting', 'trying'] as const) {
+        show({ trial: trialOf(old!), updating, lookKey: 'new' });
+        const frame = [...document.querySelectorAll('figure')].at(-1)!;
+        // Every pixel is the real result's own: no stand-in for a look nothing has made.
+        expect(frame.querySelectorAll('canvas')).toHaveLength(1);
+        expect(real.equals(painted.get(frame.querySelector('canvas')!)!.rgba)).toBe(true);
+        expect(frame.querySelector('figcaption')!.textContent).toBe('Previous look');
+        expect(frame.querySelector('canvas')!.getAttribute('aria-label')).toBe('Mug with the previous look');
+        expect(frame.textContent).toContain(updating === 'trying' ? 'Updating' : 'Waiting');
+      }
+      show({ state: 'done', trial: trialOf(next!), lookKey: 'new' });
+      expect(after().querySelector('figcaption')!.textContent).toBe('After');
+      expect(corners(shownAfter())).toEqual(Array.from({ length: 4 }, () => rgb(classes[to as keyof typeof classes])));
+    });
 });

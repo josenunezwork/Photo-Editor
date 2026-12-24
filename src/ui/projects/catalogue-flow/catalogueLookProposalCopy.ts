@@ -73,6 +73,9 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   failed: 'The suggested look could not be prepared. Use Looks… to make one by hand.',
   before: (name: string) => `${name} before`,
   after: (name: string) => `${name} after`,
+  /** The After frame's name while a change is tried and it still shows the result made before that change. */
+  previousLook: 'Previous look',
+  previous: (name: string) => `${name} with the previous look`,
   pairsLabel: 'Sample photos before and after',
   /** One sample's pair opens larger; the name says what it opens and the keyboard reaches it like any button. */
   enlarge: (name: string) => `Larger view: ${name}`,
