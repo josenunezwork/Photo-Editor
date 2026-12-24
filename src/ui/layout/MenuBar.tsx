@@ -113,7 +113,11 @@ import {
   isEssentialPanelDockPanelId,
   hasSavedProPanelDockSplit,
   loadAutomationPanelCollapsed,
+  ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_AUXILIARY_RESET_EVENT,
+  PANEL_DOCK_PANEL_IDS,
+  PANEL_DOCK_PANEL_LABELS,
+  PRO_ONLY_PANEL_DOCK_PANEL_IDS,
   PRO_PANEL_DOCK_SPLIT_EVENT,
   visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
@@ -317,21 +321,6 @@ const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (awai
 const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
 
 // ── 3. Catalog metadata and helpers ──────────────────────────────────────────
-
-const panelLabels: Record<PanelId, string> = {
-  layers: 'Layers',
-  properties: 'Adjust',
-  history: 'History',
-  color: 'Color',
-  scopes: 'Scopes',
-  navigator: 'Navigator',
-  channels: 'Channels',
-  project: 'Project',
-};
-const panelIds = Object.keys(panelLabels) as PanelId[];
-// Mirrors PRO_ONLY_PANEL_DOCK_PANEL_IDS. A Set gets no exhaustiveness check from the compiler, so
-// this one has to be kept in step by hand — the panelLabels Record above is what catches a new id.
-const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator', 'channels', 'project']);
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
   { kind: 'left', label: 'Align Layer Left' },
@@ -2487,7 +2476,7 @@ export function MenuBar() {
 
       if (state.experienceMode === 'essentials') {
         state.setExperienceMode('pro');
-        actions?.showToast('Pro workspace on, for the ' + panelLabels[panel] + ' panel', 'success');
+        actions?.showToast('Pro workspace on, for the ' + PANEL_DOCK_PANEL_LABELS[panel] + ' panel', 'success');
       }
 
       if (!state.showPanels) {
@@ -2585,13 +2574,13 @@ export function MenuBar() {
     });
 
     const panelItem = (panel: PanelId): DropdownItem => {
-      if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
+      if (experienceMode === 'essentials' && !isEssentialPanelDockPanelId(panel)) {
         return {
-          commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
+          commandAliasTitle: 'Toggle ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
-          commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          commandTitle: 'Open ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel in Pro Workspace',
           actionKey: 'panel:' + panel,
-          label: panelLabels[panel] + ' in Pro',
+          label: PANEL_DOCK_PANEL_LABELS[panel] + ' in Pro',
           onSelect: () => openProPanel(panel, false),
         };
       }
@@ -2600,7 +2589,7 @@ export function MenuBar() {
         const label = essentialPanelDockPanelLabel(panel);
 
         return {
-          commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
+          commandAliasTitle: 'Toggle ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
           // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
           checked: showPanels && activeEssentialPanel === panel,
@@ -2616,11 +2605,11 @@ export function MenuBar() {
       const folded = panel === 'history' && !collapsedPanels.history && !collapsedPanels.color && !hasCustomProSplit;
       const visible = showPanels && !collapsedPanels[panel] && !folded;
       return {
-        commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
+        commandAliasTitle: 'Toggle ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
         // Showing a hidden panel and going to it are one act; hiding it is another.
         ...(visible ? {} : { actionKey: 'panel:' + panel }),
-        label: panelLabels[panel],
+        label: PANEL_DOCK_PANEL_LABELS[panel],
         checked: visible,
         standaloneToggle: true,
         onSelect: () => {
@@ -2642,14 +2631,14 @@ export function MenuBar() {
     // Palette-only: the title (and command id) of the retired Focus Panel row,
     // so saved recipes and searches keep working; it runs Go to Panel.
     const focusPanelAlias = (panel: PanelId): DropdownItem => {
-      const label = experienceMode === 'essentials' && proOnlyPanelIds.has(panel)
-        ? panelLabels[panel] + ' Panel in Pro Workspace'
+      const label = experienceMode === 'essentials' && !isEssentialPanelDockPanelId(panel)
+        ? PANEL_DOCK_PANEL_LABELS[panel] + ' Panel in Pro Workspace'
         : (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)
           ? essentialPanelDockPanelLabel(panel)
-          : panelLabels[panel]) + ' Panel';
+          : PANEL_DOCK_PANEL_LABELS[panel]) + ' Panel';
 
       return {
-        commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+        commandAliasTitle: 'Focus ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
         actionKey: 'panel:' + panel,
         commandId: 'editor.window.focus-' + panel + '-panel',
         label: 'Focus ' + label,
@@ -4130,20 +4119,14 @@ export function MenuBar() {
           {
             label: 'Panels',
             children: [
-              panelItem('layers'),
-              panelItem('properties'),
-              panelItem('history'),
-              panelItem('color'),
+              ...ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(panelItem),
               automationPanelItem(),
-              panelItem('scopes'),
-              panelItem('navigator'),
-              panelItem('channels'),
-              panelItem('project'),
+              ...PRO_ONLY_PANEL_DOCK_PANEL_IDS.map(panelItem),
             ],
           },
           {
             label: PANEL_NAVIGATION_COPY.submenu,
-            children: panelIds.map(goToPanelItem),
+            children: PANEL_DOCK_PANEL_IDS.map(goToPanelItem),
           },
           { label: '-' },
           { ...allPanelsItem, menuOnly: true },
@@ -4169,7 +4152,7 @@ export function MenuBar() {
         ],
         // Go to Panel replaced the Focus Panel submenu; the old Focus commands
         // stay searchable and run the same Go to navigation.
-        paletteOnly: [...panelIds.map(focusPanelAlias), focusAutomationPanelItem()],
+        paletteOnly: [...PANEL_DOCK_PANEL_IDS.map(focusPanelAlias), focusAutomationPanelItem()],
       },
       {
         label: 'Help',

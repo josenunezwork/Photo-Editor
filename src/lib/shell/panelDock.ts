@@ -77,22 +77,51 @@ export interface AutomationPanelVisibilityEventDetail {
 export type InspectorDisclosureId = (typeof INSPECTOR_DISCLOSURE_IDS)[number];
 export type InspectorDisclosurePrefs = Record<InspectorDisclosureId, boolean>;
 
-export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator' | 'project' | 'channels';
+interface DockPanelFacts {
+  /** The name a person reads on its header, its tab and its menu rows. */
+  readonly label: string;
+  /** Only the Pro dock has it; the Essentials dock is a deliberate set of four tabs. */
+  readonly proOnly: boolean;
+  /** It is only a header until the person opens it, in a workspace nobody has arranged. */
+  readonly startsCollapsed: boolean;
+  /** Its half of the Pro dock: with the Layers stack above the divider, or with Adjust below it. */
+  readonly proGroup: 'stack' | 'lower';
+}
 
-export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = [
-  'layers',
-  'properties',
-  'history',
-  'color',
-] as const satisfies readonly PanelDockPanelId[];
-export type EssentialPanelDockPanelId = (typeof ESSENTIAL_PANEL_DOCK_PANEL_IDS)[number];
-// Channels is a Pro surface: Photoshop treats it as advanced, and the Essentials focus dock is a
-// deliberate four-tab set that a fifth entry would crowd.
-export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator', 'channels', 'project'];
-export const PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
-  ...ESSENTIAL_PANEL_DOCK_PANEL_IDS,
-  ...PRO_ONLY_PANEL_DOCK_PANEL_IDS,
-];
+/**
+ * Every dock panel but Automation, which keeps its own collapse state. One row per panel, in the order the dock, the
+ * menus and the saved layout list them, Essentials panels first; the ids, lists and labels below are read from it.
+ * A new row then stops the type check at its usable height, its badge and, for Essentials, its tab icon.
+ * The type check cannot see the panel's mount in `PanelDock.tsx`.
+ */
+export const DOCK_PANELS = {
+  layers: { label: 'Layers', proOnly: false, startsCollapsed: false, proGroup: 'stack' },
+  properties: { label: 'Adjust', proOnly: false, startsCollapsed: false, proGroup: 'lower' },
+  // History and Color start as headers beside Layers, so its list does not compete with them for rows.
+  history: { label: 'History', proOnly: false, startsCollapsed: true, proGroup: 'stack' },
+  color: { label: 'Color', proOnly: false, startsCollapsed: true, proGroup: 'stack' },
+  scopes: { label: 'Scopes', proOnly: true, startsCollapsed: true, proGroup: 'lower' },
+  navigator: { label: 'Navigator', proOnly: true, startsCollapsed: true, proGroup: 'lower' },
+  channels: { label: 'Channels', proOnly: true, startsCollapsed: true, proGroup: 'lower' },
+  project: { label: 'Project', proOnly: true, startsCollapsed: true, proGroup: 'lower' },
+} as const satisfies Record<string, DockPanelFacts>;
+
+export type PanelDockPanelId = keyof typeof DOCK_PANELS;
+/** The panels whose row says `Facts`. */
+type PanelIdWhere<Facts extends Partial<DockPanelFacts>> = {
+  [Id in PanelDockPanelId]: (typeof DOCK_PANELS)[Id] extends Facts ? Id : never;
+}[PanelDockPanelId];
+export type EssentialPanelDockPanelId = PanelIdWhere<{ proOnly: false }>;
+
+export const PANEL_DOCK_PANEL_IDS = Object.keys(DOCK_PANELS) as readonly PanelDockPanelId[];
+export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = PANEL_DOCK_PANEL_IDS.filter(
+  (panel): panel is EssentialPanelDockPanelId => !DOCK_PANELS[panel].proOnly,
+) as readonly EssentialPanelDockPanelId[];
+export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = PANEL_DOCK_PANEL_IDS.filter((panel) => DOCK_PANELS[panel].proOnly);
+
+function dockPanelRecord<Value>(read: (panel: PanelDockPanelId) => Value): Record<PanelDockPanelId, Value> {
+  return Object.fromEntries(PANEL_DOCK_PANEL_IDS.map((panel) => [panel, read(panel)])) as Record<PanelDockPanelId, Value>;
+}
 
 export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDockPanelId[] {
   return mode === 'essentials' ? ESSENTIAL_PANEL_DOCK_PANEL_IDS : PANEL_DOCK_PANEL_IDS;
@@ -100,17 +129,7 @@ export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDo
 
 export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers';
 
-// The label an operator reads for each dock panel. Panel order comes from PANEL_DOCK_PANEL_IDS.
-export const PANEL_DOCK_PANEL_LABELS: Record<PanelDockPanelId, string> = {
-  layers: 'Layers',
-  properties: 'Adjust',
-  history: 'History',
-  color: 'Color',
-  scopes: 'Scopes',
-  navigator: 'Navigator',
-  channels: 'Channels',
-  project: 'Project',
-};
+export const PANEL_DOCK_PANEL_LABELS = dockPanelRecord<string>((panel) => DOCK_PANELS[panel].label);
 
 export function essentialPanelDockPanelLabel(panel: EssentialPanelDockPanelId): string {
   return PANEL_DOCK_PANEL_LABELS[panel];
@@ -129,19 +148,7 @@ export interface PanelDockLayoutPrefs {
 
 export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
   activeEssentialPanel: DEFAULT_ACTIVE_ESSENTIAL_PANEL,
-  collapsedPanels: {
-    layers: false,
-    properties: false,
-    // The first Pro view reserves the two scroll groups for the work that is
-    // continuously in use. History and Color stay as adjacent headers, so the
-    // user can reach either without making the Layers list compete for rows.
-    history: true,
-    color: true,
-    scopes: true,
-    navigator: true,
-    channels: true,
-    project: true,
-  },
+  collapsedPanels: dockPanelRecord<boolean>((panel) => DOCK_PANELS[panel].startsCollapsed),
   showPanels: true,
 };
 
@@ -356,7 +363,7 @@ export interface PanelDockBadgeMeta {
   tooltip: string;
 }
 
-export type ProPanelDockLowerPanelId = (typeof PRO_PANEL_DOCK_LOWER_PANEL_IDS)[number];
+export type ProPanelDockLowerPanelId = 'automation' | PanelIdWhere<{ proGroup: 'lower' }>;
 
 export interface ProPanelDockRoomPanel {
   id: ProPanelDockLowerPanelId;
@@ -421,6 +428,8 @@ export function desktopProPanelDockRows(available: number, chrome: number, row: 
   const rows = rowsWithin(available - PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX) >= wanted ? wanted : rowsWithin(ceiling);
   return { ceiling, rows, rowsWithin };
 }
-/** The Pro dock's lower group, top to bottom. Automation keeps its own collapse state. */
-export const PRO_PANEL_DOCK_LOWER_PANEL_IDS = ['properties', 'automation', 'scopes', 'navigator', 'channels', 'project'] as const;
-
+const lowerPanelIds = PANEL_DOCK_PANEL_IDS.filter((panel): panel is PanelIdWhere<{ proGroup: 'lower' }> => DOCK_PANELS[panel].proGroup === 'lower');
+/** The Pro dock's lower group, top to bottom: Automation stands between the Essentials panels and the Pro ones. */
+export const PRO_PANEL_DOCK_LOWER_PANEL_IDS: readonly ProPanelDockLowerPanelId[] = [
+  ...lowerPanelIds.filter((panel) => !DOCK_PANELS[panel].proOnly), 'automation', ...lowerPanelIds.filter((panel) => DOCK_PANELS[panel].proOnly),
+];
