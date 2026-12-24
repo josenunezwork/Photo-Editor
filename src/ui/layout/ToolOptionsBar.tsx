@@ -48,7 +48,8 @@ import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
 import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
-import { CombineAdd, CombineIntersect, CombineNew, CombineSubtract, ShapeEllipse, ShapeLine, ShapePolygon, ShapeRectangle, ShapeStar } from './optionGlyphs';
+import { GradientShapeGlyph, VectorPaintSwatch } from './OptionPieces';
+import { COMBINE_ICONS, SHAPE_ICONS } from './optionGlyphs';
 import {
   bucketConnectivityToggleItems,
   bucketEdgeSwitchMeta,
@@ -145,20 +146,6 @@ const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-fle
 /** One width for the Hardness slider and for the words that stand in for it, so Opacity starts at the same x after either. */
 const HARDNESS_SLOT_CLASS = 'w-[170px]';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
-
-const COMBINE_ICONS: Record<SelectionCombineMode, ReactNode> = {
-  replace: <CombineNew size={16} />,
-  add: <CombineAdd size={16} />,
-  subtract: <CombineSubtract size={16} />,
-  intersect: <CombineIntersect size={16} />,
-};
-const SHAPE_ICONS: Record<ShapeKind, ReactNode> = {
-  rect: <ShapeRectangle size={16} />,
-  ellipse: <ShapeEllipse size={16} />,
-  line: <ShapeLine size={16} />,
-  polygon: <ShapePolygon size={16} />,
-  star: <ShapeStar size={16} />,
-};
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
 
@@ -1657,17 +1644,6 @@ function gradientPreviewStops(stops: readonly GradientStop[]): string {
     .join(', ');
 }
 
-const GRADIENT_SHAPE_IMAGES: Record<GradientShape, string> = {
-  linear: 'linear-gradient(90deg, currentColor, transparent)',
-  radial: 'radial-gradient(circle, currentColor, transparent 72%)',
-  conical: 'conic-gradient(currentColor, transparent)',
-  reflected: 'linear-gradient(90deg, transparent, currentColor, transparent)',
-};
-
-function GradientShapeGlyph({ shape }: { shape: GradientShape }) {
-  return <span aria-hidden="true" className="block h-3.5 w-4 rounded-sm ring-1 ring-inset ring-border" style={{ backgroundImage: GRADIENT_SHAPE_IMAGES[shape] }} />;
-}
-
 /** A ramp over the checkerboard, so transparent parts read as transparent. */
 function GradientStrip({ className, reverse = false, stops }: { className: string; reverse?: boolean; stops: string }) {
   return (
@@ -2812,21 +2788,6 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
 }
 
 // ── 8. Vector Color and Numeric Primitives ─────────────────────────────────────
-
-/**
- * One color a new vector layer takes, the swatch it samples: fill = foreground, stroke = background,
- * read when the layer is made and edited afterwards in the Adjust panel. A pick here is a pick on the tool rail.
- */
-function VectorPaintSwatch({ color, paint }: { color: string; paint: 'fill' | 'stroke' }) {
-  const { label, tooltip } = toolOptionsBarCopy.vectorColors[paint];
-  // Every tick of a drag; the picker adds the settled color to Recent when it closes.
-  const pick = (next: string) => {
-    const state = useEditorStore.getState();
-    if (paint === 'fill') state.setForegroundColor(next, false);
-    else state.setBackgroundColor(next, false);
-  };
-  return <ColorSwatch hideLabel label={label} onChange={pick} tooltip={{ content: tooltip, side: 'top' }} value={color} />;
-}
 
 const noopTransaction = () => {};
 
