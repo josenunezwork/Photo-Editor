@@ -279,8 +279,7 @@ import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { framedLayer, madeTextAt } from '@/ui/canvas/madeFrame';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { layersDeletedText } from '@/ui/panels/layerDragCopy';
+import { deleteFramedLayer } from '@/ui/canvas/useMadeFrame';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
@@ -7614,15 +7613,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (framed && (event.key === 'Delete' || event.key === 'Backspace') && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey
         && !event.shiftKey && !useEditorStore.getState().document?.selection?.bounds) {
         event.preventDefault();
-        // Settle pending pixels first so Undo of the delete cannot revert them.
-        flushPendingRasterCommit();
-        const before = useEditorStore.getState();
-        const blocked = before.document && fullResolutionBlockReason(before.document.id);
-        if (blocked) showToast(blocked, 'info');
-        else if (before.activeLayerId === framed.id) {
-          before.deleteActiveLayer(false);
-          showDocumentEditSuccess(showToast, layersDeletedText(framed.name, 1, 1), before);
-        }
+        deleteFramedLayer(framed, showToast);
         return;
       }
 
