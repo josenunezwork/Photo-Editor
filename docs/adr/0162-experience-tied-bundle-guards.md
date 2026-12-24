@@ -164,7 +164,7 @@ neither target closer. It would stop finished fixes and fail the nightly check o
 - The offline-ready targets, `2.0 s` and `8.5 s`, stay as they are and are unmet.
 - The `460 ms / MB` basis no longer holds, so the `1.57 s` derived from it above is history.
 - This ceiling does not rise again until the cause of the slower install is found.
-  (Raised once more on 2026-12-24, with the cause still open: [draft-u2-precache-ceiling](draft-u2-precache-ceiling.md).)
+  (Raised once more on 2026-12-24, with the cause still open: [draft-u2-precache-ceiling](2103-the-install-javascript-ceiling-is-2-650-kb.md).)
 
 | Cold time to offline-ready, median of 7 | Profile (b), target `2.0 s` | Slow, target `8.5 s` |
 |---|---|---|
