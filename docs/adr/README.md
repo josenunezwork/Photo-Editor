@@ -422,3 +422,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
 | 2098 | [Options few people touch rest in More](2098-options-few-people-touch-rest-in-more.md) |
 | 2099 | [Every value is direct: the slider and the number field](2099-every-value-is-direct-the-slider-and-the-number-field.md) |
+| 2100 | [Draft ADR: after a Keep, a request uses the area marked now](2100-draft-adr-after-a-keep-a-request-uses-the-area-marked-now.md) |

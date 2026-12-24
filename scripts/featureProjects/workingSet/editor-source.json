@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "13403002f32ff67f081973aeb92d9caeee30966f",
-  "editorRevision": "13403002f32ff67f081973aeb92d9caeee30966f",
+  "qualifiedBase": "775c1973e84496a53fa7158a0c0a9f0ab3e2cc0e",
+  "editorRevision": "775c1973e84496a53fa7158a0c0a9f0ab3e2cc0e",
   "files": [
     {
       "path": "index.html",
@@ -2781,8 +2781,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageFollowupController.ts",
-      "sha256": "60b206c15b03d73658ea366373af0150460692d927a3151763ea642601e03776",
-      "bytes": 53225
+      "sha256": "817393612ed3b7fe7124a794d2ce4d1f38d49ad45c4b4cdcbc34f8cda521c93d",
+      "bytes": 54926
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageFollowupCopy.ts",
@@ -14971,8 +14971,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageSendCard.tsx",
-      "sha256": "196908f916b8194dfa8edfdf6f33e51a6ee3c90fcf7cf15944a648892986dfc8",
-      "bytes": 49436
+      "sha256": "4681182ab4eb079d040e710eb57755726465c55291287ab3cc05d4398f1e9007",
+      "bytes": 49856
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageSetup.tsx",
@@ -14996,8 +14996,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx",
-      "sha256": "56be8e04e4da0cb07e9b1763055be08ed9ca81463da58f13f0942a5764c87f81",
-      "bytes": 248084
+      "sha256": "b892f19e494b9eee56f02ea4eb0835cfb7914760150c07723ff72e7e1a86f4dd",
+      "bytes": 247880
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskParts.tsx",
@@ -15586,8 +15586,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts",
-      "sha256": "dbd6df0daddf0330b04be3a9c1c1ac63d10a160e77ccea90aaa912ff4addfb29",
-      "bytes": 14517
+      "sha256": "c5873cbab49915ed21b1c03adfc3db715fb598c53c07ca35c8a7b7e28b046912",
+      "bytes": 15710
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts",
@@ -15618,6 +15618,11 @@
       "path": "src/ui/automation/agentRun/generalImage/generalImageStatus.worker.ts",
       "sha256": "7e38b4e9aa536475ada132332314ecc419a06d86a98561cfa9153ade206c9fb7",
       "bytes": 229
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/generalImageTaskAssets.ts",
+      "sha256": "9e223df6cd6f0f17b66c4662d77dfdadbe21dc2edae8be08fa00fc5336e983cc",
+      "bytes": 2692
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts",
@@ -15688,6 +15693,16 @@
       "path": "src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts",
       "sha256": "11a6147d1ed27ebd9eab6a06525ef24171822c7b8f965f325e26f0adf40f8b0d",
       "bytes": 8855
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/useKeptMark.ts",
+      "sha256": "351dabceac5014b6bc17724081960cbaf8804e334f7d647d23a9bdd8a96942ba",
+      "bytes": 6900
+    },
+    {
+      "path": "src/ui/automation/agentRun/generalImage/useLimitOverAnnouncement.ts",
+      "sha256": "ff67e048adfc55b1901fb4141c7c2a93b59eb842ab4d37e60cf5ee204cb60fd2",
+      "bytes": 714
     },
     {
       "path": "src/ui/automation/agentRun/plan/agentPlanCanvasStaging.ts",

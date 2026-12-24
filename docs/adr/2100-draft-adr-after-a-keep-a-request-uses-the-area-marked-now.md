@@ -1,4 +1,4 @@
-# Draft ADR: after a Keep, a request uses the area marked now
+# ADR 2100 — Draft ADR: after a Keep, a request uses the area marked now
 
 Decided 2026-12-24 by lane pw-keptarea, under the owner's delegation of design choices.
 
