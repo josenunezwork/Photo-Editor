@@ -66,7 +66,7 @@ export function HubDropOverlay({ enabled }: { enabled: boolean }) {
   if (held === null) return null;
   return (
     // The page goes, not a box over it: the window itself is the target, and one line says what the drop will do.
-    <div className="pointer-events-none fixed inset-0 z-dialog grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_94%,transparent)] p-6 motion-safe:animate-fade-in"
+    <div className="pointer-events-none fixed inset-0 z-dialog grid place-items-center bg-app p-6 motion-safe:animate-fade-in"
       data-hub-drop-overlay="true" role="status">
       <div className="absolute inset-3 rounded-panel border-2 border-accent" aria-hidden="true" />
       <div className="relative flex max-w-[480px] animate-slide-up-fade flex-col items-center text-center">

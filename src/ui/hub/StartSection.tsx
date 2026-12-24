@@ -146,7 +146,7 @@ export function StartSection({
           ),
           presets: (
           <div className="mt-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
               <button
                 aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
                 className={PRESET_CARD}
