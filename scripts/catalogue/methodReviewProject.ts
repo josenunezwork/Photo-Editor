@@ -8,11 +8,12 @@ import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { openMethodArtifactInput, type MethodArtifactOptions } from './methodArtifactInput';
 import { writeVerifiedMethodArchive } from './methodFileIO';
 import type { MethodRunRow } from './methodRun';
+import { namedLookAccepts } from './reviewPack/report';
 
-function recordedPair(row: MethodRunRow) {
-  const png = row.outputs.find(item => item.path.endsWith('.png')
+function recordedPair(row: MethodRunRow, accepted?: readonly { path: string; sha256: string }[]) {
+  const outputs = accepted ?? row.outputs, png = accepted ? accepted.find(item => item.path.endsWith('.png')) : row.outputs.find(item => item.path.endsWith('.png')
     && (row.status === 'written' || item.path.startsWith('needs-check' + sep)));
-  const project = png && row.outputs.find(item => item.path === png.path.replace(/\.png$/, '.gimpshop'));
+  const project = png && outputs.find(item => item.path === png.path.replace(/\.png$/, '.gimpshop'));
   return png && project ? { png, project } : null;
 }
 
@@ -41,17 +42,18 @@ export async function exportMethodReviewProject(options: MethodArtifactOptions &
   const name = options.name.replace(/\s+/gu, ' ').trim();
   if (!name || name.length > 80) throw new Error('--name must contain 1–80 characters.');
   const input = await openMethodArtifactInput(options, PROJECT_ARCHIVE_EXTENSION);
-  const photos: { source: string; title: string; kind: 'written' | 'draft' | 'original' | 'excluded'; reason?: string }[] = [];
+  const photos: { source: string; title: string; kind: 'written' | 'draft' | 'accepted' | 'original' | 'excluded'; reason?: string }[] = [];
+  const byName = await namedLookAccepts(input.photos);
   const addedAt = Date.UTC(1980, 0, 1);
 
   async function* reviewDocuments() {
     for (const [index, { source, row, run }] of input.photos.entries()) {
       const id = `photo-${index + 1}`;
-      const pair = recordedPair(row);
+      const named = byName.get(source), pair = recordedPair(row, named?.files);
       if (pair) {
-        const snapshot = await toPortableSnapshot(await run.readResult(pair.project), pair.png.sha256);
-        const kind = row.status === 'written' ? 'written' : 'draft';
-        const title = reviewTitle(source, kind, row.failures[0]);
+        const snapshot = await toPortableSnapshot(await run.readResult({ ...pair.project, verified: true }), pair.png.sha256);
+        const kind = named ? 'accepted' : row.status === 'written' ? 'written' : 'draft';
+        const title = kind === 'accepted' ? `Accepted by ${named!.by.name} · ${source}` : reviewTitle(source, kind, row.failures[0]);
         photos.push({ source, title, kind, ...(kind === 'draft' ? { reason: row.failures[0] } : {}) });
         yield { document: { id, title, width: snapshot.width, height: snapshot.height, layerCount: snapshot.layerCount,
           addedAt, sourceKind: 'snapshot' as const }, bytes: snapshot.bytes };

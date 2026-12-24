@@ -200,8 +200,8 @@ let cliTurn: Promise<unknown> = Promise.resolve();
 /**
  * Runs `create` and `--help` of scripts/method.ts in this process on a fresh module graph, reporting stdout, stderr and
  * the exit code the way a spawned CLI would. A spawned vite-node re-transforms the whole graph and cost seconds per call
- * on a loaded machine. Both paths end in exactly one console.log (success, help) or in a console.error followed by exitCode = 1 (failure), which is
- * the completion signal. `run` without --json, --proof-sheet or --escalate ends in a totals line, then its exit code. Other subcommands are spawned.
+ * on a loaded machine. The command's own `ended` says when it is over: a printed line does not, because work may follow it. `run` without --json,
+ * --proof-sheet or --escalate also runs here. Other subcommands are spawned.
  * Calls are serialised because argv, env, console and exitCode are process-wide.
  */
 function methodCli(args: readonly string[], settings?: string) {
@@ -212,26 +212,16 @@ function methodCli(args: readonly string[], settings?: string) {
     const err: string[] = [];
     const saved = { argv: process.argv, exitCode: process.exitCode, settings: process.env.GIMPSHOP_ENGINE_SETTINGS,
       objectModel: process.env.GIMPSHOP_LOCAL_OBJECT_MODEL };
-    let finish = () => {};
     let exitCode = undefined as number | undefined;
-    const finished = new Promise<void>(resolve => { finish = resolve; });
-    const log = vi.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => {
-      out.push(parts.join(' '));
-      // `run` prints one totals object last, then sets exitCode in the same tick; the other paths print one line.
-      if (!plainRun || parts.join(' ').startsWith('{"methodDigest"')) finish();
-    });
-    const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => { err.push(parts.join(' '));
-      // main()'s failure handler logs the message and sets exitCode = 1 in the same tick; the microtask runs after both.
-      queueMicrotask(() => { if (process.exitCode === 1) finish(); });
-    });
+    const log = vi.spyOn(console, 'log').mockImplementation((...parts: unknown[]) => { out.push(parts.join(' ')); });
+    const error = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => { err.push(parts.join(' ')); });
     process.exitCode = undefined;
     if (settings === undefined) delete process.env.GIMPSHOP_ENGINE_SETTINGS; else process.env.GIMPSHOP_ENGINE_SETTINGS = settings;
     process.env.GIMPSHOP_LOCAL_OBJECT_MODEL = 'off';
     process.argv = [process.execPath, 'scripts/method.ts', ...args];
     try {
       vi.resetModules();
-      await import('../method');
-      await finished;
+      await (await import('../method')).ended;
     } finally {
       log.mockRestore();
       error.mockRestore();
