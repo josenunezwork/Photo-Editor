@@ -161,35 +161,34 @@ project file, and nothing here is uploaded. See
 ## The Essentials next-steps strip
 
 A small floating strip over the canvas, one control row high, just above the status bar,
-offering up to **three** suggested next commands (its accessible name is **Suggested canvas actions**). It exists
+offering up to **six** suggested next commands (its accessible name is **Suggested canvas actions**). It exists
 **only in the Essentials workspace** — in Pro it is not hidden but absent, and none of it applies.
 
 ### What is in the strip
 
 From left to right:
 
-- The **primary suggestion** — a wider chip carrying the command label. Its one-sentence
+- The **first suggestion**, with a drawing and its name. Its one-sentence
   rationale, such as *Balance light and contrast.*, is its tooltip and part of
   its accessible name.
-- Up to two **secondary suggestions**, label only. When the canvas is too narrow for every chip,
-  whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
-  stay.
-- A chip may show its keyboard shortcut in a small `kbd` badge at the widest sizes.
-- **Ask…** — the last slot, taking the third suggestion's seat. It opens Ask on the current photo and
+- The other suggestions as drawings; each one's name and shortcut are in its tooltip. When the canvas
+  is too narrow for all of them, whole suggestions move under **More**; **More** and **Hide**
+  stay. With a brush in hand they all wait under **More**.
+- **Ask…** — opens Ask on the current photo and
   sends nothing; with a selection active it reads **Ask About This Area…**. It is absent while Ask is
   already open and in builds without Ask; when the canvas is
   narrow, suggestions drop before it does.
-- **More** — opens Search Commands (the same surface as **Cmd/Ctrl+K**). Its tooltip counts the
-  catalog it is about to open — the current command count and the `Cmd/Ctrl+K` shortcut.
+- **More** — the remaining steps, then **Search Commands…** (**Cmd/Ctrl+K**). With no steps left over it
+  opens Search Commands directly.
 - **Hide** — collapses the whole strip.
 
-Collapsed, the strip becomes a single pill reading **3 next actions** (or *1 next action*). Click it
+Collapsed, the strip becomes a single round button; its tooltip counts the steps. Click it
 to expand again. Focus moves to the control you just pressed, so the keyboard does not lose its
 place across the collapse. Hiding the strip is remembered: it stays hidden the next time you open the
 editor until you show it again, and a fresh profile still opens with it visible.
 
-Resting the pointer (or keyboard focus) on **Auto Contrast** or **Apply Vivid Look** for 120 ms
-previews it on the photo, as the Adjust panel's Looks list does: nothing is written to History, and
+Resting the pointer (or keyboard focus) on an automatic correction, **Vivid Look**, **Add Mask**, **Crop to
+Selection** or **Center** for 120 ms previews it on the photo, as the Adjust panel's Looks list does: nothing is written to History, and
 moving away restores the exact pixels. Auto Contrast previews the values it would compute from the
 layer, so the preview is what a click keeps. Clicking a suggestion runs that command and records it
 in the palette's **Recents**, exactly as if you had run it from Search Commands.
@@ -226,24 +225,24 @@ what you are working on:
 | --- | --- |
 | No document | **Open**, **New**, **Try Sample** |
 | A blank canvas with nothing authored on it yet | **Add Text Layer**, **Place an Image…**, **Fill** (Bucket Fill tool) |
-| A selection on an unlocked raster layer | **Add Mask from Selection**, **Feather…**, **Content-Aware Fill**, **Crop to Selection** |
+| A selection on an unlocked raster layer | **Content-Aware Fill**, **Add Mask**, **Crop to Selection**, **Invert Selection**, **Deselect**; under More, **Feather…** and **Zoom to Selection** |
+| Several layers selected | **Group Layers**, duplicate, show or hide; under More, lock and merge |
 | No active layer, or a group is active | **New Layer**, **Add Text Layer**, **Place as Layer** |
 | The active layer is locked | **Unlock Layer**, **Duplicate Layer**, **New Layer** |
-| A plain raster layer | **Auto Contrast**, **Apply Vivid Look**, **Add Text Layer** |
-| A text layer | **Edit Text** (opens the Adjust panel), **Fit Text to Canvas**, **Center Text in Canvas**, **Copy Text HTML and CSS** |
+| A plain raster layer | **Auto Contrast**, **Vivid Look**, **Auto Color**, **Auto White Balance**, **Add Text** |
+| A text layer | **Edit Text** (opens the Adjust panel), **Fit to Canvas**, **Center**, **Duplicate**; under More, **Copy Text HTML and CSS** |
+| A shape layer | **Fill and Stroke** (opens the Adjust panel), **Center**, **To Selection**, **Duplicate**; under More, **Rasterize** |
 | An adjustment layer | **Edit Adjustment** (opens the Adjust panel), **Duplicate Layer**, **New Layer** |
 
-Two of those chips are relabeled for the bar: the text and adjustment entries both run
-**Focus Adjust Panel**, and the bar shows them as **Edit Text** and **Edit Adjustment** instead.
-Every other chip carries the command's own palette title, with the menu ellipsis stripped — so
-**Place as Layer…** reads **Place as Layer**.
+Some steps have a shorter name here than in the menus. **Edit Text**, **Fill and Stroke** and **Edit
+Adjustment**, for example, all run **Focus Adjust Panel**.
 
 Four rules layer on top of that. A suggestion that was just run is not offered again while its
 change is the newest entry in History (after an undo, or another edit, it returns); the next
 suggestion takes its slot. **Content-Aware Fill** is not offered when the selection covers the whole
 canvas, because it would have nothing around the hole to sample from. On a fresh blank canvas, saving and photo corrections are
 deliberately kept out of the list — they are dead ends as a first step. And once a document has
-unsaved changes, **Save Project** takes the third slot, so protecting the work stays one click away.
+unsaved changes, **Save Project** joins the row, except for text and shapes, so protecting the work stays one click away.
 
 The list is recomputed as the active layer, selection, lock state, or save state changes, and
 nothing is run speculatively to decide it. The blank-canvas "launchpad" has its own advance rules:
@@ -343,7 +342,7 @@ tone decides both the styling and the least time it stays:
 
 | Tone | Stays at least | Announced |
 | --- | --- | --- |
-| **Error** | 8 seconds | At once |
+| **Error** | Until you dismiss it | At once |
 | **Success** | ~4.2 seconds | When the screen reader is free |
 | **Info** | ~5.2 seconds | When the screen reader is free |
 
@@ -352,7 +351,9 @@ clock stops while the pointer or keyboard focus is on a notification and while t
 message about a lasting condition, such as lost crash protection, stays until the condition ends. Each
 message is announced once.
 
-At most two notifications are shown at once: errors first, then those with a button, then the newest.
+A refusal that asks you to do something first is an **Info** notice, and leaves when you put the tool down.
+
+At most two notifications are shown at once: errors first, though a second error never takes the place of something else that waits, then those with a button, then the newest.
 The rest wait in the bell's list. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
 also sits below the selection bar and the zoom readout, so a toast no longer covers their buttons.
 
@@ -364,8 +365,8 @@ go back. Opening a file raises no toast; it is read aloud and listed in the bell
 
 ### The bell
 
-The bell sits in the bottom-right corner, above the zoom bar. **It only exists once there is
-something in the history** — on a fresh session with no messages yet, there is no bell.
+The bell stands in the bottom-right corner, by the zoom bar, **only while something waits behind it**: a
+notice there was no room to show, or one that left before you answered it. **F8** opens the list at any time.
 
 Its tooltip is *Recent notifications* with its key, **F8**, and its accessible name counts what is inside,
 e.g. *Recent notifications, 7 total, 2 errors*. A small red count of new errors appears on the
@@ -393,7 +394,7 @@ Three controls in the panel header:
 **Esc** also closes the panel and returns focus to the bell, or to where you pressed **F8**; clicking outside it closes it without
 moving focus.
 
-After clearing history, a new notification brings back the bell with the panel closed until you
+After clearing history, a new notification that waits brings back the bell with the panel closed until you
 activate it again. The history lives in memory for the life of the tab. Reloading the page empties it.
 
 ### Copy diagnostics
@@ -458,8 +459,8 @@ still real and still useful.
 dismiss it. If the browser reported the focus case, the error reads *Could not copy the full editor
 report. Click inside the editor and try again.*
 
-**"There is no bell in the corner."** Nothing has been notified yet this session, or you pressed
-**Clear notification history**. The bell only exists while the history is non-empty.
+**"There is no bell in the corner."** Nothing is waiting behind it. The bell appears only for a
+notice you have not seen or answered; press **F8** to open the list anyway.
 
 **"My notification history is empty after a reload."** It is per-tab, in-memory state. The
 diagnostic log behind **Copy diagnostics** is also in-memory, and also resets on reload — export

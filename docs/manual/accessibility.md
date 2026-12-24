@@ -111,7 +111,8 @@ currently active tool, and **↑ / ↓** move between tools with **Home** and **
 Moving with the arrows explores tools without changing the active tool or abandoning an unfinished
 path. **Enter** or **Space** chooses the focused tool. **Escape** returns to the visible canvas
 with the current tool unchanged. The Essentials **More tools** trigger opens a menu; Escape within
-that menu first returns to its trigger. In Pro every stop is a tool. Focused tools are revealed
+that menu first returns to its trigger. In Pro every stop is a tool; where
+related tools share a button, **→** opens the others. Focused tools are revealed
 within the rail without scrolling the page.
 
 In Layers, Tab from an unfinished opacity slider reaches **Finish Opacity** and **Cancel Opacity**.

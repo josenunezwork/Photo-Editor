@@ -15,7 +15,7 @@ differently enough that it is worth getting the distinction straight before you 
   part when something is selected. **Content-Aware Fill** instead writes only
   inside a required selection, while **Extract palette from image** reads the composite and changes
   no pixels. Twenty-one parameterized actions open a dialog titled with its menu name; it shows
-  the adjustable values and a live preview of the layer in the dialog, not on the canvas. Twenty-three
+  the adjustable values, and the filter shows on the photo itself while you set it. Twenty-three
   actions live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
   image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill**, works the same way but is not one of the 25 automation-addressable photo actions.
@@ -269,7 +269,7 @@ Practical consequences:
 - **Twelve photo actions stay inside an ordinary active selection.** **Surface Blur**, **Denoise**,
   **Edge-Preserving Smooth**, **Flatten Noise**, **Remove Specks**, **Cell Mosaic**, **Low Poly**,
   **Ink Sketch**, **Painterly**, **CMYK Halftone**, **Crosshatch Sketch** and **Normal Map** read the
-  whole layer but change only the selected pixels, blended by the selection's soft edge, in the dialog
+  whole layer but change only the selected pixels, blended by the selection's soft edge, in the
   preview too. The others work from the whole photo (a histogram, a palette, haze or dot density
   measured across it, or whole rows for **Pixel Sort**), so they process the whole active layer and
   their dialog says so whenever something is selected. Recipes, project batches and automation always run a
@@ -286,12 +286,14 @@ Practical consequences:
   unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
   own controls, seeded with the shipped defaults (or what you last applied this session), a
-  **Reset** button, and a live preview with a **Before** button (click to compare, hold to peek). `Enter` applies, from a slider too. Applying at the defaults produces exactly the result
+  **Reset** button, presets shown as pictures of your photo where the filter has them, and a **Before** button (click to compare, hold to peek).
+  The dialog stands beside the photo, which shows the result as you set it; where the photo cannot show it, the
+  preview is in the dialog. Clicking the photo keeps the dialog open: **Escape**, **Cancel** or **×** closes it. `Enter` applies, from a slider too. Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
   **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.
 - **Filter ▸ Repeat (`Cmd/Ctrl+F`) runs the last one again** on the current layer, with the same settings and
-  without the dialog.
+  without the dialog. The last few filters are listed under it.
 - **The History entry names what you changed.** At defaults it reads `Denoise`;
   move a value and it reads `Denoise (Strength 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
@@ -384,13 +386,13 @@ Two things follow from this, and both are deliberate:
 
 Every other photo action runs at full resolution.
 
-**The dialog's 100% view.** The main preview is a smaller copy, where shrinking has already hidden
+**The dialog's 100% view.** A photo fitted to the window is shown smaller, where shrinking has already hidden
 fine noise and detail. **Denoise**, **Remove Specks**, **Surface Blur**, **Edge-Preserving Smooth**,
 **Flatten Noise**, **Ink Sketch** and **Normal Map** therefore also show a small area at 100%: the
 photo's own pixels, filtered exactly as **Apply Filter** writes them. It opens on the most detailed
-part. Click or drag on the main preview to choose another, or focus it and use the arrow keys (hold
+part. Click or drag on the photo to choose another, or use the arrow keys (hold
 `Shift` for bigger steps). **Before** switches both views. **Flatten Noise** cannot show an area that
-holds clear pixels. The other photo actions depend on the whole photo, so they have only the main preview.
+holds clear pixels. The other photo actions depend on the whole photo, so they have no 100% view.
 
 **Denoise** runs at full resolution too. Fine lightness noise on strong texture, such as leather or
 weave, is kept rather than risk the texture. A saved recipe's Denoise step keeps its earlier result,
@@ -559,9 +561,8 @@ Stated plainly, so you are not surprised:
 
 - **21 photo actions are parameterized; four are not.** **Content-Aware Fill**, **Match Color to
   Layer Below**, **Extract palette**, and **Equalize** run with fixed settings; Equalize has nothing
-  to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. There is
-  still no on-canvas *preview* of a photo action before you
-  apply it — the preview stays inside the dialog — so to dial a result back,
+  to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. Once
+  applied, a photo action has no settings left to change, so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
   exists.
 - **Parameter ranges are a work budget, not a taste budget.** A parameter that multiplies the
