@@ -112,6 +112,7 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
       capabilitySessions, segmenter, readClassical, photoAnalysis, getObjectModel: services.getObjectModel,
     })).evidence : undefined;
   const { prepared, context } = await prepareProjectMethodItemWithContext({ source, expected, definition, parameters: proof.parameters,
+    ...(task.source.kind === 'handle' && task.source.folder ? { folder: task.source.folder } : {}),
     markSet: job.markSet, subjectEvidence,
     assertActive: services.assertActive, reviewDraft: job.reviewDrafts,
     runOptions: { capabilitySessions, readClassical, photoAnalysis } }, job.photoContext === true);

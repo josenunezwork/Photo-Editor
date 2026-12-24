@@ -1,15 +1,16 @@
 {
-  "base": "0c6756caa548558763722f86d6b30598e0884876fb502e5195ff34cad142b416",
-  "result": "cb2b881b10f3bf9f5aedbeb93a0eb518b888544c74d0a2c08175b61b89c46b96",
+  "base": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
+  "result": "a61ab7206bade62ab4c2576064d8fbb05c7621ec62fb6229721a10cb02557f41",
   "declarations": [
     {
-      "lane": "hx-adjustselect",
+      "lane": "mb-er-limits-mem",
       "files": [
-        "src/engine/ops/registry.ts",
-        "src/lib/library/projectDocuments.ts"
+        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
       ],
       "kind": "equivalent",
-      "reason": "A saved Look stores no area and its steps cover the whole photo, so its nodes carry no `area`. registry.ts: effectsHash, a cache key, adds an `area` key only for a node that has one and drops the `selection` marker. projectDocuments.ts: a snapshot also carries the area records its document uses; with none, no field is added and the bytes are the same."
+      "reason": "The change decides only how many photos of a run are made at once and when one is repeated alone; it changes no step that draws a picture or decides a hold. Twelve 12 MP photos stored the same result digest at one, two, four and six at once, as the browser and as main, and a full-size run stored the same digest on the branch and on main; projectMethodBatchPool.parity.heavy.test.ts and the isolation tests hold the stored rows equal, and with memory short no photo was lost or stored differently in the runs recorded in docs/adr/2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md."
     }
   ]
 }

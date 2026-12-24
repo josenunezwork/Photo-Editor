@@ -477,12 +477,12 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
   }
   const held = rows.filter(row => row.status === 'held').length;
   const skippedPhotos = skipped.filter(entry => entry.photo).length;
+  const releasedWith = (note: string) => rows.filter(row => row.status === 'released' && row.advisory?.includes(note)).length;
   // Without --paid-outline these three stay exactly as they always were; with it they say what was sent and spent (USD).
   const provider = outline ? { localOnly: false, providerRequests: outline.summary.sent, providerSpend: outline.summary.spend.thisRunMicros / 1_000_000 }
     : { localOnly: true, providerRequests: 0, providerSpend: 0 };
   return { schema: 'catalogue-release-v1', complete: !error, ...provider,
-    count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: rows.filter(row => row.advisory?.includes(LOGO_KEPT)).length,
-    productCutOff: rows.filter(row => row.advisory?.includes(CUT_OFF)).length,
+    count: rows.length, released: rows.length - held, held, skippedPhotos, logoKeptUnsafe: releasedWith(LOGO_KEPT), productCutOff: releasedWith(CUT_OFF),
     releasedSmaller: rows.filter(row => row.smaller).length,
     releasedOverEnlarged: rows.filter(row => row.overEnlarged).length,
     releasedForReview: rows.filter(row => row.smaller?.review || row.overEnlarged).length,

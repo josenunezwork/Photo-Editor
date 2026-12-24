@@ -82,7 +82,8 @@ what it sends, and changes in these ways, because it was wrong before:
 - Each photo that left in this run has `"left": true` in its row under `paidOutline`.
 - The log line about photos without a clear answer says that a new output folder sends them again and may pay for them a second
   time. It said that only a new folder sends them again and that it pays for every outline again.
-- A picture cut out with the service's outline is a held draft and never a release.
+- A picture cut out with the service's outline is a held draft and never a release. This landed first, as
+  [ADR 2071](2071-adr-draft-mb-er-paid-outline-look-a-picture-with-a-paid.md).
 - A raised cap or changed photos go on in the same output folder, and a run that sends nothing keeps the paid drafts.
 
 ## Not decided

@@ -38,6 +38,9 @@ export interface ProjectMethodPhotoDriver {
   /** `onRetry` hears each photo once, when its second attempt has started, so the run can save it. */
   configure(config: ProjectMethodWorkerConfig, startOrdinal: number, onRetry?: (ordinal: number) => void): void;
   prepare(ordinal: number, input: ProjectMethodDriverInput): Promise<ProjectMethodWorkerOutcome>;
+  /** The photo gives its turn at the shared services up before it is stored. Absent where nothing is made beside it. */
+  releasePorts?(ordinal: number): void;
+  dropIdleWorkers?(): void;
   /** The photo is stored; the shared services may go to the next one. */
   completePorts(ordinal: number): void;
   dispose(reason?: unknown): void;

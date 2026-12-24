@@ -5,6 +5,7 @@ import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/executi
 import { automationExecutionGate, AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
+import { pageFontIsReady } from '@/lib/text/fontPresence';
 import { applyTextCanvasFont, renderTextToPixels, resolveTextEditingLayout } from '@/lib/text/text';
 import type { AgentRecipeActionReceiptV1, AgentRecipeDocumentBindingV1, ExecuteAgentRecipeActionOptionsV1 } from './agentRecipeActionExecution';
 import { parseAgentTextContentUpdateV1, planAgentTextContentUpdateV1 } from './agentTextContentUpdate';
@@ -77,7 +78,7 @@ export function agentTextContentFitsV1(text: TextContent, width: number, height:
   if (!context) return 'layout-unavailable';
   const style = resolveRunStyle(text, text.runs?.find(run => run.start === 0)?.style);
   applyTextCanvasFont(context, style);
-  if (!document.fonts || document.fonts.status !== 'loaded' || !document.fonts.check(context.font, text.content)) return 'layout-unavailable';
+  if (!document.fonts || document.fonts.status !== 'loaded' || !pageFontIsReady(context.font, style.fontFamily, text.content)) return 'layout-unavailable';
   context.textBaseline = 'alphabetic';
   const layout = resolveTextEditingLayout(text, context, resolved => {
     applyTextCanvasFont(context, resolved);

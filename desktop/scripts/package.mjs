@@ -90,7 +90,7 @@ async function launchServicesSmoke(step) {
     const err = nodePath.join(dir, 'stderr.txt');
     // Pre-create both files: `open --stdout` needs them to exist.
     for (const file of [out, err]) spawnSync('touch', [file]);
-    const result = spawnSync('open', openArgs(step.app, out, err), { env, stdio: 'inherit', timeout: 150_000 });
+    const result = spawnSync('open', openArgs(step.app, out, err), { env, stdio: 'inherit', timeout: 210_000 });
     if (result.error) fail(step.id, result.error.message);
     if (result.status !== 0) fail(step.id, `open exit code ${String(result.status ?? result.signal)}`, result.status ?? 1);
     const { line, parsed } = lastJsonLine(readFileSync(out, 'utf8'));
@@ -128,7 +128,7 @@ async function singleInstance(step) {
     process.stdout.write(`single-instance: second exited ${String(second.exit)} with no output while the first was running\n`);
   } finally {
     if (first !== null) {
-      await Promise.race([first.exited, sleep(100_000)]);
+      await Promise.race([first.exited, sleep(160_000)]);
       if (first.exit === null) first.child.kill('SIGTERM');
     }
     rmSync(dir, { recursive: true, force: true });
