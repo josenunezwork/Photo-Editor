@@ -93,7 +93,7 @@ function stripHooks(root: Element): void {
  * nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out). `inBox` puts the copy in
  * that containing block instead, for a parent that is itself being removed.
  */
-export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss'; inBox?: boolean } = { motion: 'dismiss' }): HTMLElement | null {
+export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss'; inBox?: boolean; up?: boolean } = { motion: 'dismiss' }): HTMLElement | null {
   const parent = el.parentElement;
   const box = el.offsetParent;
   if (!parent || !(box instanceof HTMLElement) || motionStill() || typeof el.animate !== 'function') return null;
@@ -123,7 +123,7 @@ export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss'; inBox?
   const { ms, easing } = MOTIONS[options.motion];
   const from = transform === 'none' ? '' : ` ${transform}`;
   const animation = ghost.animate(
-    [{ opacity: 1, transform }, { opacity: 0, transform: `translateY(${MOTION_EXIT_DROP_PX}px)${from}` }],
+    [{ opacity: 1, transform }, { opacity: 0, transform: `translateY(${options.up ? -MOTION_EXIT_DROP_PX : MOTION_EXIT_DROP_PX}px)${from}` }],
     { duration: ms, easing, fill: 'forwards' },
   );
   animation.addEventListener('finish', remove);
