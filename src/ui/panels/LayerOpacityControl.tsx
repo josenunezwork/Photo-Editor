@@ -99,6 +99,8 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
   };
   return <div data-layer-opacity-control="true" aria-disabled={!layerId}
     className={clsx('flex h-8 items-center gap-2 rounded px-1 [container-type:inline-size] transition-colors duration-150 ease-pro',
+      // In the Pro dock the panel's top edge would cut the slider's value bubble in half; the number beside it says the same.
+      '[[data-pro-dock-scroll]_&_[data-slider-bubble]]:hidden',
       !layerId && 'cursor-default')}
     onPointerDownCapture={event => {
       setQuiet(true);
