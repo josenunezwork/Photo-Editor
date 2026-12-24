@@ -13,7 +13,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 const ready: ProjectWaiting = { label: '5 ready to keep', readyCount: 5, destination: { kind: 'review', jobId: 'run', section: 'ready' } };
 const base: CatalogueStageInputs = {
   photoCount: 6, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
-  cullWaiting: null, withLook: 0, delivery: null, canChooseLook: true,
+  cullWaiting: null, keptCount: 0, delivery: null, canChooseLook: true,
 };
 const readyBand = { ...base, waiting: ready, run: { ready: 5, held: 0, stopping: false, measured: 5 } };
 const keepingBand = { ...base, waiting: ready, keeping: { done: 2, total: 5, stopping: false } };

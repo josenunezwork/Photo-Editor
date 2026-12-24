@@ -18,7 +18,8 @@ export const RUN_DETAILS_COPY = {
   needYou: RESULT_GRID_COPY.needYou,
   setAside: PROJECT_STATUS_BAND_COPY.setAside,
   kept: (count: number) => `${count.toString()} kept`,
-  decided: (count: number) => `${count.toString()} decided by you`,
+  originals: (count: number) => countNoun(count, 'original'),
+  leftOut: (count: number) => `${countText(count)} left out`,
   leftAlone: PROJECT_STATUS_BAND_COPY.leftAlone,
   /** Shown only when every result of the run has a stored row and every row says it was made on the device. */
   madeHere: 'Made on this computer. Nothing was sent. Nothing was paid for.',

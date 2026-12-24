@@ -9,7 +9,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   ready: (count: number, held = 0) => PROJECT_METHOD_REVIEW_COPY.withHeld(`Ready (${count})`, held),
   withHeld: (label: string, held: number): string => held > 0 ? `${label} · ${held} set aside` : label,
   checks: (count: number) => `Need you (${count})`,
-  kept: (count: number) => `Kept (${count})`,
+  /** The section holds the run's kept results only: a photo finished by hand has no card here, so the words say "results". */
+  keptResults: (count: number, leftOut = 0) => `Kept results (${count})${leftOut > 0 ? ` · ${leftOut} left out` : ''}`,
   undone: (count: number) => `Undone (${count})`,
   hold: 'Set Aside',
   held: 'Set aside',

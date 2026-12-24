@@ -38,11 +38,15 @@ import {
   type ProofSheetPhotoScope,
   type ProofSheetSource,
 } from './projectMethodProofSheet';
+import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { proofSheetAsDecided } from './lookKeptCounts';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as COPY } from './projectMethodProofSheetCopy';
 
 export interface ProjectMethodProofSheetDialogProps {
   readonly project: LibraryProject;
   readonly source: ProofSheetSource;
+  /** The page's answers that settle each photo, so a result left out since is not counted as kept. */
+  readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly onClose: () => void;
 }
 
@@ -79,11 +83,13 @@ const BUCKET_TONE: Readonly<Record<ProofBucket, string>> = {
   kept: 'var(--success)',
   ready: 'var(--success)',
   'needs-check': 'var(--warn)',
+  'left-out': 'var(--text-muted)',
 };
 const BUCKET_WORD: Readonly<Record<ProofBucket, string>> = {
   kept: 'Kept',
   ready: 'Ready',
   'needs-check': 'Needs you',
+  'left-out': 'Left out',
 };
 
 interface RingArc {
@@ -92,11 +98,11 @@ interface RingArc {
   readonly length: number;
 }
 
-/** Arcs for kept, ready and needs-check in that order, as shares of a 100-unit path, with a small gap between neighbours. */
-export function proofSheetRingArcs(kept: number, ready: number, checks: number): readonly RingArc[] {
-  const total = kept + ready + checks;
+/** Arcs for kept, ready, left-out and needs-check in that order, as shares of a 100-unit path, with a small gap between neighbours. */
+export function proofSheetRingArcs(kept: number, ready: number, checks: number, leftOut = 0): readonly RingArc[] {
+  const total = kept + ready + checks + leftOut;
   if (total === 0) return [];
-  const present = ([['kept', kept], ['ready', ready], ['needs-check', checks]] as const).filter(([, count]) => count > 0);
+  const present = ([['kept', kept], ['ready', ready], ['left-out', leftOut], ['needs-check', checks]] as const).filter(([, count]) => count > 0);
   const gap = present.length > 1 ? RING_GAP : 0;
   let start = 0;
   return present.map(([bucket, count]) => {
@@ -128,14 +134,14 @@ function ProofGlyph({ bucket }: Readonly<{ bucket: ProofBucket }>) {
   );
 }
 
-/** The run at a glance: a ring of kept, ready and needs-check arcs around "n/N", then one stamped glyph per photo. */
+/** The run at a glance: a ring of kept, ready, left-out and needs-check arcs around "n/N", then one stamped glyph per photo. */
 export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDataset }>) {
   const still = useStill();
   const total = dataset.entries.length;
-  const passed = dataset.keptTotal + dataset.readyTotal;
+  const passed = dataset.keptTotal + dataset.readyTotal + dataset.leftOutTotal;
   const arcs = useMemo(
-    () => proofSheetRingArcs(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal),
-    [dataset.checksTotal, dataset.keptTotal, dataset.readyTotal],
+    () => proofSheetRingArcs(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal, dataset.leftOutTotal),
+    [dataset.checksTotal, dataset.keptTotal, dataset.leftOutTotal, dataset.readyTotal],
   );
   const [drawn, setDrawn] = useState(still);
   const tilesRef = useRef<HTMLDivElement>(null);
@@ -192,7 +198,7 @@ export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDat
         <div className="min-w-0 text-[12px] leading-5">
           <p className="font-medium text-primary">{`${String(passed)} of ${String(total)} passed`}</p>
           <p className="text-secondary tabular-nums" data-proof-sheet-legend="true">
-            {COPY.sheetCounts(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal)}
+            {COPY.sheetCounts(dataset.keptTotal, dataset.readyTotal, dataset.checksTotal, dataset.leftOutTotal)}
           </p>
         </div>
       </div>
@@ -211,12 +217,14 @@ export function ProofSheetSummary({ dataset }: Readonly<{ dataset: ProofSheetDat
 export function ProjectMethodProofSheetDialog({
   project,
   source,
+  fixKinds,
   onClose,
 }: ProjectMethodProofSheetDialogProps) {
   const jobs = useAutomationJobsStore((state) => state.jobs);
-  const [dataset, setDataset] = useState<ProofSheetDataset | null>(null);
-  const [scope, setScope] = useState<ProofSheetPhotoScope>('all');
-  const [scopeChosen, setScopeChosen] = useState(false);
+  const [loadedDataset, setDataset] = useState<ProofSheetDataset | null>(null);
+  const dataset = useMemo(() => loadedDataset && proofSheetAsDecided(loadedDataset, project.documents, fixKinds), [fixKinds, loadedDataset, project.documents]);
+  const [chosenScope, setScope] = useState<ProofSheetPhotoScope | null>(null);
+  const scope = chosenScope ?? (dataset ? defaultProofSheetScope(dataset) : 'all');
   const [pairsPerPage, setPairsPerPage] = useState<ProofSheetPairsPerPage>(6);
   const [format, setFormat] = useState<ProofSheetFormat>('pdf');
   const [previewPageIndex, setPreviewPageIndex] = useState(0);
@@ -247,9 +255,6 @@ export function ProjectMethodProofSheetDialog({
       .then((loaded) => {
         if (!active) return;
         setDataset(loaded);
-        if (!scopeChosen) {
-          setScope(defaultProofSheetScope(loaded));
-        }
       })
       .catch(() => {
         // A read that fails is not an empty run: say so and let the person try again.
@@ -380,7 +385,7 @@ export function ProjectMethodProofSheetDialog({
   const keptAndReadyTotal = keptTotal + (dataset?.readyTotal ?? 0);
   const allTotal = dataset?.entries.length ?? 0;
   const controlsDisabled = saving !== null || dataset === null;
-  const selectedPhotoCount = plan ? plan.keptCount + plan.readyCount + plan.checkCount : 0;
+  const selectedPhotoCount = plan ? plan.keptCount + plan.readyCount + plan.checkCount + plan.leftOutCount : 0;
 
   const subtitle = dataset && plan && plan.pages.length > 0
     ? `${dataset.lookName} · ${countNoun(selectedPhotoCount, 'photo')}`
@@ -475,7 +480,6 @@ export function ProjectMethodProofSheetDialog({
               name="proof-sheet-photos"
               onValueChange={(next) => {
                 if (next === 'kept' || next === 'kept-and-ready' || next === 'all') {
-                  setScopeChosen(true);
                   setScope(next);
                   setPreviewPageIndex(0);
                   setStatusMessage(null);

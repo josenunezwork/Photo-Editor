@@ -43,6 +43,7 @@ import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
 import { PROJECT_METHODS_LAUNCH, rememberClosedProjectMethodRun, rememberProjectMethodReturn, takeProjectMethodReturn, type ProjectMethodNewPhotoScope, type ProjectMethodReviewSection, type ProjectStartLook } from '@/ui/projects/projectMethodsRequest';
 import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
+import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
 import { handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
@@ -91,6 +92,7 @@ import { sampleReadinessText, sharedSampleReason } from './projectMethodSampleNo
 import { affectedRunIds, defaultRunScope } from './projectMethodAffectedScope';
 import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRunScopeCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
+import { lookKeptCounts } from './lookKeptCounts';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
 import { LookResultsReviewMenu, type LookResultsReviewMenuItem } from './ProjectMethodUndoAll';
@@ -142,6 +144,8 @@ export interface ProjectLooksDialogProps {
    */
   readonly onLookSettings?: (settings: LookSettingsHandBack) => void;
   readonly onLooksChanged?: () => void;
+  /** The page's answers that settle each photo; Review counts kept photos by them. */
+  readonly fixKinds?: ReadonlyMap<string, ProjectMethodFixKind>;
   readonly onOpenInAsk?: (documentRefId: string) => void;
   readonly onOpenInEditor?: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onExportReviewed?: ExportReviewedSelection;
@@ -333,7 +337,9 @@ function reviewReturnFocus(): HTMLElement | null {
   return null;
 }
 
-export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectLooksDialogProps) {
+const NO_FIX_KINDS: ReadonlyMap<string, ProjectMethodFixKind> = new Map();
+
+export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectLooksDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
@@ -1764,10 +1770,13 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
             // An "Apply to N …" button already says how many photos are new or waiting, so the status line leaves them out.
             const rowApplyCounts = !latest.stale && !fixedScope
               && (newPhotoLimit ? coverage !== null && Boolean(uncoveredInNotice?.length) : Boolean(newPhotoIds?.length));
+            const shown = progress?.keptPhotoIds && progress.runPhotoIds
+              ? lookKeptCounts({ documents: project.documents, keptPhotoIds: progress.keptPhotoIds, runPhotoIds: progress.runPhotoIds, fixKinds })
+              : { kept: progress?.kept ?? 0, leftOut: 0 };
             const metaParts = [
               COPY.version(latest.version.version),
-              progress ? COPY.coverage(progress.kept, progress.total, progress.prepared,
-                rowApplyCounts ? 0 : newPhotoIds?.length ?? 0, rowApplyCounts ? 0 : waitingCount) : '',
+              progress ? COPY.coverage(shown.kept, progress.total, progress.prepared,
+                rowApplyCounts ? 0 : newPhotoIds?.length ?? 0, rowApplyCounts ? 0 : waitingCount, shown.leftOut) : '',
             ].filter(Boolean);
             const settingsLine = [
               method.sourceProjectName ? COPY.fromProject(method.sourceProjectName) : '',
@@ -2250,7 +2259,7 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
 
       {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
       {(view === 'review' || (view === 'teach-step' && teachStepContext?.returnTo === 'review')) && jobId ? <div hidden={view !== 'review'}>
-        <LookResultsReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null}
+        <LookResultsReview actions={actions} fixKinds={fixKinds} footerHost={view === 'review' ? reviewFooterHost : null}
           initialSection={focusAfterRefId ? 'checks' : jobId === reviewJobId ? reviewSection : undefined}
           together={jobId === reviewJobId && reviewTogether === true}
           focusAfterRefId={focusAfterRefId}
@@ -2355,6 +2364,7 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
       returnFocus={deleted => (deleted ? null : savedLookMenuTrigger(deletingLook.methodId)) ?? document.getElementById('project-methods-saved') ?? stepContent.current} /> : null}
     {proofSheetMethod ? (
       <ProjectMethodProofSheetDialog
+        fixKinds={fixKinds}
         onClose={() => setProofSheetMethod(null)}
         project={project}
         source={{ kind: 'method', method: proofSheetMethod }}
