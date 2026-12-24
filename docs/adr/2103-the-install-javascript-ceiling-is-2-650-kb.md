@@ -1,4 +1,4 @@
-# The install JavaScript ceiling is 2,650 kB
+# ADR 2103 — The install JavaScript ceiling is 2,650 kB
 
 Decided 2026-12-24 by the session coordinating the second interface round, under the owner's delegation and the owner's
 rule of 2026-12-22: a size ceiling may rise by a small step when it stalls a wave, with old and new reported.
