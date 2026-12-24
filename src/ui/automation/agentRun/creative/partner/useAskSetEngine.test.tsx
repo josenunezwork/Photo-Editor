@@ -111,4 +111,21 @@ it('refuses to mark an engine draft keepable on a mismatched preview URL and sto
   expect(publish).toHaveBeenCalledOnce();
   expect(publish.mock.calls[0]?.[0]?.pixels?.rgbaBase64).toBe(presentedBytes[0]);
   expect(result.current.view.tiles[0]?.status).toBe('kept');
+
+  // 3. Kept, it takes no correction and nothing queues it to be made again.
+  const asked = vi.mocked(worker.propose).mock.calls.length;
+  const answers: unknown[] = [];
+  await act(async () => {
+    // Words its open task would take, were the photo not kept.
+    const more = `${tile.engineResult!.words}\nthe left edge is rough`;
+    answers.push(await result.current.correctEnginePhoto(tile.id, more), result.current.requeueEngineTile(tile.id, 'another beach'));
+  });
+  expect(answers).toEqual(['not-sent', false]);
+  expect(worker.propose).toHaveBeenCalledTimes(asked);
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
+
+  // 4. Undoing the Keep ends the photo's task, so the result says it takes no more corrections before anyone presses.
+  expect(result.current.view.tiles[0]?.engineResult?.correctUntil).toEqual(expect.any(Number));
+  await act(() => result.current.undoTile(tile.id));
+  expect(result.current.view.tiles[0]).toMatchObject({ engineDraft: true, engineResult: { correctUntil: null } });
 });

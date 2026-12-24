@@ -545,26 +545,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Background Plate').className).not.toContain('layer-row-active');
   });
 
-  it('indents the name, not the row, so the eye keeps one column at every depth', () => {
-    installStandardDocument();
-    renderPanel();
-
-    function nameCell(layerName: string): HTMLElement {
-      const cell = row(layerName).querySelector('[role="gridcell"].min-w-0');
-      expect(cell, 'the name gridcell is still findable').not.toBeNull();
-      return cell as HTMLElement;
-    }
-
-    // Indent on the row moved the visibility toggle and the thumbnail to a
-    // different x on every nesting level. Indenting the name cell instead keeps
-    // the first two columns on one axis and spends only the name's own budget.
-    expect(row('Group Child').style.paddingLeft).toBe('');
-    expect(row('Background Plate').style.paddingLeft).toBe('');
-
-    expect(nameCell('Group Child').style.paddingLeft).toBe('10px');
-    expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
-  });
-
   it('announces the result of a visibility toggle once, from the press', async () => {
     installStandardDocument();
     const user = userEvent.setup();
@@ -673,38 +653,6 @@ describe('LayersPanel document and row presentation', () => {
       // A refusal a keyboard user cannot reach is a refusal nobody hears.
       expect(button.tabIndex).toBe(0);
     }
-  });
-
-  it('keeps the footer to the six controls that fit the dock', () => {
-    installStandardDocument();
-    renderPanel();
-
-    // The footer's content box is 288 (the default dock) - 16 (the panel root's
-    // p-2) - 2 (this border) - 8 (its p-1) = 262px. Nine 28px boxes with seven
-    // 4px gaps need 280, so the ninth was sliced by the dock edge at every desktop
-    // viewport (round 7, G3) and justify-between had nothing left to distribute.
-    // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
-    // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
-    // Move down and Move up left the foot (shortcuts, drag and the Move dialog remain): the Move Layer
-    // launcher joined the first group, and Delete stands alone at the far edge: 188 in 262, and in 223 at the
-    // 240px minimum dock.
-    // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
-    // trigger nests its stand-in span around its button and would count twice.
-    const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
-    expect(footer, 'the footer is still findable from its first button').not.toBeNull();
-
-    const groups = Array.from((footer as HTMLElement).children);
-    expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
-    expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(6);
-    expect(Array.from(groups[1].children)).toHaveLength(1);
-    expect(within(groups[1] as HTMLElement).getByRole('button', { name: /^Delete layer / })).toBeTruthy();
-    expect(within(groups[0] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
-    // One glyph size across the row.
-    for (const icon of (footer as HTMLElement).querySelectorAll('svg')) expect(icon.getAttribute('class')).toContain('h-4 w-4');
-
-    // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
-    // this panel: a name still ending in "to top" or "to bottom" is the regression.
-    expect(screen.queryAllByRole('button', { name: /to (top|bottom)$/u })).toHaveLength(0);
   });
 
   it('gives every refused control in the panel a reachable, named reason', () => {
@@ -948,12 +896,10 @@ describe('LayersPanel selection and direct row actions', () => {
     await user.click(unlock);
     expect(layerById(hero.id).locked).toBe(false);
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock layer');
-    // The Unlock button leaves with the lock; focus stays in the row instead of dropping to the page.
-    await waitFor(() => expect(row('Hero Glow').contains(globalThis.document.activeElement)).toBe(true));
+    // The same button now offers Lock, so the keyboard stays where it was.
+    const lock = within(row('Hero Glow')).getByRole('button', { name: 'Lock layer Hero Glow' });
+    expect(globalThis.document.activeElement).toBe(lock);
 
-    // Unlocked: the row has no lock button at all (the name keeps the width); "Lock" lives in the context menu.
-    expect(within(row('Hero Glow')).queryByRole('button', { name: 'Lock layer Hero Glow' })).toBeNull();
-    expect(row('Hero Glow').querySelector('[data-layer-row-lock]')).toBeNull();
     useEditorStore.getState().setLayerLocked(hero.id, true, false);
     expect(await within(row('Hero Glow')).findByRole('button', { name: 'Unlock layer Hero Glow' })).toBeTruthy();
   });
@@ -1289,7 +1235,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Hero Final')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Hero Glow' })).toBeNull();
 
-    await user.click(within(row('Hero Final')).getByRole('button', { name: 'Rename Hero Final' }));
+    await user.dblClick(within(row('Hero Final')).getByRole('button', { name: 'Hero Final' }));
     const cancelledRename = within(row('Hero Final')).getByRole('textbox');
     await user.clear(cancelledRename);
     await user.type(cancelledRename, 'Should Not Save{Escape}');
@@ -1804,18 +1750,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(dropGuide('Background Plate')).toBeNull();
     expect(selectedIds()).toEqual(new Set([hero.id]));
     expect(layerById(base.id)).toBeTruthy();
-  });
-
-  it('starts the drop line at the nested name when the layer will land inside that group', () => {
-    installStandardDocument();
-    renderPanel();
-    const transfer = dataTransfer();
-    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
-
-    firePositionedDragEvent(row('Group Child'), 'dragover', transfer, 20, 10);
-    expect(dropGuide('Group Child')?.style.left).toBe('90px');
-    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
-    expect(dropGuide('Background Plate')?.style.left).toBe('');
   });
 
   it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {

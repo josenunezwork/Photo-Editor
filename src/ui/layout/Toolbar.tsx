@@ -27,7 +27,6 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHintText';
 import { useAskAreaHint } from './askAreaHint';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
@@ -829,17 +828,7 @@ const ToolRailButton = memo(function ToolRailButton({
   tabbable: boolean;
 }) {
   return (
-    <Tooltip
-      content={
-        <span className="block max-w-[230px]">
-          <span className="flex min-w-28 items-center justify-between gap-5">
-            <span>{label}</span>
-            <span className="numeric text-secondary">{shortcutGlyphLabel(shortcut)}</span>
-          </span>
-          <span className="mt-1 block leading-4 text-secondary">{hint}</span>
-        </span>
-      }
-    >
+    <Tooltip content={label} detail={hint} shortcut={shortcut}>
       <IconButton
         active={active}
         activeMarkOutside
