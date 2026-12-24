@@ -1,4 +1,4 @@
-# ADR draft (mb-er-second-outline): a second outline is a draft, never a release
+# ADR 2075 — ADR draft (mb-er-second-outline): a second outline is a draft, never a release
 
 - Status: accepted (decided by the lane under the owner's delegation of product decisions)
 - Date: 2026-12-23
