@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b3d277e04f6878e2f265aadba61978fbacf0b66a",
-  "editorRevision": "b3d277e04f6878e2f265aadba61978fbacf0b66a",
+  "qualifiedBase": "5c40f8cfdeee2e764aca85c857d7b23a80a48111",
+  "editorRevision": "5c40f8cfdeee2e764aca85c857d7b23a80a48111",
   "files": [
     {
       "path": "index.html",
@@ -10951,8 +10951,8 @@
     },
     {
       "path": "src/lib/platform/notifications.ts",
-      "sha256": "abfa8623c514d5b860793c8f8b1634f844953c8360823ea01d9df79c5f0682d4",
-      "bytes": 8484
+      "sha256": "c43fcd4f04daae8d8576074e33897f5272110e9ab2cc8b2c12c0433256841385",
+      "bytes": 9717
     },
     {
       "path": "src/lib/platform/offlineWarm.ts",
@@ -16241,13 +16241,13 @@
     },
     {
       "path": "src/ui/canvas/CanvasActionsContext.tsx",
-      "sha256": "cb95cc0ef5562c4b6b5eda073b11103594e0fc4956c76131c8ec72b1b169aa14",
-      "bytes": 47972
+      "sha256": "3d1384fe66bd5e411870ff8205c258ccd08e55694bc3ba2cae55be71aeba4e4e",
+      "bytes": 47978
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "45afa9205330fb3b18779a8c696bb449e29203019910e663395da441b1cdfe70",
-      "bytes": 575816
+      "sha256": "71c62d04c6738b33ee181b35dcddedb434f8114906f4aa0d061833f46f7a7927",
+      "bytes": 575837
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -17096,8 +17096,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "c695080ca60ece660ceea37aa97c7cb7ee07d0611c5a91e0b86226ad7637b1bd",
-      "bytes": 356919
+      "sha256": "0c3414a658a21bd862a00db8e8ab9ef83027428f007d2122b50be81770fa4402",
+      "bytes": 356925
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -17131,8 +17131,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCropPreviewEntry.ts",
-      "sha256": "30c9915ca429c8d7a7b81e1171b20cb1d84135efac2882e6fc0506e5ad1944c6",
-      "bytes": 15669
+      "sha256": "0f4b90e112b2c87528f3ce521d639105785b1105cd77736c50df026f0a60a0fe",
+      "bytes": 15693
     },
     {
       "path": "src/ui/canvas/hooks/useCropPutAway.ts",
@@ -17141,8 +17141,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "88f45d10ad29bad8dcefceb67741eb8f6f0953902c0f054109b1bd8ec33ea0bd",
-      "bytes": 263716
+      "sha256": "bb1876aa037a26f378ab18bd75c9bffcb9c6414c76c784f21eea57c1e0a0f652",
+      "bytes": 263734
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -17181,8 +17181,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useLayerMergeActions.ts",
-      "sha256": "745321b0b1875a2e59418b1e45216c2846063a416c24892e73a307674135d8d9",
-      "bytes": 35294
+      "sha256": "135990c6522426d74205597e1df1c2a77bff041eeb6066456e92ddefe549e19f",
+      "bytes": 35315
     },
     {
       "path": "src/ui/canvas/hooks/useNotificationLifetimes.ts",
@@ -17241,8 +17241,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useShowNotification.ts",
-      "sha256": "3930d6b326eecc403eaf08886f0a6c0585aa82153b6043aad5e543ba174224ce",
-      "bytes": 3816
+      "sha256": "4547c81a6d8bbb29cbacd46e7a6ac038a5ae03931268d3cf8b9faa5b7ec8c796",
+      "bytes": 3861
     },
     {
       "path": "src/ui/canvas/hooks/useStraightPaintGesture.ts",
@@ -17291,8 +17291,8 @@
     },
     {
       "path": "src/ui/canvas/manualGeometryTransaction.ts",
-      "sha256": "1956986101c0b72aa0f5db66fe034a1f2436eaf3a9ae4d76977f6c898ebe7237",
-      "bytes": 15694
+      "sha256": "2443db685f37969fa486751990a49fd65dd36988d93981ad809ec0403c59d187",
+      "bytes": 15697
     },
     {
       "path": "src/ui/canvas/missingLayerMasks.ts",
@@ -17416,13 +17416,13 @@
     },
     {
       "path": "src/ui/canvas/overlay/NotificationAnnouncer.tsx",
-      "sha256": "d2b9c71ea63b233e8dfd0250c9e7a74053d873828cb92d1309cf0f1b41e629e9",
-      "bytes": 2693
+      "sha256": "b91f2861f6674e4e07eb972cb53540da2ed806d36eda6209d743f2617814f350",
+      "bytes": 2719
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenter.tsx",
-      "sha256": "2a322ed8a1f9749fb1659b1c687ed35fc599a91d72ce681f7782e072529fcd2b",
-      "bytes": 37180
+      "sha256": "88f6291fae3e60303791e56e294bbe16571b4682f1b2966f45a733dc01df3b91",
+      "bytes": 37326
     },
     {
       "path": "src/ui/canvas/overlay/NotificationCenterHost.tsx",
@@ -19716,8 +19716,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "0f2ad4a84fefcb37f6d9738682ac2e070bd94cde021d28f6df68da6a110ebc0d",
-      "bytes": 281165
+      "sha256": "0b13cb908dcd5dd197434f4ec6708a122e3e3fdca0dd31b3d054a8b5a89b5123",
+      "bytes": 281228
     },
     {
       "path": "src/ui/layout/MoveArrangeControls.tsx",
@@ -20126,8 +20126,8 @@
     },
     {
       "path": "src/ui/panels/AdjustPanel.tsx",
-      "sha256": "72d472f04127ab703318ea40a6eaee20004a2e9ec475be54ae1c9e8be9454a19",
-      "bytes": 207135
+      "sha256": "4bd787de072bb640daa2d16a6eea031b65efe2aeb5e73b8c1f4b1784c9596934",
+      "bytes": 207138
     },
     {
       "path": "src/ui/panels/AutomationPanel.tsx",
@@ -20161,8 +20161,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "1de78b453eb7f7940a3df825240232eb684bb9d55bfb313f97ee5a9bca01f1b5",
-      "bytes": 109746
+      "sha256": "2040a2ad61dfa01e6d7cc73cf6aa29d44f0c688166fb590cf73d1b54281d8bfd",
+      "bytes": 109752
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -20236,8 +20236,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "0b39b4abc0d01ed317f0bc21f37547792f3872315d844652a5b39d274a9cdc91",
-      "bytes": 215842
+      "sha256": "971b0fed03dd1a9663d919f7416ed07c1d7381ee0a77452bf690d25e50aa01a4",
+      "bytes": 215848
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -20261,8 +20261,8 @@
     },
     {
       "path": "src/ui/panels/ProjectPanel.tsx",
-      "sha256": "b3de8e74522d738a00e7ce330a6cd70988acf5ad73500fe06c3a62fb5602d71f",
-      "bytes": 40638
+      "sha256": "c37289c4931f2da61b637f0edb124f58e16a6ccd76388bfcc7e6c0c862bb236d",
+      "bytes": 40644
     },
     {
       "path": "src/ui/panels/SaveStepsDialog.tsx",
