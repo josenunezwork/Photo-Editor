@@ -328,8 +328,8 @@ const PHOTO_EDGE = Object.freeze({
 
 /** Alpha that marks a photo pixel without a fit; the smallest above 0 that `refineSilhouette` gives is 4. */
 const NO_FIT = 1;
-/** What the edge step knows of a photo pixel; 0 is one it may not change. */
-const FITTED = 1, UNFITTED = 2;
+/** What a photo pixel is to the edge step: one it may change, or one of those in question just now; 0 is any other. */
+const OPEN = 1, WAITING = 2;
 
 /** The outline's pixels ("cells") laid over the photo's. */
 function cellGrid(cw: number, ch: number, width: number, height: number) {
@@ -369,7 +369,7 @@ function cellGrid(cw: number, ch: number, width: number, height: number) {
  * but it leaves some pixels without a fit, takes a contact shadow for product, scatters where the two sides hardly differ
  * and follows the backdrop's colour into the product. So the rest is settled by depth, and each stretch is used only as
  * far as the photo bears it out: it explains the pixels much better than the plain edge does, it is a step and not a
- * smear, and it lies where the outline can have meant it.
+ * smear, and it lies where the outline can have meant it. Nothing it adds or cuts may float free of that edge.
  */
 export function edgeFromPhoto(
   source: PaidOutlineRaster, carrier: PaidOutlineRaster, content: OutlineMapping['content'], outline: Uint8Array, plain: Uint8Array,
@@ -413,30 +413,39 @@ export function edgeFromPhoto(
   refineSilhouette({ width, height, data: rgba }, box, uncovered, { width, height, data: cut }, null, 1, null,
     { coverage, roi: part, size: { width: cw, height: ch } });
 
-  // Coverage only grows with depth, and the plain edge gives the depth: what lies beside a solid pixel and no less deep is
-  // solid, what lies beside an empty one and no deeper is empty. `wanted` says which pixels are settled that way.
-  const fine = plain.slice(), state = new Uint8Array(width * height), open: number[] = [];
-  const settle = (value: 0 | 255, wanted: (i: number) => boolean) => {
-    const queue = open.filter(i => (value ? fine[i]! >= 250 : !fine[i]));
-    for (let k = 0; k < queue.length; k++) {
-      const i = queue[k]!, x = i % width, y = (i - x) / width, left = Math.max(0, x - 1), right = Math.min(width - 1, x + 1);
-      for (let j = Math.max(0, y - 1); j <= Math.min(height - 1, y + 1); j++) for (let next = j * width + left; next <= j * width + right; next++) {
-        if (!state[next] || !wanted(next) || (value ? plain[next]! < plain[i]! : plain[next]! > plain[i]!)) continue;
-        fine[next] = value;
-        state[next] = FITTED;
-        queue.push(next);
-      }
-    }
-  };
+  const fine = plain.slice(), state = new Uint8Array(width * height), open: number[] = [], gaps: number[] = [];
   for (const cell of band) pixels(cell, i => {
     const a = cut[i * 4 + 3]!;
     open.push(i);
-    state[i] = a === NO_FIT ? UNFITTED : FITTED;
-    if (a !== NO_FIT) fine[i] = a;
+    if (a === NO_FIT) gaps.push(i);
+    else fine[i] = a;
   });
-  for (const cell of deeper) pixels(cell, i => { open.push(i); state[i] = FITTED; });
-  settle(255, i => state[i] === UNFITTED);
-  settle(0, i => state[i] === UNFITTED);
+  for (const cell of deeper) pixels(cell, i => { open.push(i); });
+  for (const i of open) state[i] = OPEN;
+  /** Whether `found` accepts one of the pixels at and around `i` that may change. */
+  const beside = (i: number, found: (other: number) => boolean) => {
+    const x = i % width, y = (i - x) / width, left = Math.max(0, x - 1), right = Math.min(width - 1, x + 1);
+    for (let j = Math.max(0, y - 1); j <= Math.min(height - 1, y + 1); j++) for (let other = j * width + left; other <= j * width + right; other++) {
+      if (state[other] && found(other)) return true;
+    }
+    return false;
+  };
+  /** Takes each pixel of `some` that `joins` one beside it, then those that join a taken one, and returns the rest. */
+  const grow = (some: number[], joins: (i: number, other: number) => boolean, take: (i: number) => void = () => {}) => {
+    const taken: number[] = [], accept = (i: number) => { state[i] = OPEN; take(i); taken.push(i); };
+    for (const i of some) state[i] = WAITING;
+    for (const i of some) if (beside(i, other => joins(i, other))) accept(i);
+    for (let k = 0; k < taken.length; k++) beside(taken[k]!, other => { if (state[other] === WAITING && joins(other, taken[k]!)) accept(other); return false; });
+    const rest = some.filter(i => state[i] === WAITING);
+    for (const i of rest) state[i] = OPEN;
+    return rest;
+  };
+  // Coverage only grows with depth, and the plain edge gives the depth: what lies beside a solid pixel and no less deep is
+  // solid, what lies beside an empty one and no deeper is empty.
+  const settle = (value: 0 | 255, some: number[]) => grow(some, (i, other) => (value
+    ? fine[other]! >= 250 && plain[i]! >= plain[other]!
+    : !fine[other] && plain[i]! <= plain[other]!), i => { fine[i] = value; });
+  settle(0, settle(255, gaps));
 
   // Per cell near the edge, the edge's own first: count and tone of the sure product, the same of the sure backdrop,
   // half-covered before and after, area gained, length of the outline's edge.
@@ -499,8 +508,8 @@ export function edgeFromPhoto(
   }
 
   // Noise in the fits is settled by depth too, now that they have been judged as they came.
-  settle(255, i => fine[i]! >= 128 && fine[i]! < 250);
-  settle(0, i => fine[i]! > 0 && fine[i]! < 64);
+  settle(255, open.filter(i => fine[i]! >= 128 && fine[i]! < 250));
+  settle(0, open.filter(i => fine[i]! > 0 && fine[i]! < 64));
   // Blended between cell centres, so a stretch that is used runs into one that is not without a step.
   const out = plain.slice();
   for (const i of open) {
@@ -516,6 +525,13 @@ export function edgeFromPhoto(
       total += weight;
     }
     out[i] = Math.round(plain[i]! + change * weighed / total);
+  }
+  // The outline says what hangs together. A bit put outside it is backdrop unless covered pixels tie it to the inside, and a
+  // gap cut inside it is product unless uncovered pixels tie it to the outside.
+  for (const value of [0, 255] as const) {
+    const astray = (i: number) => (value ? out[i]! < 250 : out[i]! > 0);
+    const loose = grow(open.filter(i => out[i] !== value && (plain[i]! >= solidAlpha) === !!value), (i, other) => astray(i) && astray(other) && state[other] === OPEN);
+    for (const i of loose) if (out[i] !== plain[i]) out[i] = value;
   }
   // Method runs these checks on the matte it is handed and holds the photo when one fails: a product of just the smallest
   // size it takes, or parts that a hair-thin strap joins. The plain edge is worth more than that.
