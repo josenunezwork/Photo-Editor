@@ -1,4 +1,5 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
+import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
@@ -213,7 +214,6 @@ import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle'
 import {
   clampRectToDocument,
   cropCursorClass,
-  cropPressTurns,
   cropTurnCursor,
   cursorClassForTransformHandle,
   turningCursorClass,
@@ -309,6 +309,7 @@ import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
+import { madeTextAt } from '@/ui/canvas/madeFrame';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
@@ -6067,7 +6068,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
-      showToast('Turn on Fill or Stroke, then draw the shape again.', 'error');
+      showToast('Turn on Fill or Stroke, then draw the shape again.', 'info');
       return;
     }
 
@@ -6198,7 +6199,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const layer = pickerSampleLayer(currentDocument);
 
           if (!layer) {
-            report?.(PICKER_NO_PIXEL_LAYER, 'error');
+            report?.(PICKER_NO_PIXEL_LAYER, 'info');
             return null;
           }
 
@@ -6941,17 +6942,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const point = getLocalPoint(event.clientX, event.clientY);
     const docPoint = screenToDocument(point);
-
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
-      return;
-    }
-
-    const layerIds = layersAtDocumentPoint(document, docPoint).map((layer) => layer.id);
-
-    if (layerIds.length === 0) {
-      return;
-    }
-
     event.preventDefault();
     const blocked = fullResolutionBlockReason(document.id);
     if (blocked) {
@@ -6961,13 +6951,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (inlineTextEdit && inlineTextSettlementRequiresRetry(commitInlineTextEdit())) {
       return;
     }
+    const live = useEditorStore.getState();
+    // Committing the text above may have published a new document.
+    const { thing, layerIds, activate } = canvasThingAt({
+      document: live.document ?? document, point: docPoint, tool: activeTool, autoSelect: toolOptions.moveAutoSelect, selectedLayerIds: live.selectedLayerIds,
+      keepLayer: interaction !== null || quickMaskActive || live.activeEditTarget?.kind === 'mask',
+      guidesLive: activeTool === 'move' && showGuides && !(showRulers && pointIsOnRulers(point)), zoom: viewport.zoom,
+    });
     const picker = { x: point.x, y: point.y, layerIds };
     const area = { documentId: document.id, x: docPoint.x, y: docPoint.y };
     // Ask, while open, marks what is under the pointer and shows that mark's menu instead.
-    if (announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
+    if (layerIds.length > 0 && announceAskArea({ ...area, layerIds, pickLayer: () => setLayerPicker(picker) })) {
       return;
     }
-    setLayerPicker({ ...picker, point: area });
+    if (activate && thing.kind === 'layers') live.setLayerSelection(live.selectedLayerIds, activate);
+    else if (activate) live.setActiveLayer(activate);
+    if (thing.kind === 'guide') setSelectedGuideId(thing.guideId);
+    setLayerPicker({ ...picker, point: { ...area, thing } });
   };
 
   const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -7308,7 +7308,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) : null;
+      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) : null;
 
       if (target && target !== 'draw') {
         const started = startRectPointer(event, {
@@ -7327,7 +7327,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (started) setCropHoverTarget(target);
         return;
       }
-      if (!target && rectHasArea(cropRect) && cropPressTurns(cropRect, docPoint, viewport.zoom, document)) {
+      if (!target && rectHasArea(cropRect)) {
         if (startRectPointer(event, {
           ...interaction, current: docPoint, turn: { pointerId: event.pointerId, start: docPoint, baseAngle: interaction.angle ?? 0 },
         })) setCropHoverTarget(cropTurnCursor(docPoint, document));
@@ -7588,7 +7588,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'text') {
-      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
+      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint)
+        ?? madeTextAt(document, useEditorStore.getState().selectedLayerIds, docPoint, viewport.zoom);
 
       if (existingTextLayer) {
         // Consume an existing text target even if its edit cannot start, so
@@ -8208,7 +8209,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           if (!rectHasArea(cropRect)) return null;
-          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
+          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) ?? cropTurnCursor(docPoint, document);
         })()
       : null;
 

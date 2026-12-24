@@ -543,7 +543,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     if (!file) return;
     const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
     if (!canAddToLayer || !expected) {
-      actions?.showToast(LUT_IMPORT_UNAVAILABLE_ERROR, 'error');
+      actions?.showToast(LUT_IMPORT_UNAVAILABLE_ERROR, 'info');
       return;
     }
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) {

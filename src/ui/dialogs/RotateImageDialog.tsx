@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type PointerEvent } from 'react';
 import { RotateCw } from 'lucide-react';
 
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { turnedCanvasSize } from '@/lib/document/pastEdgesFrame';
-import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
@@ -12,16 +12,25 @@ import { Dialog, DraftNumberInput, Slider, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { usePhotoThumbnail } from './FrameMiniature';
+import { FRAME_SHEET_WIDTH_CLASS, PhotoSample, usePhotoThumbnail } from './FrameMiniature';
+import { TurnOnPhoto } from './PhotoFramePreview';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { useDialogVisit } from './useDialogVisit';
 
 export const ROTATE_IMAGE_COPY = {
   action: 'Rotate',
-  corners: 'The new corners are see-through. To level a photo and cut the corners off, use Straighten in the Crop tool.',
+  corners: 'The new corners are see-through. To level a photo and cut them off, use Straighten in the Crop tool.',
   exact: 'Every pixel is kept exactly.',
   none: 'Choose an angle first.',
   title: 'Rotate Image',
 } as const;
+
+/** The one copy serves the dial and the preview on the photo, so it is as sharp as a screen shows. */
+const PREVIEW_EDGE = 1500;
+
+const QUARTER_TURNS = [
+  { degrees: -90, label: '90° left' }, { degrees: 180, label: '180°' }, { degrees: 90, label: '90° right' },
+] as const;
 
 type Direction = 'left' | 'right';
 const DIRECTION_ITEMS: Array<{ label: string; value: Direction }> = [{ label: 'Left', value: 'left' }, { label: 'Right', value: 'right' }];
@@ -39,7 +48,8 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
   const actions = useCanvasActions();
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
-  const thumbnail = usePhotoThumbnail(open);
+  const thumbnail = usePhotoThumbnail(open, Math.min(PREVIEW_EDGE, Math.max(document.width, document.height)));
+  const sheetStyle = usePhotoSheetStyle(open);
   const [angle, setAngle] = useState(0);
   const [direction, setDirection] = useState<Direction>('right');
   /** The angle as typed so far, shown on the photo before it is committed. */
@@ -54,12 +64,19 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
     : tooLarge ? `Too large: this device allows ${maxPx.toLocaleString('en-US')} px per side.` : null;
   const choose = (next: number) => { setTyped(null); setNotice(null); setAngle(next); };
 
+  const turnTo = (next: number) => {
+    choose(Math.abs(next));
+    if (next !== 0) setDirection(next < 0 ? 'left' : 'right');
+  };
+
   return (
+    <>
+    {open && thumbnail && shown !== 0 ? <TurnOnPhoto degrees={degrees} photo={document} sample={thumbnail} size={size} /> : null}
     <Dialog
       footer={(
         <FrameDialogFooter
-          actionLabel={ROTATE_IMAGE_COPY.action}
-          atStart={angle === 0 && direction === 'right'}
+          actionLabel={refusal ? ROTATE_IMAGE_COPY.action : `Rotate ${numberText(shown)}°${shown === 180 ? '' : ` ${direction}`}`}
+          atStart={shown === 0 && direction === 'right'}
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
@@ -71,6 +88,9 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      surfaceStyle={sheetStyle}
+      surfaceWidthClass={FRAME_SHEET_WIDTH_CLASS}
       title={ROTATE_IMAGE_COPY.title}
       tone="tool"
     >
@@ -85,7 +105,7 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
         }}
       >
         <div className="space-y-2">
-          <TurnedMiniature degrees={degrees} photo={document} size={size} thumbnail={thumbnail} />
+          <TurnDial degrees={degrees} onTurn={turnTo} photo={document} size={size} thumbnail={thumbnail} />
           <div aria-live="polite" className="min-h-4 text-center text-[12px] leading-4">
             <span className={'numeric font-medium ' + (tooLarge ? 'text-warn' : 'text-primary')}>
               {tooLarge ? refusal : shown === 0 ? dimensionText(document.width, document.height)
@@ -94,8 +114,21 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
           </div>
         </div>
         <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-2">
+            {QUARTER_TURNS.map((turn) => (
+              <button
+                aria-pressed={degrees === turn.degrees || (turn.degrees === 180 && degrees === -180)}
+                className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill text-[12px] text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-button-fill-hover hover:text-primary aria-pressed:text-primary aria-pressed:shadow-[inset_0_0_0_1.5px_var(--accent)] [@media(pointer:coarse)]:h-11"
+                key={turn.label}
+                onClick={() => turnTo(turn.degrees)}
+                type="button"
+              >
+                {turn.label}
+              </button>
+            ))}
+          </div>
           <div className="flex items-center gap-3">
-            <div className="w-28 shrink-0">
+            <div className="w-24 shrink-0">
               <DraftNumberInput
                 aria-label="Angle in degrees"
                 inputRef={angleField}
@@ -123,40 +156,90 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
+    </>
   );
 }
 
-const MINIATURE = { height: 190, width: 360 };
+const DIAL = 196;
+const RING = 88;
+/** A turn this close to a right angle lands on it, where every pixel is kept. */
+const CATCH_DEGREES = 2;
+const SHIFT_STEP = 15;
 
-/** The turned photo on the canvas that will hold it, both to one scale. */
-function TurnedMiniature({ degrees, photo, size, thumbnail }: {
+/** A turn as -180 to 180 whole degrees, with 180 never written as -180. */
+function wholeTurn(degrees: number): number {
+  const turn = ((Math.round(degrees) % 360) + 360) % 360;
+  return turn > 180 ? turn - 360 : turn;
+}
+
+/**
+ * The turned photo on the canvas that will hold it, inside a dial: a drag anywhere on it turns the photo by as much as
+ * the pointer goes round. Shift steps by 15°. The Angle field and slider are the same value for the keyboard.
+ */
+function TurnDial({ degrees, onTurn, photo, size, thumbnail }: {
   degrees: number;
+  onTurn: (degrees: number) => void;
   photo: Document;
   size: { height: number; width: number };
   thumbnail: ScopeSourceData | null;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !thumbnail) return;
-    canvas.width = thumbnail.width;
-    canvas.height = thumbnail.height;
-    canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(thumbnail.data), thumbnail.width, thumbnail.height), 0, 0);
-  }, [thumbnail]);
+  const drag = useRef<{ id: number; last: number; turned: number } | null>(null);
+  const pointerAngle = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return (Math.atan2(event.clientX - box.left - box.width / 2, box.top + box.height / 2 - event.clientY) * 180) / Math.PI;
+  };
+  const release = () => { drag.current = null; };
   // One scale for every angle, so the photo turns in place instead of growing and shrinking.
-  const diagonal = Math.hypot(photo.width, photo.height);
-  const scale = Math.min(MINIATURE.height / diagonal, MINIATURE.width / diagonal);
+  const scale = (2 * (RING - 14)) / Math.hypot(photo.width, photo.height);
   return (
-    <div aria-hidden="true" className="relative mx-auto" data-turned-miniature style={MINIATURE}>
+    <div
+      aria-hidden="true"
+      className="relative mx-auto cursor-grab touch-none select-none active:cursor-grabbing"
+      data-turned-miniature
+      onLostPointerCapture={release}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { id: event.pointerId, last: pointerAngle(event), turned: degrees };
+      }}
+      onPointerMove={(event) => {
+        const held = drag.current;
+        if (!held || held.id !== event.pointerId) return;
+        const at = pointerAngle(event);
+        let step = at - held.last;
+        if (step > 180) step -= 360;
+        else if (step < -180) step += 360;
+        held.last = at;
+        held.turned += step;
+        const square = Math.round(held.turned / 90) * 90;
+        onTurn(wholeTurn(event.shiftKey ? Math.round(held.turned / SHIFT_STEP) * SHIFT_STEP
+          : Math.abs(held.turned - square) <= CATCH_DEGREES ? square : held.turned));
+      }}
+      onPointerUp={release}
+      style={{ height: DIAL, width: DIAL }}
+    >
+      <svg className="absolute inset-0 text-muted" height={DIAL} viewBox={`${String(-DIAL / 2)} ${String(-DIAL / 2)} ${String(DIAL)} ${String(DIAL)}`} width={DIAL}>
+        {Array.from({ length: 360 / SHIFT_STEP }, (_, index) => index * SHIFT_STEP).map((tick) => (
+          <line
+            key={tick} stroke="currentColor" strokeWidth={tick % 90 === 0 ? 2 : 1} transform={`rotate(${String(tick)})`}
+            y1={-RING} y2={-RING + (tick % 90 === 0 ? 8 : 4)}
+          />
+        ))}
+        <g transform={`rotate(${String(degrees)})`}>
+          <circle cy={-RING} fill="var(--accent)" r={6} stroke="var(--bg-elevated)" strokeWidth={2} />
+        </g>
+      </svg>
       <div
         className="checkerboard absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
         style={{ boxShadow: '0 0 0 1.5px var(--accent)', height: size.height * scale, width: size.width * scale }}
       >
-        <canvas
-          className={'absolute left-1/2 top-1/2 ' + (thumbnail ? '' : 'bg-control-fill-hover')}
-          ref={canvasRef}
-          style={{ height: photo.height * scale, transform: `translate(-50%, -50%) rotate(${degrees}deg)`, width: photo.width * scale }}
-        />
+        <div
+          className="absolute left-1/2 top-1/2"
+          style={{ height: photo.height * scale, transform: `translate(-50%, -50%) rotate(${String(degrees)}deg)`, width: photo.width * scale }}
+        >
+          <PhotoSample sample={thumbnail} />
+        </div>
       </div>
     </div>
   );

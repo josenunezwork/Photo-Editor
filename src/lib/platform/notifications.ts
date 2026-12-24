@@ -36,6 +36,8 @@ export interface NotificationPolicy {
   /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
   readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
+  /** Advice about using this tool (its id): the card leaves when the tool is put down. */
+  readonly tool?: string;
 }
 
 export type ShowNotification = (
@@ -46,11 +48,11 @@ export type ShowNotification = (
   policy?: NotificationLifetime | NotificationPolicy,
 ) => void;
 
-/** Operation outcomes describe an attempt, not a condition that remains true. */
+/** Operation outcomes describe an attempt, not a condition that remains true. A failure stays until it is dismissed. */
 export function operationNotificationPolicy(documentId: string | null, tone: NotificationTone): NotificationPolicy {
   return {
     subject: { kind: 'document', documentId },
-    ending: { kind: 'timed', delayMs: tone === 'error' ? 8000 : tone === 'success' ? 4200 : 5200 },
+    ending: tone === 'error' ? { kind: 'dismissed' } : { kind: 'timed', delayMs: tone === 'success' ? 4200 : 5200 },
   };
 }
 

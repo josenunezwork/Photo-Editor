@@ -1,4 +1,4 @@
-import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentCorners, textLayerFrameCorners } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -43,8 +43,8 @@ export function madeFrame(document: EditorDocument | null, activeTool: ToolId, s
   if (!document || (activeTool !== 'shape' && activeTool !== 'text') || selectedLayerIds.length > 1) return null;
   const layer = activeUnlockedRasterLayer(document);
   if (!layer || !(activeTool === 'shape' ? layer.vector : layer.text) || !layerHasVisibleAncestry(document, layer)) return null;
+  if (activeTool === 'text') return { corners: textLayerFrameCorners(layer), layer, marks: { corners: true, sides: [], middle: false } };
   const corners = layerContentCorners(layer);
-  if (activeTool === 'text') return { corners, layer, marks: { corners: true, sides: [], middle: false } };
   const across = sideLength(corners, 0) * zoom, down = sideLength(corners, 1) * zoom;
   const thin = Math.min(across, down) < THIN_PX && Math.max(across, down) >= THIN_PX * 2;
   return {
@@ -78,4 +78,10 @@ export function hitMadeFrame({ corners, layer, marks }: MadeFrame, point: LocalP
   if (!marks.middle) return hit;
   const middle = quadCentroid(corners);
   return Math.hypot(point.x - middle.x, point.y - middle.y) * zoom <= MIDDLE_REACH_PX ? hit : null;
+}
+
+/** The words whose frame holds this point. A press beside the letters but inside their box types there, not on new text. */
+export function madeTextAt(document: EditorDocument, selectedLayerIds: readonly string[], point: LocalPoint, zoom: number): Layer | null {
+  const made = madeFrame(document, 'text', selectedLayerIds, zoom);
+  return made && hitTransformHandle(made.corners, point, zoom).kind === 'body' ? made.layer : null;
 }

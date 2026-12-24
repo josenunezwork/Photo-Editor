@@ -375,6 +375,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/viewportZoomNavigation.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/text.ts',
+  'src/lib/text/textFrame.ts',
   'src/lib/text/textOptions.ts',
   'src/lib/text/textRunFormatting.ts',
   'src/lib/text/textSelection.ts',
@@ -959,10 +960,30 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportMoreOptions.ts',
   'src/lib/export/exportFlowSettings.ts',
   'src/ui/dialogs/ExportDialog.tsx',
+  'src/ui/dialogs/ExportPreviewToolbar.tsx',
+  'src/ui/dialogs/ExportPreviewViewport.tsx',
+  'src/ui/dialogs/ExportQuickPresetChips.tsx',
+  'src/ui/dialogs/exportPreviewStatus.tsx',
+  'src/ui/dialogs/exportPreviewView.ts',
+  'src/ui/dialogs/useExportPreviewEncodes.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',
   'src/ui/dialogs/exportDeliveryReceiptModel.ts',
   'src/ui/dialogs/useExportSourceReview.ts',
   'src/ui/dialogs/exportScopeCopy.ts',
+] as const);
+
+/** Every module only the photo-action dialogs use. One left out lands in a shared chunk that imports this one back, a load cycle. */
+export const PHOTO_ACTION_ON_DEMAND_SOURCE_PATHS = Object.freeze([
+  'src/ui/dialogs/PhotoActionDialog.tsx',
+  'src/ui/dialogs/PhotoActionPreviewHost.tsx',
+  'src/ui/dialogs/PhotoActionPresetRow.tsx',
+  'src/ui/dialogs/PhotoActionLoupe.tsx',
+  'src/ui/dialogs/photoActionCanvasPreview.ts',
+  'src/ui/dialogs/photoActionLoupePlan.ts',
+  'src/ui/dialogs/photoActionPresets.ts',
+  'src/ui/dialogs/photoActionPreviewParams.ts',
+  'src/ui/dialogs/photoActionSharedState.ts',
+  'src/ui/dialogs/photoActionVeil.ts',
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */

@@ -2127,7 +2127,7 @@ export function LayersPanel() {
 
   const copyLayerStackSummary = () => {
     if (!document) {
-      actions?.showToast('Open or create a document before copying layer stack summary.', 'error');
+      actions?.showToast('Open or create a document before copying layer stack summary.', 'info');
       return;
     }
 
@@ -2359,7 +2359,7 @@ export function LayersPanel() {
 
   const copyTextLayer = (layer: Layer, format: TextLayerClipboardFormat) => {
     if (!layer.text) {
-      actions?.showToast('Select an editable text layer first.', 'error');
+      actions?.showToast('Select an editable text layer first.', 'info');
       return;
     }
 
