@@ -15,7 +15,6 @@ import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { clsx } from 'clsx';
 import {
@@ -37,7 +36,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
-import { AlignLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, NewGroup, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
+import { AlignLayers, ClipToBelow, DuplicateLayer, LayerStyle, Locked, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
 import { AddMask, CopyMask, HideAllMask, HideSelectionMask, MaskFromSelection, RevealAllMask } from '@/ui/icons/glyphs/mask';
 import { Shapes } from '@/ui/icons/toolIcons';
 
@@ -102,9 +101,9 @@ import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
-import { MenuCheck, MenuIcon, MenuKeys, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
+import { MenuCheck, MenuKeys, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
-  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_ICON_CLASS,
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS,
   MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
   REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from '@/ui/primitives/menuStyles';
@@ -138,6 +137,7 @@ import { useLayerDragWorkflow, type LayerDropAction } from './useLayerDragWorkfl
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { LAYER_DRAG_COPY, layerClipLineText, layerClipPlateText, layerDropPlateText, layersDeletedText } from './layerDragCopy';
 import type { MaskFill } from '@/model/EditorValueTypes';
+import { LayerGroupMenu } from './LayerGroupMenu';
 import { LAYER_HIDE_UNDO_PX } from './LayerHideUndoButton';
 import { LayerRowPicture } from './LayerRowPicture';
 import { useLayerColumnSwipe } from './useLayerColumnSwipe';
@@ -1519,7 +1519,6 @@ export function LayersPanel() {
       ?? visibleLayerIds[0]
       ?? null;
   const groupingWorkflow = useLayerGroupingWorkflow(panelRef, layerFilterKey, layerFilterActive);
-  const groupSelectionReasonId = useId();
   const GroupingDialog = groupingWorkflow.presentation?.workspace;
   const namingWorkflow = useLayerNamingWorkflow(panelRef, layerFilterKey);
   const NamingWorkspace = namingWorkflow.presentation?.workspace;
@@ -3342,49 +3341,8 @@ export function LayersPanel() {
           <PanelButton disabled={!document} icon={NewLayer} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <span {...layerDropActionProps('group', () => groupActiveLayer())}>
             {dropActionWords('group')}
-          <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
-            {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip} side="bottom">
-              <DropdownMenu.Trigger asChild>
-                <IconButton aria-disabled={Boolean(groupingWorkflow.presentation)} label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
-                  ref={groupingWorkflow.launcherRef} size="sm">
-                  <NewGroup aria-hidden="true" className="h-4 w-4" />
-                </IconButton>
-              </DropdownMenu.Trigger>
-            </Tooltip> : <Tooltip content={addGroupMeta.tooltip} side="bottom">
-              <span aria-disabled="true" aria-label={addGroupMeta.ariaLabel}
-                className="focus-ring inline-flex rounded" role="button" tabIndex={0}>
-                <DropdownMenu.Trigger asChild disabled>
-                  <IconButton aria-hidden="true" className="pointer-events-none" disabled label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
-                    ref={groupingWorkflow.launcherRef} size="sm" tabIndex={-1}>
-                    <NewGroup aria-hidden="true" className="h-4 w-4" />
-                  </IconButton>
-                </DropdownMenu.Trigger>
-              </span>
-            </Tooltip>}
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content align="start" {...MENU_PLACEMENT} className={'min-w-[230px] ' + MENU_SURFACE_CLASS}
-                data-gimpshop-focus-layer="true" onCloseAutoFocus={groupingWorkflow.onMenuCloseAutoFocus}
-                onKeyDownCapture={(event) => {
-                  if ((event.key === 'Enter' || event.key === 'Escape') && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) {
-                    event.preventDefault(); event.stopPropagation();
-                  }
-                }} side="top" sideOffset={4}>
-                <DropdownMenu.Item className={MENU_ROW_CLASS + ' ' + MENU_ROW_ICON_CLASS}
-                  onSelect={() => addGroup()}><MenuIcon><NewGroup /></MenuIcon>{LAYER_GROUPING_WORKFLOW_COPY.empty}</DropdownMenu.Item>
-                <DropdownMenu.Item aria-label={layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.selection + ' — ' + LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.selection}
-                  aria-describedby={groupSelectionRefusal ? groupSelectionReasonId : undefined}
-                  className={MENU_ROW_CLASS + ' ' + MENU_ROW_ICON_CLASS}
-                  onSelect={(event) => { if (groupSelectionRefusal) event.preventDefault(); else groupingWorkflow.requestFromMenu(); }}
-                  {...(groupSelectionRefusal ? REFUSED_ROW_PROPS : {})}>
-                  <span className={'self-start pt-0.5 ' + MENU_ROW_DIM_CLASS}><MenuIcon><GroupLayers /></MenuIcon></span>
-                  <span className="flex min-w-0 flex-col items-start">
-                    <span className={MENU_ROW_DIM_CLASS}>{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
-                    {groupSelectionRefusal ? <span className="text-[11px] text-secondary" id={groupSelectionReasonId}>{groupSelectionRefusal}</span> : null}
-                  </span>
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
+          <LayerGroupMenu available={Boolean(document)} filterActive={layerFilterActive} onAddGroup={() => addGroup()} selectionRefusal={groupSelectionRefusal}
+            unavailable={addGroupMeta} workflow={groupingWorkflow} />
           </span>
           <Dropdown
             align="end"

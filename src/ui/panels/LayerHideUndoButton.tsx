@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import { Undo } from '@/ui/icons/glyphs/history';
 import { Tooltip } from '@/ui/primitives';
 import type { LayerRowCell } from './layerRowKeys';
@@ -12,7 +13,7 @@ export function LayerHideUndoButton({ count, layerName, onHold, onUndo }: {
   onHold: (held: boolean) => void;
   onUndo: () => void;
 }) {
-  const label = count > 1 ? 'Show the ' + count.toString() + ' layers just hidden' : 'Show “' + layerName + '” again';
+  const label = count > 1 ? 'Show ' + countNoun(count, 'layer') + ' again' : 'Show “' + layerName + '” again';
   return (
     <Tooltip content={label} side="left">
       <button
