@@ -1,9 +1,0 @@
-{
-  "lane": "pq-tight-mask",
-  "files": [
-    "src/lib/automation/generalImage/paidMarkFootprint.ts",
-    "src/lib/automation/generalImage/sources/types.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "buildRemovalZone returns one more optional plane, the measured cast shadow it was given; core, zone, protect, follow, roi and bounds are computed as before, and only the paid request reads the new plane. sources/types.ts gains the matching optional field of a type. No local step reads either."
-}

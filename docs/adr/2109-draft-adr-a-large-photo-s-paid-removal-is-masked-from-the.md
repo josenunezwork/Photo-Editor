@@ -1,4 +1,4 @@
-# Draft ADR: a large photo's paid removal is masked from the paste zone's target
+# ADR 2109 — Draft ADR: a large photo's paid removal is masked from the paste zone's target
 
 Status: draft. The integrator numbers it. Amends [ADR 0288](0288-draft-adr-mb-pasteback-a-paid-removal-s-paste-zone-travels.md).
 
