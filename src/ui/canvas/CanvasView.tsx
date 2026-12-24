@@ -78,7 +78,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
 import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
-import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHud } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushRingState } from './overlay/brushRing';
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
@@ -286,7 +286,7 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushCursor';
+import { brushRingMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
@@ -1145,8 +1145,8 @@ export interface OverlayLiveSignature {
   readonly pressBlocked: boolean;
   /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
   readonly brushRingHidden: boolean;
-  /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
-  readonly brushHud: BrushHud | null;
+  /** `brushRingStateRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
+  readonly brushRingState: BrushRingState | null;
   /** Which way the brush in hand works, as marks on its ring: the mode, reversed by Alt or by a stroke that began with it. */
   readonly ringMark: BrushRingMark;
   /** The ring is answering a new size or hardness. With motion on `motionStep` moves too; under reduce motion only this does. */
@@ -1248,7 +1248,7 @@ export function overlayRepaintIsRedundant(
     && painted.moveSelection === live.moveSelection
     && painted.pressBlocked === live.pressBlocked
     && painted.brushRingHidden === live.brushRingHidden
-    && painted.brushHud === live.brushHud;
+    && painted.brushRingState === live.brushRingState;
 }
 
 /**
@@ -1744,7 +1744,7 @@ export function CanvasView() {
     brushCursorRef,
     pressBlockedRef,
     brushRingHiddenRef,
-    brushHudRef,
+    brushRingStateRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -4241,7 +4241,7 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
-    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushHudRef.current?.adjusting != null || sourceDocumentEditIsActive());
+    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushRingStateRef.current?.adjusting != null || sourceDocumentEditIsActive());
     let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
       canvasInk = readCanvasInk();
@@ -4836,7 +4836,7 @@ export function CanvasView() {
         pressBlocked: pressBlockedRef.current,
         // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
         brushRingHidden: brushRingHiddenRef.current || (preciseCursorOn() && brushAnswerLevel === 0),
-        brushHud: brushHudRef.current,
+        brushRingState: brushRingStateRef.current,
         ringMark: brushRingMark(activeTool, useEditorStore.getState().toolOptions, {
           keys: { altKey: altHeldRef.current, shiftKey: false },
           strokeReversed: liquifyRef.current?.invertMode ?? strokeRef.current?.invertMode
@@ -5154,7 +5154,7 @@ export function CanvasView() {
             y: (cursor.y - viewport.panY) / viewport.zoom,
           };
           const destinationIsValid = Boolean(layer && layerContainsDocumentPoint(layer, brushPoint));
-          const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
+          const metrics = brushRingMetrics(activeTool, toolOptions, viewport.zoom);
 
           if (layer && destinationIsValid && metrics) {
             // A stroke in progress samples with its own offset, Fixed or Aligned.
@@ -5231,7 +5231,7 @@ export function CanvasView() {
           activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
           controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
           pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
-          hud: liveSignature.brushHud, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
+          ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
         });
       }
 

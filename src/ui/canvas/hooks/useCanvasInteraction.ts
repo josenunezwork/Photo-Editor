@@ -155,7 +155,7 @@ import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveCenterWeight } from '@/tools/paint/convolve';
 import { healStrokeTileRects, HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 import { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
-import { brushCursorMetrics } from '@/lib/shell/brushCursor';
+import { brushRingMetrics } from '@/lib/shell/brushRingMetrics';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
@@ -2545,7 +2545,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushCursorRef,
     pressBlockedRef,
     brushRingHiddenRef,
-    brushHudRef,
+    brushRingStateRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -2589,7 +2589,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     touchGesturePointerIdsRef,
     touchPointersRef,
   } = state;
-  const brushAdjust = useBrushAdjustGesture(brushHudRef);
+  const brushAdjust = useBrushAdjustGesture(brushRingStateRef);
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
   const dragViewRef = useRef<OncePerFrame | null>(null);
@@ -4024,7 +4024,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
-  pressBlockedRef.current = pressBlock !== null && !brushHudRef.current?.adjusting;
+  pressBlockedRef.current = pressBlock !== null && !brushRingStateRef.current?.adjusting;
   altHeldRef.current = modifierKeys.altKey;
   const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
   brushRingHiddenRef.current = isPanning || spacePanning || (altEyedropperActive && strokeRef.current === null);
@@ -6485,13 +6485,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
   useEffect(() => {
     if (activeTool === 'picker' || pickerDragRef.current) return;
-    if (!altEyedropperActive || brushHudRef.current?.adjusting || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
+    if (!altEyedropperActive || brushRingStateRef.current?.adjusting || spacePanning || pressBlock !== null || strokeRef.current !== null || interactionRef.current !== null) {
       hidePickerLoupe();
       return;
     }
     const point = brushCursorRef.current;
     if (point && document) trackPickerLoupe(point, screenToDocument(point));
-  }, [activeTool, altEyedropperActive, brushCursorRef, brushHudRef, document, hidePickerLoupe, interactionRef, pressBlock, screenToDocument, spacePanning, strokeRef, trackPickerLoupe]);
+  }, [activeTool, altEyedropperActive, brushCursorRef, brushRingStateRef, document, hidePickerLoupe, interactionRef, pressBlock, screenToDocument, spacePanning, strokeRef, trackPickerLoupe]);
   useEffect(() => hidePickerLoupe, [hidePickerLoupe]);
 
   const gradientEdit = useGradientEdit({
@@ -8034,7 +8034,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
     smoothing: toolOptions.brushSmoothing,
     zoom: viewport.zoom,
-  }, brushHudRef);
+  }, brushRingStateRef);
 
   const panTo = (pan: PanState, point: LocalPoint) => {
     if (panRef.current !== pan || tabOperationBusyRef.current) return;
@@ -9916,7 +9916,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? activeHandleCursorClass
             : activeSelectionCursorClass
               ? activeSelectionCursorClass
-              : brushHudRef.current?.adjusting ? 'cursor-crosshair' : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive, tinyBrush: (brushCursorMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? Infinity) < TINY_BRUSH_RADIUS });
+              : brushRingStateRef.current?.adjusting ? 'cursor-crosshair' : toolCursorClass({ activeTool, altKey: modifierKeys.altKey, pressBlocked: pressBlock !== null, settingSource, quickMaskActive, tinyBrush: (brushRingMetrics(activeTool, toolOptions, viewport.zoom)?.outerRadius ?? Infinity) < TINY_BRUSH_RADIUS });
   const clearPointerCursor = useCallback(() => {
     clearHealEdgeReadout();
     straightPaintGesture?.leave();

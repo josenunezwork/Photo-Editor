@@ -23,7 +23,7 @@ behavior later in this chapter.
 | Surface | What it is | Reaches exported pixels? |
 | --- | --- | --- |
 | The WebGL2 composite | Your actual document, composited on the GPU | Yes — this *is* the image |
-| The overlay canvas | Marching ants, crop box, transform handles, brush cursor, symmetry axes, guides, pixel grid | No |
+| The overlay canvas | Marching ants, crop box, transform handles, brush ring, symmetry axes, guides, pixel grid | No |
 | Ruler strips | The top and left rulers, drawn as panel chrome | No |
 | Annotation pins | DOM buttons anchored to document coordinates | No |
 | HUDs and readouts | Zoom bar, zoom readout, selection bar, comparison labels, notifications | No |

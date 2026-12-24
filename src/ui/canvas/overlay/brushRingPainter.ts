@@ -1,11 +1,11 @@
 /** Everything a brush tool shows at the pointer, or in the middle of the photo while the ring answers a new size off it. */
-import { brushCursorMetrics, type BrushRingMark } from '@/lib/shell/brushCursor';
+import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
 import type { Document } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { mirrorPoints } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
-  brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail, type BrushHud,
+  brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail, type BrushRingState,
 } from '@/ui/canvas/overlay/brushRing';
 import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { drawLiquifyRingMarks } from '@/ui/canvas/overlay/overlayPainters';
@@ -26,7 +26,7 @@ interface View {
 export interface BrushRingFrame {
   readonly activeTool: ToolId;
   readonly toolOptions: ToolOptionsState;
-  readonly tip: Parameters<typeof brushCursorMetrics>[3];
+  readonly tip: Parameters<typeof brushRingMetrics>[3];
   readonly document: Pick<Document, 'width' | 'height'>;
   readonly viewport: View;
   readonly toScreen: (point: LocalPoint) => LocalPoint;
@@ -42,9 +42,9 @@ export interface BrushRingFrame {
   /** A press here would be refused, and a line below the pointer says why. */
   readonly pressBlocked: boolean;
   readonly ringHidden: boolean;
-  readonly hud: BrushHud | null;
+  readonly ringState: BrushRingState | null;
   readonly mark: BrushRingMark;
-  readonly answer: BrushHud['adjusting'];
+  readonly answer: BrushRingState['adjusting'];
   readonly answerLevel: number;
   readonly drawPlate: (text: string, anchor: LocalPoint) => void;
 }
@@ -69,13 +69,13 @@ function visiblePhotoCenter({ width, height }: BrushRingFrame['document'], { pan
 
 export function paintBrushRing(context: CanvasRenderingContext2D, frame: BrushRingFrame): void {
   const { activeTool, toolOptions, document, viewport, canvasBox, canvasInk, quickMaskActive, pointer, mark } = frame;
-  const { adjusting: dragging = null, trail = null } = frame.hud ?? {};
+  const { adjusting: dragging = null, trail = null } = frame.ringState ?? {};
   // A new size or hardness is answered even off the photo or where a press would be refused: it changes the brush, not the photo.
   const adjusting = dragging ?? (frame.answerLevel > 0 ? frame.answer : null);
   const ringHeld = pointer !== null && !frame.pressBlocked;
   if (dragging ? !pointer : frame.ringHidden || !(ringHeld || adjusting)) return;
   // The registry's `brush-cursor` family decides which tools have a ring; this returns null for every other tool.
-  const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, frame.tip);
+  const metrics = brushRingMetrics(activeTool, toolOptions, viewport.zoom, frame.tip);
   if (!metrics) return;
 
   const cursor = pointer ?? visiblePhotoCenter(document, viewport, canvasBox);

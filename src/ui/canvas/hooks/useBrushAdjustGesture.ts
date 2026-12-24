@@ -8,7 +8,7 @@ import { brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { BrushHud } from '@/ui/canvas/overlay/brushRing';
+import type { BrushRingState } from '@/ui/canvas/overlay/brushRing';
 
 export interface BrushAdjustGesture {
   /** Claims the press when it starts a resize drag. */
@@ -22,7 +22,7 @@ export interface BrushAdjustGesture {
   takeContextMenu: () => boolean;
 }
 
-function readout(tool: ToolId, options: BrushAdjustOptions, axis: BrushAdjustAxis | null): BrushHud['adjusting'] {
+function readout(tool: ToolId, options: BrushAdjustOptions, axis: BrushAdjustAxis | null): BrushRingState['adjusting'] {
   const automatic = options.healAutomatic === true;
   const own = ownBrushSize(tool);
   const size = own ? options[own.option] : tool === 'heal' ? healEffectiveDiameter(options.brushSize, automatic) : options.brushSize;
@@ -39,14 +39,14 @@ function readout(tool: ToolId, options: BrushAdjustOptions, axis: BrushAdjustAxi
  * the press landed and shows the change live; nothing here touches the document,
  * so there is no Undo step.
  */
-export function useBrushAdjustGesture(brushHudRef: MutableRefObject<BrushHud | null>): BrushAdjustGesture {
+export function useBrushAdjustGesture(brushRingStateRef: MutableRefObject<BrushRingState | null>): BrushAdjustGesture {
   const dragRef = useRef<{ pointerId: number; tool: ToolId; from: LocalPoint; start: BrushAdjustOptions; axis: BrushAdjustAxis | null } | null>(null);
   const contextMenuRef = useRef(false);
 
   return useMemo(() => {
     const finish = () => {
       dragRef.current = null;
-      brushHudRef.current = null;
+      brushRingStateRef.current = null;
     };
     const cancel = () => {
       const drag = dragRef.current;
@@ -63,7 +63,7 @@ export function useBrushAdjustGesture(brushHudRef: MutableRefObject<BrushHud | n
         if (dragRef.current || !toolHasFamily(activeTool, 'brush-cursor') || !startsBrushAdjust(event)) return false;
         dragRef.current = { pointerId: event.pointerId, tool: activeTool, from: point, start: toolOptions, axis: null };
         contextMenuRef.current = true;
-        brushHudRef.current = { adjusting: readout(activeTool, toolOptions, null), trail: null };
+        brushRingStateRef.current = { adjusting: readout(activeTool, toolOptions, null), trail: null };
         event.currentTarget.setPointerCapture(event.pointerId);
         return true;
       },
@@ -81,7 +81,7 @@ export function useBrushAdjustGesture(brushHudRef: MutableRefObject<BrushHud | n
         drag.axis ??= brushAdjustAxis(drag.tool, drag.start, dx, dy);
         if (drag.axis) {
           store.updateToolOptions(brushAdjustPatch(drag.tool, drag.start, drag.axis, dx, dy, zoom));
-          brushHudRef.current = { adjusting: readout(drag.tool, useEditorStore.getState().toolOptions, drag.axis), trail: null };
+          brushRingStateRef.current = { adjusting: readout(drag.tool, useEditorStore.getState().toolOptions, drag.axis), trail: null };
         }
         return true;
       },
@@ -99,5 +99,5 @@ export function useBrushAdjustGesture(brushHudRef: MutableRefObject<BrushHud | n
         return taken;
       },
     };
-  }, [brushHudRef]);
+  }, [brushRingStateRef]);
 }
