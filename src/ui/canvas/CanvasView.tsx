@@ -82,7 +82,7 @@ import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './ove
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
-import { crispLine, drawHandle, drawReadout, drawTargetMark, strokeCased, type HandleState } from './overlay/markPainters';
+import { crispLine, drawHandle, drawReadout, strokeCased } from './overlay/markPainters';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -441,23 +441,20 @@ import { drawGradientLine } from './overlay/gradientLinePainter';
 import { drawGuides, drawSymmetryAxes } from './overlay/guidePainters';
 import type { OverlayPaintFrame } from './overlay/overlayPaintFrame';
 import { drawLastPickMark, drawPickerSampleFootprint } from './overlay/pickerSamplePainters';
+import { drawTransformQuad } from './overlay/transformFramePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
-import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
+import { hitMadeFrame, madeFrame } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
-  quadCentroid,
   rectHasArea,
   shapeDragHasExtent,
-  transformEdgeMidpoints,
-  transformRotateHandles,
-  transformSideHasMark,
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
@@ -527,7 +524,7 @@ import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox
 // placeDocumentCompositeCopy.ts, canvasFileRouting.ts, canvasIdleRenderController.ts,
 // overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx, overlay/rectMeasurementPlacement.ts. Then the overlay
 // loop's painters, which take its overlay/overlayPaintFrame.ts: overlay/guidePainters.ts,
-// overlay/pickerSamplePainters.ts.
+// overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -3681,44 +3678,6 @@ export function CanvasView() {
       context.restore();
     };
 
-    // Draws the general transform quad: a rotated box and a perspective quad are
-    // the same four document-space corners (ADR 0012). Square handles mark the
-    // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
-    // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS) => {
-      const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
-        drag?.mode === kind && drag.handleIndex === index ? 'active'
-          : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
-      );
-      const [a, b, c, d] = quadCorners.map(toScreen) as [LocalPoint, LocalPoint, LocalPoint, LocalPoint];
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      // An upright box sits on whole pixels, which keeps its hairline one row wide; a tilted one is smoothed anyway.
-      const upright = a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x;
-      const at = (value: number) => (upright ? crispLine(value, canvasInk) : value);
-      context.beginPath();
-      context.moveTo(at(a.x), at(a.y));
-      for (const corner of [b, c, d]) context.lineTo(at(corner.x), at(corner.y));
-      context.closePath();
-      strokeCased(context, canvasInk);
-
-      transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
-        if (!marks.sides.includes(index) || (marks.corners && !transformSideHasMark(quadCorners, index, viewport.zoom))) return;
-        drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
-      });
-      if (marks.corners) [a, b, c, d].forEach((corner, index) => {
-        drawHandle(context, 'corner', corner, canvasInk, stateOf('corner', index), upright ? 0 : angle);
-      });
-
-      if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
-      if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
-      if (drag && drag.mode !== 'rotate') return;
-      transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
-        // At the ends of a line two of them share one spot.
-        if (!marks.corners && index % 2 === 1) return;
-        drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
-      });
-    };
-
     const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
 
     const drawPixelGrid = () => {
@@ -3735,6 +3694,7 @@ export function CanvasView() {
       get viewport() { return viewport; },
       get canvasInk() { return canvasInk; },
       get snapMarks() { return snapMarks; },
+      get hovered() { return hovered; },
     };
 
 
@@ -4013,7 +3973,7 @@ export function CanvasView() {
         }
       } else if (interaction?.type === 'transform') {
         const { corners, marks } = interaction;
-        drawTransformQuad(corners, interaction, madeInHand()?.marks);
+        drawTransformQuad(paintFrame, corners, interaction, madeInHand()?.marks);
         if (marks) {
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
@@ -4029,18 +3989,18 @@ export function CanvasView() {
         const layer = set ? null : activeRasterLayer(document);
 
         if (setFrame) {
-          drawTransformQuad(setFrame);
+          drawTransformQuad(paintFrame, setFrame);
           const shown = cornersOnScreen(setFrame);
           drawFrameSize(shown, transformMeasurement(setFrame), claimHandles({ zones: transformHandleZones(shown), drag: null }));
         } else if (layer) {
           const quad = layerContentCorners(layer);
-          drawTransformQuad(quad);
+          drawTransformQuad(paintFrame, quad);
           const shown = cornersOnScreen(quad);
           drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
       } else if (!interaction) {
         const made = madeInHand();
-        if (made) drawTransformQuad(made.corners, null, made.marks);
+        if (made) drawTransformQuad(paintFrame, made.corners, null, made.marks);
       }
 
       // Committed vector geometry, drawn for the two tools that care about it.

@@ -63,6 +63,7 @@ listener, its dependency list and the quick mask tint stay, so no hook or repain
 | `overlay/overlayPaintFrame.ts` | `OverlayPaintFrame`, what the loop hands its painters; the values the loop replaces are getters |
 | `overlay/guidePainters.ts` | `drawGuides` (with the layout frames) and `drawSymmetryAxes` |
 | `overlay/pickerSamplePainters.ts` | `drawPickerSampleFootprint` and `drawLastPickMark` |
+| `overlay/transformFramePainter.ts` | `drawTransformQuad`, the outline and handles of the frame in hand |
 
 Later steps (three JSX regions, then three hooks) follow only after their own seam check; two parts were vetoed
 as first planned.
