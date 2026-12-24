@@ -1318,6 +1318,9 @@ export function LayersPanel() {
     observer.observe(viewport);
     observer.observe(panel);
     observer.observe(list);
+    // Find gives up height first, so a list measured before Find had its own size would keep it short.
+    const find = panel.querySelector<HTMLElement>('[data-layer-find-surface]');
+    if (find) observer.observe(find);
     return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
   }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, activeEditTarget?.kind, hasDocumentSelection]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
