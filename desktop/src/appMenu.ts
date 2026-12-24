@@ -34,6 +34,10 @@ const EDIT_ROWS: readonly (EditRow | null)[] = [
 ];
 /** The page's row for closing the photo on screen. It sends the row only while there is one; switched off, a dialog covers it. */
 const CLOSE_PHOTO = 'editor.file.close-document';
+/** Shown beside the page's rows for the next and previous photo. The page hears these keys first and answers them itself. */
+const PHOTO_KEYS: ReadonlyMap<string, string> = new Map([
+  ['editor.window.next-photo', 'Control+Tab'], ['editor.window.previous-photo', 'Control+Shift+Tab'],
+]);
 const editRowId = (row: EditRow) => `text.${row.action}`;
 /** Before the page has spoken every editing row works on whatever has the keyboard, as in any Mac app. */
 const TEXT_ONLY: DesktopEditing = { typing: true, marked: false, on: [] };
@@ -55,11 +59,13 @@ const words = (label: string): string => label.replaceAll('&', '&&');
 const accelerator = (shortcut: string): string => shortcut.replace(/\+\+$/u, '+Plus').replace('Cmd', 'Command');
 
 function commandItem(row: DesktopMenuCommand, actions: AppMenuActions): MenuItemConstructorOptions {
+  const photoKey = PHOTO_KEYS.get(row.id);
+  const key = photoKey ?? (row.shortcut === undefined ? undefined : accelerator(row.shortcut));
   return {
     id: row.id, label: words(row.label), enabled: row.enabled,
-    ...(row.shortcut === undefined ? {} : { accelerator: accelerator(row.shortcut) }),
-    // Not `triggeredByAccelerator`: Electron sets it for any held key, Shift with a mouse press too. Every key here has Cmd.
-    click: (_item, _window, event) => { if (event.metaKey !== true) actions.choose(row.id); },
+    ...(key === undefined ? {} : { accelerator: key }),
+    // Not `triggeredByAccelerator`: Electron sets it for any held key, Shift with a mouse press too. Every key here has Cmd, but for the photo keys.
+    click: (_item, _window, event) => { if (event.metaKey !== true && (photoKey === undefined || event.ctrlKey !== true)) actions.choose(row.id); },
   };
 }
 

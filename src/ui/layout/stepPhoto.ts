@@ -1,0 +1,102 @@
+import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
+import { canShowTwoUp } from '@/state/twoUpStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { menusAreCovered } from './menusAreCovered';
+
+/** How long a press waits for a tab change someone else began; opening a large file must not end in a jump away from it. */
+const OTHERS_WAIT_MS = 1500;
+
+/** Presses not yet acted on: forward counts up, back counts down. */
+let stepsToGo = 0;
+let stepping = false;
+
+const tabsAreChanging = (): boolean => { const { busy, transitioning } = useDocumentTabsStore.getState(); return busy || transitioning; };
+
+/** Agent work holds the tabs until it ends. */
+const tabsAreLeased = (): boolean => { const { automationIsolation, automationLease } = useDocumentTabsStore.getState(); return automationLease !== null || automationIsolation !== null; };
+
+function tabsSettled(): Promise<boolean> {
+  if (!tabsAreChanging()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const end = (settled: boolean) => { window.clearTimeout(timer); stop(); resolve(settled); };
+    const timer = window.setTimeout(() => end(false), OTHERS_WAIT_MS);
+    const stop = useDocumentTabsStore.subscribe(() => { if (!tabsAreChanging()) end(true); });
+  });
+}
+
+function photoTabAway(steps: number): string | null {
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const photos = tabs.filter((tab) => tab.kind === 'document');
+  const at = photos.findIndex((tab) => tab.id === activeTabId);
+  if (photos.length === 0) return null;
+  const from = at < 0 ? (steps > 0 ? -1 : 0) : at;
+  return photos[(((from + steps) % photos.length) + photos.length) % photos.length]!.id;
+}
+
+/** The editor is switched off during the change, which drops the keyboard: it goes back where it was, or to the new tab. */
+function keepKeyboard(focused: Element | null, framesLeft = 30): void {
+  if (!(focused instanceof HTMLElement) || focused === document.body || document.activeElement !== document.body || stepping) return;
+  const tab = focused.closest('[role="tab"]') && document.getElementById(`document-tab-${useDocumentTabsStore.getState().activeTabId}`);
+  (tab || focused).focus({ preventScroll: true });
+  // The editor is switched on again a few frames after the change has ended.
+  if (document.activeElement === document.body && framesLeft > 0) requestAnimationFrame(() => keepKeyboard(focused, framesLeft - 1));
+}
+
+/**
+ * Shows the next (1) or previous (-1) open photo, in the order of the tabs and round again at the ends. A press while a
+ * photo is still arriving is counted and acted on once that one is whole, so quick presses never mix two photos.
+ */
+export async function stepPhoto(step: 1 | -1, readActions: () => CanvasActions | null): Promise<void> {
+  if (!stepping && !canShowTwoUp(useDocumentTabsStore.getState())) return;
+  stepsToGo += step;
+  if (stepping) return;
+  stepping = true;
+  const focused = document.activeElement;
+  try {
+    while (stepsToGo !== 0) {
+      if (!(await tabsSettled())) return;
+      const target = photoTabAway(stepsToGo);
+      stepsToGo = 0;
+      if (target === null) return;
+      if (target !== useDocumentTabsStore.getState().activeTabId) await readActions()?.switchDocumentTab(target);
+      // Refused, and the editor has said why.
+      if (useDocumentTabsStore.getState().activeTabId !== target) return;
+    }
+    if (useEditorStore.getState().hubOpen) useEditorStore.getState().setHubOpen(false);
+  } finally {
+    stepsToGo = 0;
+    stepping = false;
+    requestAnimationFrame(() => keepKeyboard(focused));
+  }
+}
+
+/**
+ * Ctrl+Tab and Ctrl+Shift+Tab, as in every Mac app with tabs; a browser keeps them for its own. Start it before the
+ * canvas mounts: the canvas swallows every key while a tab change runs, and a quick second press must still be counted.
+ */
+export function startPhotoKeys(readActions: () => CanvasActions | null): () => void {
+  let pointerHeld = false;
+  const hold = () => { pointerHeld = true; };
+  // Heard on the way down, a field losing the keyboard also passes here as `blur`.
+  const free = (event: Event) => { if (event.type !== 'blur' || event.target === window) pointerHeld = false; };
+  const stepOnKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Tab' || !event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // Not in the middle of a stroke or a drag. The editor is inert while a photo arrives too: a press then counts, the repeats of a held key do not.
+    if (pointerHeld || hasOpenModalLayer() || tabsAreLeased()) return;
+    if (stepping || tabsAreChanging() ? event.repeat : menusAreCovered()) return;
+    void stepPhoto(event.shiftKey ? -1 : 1, readActions);
+  };
+  window.addEventListener('keydown', stepOnKey, true);
+  window.addEventListener('pointerdown', hold, true);
+  const ends = ['pointerup', 'pointercancel', 'blur'] as const;
+  for (const end of ends) window.addEventListener(end, free, true);
+  return () => {
+    window.removeEventListener('keydown', stepOnKey, true);
+    window.removeEventListener('pointerdown', hold, true);
+    for (const end of ends) window.removeEventListener(end, free, true);
+  };
+}

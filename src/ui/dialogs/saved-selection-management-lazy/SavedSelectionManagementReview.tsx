@@ -8,6 +8,7 @@ import { Select } from '@/ui/primitives/Select';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SAVED_SELECTION_RETURN_COPY } from '@/ui/dialogs/savedSelectionReturn';
 import { managementNameProblem } from './savedSelectionManagementModel';
 import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementDeletePreview, managementRefusal, managementRenamePreview, managementRowSummary } from './savedSelectionManagementCopy';
 
@@ -25,20 +26,25 @@ export interface SavedSelectionManagementReviewProps {
 
 /** Browsing and drafts are inert; Rename and the separately reviewed Delete each consume one exact decision. */
 export function SavedSelectionManagementReview(props: SavedSelectionManagementReviewProps) {
-  const { view, change, review, apply } = useSavedSelectionManagementWorkflow(props);
+  const { view, change, showCurrent, apply } = useSavedSelectionManagementWorkflow(props);
   const focusRef = useRef<{ pending: 'name' | 'delete' | null; previous: WeakRef<HTMLElement> | null }>({ pending: null, previous: null });
   const selected = view.rows.find((row) => row.id === view.selectedId);
+  // Choosing and typing change only this dialog, so they go on while the window is away; a change waits for `view.ready`.
+  const live = view.ready || view.hold === 'away';
   const problem = selected ? managementNameProblem(view.name, view.rows, selected.id) : null;
   useLayoutEffect(() => {
     const focus = focusRef.current;
-    if (!focus.pending) return;
-    const pending = focus.pending, previous = focus.previous?.deref(), active = globalThis.document.activeElement;
+    const active = globalThis.document.activeElement;
+    // The control that had the keyboard went away or was switched off when the list was read again.
+    const lost = active === globalThis.document.body || !!active?.matches(':disabled');
+    const pending = focus.pending ?? (lost ? view.deleting ? 'delete' : 'name' : null), previous = focus.previous?.deref();
+    if (!pending) return;
     focus.pending = null; focus.previous = null;
     if (!globalThis.document.hasFocus() || globalThis.document.visibilityState !== 'visible'
-      || (active instanceof HTMLElement && active.isConnected && active !== globalThis.document.body
+      || (!lost && active instanceof HTMLElement && active.isConnected && active !== globalThis.document.body
         && active !== globalThis.document.documentElement && active !== previous)) return;
     if (previous?.isConnected && !previous.matches(':disabled')) return;
-    const selector = !view.ready ? '[data-management-current-review]' : pending === 'delete' && view.deleting
+    const selector = view.hold === 'person' ? '[data-management-current-review]' : pending === 'delete' && view.deleting
       ? '[data-management-keep-selection]' : '#saved-selection-management-name';
     const target = props.surfaceRef.current?.querySelector<HTMLElement>(selector)
       ?? props.surfaceRef.current?.querySelector<HTMLElement>('[data-management-done]');
@@ -50,7 +56,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
   return <div className="space-y-4">
     <section aria-labelledby="saved-selection-management-inventory" className="space-y-2">
       <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <h3 className={DIALOG_SECTION_LABEL_CLASS} id="saved-selection-management-inventory">{view.ready ? COPY.inventory : COPY.lastInventory}</h3>
+        <h3 className={DIALOG_SECTION_LABEL_CLASS} id="saved-selection-management-inventory">{live ? COPY.inventory : COPY.lastInventory}</h3>
         <p className="min-w-0 truncate text-[11px] text-muted" title={view.documentName}>{view.documentName}</p>
       </div>
       {view.rows.length ? <ol className="overflow-hidden rounded-floating bg-control-fill">
@@ -74,7 +80,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
     {view.rows.length ? <>
       {view.rows.length > 1 ? <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[12px] text-secondary">{COPY.source}</span>
-        <Select className="min-w-0" disabled={!view.ready || view.composing} label={COPY.source} value={view.selectedId}
+        <Select className="min-w-0" disabled={!live || view.composing} label={COPY.source} value={view.selectedId}
           onChange={(value) => change({ selectedId: value })}
           options={view.rows.map((row) => ({ value: row.id, label: COPY.option(row.slot, row.name) }))} />
       </div> : null}
@@ -87,7 +93,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
           <button type="button" className={DIALOG_CANCEL_BUTTON_CLASS} data-management-keep-selection onClick={(event) => {
             requestFocus('name', event.currentTarget); change({ deleting: false });
           }}>{COPY.cancelDelete}</button>
-          <button type="button" disabled={!view.ready} className={DANGER_BUTTON} aria-describedby="saved-selection-management-delete-facts"
+          <button type="button" disabled={!live} className={DANGER_BUTTON} aria-describedby="saved-selection-management-delete-facts"
             data-management-confirm-delete onClick={(event) => {
               requestFocus('name', event.currentTarget); apply('delete', view.decision);
             }}>{COPY.delete}</button>
@@ -105,7 +111,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2">
           <label className="text-[12px] text-secondary" htmlFor="saved-selection-management-name">{COPY.name}</label>
           <input className={TEXT_FIELD_CLASS.dialog}
-            id="saved-selection-management-name" value={view.name} maxLength={256} disabled={!view.ready}
+            id="saved-selection-management-name" value={view.name} maxLength={256} disabled={!live}
             placeholder={COPY.namePlaceholder} aria-describedby="saved-selection-management-name-review"
             onCompositionStart={() => change({ composing: true })}
             onCompositionEnd={(event) => change({ composing: false, name: event.currentTarget.value })}
@@ -117,9 +123,9 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
           {problem ? <p className="text-ai-error-raised">{managementRefusal(problem)}</p> : <p className="sr-only">{COPY.renamePreservation}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-ai-error-raised'} disabled={!view.ready || view.composing || !selected} type="button"
+          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-ai-error-raised'} disabled={!live || view.composing || !selected} type="button"
             onClick={(event) => { requestFocus('delete', event.currentTarget); change({ deleting: true }); }}>{COPY.deleteReview}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!view.ready || view.composing || !selected || !!problem} type="submit">{COPY.rename}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!live || view.composing || !selected || !!problem} type="submit">{COPY.rename}</button>
         </div>
       </form>}
     </> : null}
@@ -130,10 +136,10 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
       {view.outcome ? <><h3 className="text-secondary">{COPY.latest}</h3><p>{view.outcome}</p></> : null}
       {view.message ? <p>{view.message}</p> : null}
     </div>
-    {!view.ready ? <div className="flex justify-end">
+    {view.hold === 'person' ? <div className="flex justify-end">
       <button className={DIALOG_SUBMIT_BUTTON_CLASS} type="button" data-management-current-review onClick={(event) => {
-        requestFocus('name', event.currentTarget); review();
-      }}>{COPY.review}</button>
+        requestFocus('name', event.currentTarget); showCurrent();
+      }}>{SAVED_SELECTION_RETURN_COPY.show}</button>
     </div> : null}
   </div>;
 }

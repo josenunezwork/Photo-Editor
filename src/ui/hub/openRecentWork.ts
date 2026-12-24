@@ -1,4 +1,4 @@
-/** Opens what a Recents card stands for. Loaded on the first click, so the project opening code stays out of start-up. */
+/** Opens what a line of recent work stands for, from the hub or from Open Recent. Loaded on the first click, so the project opening code stays out of start-up. */
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile, type AnyLinkedSource } from '@/lib/library/linkedSource';
@@ -13,7 +13,7 @@ import { linkedReadFailureMessage, PROJECT_DETAIL_COPY } from '@/ui/projects/pro
 import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 
-import type { RecentPhotoWork } from './recentWork';
+import type { RecentPhotoWork } from '@/ui/dialogs/recent/recentWork';
 
 type OpenActions = Pick<CanvasActions, 'canAddDocumentTab' | 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'>;
 
@@ -42,6 +42,8 @@ function failureText(error: unknown): string {
 /** The project photo with every edit: its open tab when it has one, else the saved photo, linked so Save goes back to it. */
 export const openRecentPhoto = (work: RecentPhotoWork, actions: OpenActions) => alone(async () => {
   const { project, ref } = work;
+  // Over an open photo the picture would be laid where that photo stands.
+  const fromHub = useEditorStore.getState().hubOpen;
   const leaveHub = () => useEditorStore.getState().setHubOpen(false);
   const openTab = openProjectPhotoTab(project, ref.id, actions);
   if (openTab) {
@@ -58,7 +60,7 @@ export const openRecentPhoto = (work: RecentPhotoWork, actions: OpenActions) => 
   const picture = stored ? peekLibraryThumbnailUrl(stored) : ref.thumbnail;
   // The frame outlives the card that loaded it.
   const release = stored && picture ? holdLibraryThumbnailUrl(stored) : null;
-  if (picture) setHubOpenTransitionFrame({ src: picture, width: 0, height: 0 });
+  if (picture && fromHub) setHubOpenTransitionFrame({ src: picture, width: 0, height: 0 });
   let opened = false;
   try {
     const result = await openProjectPhotoWithGuard({
@@ -73,7 +75,7 @@ export const openRecentPhoto = (work: RecentPhotoWork, actions: OpenActions) => 
         }
         if (!isAnyLinkedSource(current.source)) return { opened: false, reason: PROJECT_DETAIL_COPY.openPixelsUnavailable };
         const file = await readLinked(current.source);
-        return actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: true }, linkedFileHandle(current.source));
+        return actions.openFileByMode(file, 'open', { preserveHubOnOpen: true, interactiveOpenFromHub: fromHub }, linkedFileHandle(current.source));
       },
       onConfirmedOpen: (confirmed, projectCreatedAt) => {
         const live = useEditorStore.getState().document;
@@ -100,6 +102,15 @@ export const openRecentPhoto = (work: RecentPhotoWork, actions: OpenActions) => 
 export const openRecentOriginal = (source: AnyLinkedSource, actions: OpenActions) => alone(async () => {
   try {
     await actions.openFileByMode(await readLinked(source), 'open', { recordRecent: false }, linkedFileHandle(source));
+  } catch (error) {
+    actions.showToast(failureText(error), 'error');
+  }
+});
+
+/** The saved project file: its tab when one shows it. */
+export const openRecentSavedFile = (source: AnyLinkedSource, actions: OpenActions) => alone(async () => {
+  try {
+    await actions.openFileByMode(await readLinked(source), 'open', { goToOpenTab: true }, linkedFileHandle(source));
   } catch (error) {
     actions.showToast(failureText(error), 'error');
   }

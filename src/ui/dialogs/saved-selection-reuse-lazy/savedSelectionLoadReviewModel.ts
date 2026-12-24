@@ -6,6 +6,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
+import type { SavedSelectionHold } from '@/ui/dialogs/savedSelectionReturn';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 
 export type LoadState = ReturnType<typeof useEditorStore.getState>;
@@ -39,6 +40,8 @@ export interface LoadView {
   mode: SelectionCombineMode;
   invert: boolean;
   ready: boolean;
+  /** Set whenever `ready` is false, but for the moment a change is being made. */
+  hold: SavedSelectionHold | null;
   message: string | null;
   applyOutcome: string | null;
   documentName: string;
