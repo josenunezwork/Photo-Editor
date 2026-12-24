@@ -514,7 +514,7 @@ export interface GeneralImageImageEditDispatch {
   readonly rect: GeneralImageInspectionRect;
   readonly sentWidth: number;
   readonly sentHeight: number;
-  readonly provider: 'openai' | 'gemini';
+  readonly provider: 'openai' | 'gemini' | 'agy';
   readonly scope: 'area' | 'whole-photo';
 }
 export type GeneralImageImageEditDispatchListener = (dispatch: GeneralImageImageEditDispatch) => void;

@@ -195,7 +195,8 @@ function serviceWindows(request: GeneralImageServiceRequest): readonly (Rect | n
     const geometry = imageEditGeometry(width, height);
     return geometry && mask ? [planOpenAIFocusWindow(mask.data, width, height, geometry, cropOnly, isCrop)].flatMap(window => window ? [window] : none) : none;
   }
-  if (service.provider !== 'gemini') return [null];
+  // agy cuts the Gemini route's own window (agyImageService.ts), and its revision reads the same way below.
+  if (service.provider !== 'gemini' && service.provider !== 'agy') return [null];
   const revision = String(service.executionRevision);
   const graphicPrint = isGraphicPrintServiceShape(request);
   const kind = request.patchKind ?? detectPaidPatchKind(request.prompt);

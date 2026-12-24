@@ -175,7 +175,7 @@ Tool options are **not** undo-tracked, so changing a slider never appears in His
 The **Pro** Status Bar shows the current recipe on wide windows, for example:
 
 ```
-Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10%
+Size 48 px · Hardness 80% · Opacity 100% · Flow 100% · Spacing 10%
 ```
 
 It is prefixed with the tool's status label
@@ -203,7 +203,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Size (`brush-size`) | 48 px | 1–512, on the slider and on `[` / `]` alike |
 | Hardness | 80% | 0–100 |
 | Opacity (brush) | 100% | 0–100 |
-| Flow | 35% | 0–100 |
+| Flow | 100% | 0–100 |
 | Spacing | 10% | 1–200 |
 | Smoothing | 0 | 0–100 |
 | Brush tip / Eraser tip | Round | — |
@@ -250,8 +250,8 @@ layer mask is named for it: **Brush stroke on mask**.
 - **Opacity** — the ceiling applied once to the whole finished stroke. Tooltip: *Caps how opaque each stroke can get.*
 - **Flow** — how quickly coverage builds while you drag. Tooltip: *How quickly the stroke builds up as you
   drag.* One dab lays down the Flow value, a single pass a little more, and going back and forth
-  over the same spot without lifting keeps building toward Opacity, never past it. At the default 35%,
-  one pass reaches about 41%, three about 56% and ten about 84%. At 100% the first pass is
+  over the same spot without lifting keeps building toward Opacity, never past it. At 35%,
+  one pass reaches about 41%, three about 56% and ten about 84%. At the default 100% the first pass is
   already full.
 - **Spacing** — distance between dabs, as a percentage of brush size. Tooltip: *Gap between dabs, as a
   share of brush size; higher leaves a dotted line.* Low values give a continuous

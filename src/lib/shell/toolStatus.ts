@@ -251,7 +251,7 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
 const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
   'brush-flow': {
     ariaLabel: 'Brush flow',
-    defaultValue: 35,
+    defaultValue: 100,
     label: 'Flow',
     tooltip: 'How quickly the stroke builds up as you drag',
   },
