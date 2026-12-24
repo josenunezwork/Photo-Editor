@@ -3,9 +3,8 @@ import { useId, useState, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 
-import { ColorPickerPanel, normalizeHex } from './ColorPickerPopover';
+import { ColorPickerPanel, normalizeHex, useColorPickVisit } from './ColorPickerPopover';
 import { Tooltip } from './Tooltip';
-import { useColorPickVisit } from './useColorPickVisit';
 
 interface ColorSwatchProps {
   /** `#rrggbb` (or `#rrggbbaa` with `alpha`). */

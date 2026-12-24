@@ -10,8 +10,7 @@ import { gradientOffsetAt, gradientStopPoint, STOP_REMOVE_DISTANCE_PX } from '@/
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { snapAngleEndpoint } from '@/ui/canvas/hooks/gestureGeometry';
 import type { GradientEditControls } from '@/ui/canvas/hooks/useGradientEdit';
-import { ColorPickerPanel } from '@/ui/primitives/ColorPickerPopover';
-import { useColorPickVisit } from '@/ui/primitives/useColorPickVisit';
+import { ColorPickerPanel, useColorPickVisit } from '@/ui/primitives/ColorPickerPopover';
 
 import { gradientLineCopy as COPY } from './gradientLineCopy';
 
