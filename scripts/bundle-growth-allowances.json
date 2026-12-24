@@ -1,4 +1,12 @@
 {
   "schemaVersion": 1,
-  "allowances": []
+  "allowances": [
+    {
+      "baseCommit": "cd4b40f547d1c75c1187896cb4332b8e6917461a",
+      "date": "2026-12-24",
+      "group": "precache",
+      "maxGrowthGzipBytes": 47800,
+      "reason": "Four editor UI batches land as one: right-click photo menu, small pictures of the photo for Looks and filter presets, navigator map, on-photo text frame and color pick, first-use tool drawings, export preview. All install so the editor works offline."
+    }
+  ]
 }
