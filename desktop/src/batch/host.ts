@@ -4,7 +4,7 @@
 //
 // - Only the bundled programs of `BATCH_PROGRAMS` are started, from the batch folder of the app.
 // - The environment is a short list of names, so no provider key and no paid setting reaches a batch, and there is no
-//   way here to ask for a paid outline.
+//   way here to ask for a paid outline. A saved "Best quality" yes does not count either (batchChild/programArgs.ts).
 // - Stop ends the release first. Its workers then see their parent gone, close their models and exit; what is left after
 //   `STOP_LIMIT_MS` is ended. Finished photos stay, and the same folders go on from there.
 

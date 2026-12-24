@@ -17,7 +17,8 @@ the first.
 - A batch process may start only the bundled programs, and may open only loopback pages. Each page has an in-memory
   session of its own, no permission, and a proxy that drops every other address.
 - A batch gets a short list of environment names. No provider key reaches it and the app has no way to ask for a paid
-  outline, so an app batch works on this Mac only.
+  outline. Once the quality choice is switched on, the app's release always runs with `--quality mac`, so a saved "Best
+  quality" yes for the folder sends nothing either. An app batch works on this Mac only until the app can ask.
 - Stop ends the release, lets its workers close their models, and ends what is left after 8 seconds. The same folders
   go on from the finished photos. A batch ends when the app quits.
 - It is a proof: a developer's menu item and `--batch-proof`. The package does not carry the 144 MB bundle yet.

@@ -5,6 +5,7 @@ import { deserialize, serialize } from 'node:v8';
 
 import { isBatchProgram, type BatchPort } from '../batch/protocol';
 import { onTold, tell } from './control';
+import { programArgs } from './programArgs';
 
 /** How long a worker may take to close its models after its parent let go, before it is ended here. */
 const CLOSE_LIMIT_MS = 10_000;
@@ -41,7 +42,7 @@ onTold((message, [port]) => {
   const { program } = message;
   if (!isBatchProgram(program)) throw new Error('Not a batch program.');
   // No program finds its own path here, so none of them takes itself for the command that was typed.
-  process.argv = [process.execPath, 'gimpshop-batch', ...message.args];
+  process.argv = [process.execPath, 'gimpshop-batch', ...programArgs(program, message.args)];
   child.connected = false;
   if (port) connect(port);
   void import(new URL(`./${program}.mjs`, import.meta.url).href).then(() => {
