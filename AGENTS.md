@@ -77,6 +77,7 @@ docs/HOSTED_DEPLOYMENT.md first.
   `npm run test:heavy -- --changed <base>`: the heavy files that changed, or that cover a changed file.
 
 ## Before you stop
+Run `node scripts/ready.mjs --fix` before saying a branch is ready; it must exit 0.
 `verify:quick` is green, or you say plainly that it is not. Everything you started is stopped.
 Report what changed (file:line), what you saw, what the code contradicted, what is undone, and
 what you did not verify.
