@@ -523,7 +523,9 @@ export function Toolbar() {
       return;
     }
 
-    if (stop.toolId === null
+    const deletes = event.key === 'Delete' || event.key === 'Backspace';
+
+    if (stop.toolId === null && !deletes
       && (event.key !== 'Escape' || event.target.getAttribute('data-state') === 'open')) {
       return;
     }
@@ -542,7 +544,7 @@ export function Toolbar() {
     event.preventDefault();
     event.stopPropagation();
 
-    if (event.key !== 'Escape') {
+    if (event.key !== 'Escape' && !deletes) {
       return;
     }
 
@@ -557,7 +559,9 @@ export function Toolbar() {
       return;
     }
 
-    canvas.focus({ preventScroll: true });
+    // Delete means nothing on a tool button, so the photo gets the key as if it had focus; the rail keeps its place.
+    if (deletes) canvas.dispatchEvent(new KeyboardEvent('keydown', event.nativeEvent));
+    else canvas.focus({ preventScroll: true });
   };
 
   return (
