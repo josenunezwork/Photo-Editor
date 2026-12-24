@@ -15,7 +15,7 @@ vi.mock('node:fs', async (importOriginal) => {
 // A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
 // The lander runs this file with GIMPSHOP_LANDER=1, GATE_SCOPE=scoped and GATE_PINS_ONLY=generated; no case may inherit
 // those switches, so every child process starts from `gateFreeEnv()` and sets only what the case wants.
-const GATE_CONTROL = /^(?:GATE_\w+|HEAVY_TESTS|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|UPDATE_EDITOR_STORE_SURFACE|VITE_NODE_DEBUG_DUMP)$/;
+const GATE_CONTROL = /^(?:GATE_\w+|HEAVY_TESTS|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|VITE_NODE_DEBUG_DUMP)$/;
 function gateFreeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !GATE_CONTROL.test(key))), ...extra };
 }
@@ -352,7 +352,7 @@ it('refuses empty discovery and missing successful unit reports without claiming
 });
 
 it('refuses inherited pin writers and shared Vite debug dumps before launching work', () => {
-  for (const key of ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE', 'VITE_NODE_DEBUG_DUMP']) {
+  for (const key of ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'VITE_NODE_DEBUG_DUMP']) {
     const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { env: { [key]: '1' } });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('read-only unit execution');

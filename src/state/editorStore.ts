@@ -31,7 +31,7 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -140,7 +140,7 @@ import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDispl
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
-import type { PanelDockFocusRequest } from './slices/workspaceSlice';
+import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Homography } from '@/lib/homography';
@@ -4830,7 +4830,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
   };
 
-  const state: Partial<EditorState> = {
+  const state: EditorStoreCore = {
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
     documentReplacementEpoch: 0,
@@ -8460,7 +8460,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
+  return mergeEditorStoreSlices(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
@@ -8590,7 +8590,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       createId,
       customPresetLabel,
       applyTextStylePreset: (preset, options) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions),
-    })) as EditorState;
+    }));
 });
 
 // A parked tab document (ADR 0258 phase 2) published by any path other than restore still reads a valid selection
