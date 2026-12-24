@@ -12,7 +12,7 @@ import { ExitMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
+import { NOTIFICATION_TRIGGER_INSET_CLASS, NOTIFICATION_TRIGGER_SEAT_VARIABLE, NOTIFICATION_TRIGGER_WIDTH_REM } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY, withFullStop } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
 import { NotificationAnnouncer } from './NotificationAnnouncer';
@@ -229,6 +229,12 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     && item.tool === undefined && !live.shown.some((shown) => shown.id === item.id)
     && (activeIds.has(item.id) || expired.has(item.id) || (item.tone === 'error' && item.ending.kind === 'condition'))));
   const bellSeatRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!bellShown) return;
+    const { style } = document.documentElement;
+    style.setProperty(NOTIFICATION_TRIGGER_SEAT_VARIABLE, `${String(NOTIFICATION_TRIGGER_WIDTH_REM + 0.375)}rem`);
+    return () => { style.removeProperty(NOTIFICATION_TRIGGER_SEAT_VARIABLE); };
+  }, [bellShown]);
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [pointerInStack, setPointerInStack] = useState(false);
   const [focusInStack, setFocusInStack] = useState(false);
