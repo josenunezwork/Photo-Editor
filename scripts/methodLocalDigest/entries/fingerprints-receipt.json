@@ -1,14 +1,15 @@
 {
-  "base": "678dce4991ade6eedcfe841d12f1c5801b3e66c393483d7a19d2302a5e4055fb",
-  "result": "0cac01e8136077241bb49aa8d9588ff35ac26d729bf54652928cb04f1d6f241f",
+  "base": "0cac01e8136077241bb49aa8d9588ff35ac26d729bf54652928cb04f1d6f241f",
+  "result": "fec1be009872f4f060eecd254b07aa8bb6c306de40b1bb832acd56405af1aec5",
   "declarations": [
     {
-      "lane": "names-closed",
+      "lane": "pq-tight-mask",
       "files": [
-        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
+        "src/lib/automation/generalImage/paidMarkFootprint.ts",
+        "src/lib/automation/generalImage/sources/types.ts"
       ],
       "kind": "equivalent",
-      "reason": "The only change is one import path: src/ui/projects/catalogue-check-lazy/ is now src/ui/projects/consistency/, moved with git mv and otherwise the same bytes apart from its own import paths. No code that decides pixels, mattes, tones or holds changed."
+      "reason": "buildRemovalZone returns one more optional plane, the measured cast shadow it was given; core, zone, protect, follow, roi and bounds are computed as before, and only the paid request reads the new plane. sources/types.ts gains the matching optional field of a type. No local step reads either."
     }
   ]
 }

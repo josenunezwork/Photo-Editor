@@ -240,7 +240,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
             style={{ background: 'linear-gradient(100deg, transparent 20%, var(--accent-surface-strong) 50%, transparent 80%)' }} />
         </div>
         {snapMarks && barWidth > 0 ? <>
-          {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-30" data-centre-tick=""
+          {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-50" data-centre-tick=""
             style={{ left: Math.round(originFraction * barWidth) + 'px' }} /> : null}
           <div aria-hidden="true" className={clsx('pointer-events-none absolute inset-y-0 left-0 w-0.5', motion)} data-marker=""
             style={{ background: tintColour ?? 'var(--accent)', transform: 'translateX(' + Math.min(barWidth - 2, Math.max(0, Math.round(position * barWidth) - 1)) + 'px)' }} />
@@ -250,7 +250,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
             <div className={clsx('absolute inset-y-0 right-0 w-0.5', tintColour ? '' : 'bg-accent')}
               style={tintColour ? { background: tintColour } : undefined} />
           </div> : null}
-          {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-25" data-centre-tick="" style={{ left: originFraction * 100 + '%' }} /> : null}
+          {origin > min && originFraction > 0 ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-1.5 w-px bg-primary opacity-50" data-centre-tick="" style={{ left: originFraction * 100 + '%' }} /> : null}
         </>}
         <span className="pointer-events-none relative z-10 truncate text-primary">{label}</span>
         <span aria-hidden="true" className={clsx('numeric pointer-events-none relative z-10 tabular-nums text-primary', editing ? 'invisible' : '')}>{formatted}</span>

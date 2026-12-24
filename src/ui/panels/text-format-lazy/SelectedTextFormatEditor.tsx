@@ -108,7 +108,7 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
       role="slider" tabIndex={disabled ? -1 : 0}>
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25"
         data-scrub-fill={field} style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />
-      {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-strong opacity-60" style={{ left: `${origin * 100}%` }} /> : null}
+      {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-primary opacity-50" style={{ left: `${origin * 100}%` }} /> : null}
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent"
         style={{ left: `${fraction * 100}%` }} />
     </div>
@@ -226,7 +226,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
             <div className="flex flex-wrap items-baseline justify-between gap-x-2">
               <label className="text-[12px] font-medium text-primary" htmlFor={`${id}-color`}>{COPY.color}</label>
               <span className="inline-flex items-center gap-1.5 text-[11px] tabular-nums text-muted">
-                {validSummaryColor ? <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ backgroundColor: validSummaryColor }} /> : null}
+                {validSummaryColor ? <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: validSummaryColor }} /> : null}
                 {current(summary.color)}
               </span>
             </div>

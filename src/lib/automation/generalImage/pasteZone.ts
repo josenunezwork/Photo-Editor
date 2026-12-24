@@ -1,7 +1,7 @@
 /**
  * `pasteZone`: what a paid removal's reply may do to each pixel of the photo, sent by the app to its own local worker
- * beside the mask. The worker reads it only after the reply has arrived. The mask alone decides what a provider is sent,
- * so nothing here may be read while a request is built.
+ * beside the mask. It is read after the reply has arrived, with one exception: a request that has no soft-zone picture may
+ * have its tagged mask narrowed to the target and its measured shadow, when there is one (worker, pasteZonePlanes.ts), so the model is not told to paint over what stands beside them. It never moves the crop.
  *
  * It is a list of runs and not a picture, so it is exact and a few kilobytes at any photo size. The older soft-zone
  * picture is as large as the photo, and above a third of the request's pixel limit (about 2.8 megapixels) there is no
@@ -19,6 +19,13 @@ export const PASTE_ZONE = Object.freeze({
   /** The reply may be written here only where it lifted the target's own cast shadow (worker, followShadow.ts). */
   follow: 8,
 });
+/**
+ * The target's cast shadow, measured by the app: written like any `write` pixel, and it has to go with the target. `write`
+ * and `follow` never meet otherwise, so a worker from before this label reads it as `write`. A zone with none of these
+ * says the app measured no shadow, not that the photo has none. A plain number: reading the table here would keep both in
+ * every bundle that only parses requests.
+ */
+export const PASTE_ZONE_SHADOW = 12;
 const LABELS = 16;
 /** Hard caps, several times what the busiest saved zone needs at the largest photo the app accepts. */
 export const PASTE_ZONE_MAX_RUNS = 65_536;

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
-import { Star } from 'lucide-react';
+import { Check, Star } from 'lucide-react';
 
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -27,9 +27,10 @@ export function LookCell({ children }: { readonly children: ReactNode }) {
 }
 
 /** The open photo wearing this look; a sheen until it lands, and the look's initial when it cannot be drawn. */
-function LookPicture({ index, label, presetId, previewing, shelf }: {
+function LookPicture({ index, label, on, presetId, previewing, shelf }: {
   readonly index: number;
   readonly label: string;
+  readonly on: boolean;
   readonly presetId: string;
   readonly previewing: boolean;
   readonly shelf: SmallPictureShelf;
@@ -52,12 +53,13 @@ function LookPicture({ index, label, presetId, previewing, shelf }: {
       'relative grid aspect-[3/2] w-full place-items-center overflow-hidden rounded bg-button-fill',
       'after:pointer-events-none after:absolute after:inset-0 after:rounded after:border',
       'group-focus-visible/face:after:border-2 group-focus-visible/face:after:border-accent',
-      previewing ? 'after:border-2 after:border-accent' : 'after:border-hairline group-hover/look:after:border-control',
+      on ? 'after:border-2 after:border-accent' : previewing ? 'after:border-2 after:border-control' : 'after:border-hairline group-hover/look:after:border-control',
     )} data-look-picture={picture ? 'drawn' : picture === null ? 'none' : 'waiting'}>
       {picture ? <canvas aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" ref={canvasRef}
         style={{ animation: 'wait-arrive var(--mo-swap) var(--ease-out) backwards' }} /> : null}
       {picture === undefined ? <SkeletonSheen index={index} /> : null}
       {picture === null ? <span aria-hidden="true" className="text-[15px] font-medium text-muted">{label.trim().charAt(0)}</span> : null}
+      {on ? <span aria-hidden="true" className="absolute bottom-1 left-1 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent"><Check className="h-3 w-3" strokeWidth={2.5} /></span> : null}
     </span>
   );
 }
@@ -67,6 +69,8 @@ interface LookPresetButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElem
   readonly index: number;
   readonly label: string;
   readonly onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
+  /** This is the look on the photo; pressing it takes it off. */
+  readonly on: boolean;
   readonly presetId: string;
   readonly previewing: boolean;
   /** Why this look cannot be used now; null when it can. */
@@ -74,12 +78,12 @@ interface LookPresetButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElem
   readonly shelf: SmallPictureShelf;
 }
 
-export function LookPresetButton({ ariaLabel, index, label, onKeyDown, presetId, previewing, refusal, shelf, tabIndex, ...events }: LookPresetButtonProps) {
-  const className = clsx('group/face mo-press block w-full min-w-0 text-left outline-none', refusal !== null && 'cursor-default opacity-50');
+export function LookPresetButton({ ariaLabel, index, label, on, onKeyDown, presetId, previewing, refusal, shelf, tabIndex, ...events }: LookPresetButtonProps) {
+  const className = clsx('group/face mo-press block w-full min-w-0 text-left outline-none', refusal !== null && 'cursor-default opacity-dim');
   const face = <>
-    <LookPicture index={index} label={label} presetId={presetId} previewing={previewing} shelf={shelf} />
+    <LookPicture index={index} label={label} on={on} presetId={presetId} previewing={previewing} shelf={shelf} />
     <span className={clsx('block truncate pt-1 text-[11px] leading-4 transition-colors duration-150 ease-pro',
-      previewing ? 'font-medium text-primary' : 'text-secondary group-hover/look:text-primary')}>{label}</span>
+      on || previewing ? 'font-medium text-primary' : 'text-secondary group-hover/look:text-primary')}>{label}</span>
   </>;
 
   if (refusal !== null) {
@@ -92,7 +96,7 @@ export function LookPresetButton({ ariaLabel, index, label, onKeyDown, presetId,
   }
   // No tooltip on a look that works: the photo itself is the answer, and a bubble would cover the looks below.
   return (
-    <button {...events} aria-describedby={LOOK_PRESET_AUDITION_HELP_ID} aria-label={ariaLabel} className={className}
+    <button {...events} aria-describedby={LOOK_PRESET_AUDITION_HELP_ID} aria-label={ariaLabel} aria-pressed={on} className={className}
       data-look-preset-id={presetId} data-look-previewing={previewing ? 'true' : 'false'} onKeyDown={onKeyDown}
       tabIndex={tabIndex} type="button">{face}</button>
   );

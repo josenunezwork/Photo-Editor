@@ -67,7 +67,7 @@ function fieldColorAt(x: number, y: number): string {
   return `rgb(${channels.join(', ')})`;
 }
 
-const EDGE_LABEL = 'pointer-events-none absolute text-[11px] leading-none text-white opacity-75';
+const EDGE_LABEL = 'pointer-events-none absolute text-[11px] leading-none text-black opacity-80';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
