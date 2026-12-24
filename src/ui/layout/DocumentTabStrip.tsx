@@ -590,7 +590,7 @@ export function DocumentTabStrip() {
                     className="col-start-1 row-start-1 grid transition-opacity duration-150 ease-pro group-hover:opacity-0 group-focus-visible/close:opacity-0 [@media(pointer:coarse)]:-translate-y-2 [@media(pointer:coarse)]:translate-x-2 [@media(pointer:coarse)]:opacity-100"
                     data-tab-saving="true"
                   >
-                    <BusyMark size={12} />
+                    <BusyMark size={12} onFill />
                   </span>
                 ) : tabDirty ? (
                   <span
