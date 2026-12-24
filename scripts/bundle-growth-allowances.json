@@ -1,12 +1,4 @@
 {
   "schemaVersion": 1,
-  "allowances": [
-    {
-      "baseCommit": "cd4b40f547d1c75c1187896cb4332b8e6917461a",
-      "date": "2026-12-24",
-      "group": "precache",
-      "maxGrowthGzipBytes": 47800,
-      "reason": "Four editor UI batches land as one (photo menu, small photo pictures, navigator map, text frame, tool drawings, export preview); all install so the editor works offline."
-    }
-  ]
+  "allowances": []
 }
