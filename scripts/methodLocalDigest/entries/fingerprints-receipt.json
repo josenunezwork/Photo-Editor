@@ -1,16 +1,16 @@
 {
-  "base": "17c28a19fd36d2a5c070c05aa460e1d62a4dd4b7fdab02ef2ef8b81a524978a9",
-  "result": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
+  "base": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
+  "result": "a61ab7206bade62ab4c2576064d8fbb05c7621ec62fb6229721a10cb02557f41",
   "declarations": [
     {
-      "lane": "desk-basics",
+      "lane": "mb-er-limits-mem",
       "files": [
-        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
-        "src/lib/automation/project/jobs/projectMethodSourceReader.ts"
+        "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
+        "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
+        "src/lib/automation/project/jobs/projectMethodRunDriver.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only a photo read through a desktop folder link takes a new way. The reader names that link on its input, and Prepare then compares the photo's size, bytes and pixels as Keep and Review already do, because the link's file date is the time it was read. Snapshots and browser file handles carry no link and keep the whole comparison, date included. Before this every folder photo stopped at the comparison, so no picture made before can differ; projectMethodPhotoPrepare.test.ts shows the folder's stored picture and receipt equal a file handle's, and that other bytes, pixels or size are still held."
+      "reason": "The change decides only how many photos of a run are made at once and when one is repeated alone; it changes no step that draws a picture or decides a hold. Twelve 12 MP photos stored the same result digest at one, two, four and six at once, as the browser and as main, and a full-size run stored the same digest on the branch and on main; projectMethodBatchPool.parity.heavy.test.ts and the isolation tests hold the stored rows equal, and with memory short no photo was lost or stored differently in the runs recorded in docs/adr/2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md."
     }
   ]
 }

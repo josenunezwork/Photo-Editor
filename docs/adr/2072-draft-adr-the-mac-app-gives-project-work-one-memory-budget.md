@@ -1,4 +1,4 @@
-# Draft ADR — the Mac app gives project work one memory budget from the Mac's real RAM
+# ADR 2072 — Draft ADR — the Mac app gives project work one memory budget from the Mac's real RAM
 
 - Status: draft (decided by lane limits-mem under the owner's rule of 2026-12-23 that web limits do not limit the Mac app)
 - Changes: the 1.5 GiB pool ceiling and the 384 MiB queue in `projectMethodBatchPool.ts`, in the Mac app only
