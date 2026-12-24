@@ -13,6 +13,7 @@ export const EFFECT_WORKSPACE_COPY = {
   moveDown: 'Move Down',
   duplicate: 'Duplicate',
   delete: 'Delete',
+  reset: 'Reset',
   noSettings: 'This adjustment has no settings.',
   lutFile: 'LUT file',
   lutUntitled: 'Imported LUT',

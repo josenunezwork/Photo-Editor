@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
@@ -23,7 +23,12 @@ export function AdjustmentDisclosure({ children, id, reveal = false, summary, ti
   const [open, setOpen] = useState(() => {
     try { return localStorage.getItem(key) === 'true'; } catch { return false; }
   });
-  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
+  // Settled during render, so what was picked can be scrolled into view in the same commit.
+  const [revealed, setRevealed] = useState(false);
+  if (reveal !== revealed) {
+    setRevealed(reveal);
+    if (reveal) setOpen(true);
+  }
   const wrapper = useRef<HTMLDivElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
   return <div className="border-t border-border" data-adjustment-disclosure={id} ref={wrapper}>

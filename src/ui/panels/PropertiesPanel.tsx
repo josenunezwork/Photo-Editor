@@ -1253,7 +1253,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       id="layer-effects"
       onOpenChange={(open) => setInspectorDisclosureOpen('layer-effects', open)}
       open={inspectorDisclosures['layer-effects']}
-      summary={activeLayer.styles?.length ? countNoun(activeLayer.styles.length, 'style') : ''}
+      summary={countNoun(activeLayer.styles?.length ?? 0, 'style')}
       title="Layer styles"
     >
       <LayerStylesSection active={active} layer={activeLayer} />
@@ -1608,8 +1608,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 onDragStart={(event) => effectDrag.start(event, node.id)}
                 onDrop={(event) => effectDrag.drop(event, node.id)}
                 onSelect={() => effectBrowser.select(node.id)}
-                onDelete={() => effectBrowser.mutate(node.id, 'delete')}
-                onReset={() => effectBrowser.mutate(node.id, 'reset')}
+                onDelete={() => effectBrowser.mutate(node.id, 'delete', true)}
+                onReset={() => effectBrowser.mutate(node.id, 'reset', true)}
                 onToggle={() => effectBrowser.mutate(node.id, 'toggle')}
                 reorderDisabled={effectBrowser.filtering}
                 soloing={effectSoloActive && effectSoloTarget?.nodeId === node.id}
@@ -3909,6 +3909,8 @@ function EffectRow({ active, atDefaults, browsing, dragging, dropIndicator, inde
   const toggleLabel = effectWorkspaceToggleLabel(label, node.enabled, unavailable);
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
   const positionId = 'inspector-effect-position-' + node.id;
+  // The open adjustment's own menu has Reset and Delete too; the place keeps a row's buttons from sharing their names.
+  const place = effectStackPositionText(index + 1, total).toLowerCase();
 
   return (
     <div
@@ -3952,10 +3954,10 @@ function EffectRow({ active, atDefaults, browsing, dragging, dropIndicator, inde
         </button>
       <div className="relative flex items-center justify-end pr-0.5">
         <span aria-hidden="true" className="numeric pointer-events-none absolute right-2 text-[11px] text-muted transition-opacity duration-150 ease-pro group-focus-within/effect:opacity-0 group-hover/effect:opacity-0 [@media(pointer:coarse)]:opacity-0">{index + 1}</span>
-        {atDefaults ? null : <EffectRowAction label={effectWorkspaceActionLabel('reset', label)} onClick={onReset} tooltip={EFFECT_WORKSPACE_COPY.resetDefaults}>
+        {atDefaults ? null : <EffectRowAction label={EFFECT_WORKSPACE_COPY.reset + ' ' + label + ', ' + place} onClick={onReset} tooltip={EFFECT_WORKSPACE_COPY.resetDefaults}>
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
         </EffectRowAction>}
-        <EffectRowAction label={effectWorkspaceActionLabel('delete', label)} onClick={onDelete} tooltip={EFFECT_WORKSPACE_COPY.delete}>
+        <EffectRowAction label={EFFECT_WORKSPACE_COPY.delete + ' ' + label + ', ' + place} onClick={onDelete} tooltip={EFFECT_WORKSPACE_COPY.delete}>
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </EffectRowAction>
       </div>
