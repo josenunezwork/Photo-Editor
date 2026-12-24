@@ -707,36 +707,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.queryAllByRole('button', { name: /to (top|bottom)$/u })).toHaveLength(0);
   });
 
-  it('carries the clipping consequence into the multi-selection delete dialog', async () => {
-    installDocument(createDocument({
-      activeLayerId: 'clip-base',
-      id: 'document-clip-delete',
-      layers: [
-        createRasterLayer({ height: 60, id: 'clip-base', name: 'Base Plate', width: 80 }),
-        createRasterLayer({ clipToBelow: true, height: 60, id: 'clip-grade', name: 'Grade A', width: 80 }),
-        createRasterLayer({ height: 60, id: 'spare', name: 'Spare', width: 80 }),
-      ],
-      name: 'Clipped Stack',
-      width: 200,
-      height: 120,
-    }));
-    const user = userEvent.setup();
-    renderPanel();
-
-    act(() => {
-      useEditorStore.setState({ selectedLayerIds: ['clip-base', 'spare'] });
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Delete 2 selected layers' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
-
-    // The multi-selection branch rebuilds the body from scratch, so this is the
-    // case that proves it did not drop the clause the single-layer path gained.
-    expect(dialog.textContent).toContain('Delete 2 selected layers?');
-    expect(dialog.textContent).toContain('The layer clipped to it, “Grade A”, will lose its clipping base.');
-    expect(dialog.textContent).toContain('This can be undone from History.');
-  });
-
   it('gives every refused control in the panel a reachable, named reason', () => {
     // A layer at the bottom of its parent has nothing below to clip to, so the
     // clipping control is refused. The reason used to live only in a tooltip
@@ -1392,59 +1362,22 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('2');
   });
 
-  it('confirms footer deletion before removing the active layer', async () => {
-    const { hero } = installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
-    expect(dialog.textContent).toContain('Hero Glow');
-    expect(dialog.textContent).toContain('This can be undone from History.');
-    expect(layerById(hero.id)).toBeTruthy();
-
-    await user.click(within(dialog).getByRole('button', { name: 'Delete Layer' }));
-    await waitFor(() => expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === hero.id)).toBe(false));
-    expect(screen.queryByRole('row', { name: 'Hero Glow' })).toBeNull();
-    const deleteHistory = useEditorStore.getState().history.undoStack;
-    expect(deleteHistory[deleteHistory.length - 1]?.label).toBe('Delete layer');
-  });
-
-  it('withdraws a reviewed deletion after a document or selection change, even if the old target returns', async () => {
+  it('deletes at once and offers one Undo that brings back every selected layer', async () => {
     const { base, hero } = installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
+    const before = useEditorStore.getState().document!.layers.map((layer) => layer.id);
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    const showToast = vi.fn();
+    renderPanel({ showToast });
 
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).toBeTruthy();
-    act(() => useEditorStore.getState().setActiveLayer(base.id));
-    act(() => useEditorStore.getState().setActiveLayer(hero.id));
-    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+    // A held key must not go on to the next row.
+    fireEvent.keyDown(row('Hero Glow'), { key: 'Delete', repeat: true });
     expect(layerById(hero.id)).toBeTruthy();
+    fireEvent.keyDown(row('Hero Glow'), { key: 'Delete' });
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === hero.id || layer.id === base.id)).toBe(false);
 
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).toBeTruthy();
-    act(() => useEditorStore.getState().setDocument(standardDocument().document));
-    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
-    expect(layerById(hero.id)).toBeTruthy();
-  });
-
-  it('refuses Delete when its reviewed selection changes before the Confirm click handler', async () => {
-    const { base, hero } = installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    const confirm = within(await screen.findByRole('alertdialog', { name: 'Delete Layer' }))
-      .getByRole('button', { name: 'Delete Layer' });
-    const historyCount = useEditorStore.getState().history.undoStack.length;
-    confirm.addEventListener('click', () => useEditorStore.getState().setActiveLayer(base.id), { once: true });
-    fireEvent.click(confirm);
-
-    expect(layerById(hero.id)).toBeTruthy();
-    expect(layerById(base.id)).toBeTruthy();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
-    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+    const [, , action] = showToast.mock.lastCall as Parameters<ShowNotification>;
+    act(() => action?.run());
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.id)).toEqual(before);
   });
 
   it('dispatches blend, opacity, duplicate, and move controls into model history', async () => {
@@ -1950,8 +1883,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await waitFor(() => {
       const guide = dropGuide('Retouch Group');
       expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
-      expect(guide?.className).toContain('ring-accent');
-      expect(guide?.className).not.toContain('top-1/2');
     });
     firePositionedDragEvent(groupRow, 'drop', transfer, 20, 50);
 
@@ -1988,7 +1919,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await waitFor(() => {
       const guide = dropGuide('Retouch Group');
       expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
-      expect(guide?.className).toContain('ring-accent');
     });
     firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
 
@@ -2204,41 +2134,5 @@ describe('LayersPanel calm by default (UX10)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
-  });
-
-  it('opens the Delete confirmation dialog on Delete or Backspace for single and multi-selected rows, without firing during rename', async () => {
-    const { base, hero } = installStandardDocument();
-    renderPanel();
-
-    const heroRow = row('Hero Glow');
-    heroRow.focus();
-    fireEvent.keyDown(heroRow, { key: 'Backspace' });
-    const singleDialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
-    expect(singleDialog.textContent).toContain('Hero Glow');
-    fireEvent.click(within(singleDialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-
-    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
-    heroRow.focus();
-    fireEvent.keyDown(heroRow, { key: 'Delete' });
-    const multiDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
-    expect(multiDialog.textContent).toContain('2 selected layers');
-    fireEvent.click(within(multiDialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-    // Pressing Backspace while focused on the layer name button also opens Delete confirmation.
-    const heroNameButton = within(heroRow).getByRole('button', { name: 'Hero Glow' });
-    heroNameButton.focus();
-    fireEvent.keyDown(heroNameButton, { key: 'Backspace' });
-    const nameDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
-    fireEvent.click(within(nameDialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-    // While renaming, Backspace and Delete edit the text input instead of opening Delete confirmation.
-    fireEvent.keyDown(heroRow, { key: 'F2' });
-    const renameInput = within(heroRow).getByRole('textbox', { name: 'Rename Hero Glow' });
-    fireEvent.keyDown(renameInput, { key: 'Backspace' });
-    fireEvent.keyDown(renameInput, { key: 'Delete' });
-    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

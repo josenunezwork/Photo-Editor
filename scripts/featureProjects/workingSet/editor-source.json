@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "03d56c22abd6fa4f7a3fa7f13653184d22662343",
-  "editorRevision": "03d56c22abd6fa4f7a3fa7f13653184d22662343",
+  "qualifiedBase": "cd2311ecfda1642db99e3e7b4da7285c52c50e4e",
+  "editorRevision": "cd2311ecfda1642db99e3e7b4da7285c52c50e4e",
   "files": [
     {
       "path": "index.html",
@@ -19781,8 +19781,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "a5bb96e70c23091e59c426550d51415242516eb8807bed44e62fe71efc05d438",
-      "bytes": 218790
+      "sha256": "9b089ce8b4766879be07eb6fcc35f89a533535263e93cd4628fc8ccac36a50bc",
+      "bytes": 221471
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -19806,8 +19806,8 @@
     },
     {
       "path": "src/ui/panels/PropertiesPanel.tsx",
-      "sha256": "9a26fa38deb35e2771d471e5d186550fe8a3d1513336675be516523f8a993542",
-      "bytes": 212661
+      "sha256": "6b8903fddc0adb0dc6b09885235c176b6d4ffc8bbce78ff814b0b1ac948c9b51",
+      "bytes": 212690
     },
     {
       "path": "src/ui/panels/ScopesPanel.tsx",
@@ -20191,8 +20191,8 @@
     },
     {
       "path": "src/ui/panels/layerDragCopy.ts",
-      "sha256": "0f3c7c24698be9f7312fb3bb2dc23b569e65acd4e623f159502fd3b52815ed8c",
-      "bytes": 1358
+      "sha256": "3c15adda5afed621764072616b65252f49f9ab8d133e880a43b801849c0fe304",
+      "bytes": 2178
     },
     {
       "path": "src/ui/panels/layerFindTools.ts",
@@ -20936,8 +20936,8 @@
     },
     {
       "path": "src/ui/panels/useLayerDragWorkflow.ts",
-      "sha256": "78523e179836e773a15d720c46a78e3ed3c11bc9f52a31760a96418d521d1d0f",
-      "bytes": 20976
+      "sha256": "382883443c47ac0169963369878827f6d83fb2c3502c8831ae367d67c1d01530",
+      "bytes": 21261
     },
     {
       "path": "src/ui/panels/useLayerEyeSwipe.ts",
@@ -21271,8 +21271,8 @@
     },
     {
       "path": "src/ui/primitives/layoutMotion.tsx",
-      "sha256": "68d4424376b814385d775ca32328c721dfbe6cd9811c947f5ddb9c406224005d",
-      "bytes": 6101
+      "sha256": "a6a3e6b92c1cc4d7a15a48369a9ab1f898f47175fcdaa8620b4424ff5470716e",
+      "bytes": 8799
     },
     {
       "path": "src/ui/primitives/menuParts.tsx",
