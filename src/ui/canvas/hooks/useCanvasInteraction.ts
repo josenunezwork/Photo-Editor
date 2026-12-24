@@ -120,7 +120,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { createVectorFill, createVectorStroke, type VectorFill, type VectorStroke } from '@/model/VectorContent';
 import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
-import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type LayerResourceBridge } from '@/state/editorStore';
+import { flushPendingRasterCommit, hasPendingRasterCommit, registerLiveRasterGesture, registerPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions } from '@/state/editorStore';
 import {
   allStrokeDabs,
   beginBrushStroke,
@@ -176,7 +176,7 @@ import {
 } from '@/tools/select/fuzzy';
 import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import { clipFillPreview } from '@/tools/select/fillPreview';
-import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewRequest, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
+import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
 import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select/wandSelectionMathLoader';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
@@ -189,7 +189,6 @@ import {
   regionExceedsBudget,
   traceLivewirePath,
   type LivewireLinkField,
-  type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
@@ -338,6 +337,12 @@ import type {
   RasterFrameFlush,
   SmudgeSession,
   TransformInteraction,
+  CanvasWandPreviewRequest,
+  CachedWandPreview,
+  MagneticLivewireSession,
+  MagneticPathRequest,
+  MagneticPathResult,
+  BrushFlushState,
 } from './interactionTypes';
 import { createLiveGeometryFields, keepDraggedSetFrame, type DragPreview } from './liveGeometryFields';
 import { flickVelocity, startPanCoast, trackPan } from './panCoast';
@@ -399,8 +404,7 @@ export { pickerSampleLayer, isProtectedLayerRasterMutationTool, documentOnlyAdva
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
 //   2. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
-//   3. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
-//   4. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
+//   3. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
 // Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, transformCommitPredecessor.test.ts, nudgeListenerPhase.test.ts, ../manualDocumentGeometryHistory.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts.
 // 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
 // useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
@@ -1890,16 +1894,6 @@ const liquifySessionMachine = createLayerSessionMachine<
   },
 });
 
-type CanvasWandPreviewRequest = WandPreviewRequest;
-
-interface CachedWandPreview {
-  readonly dedupePoint: LocalPoint;
-  readonly exact: boolean;
-  readonly key: string;
-  readonly selection: Selection;
-  readonly sourceKey: string;
-}
-
 /**
  * The per-stroke Liquify inputs read at the press: the brush scale that makes
  * the warp cover the document-pixel ring on a resized layer, the selection
@@ -1970,48 +1964,7 @@ function liquifySelectionWeight(
  */
 export { useCanvasInteractionState, type CanvasInteractionState };
 
-// ── 3. Tool session types ────────────────────────────────────────────────────
-
-/**
- * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
- * The pixels are read once per gesture (not per anchor), and the wavefront is
- * rebuilt only when a new anchor lands or the cursor leaves the solved region
- * — see GIMP_ALGORITHMS.md §5.9.4.
- */
-interface MagneticLivewireSession {
-  /** Document revision + sampling + contrast options the cached wavefront belongs to. */
-  readonly key: string;
-  /** Document revision + sampling options for the worker's uploaded pixel buffer (excludes contrast). */
-  readonly pixelSourceKey: string;
-  readonly pixels: ExportPixelBuffer;
-  readonly space: 'document' | 'layer';
-  readonly layer: Layer | null;
-  anchor: LocalPoint | null;
-  region: LivewireRegion | null;
-  field: LivewireLinkField | null;
-  /** Set when the last region exceeded the solver budget. */
-  overBudget: boolean;
-  /** Bumped on every field write or anchor change so late async replies cannot overwrite newer state. */
-  solveToken: number;
-}
-
-interface MagneticPathRequest extends WandPreviewRequest {
-  /** Anchor the live path is traced from; part of the scheduler dedupe key. */
-  readonly anchor: LocalPoint;
-}
-
-interface MagneticPathResult {
-  readonly cursor: LocalPoint;
-  readonly fallback: boolean;
-  readonly path: PointShape[];
-}
-
-interface BrushFlushState {
-  readonly fingerprint: string;
-  readonly document: EditorDocument | null;
-  readonly bridge: LayerResourceBridge | null;
-}
-// ── 4. Gesture transaction coordinator ───────────────────────────────────────
+// ── 3. Gesture transaction coordinator ───────────────────────────────────────
 
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
