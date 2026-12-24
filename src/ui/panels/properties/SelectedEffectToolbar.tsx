@@ -8,7 +8,7 @@ import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectStackShortPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
+import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
 
 interface SelectedEffectToolbarProps {
   readonly management?: ReactNode;
@@ -107,10 +107,9 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <div className="min-w-0 flex-1 self-center px-1">
-          {/* The name once, with its place in the stack beside it; screen readers hear the full position. */}
+          {/* The list below shows the place in the stack; screen readers hear it here. */}
           <div className="min-w-0 break-words text-[12px] font-semibold leading-4 text-primary" data-effect-title="">
             <span className="mr-1.5 min-w-0 break-words" title={label}>{label}<span className="sr-only">, </span></span>
-            {total > 1 ? <span aria-hidden="true" className="numeric inline-block whitespace-nowrap rounded-full bg-hover px-1.5 text-[11px] font-normal leading-4 text-secondary">{effectStackShortPositionText(index + 1, total)}</span> : null}
             <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
           </div>
           {node.area ? <div className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.selectedArea}</div> : null}
