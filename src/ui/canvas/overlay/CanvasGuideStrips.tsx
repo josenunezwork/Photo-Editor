@@ -23,7 +23,7 @@ const PLATE_ROOM = { width: 230, height: 40 };
 /** Clear of the ruler and the photo's corner. */
 const KEYBOARD_PLATE_INSET = 40;
 
-interface GuideStripsProps {
+export interface GuideStripsProps {
   canvasSize: CanvasSize;
   document: Document;
   draft: GuideDragSession | null;

@@ -9,7 +9,7 @@ import {
   recoverySummary,
   type RecoveryInventoryReadResult,
   type StoredSession,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { forgetRecoveryDeparture, readRecoveryDeparture } from '@/lib/platform/recoveryDeparture';
 import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from '@/ui/canvas/recoverySessionNewer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';

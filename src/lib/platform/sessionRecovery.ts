@@ -4,6 +4,8 @@ import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes
  * raw 8-bit source/mask/selection tiles in IndexedDB. It avoids repeatedly PNG
  * encoding and rewriting a complete `.gimpshop` ZIP while preserving read and
  * restore support for version-1 archive records.
+ *
+ * Loads after the first screen: start-up code calls it through `lazySessionRecovery.ts`.
  */
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -28,6 +30,8 @@ import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { recoveryCopyIsHeld } from './recoveryHold';
+import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
+import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import {
   captureRecoverySavedSelections,
@@ -41,6 +45,8 @@ import {
   getRecoveryResourcePoolSize,
 } from './recoveryResourceClient';
 export { getRecoveryResourcePoolSize };
+export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
+export { isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
 import {
   expandMask8ToRgba8,
   mask8ToFloat32,
@@ -376,8 +382,6 @@ const DB_NAME = 'gimpshop-recovery';
 const DB_VERSION = 1;
 const STORE = 'session';
 const KEY = 'current';
-const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
-const TILED_PAYLOAD_KIND = 'tiled-v2';
 const tileStore = new IndexedDbTileStore({ reuseConnection: true });
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
 const clearGenerationByTab = new Map<string, number>();
@@ -386,94 +390,6 @@ let recoveryMutationQueue: Promise<void> = Promise.resolve();
 
 function tabClearGeneration(tabId: string): number {
   return clearGenerationByTab.get(tabId) ?? 0;
-}
-
-interface RecoverySavepoint {
-  readonly document: Document;
-  /** The named selections saved with the document, when the save captured them. */
-  readonly savedSelections?: readonly SavedSelection[];
-  /**
-   * False when the destination keeps no named selections (a Library editable
-   * snapshot stores the document and its pixels only). Such a save covers a
-   * checkpoint only while the tab has no named selections to lose.
-   */
-  readonly storesSavedSelections: boolean;
-  readonly savedAt: number;
-  /** Re-checked at every decision: a Library save can stop counting when its photo changes. */
-  readonly stillSaved: () => boolean;
-}
-
-/** The last confirmed save each tab completed (on-disk file handle or Library project; never an unconfirmed browser download). */
-const savepointByTab = new Map<string, RecoverySavepoint>();
-
-function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is RecoverySavepoint {
-  if (!savepoint) return false;
-  try {
-    return savepoint.stillSaved();
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the save stored exactly this document and these named selections, whatever has happened to it since. */
-function savepointStored(savepoint: RecoverySavepoint, document: Document, savedSelections?: readonly SavedSelection[]): boolean {
-  if (savepoint.document !== document) return false;
-  // The checkpoint is the only copy of named selections the save did not store.
-  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
-  return !savepoint.savedSelections || !savedSelections || savepoint.savedSelections === savedSelections;
-}
-
-/**
- * True only while `document` (and its named selections) is exactly what this tab
- * last saved and that save still stands. Pass it as `cleanupRecoveryCheckpoint`'s
- * `admit` to remove a checkpoint after a save without touching later edits.
- */
-export function recoverySavepointCovers(
-  tabId: string,
-  document: Document | null | undefined,
-  savedSelections?: readonly SavedSelection[],
-): boolean {
-  const savepoint = savepointByTab.get(tabId);
-  if (!document || !savepoint || recoveryCopyIsHeld(tabId)) return false;
-  return savepointStored(savepoint, document, savedSelections) && savepointHolds(savepoint);
-}
-
-/**
- * Records that `document` was just saved for `tabId`. From now on a checkpoint
- * of that exact document is not written (the save holds it), and a checkpoint of
- * a later document records that it is newer than this save.
- */
-export function noteRecoverySavepoint(
-  tabId: string,
-  document: Document,
-  options: {
-    readonly savedSelections?: readonly SavedSelection[];
-    readonly storesSavedSelections?: boolean;
-    readonly stillSaved?: () => boolean;
-    readonly savedAt?: number;
-  } = {},
-): void {
-  const storesSavedSelections = options.storesSavedSelections ?? true;
-  savepointByTab.set(tabId, {
-    document,
-    savedSelections: storesSavedSelections ? options.savedSelections : undefined,
-    storesSavedSelections,
-    savedAt: options.savedAt ?? Date.now(),
-    stillSaved: options.stillSaved ?? (() => true),
-  });
-}
-
-/** Whether the tab already has this exact savepoint, so a repeated notice can be ignored. */
-export function hasRecoverySavepoint(tabId: string, document: Document): boolean {
-  return savepointByTab.get(tabId)?.document === document;
-}
-
-/** A checkpoint written after a save of the same tab holds edits newer than that save. */
-export function recoveryCheckpointNewerThanSave(session: StoredSession): boolean {
-  return isTiledRecoverySession(session)
-    && typeof session.lastDocumentSaveAt === 'number'
-    && Number.isFinite(session.lastDocumentSaveAt)
-    && session.savedAt >= session.lastDocumentSaveAt;
 }
 
 /** Startup must verify which of these matching captures actually landed on disk. */
@@ -534,10 +450,6 @@ function enqueueRecoveryMutation<T>(work: () => Promise<T>): Promise<T> {
   const settled = (): void => recoveryInventoryListeners.forEach((listener) => listener());
   recoveryMutationQueue = pending.then(settled, settled);
   return pending;
-}
-
-function recoveryTileDocumentId(tabId: string): string {
-  return TILED_DOCUMENT_PREFIX + encodeURIComponent(tabId);
 }
 
 let recoveryCheckpointSequence = 0;
@@ -669,10 +581,6 @@ function layerMaskResourceId(layerId: string): string {
 
 function selectionResourceId(): string {
   return 'selection/document';
-}
-
-export function isTiledRecoverySession(session: StoredSession): session is StoredTiledSession {
-  return 'kind' in session && session.kind === TILED_PAYLOAD_KIND;
 }
 
 // ── 3. Checkpoint writing ─────────────────────────────────────────
@@ -913,7 +821,7 @@ async function runTiledRecoverySave({
       departureCandidate = { tabId, checkpointId, document, savedSelections: savedSelectionsRef };
       pendingRecoveryCapture = departureCandidate;
       const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
-      const savepoint = savepointByTab.get(tabId);
+      const savepoint = recoverySavepoint(tabId);
       // A copy made while a Save dialog is open can be the saved document itself; it holds no edits newer than the save.
       const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt
         && !savepointStored(savepoint, document, savedSelections) ? savepoint.savedAt : undefined;
@@ -2097,18 +2005,6 @@ export async function captureRecoveryCheckpointWitness(tabId = KEY): Promise<Rec
   } catch {
     return null;
   }
-}
-
-/** Reads only the offered identity; this never adopts a checkpoint from storage. */
-export function recoveryCheckpointWitnessFromOffer(session: StoredSession): RecoveryCheckpointWitness | null {
-  if (!isTiledRecoverySession(session) || typeof session.checkpointId !== 'string'
-    || session.checkpointId.length === 0) return null;
-  try {
-    if (session.tileDocumentId !== recoveryTileDocumentId(session.tabId)) return null;
-  } catch {
-    return null;
-  }
-  return { tabId: session.tabId, checkpointId: session.checkpointId, tileDocumentId: session.tileDocumentId };
 }
 
 /**
