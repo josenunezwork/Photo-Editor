@@ -27,6 +27,8 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
 import { PersistentPhotoWorker, type WorkerLosses } from './batchSupervisor';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
 import { builtEditorPage } from '../batchBuild/built';
+import { EDITOR_PAGE_MODULE, editorPageSettings } from '../batchBuild/editorPage.mjs';
+import { SOURCE_INSTEAD } from '../batchBuild/manifest.mjs';
 import { serveBuiltPage, type PageServer } from '../batchBuild/pageServer';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 
@@ -129,11 +131,9 @@ export async function verifyHeadlessEditorAvailable(): Promise<void> {
 async function serveSourcePage(cacheDir: string, handle: (req: IncomingMessage, res: ServerResponse) => boolean): Promise<PageServer> {
   const { createServer } = await import('vite');
   const server = await createServer({
-    configFile: false,
-    root: process.cwd(),
+    ...editorPageSettings(process.cwd()),
     cacheDir,
     logLevel: 'silent',
-    resolve: { alias: { '@': resolve('src') } },
     server: { host: '127.0.0.1', port: 0 },
     plugins: [{
       name: 'catalogue-editor-loopback',
@@ -211,9 +211,10 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   };
 
   const built = builtEditorPage();
-  const server = built
-    ? await serveBuiltPage({ page: built, publicFolder: resolve('public'), moduleAddress: '/scripts/catalogue/editorRuntime.ts', handle })
-    : await serveSourcePage(cacheDir, handle);
+  const server = (built && await serveBuiltPage({ page: built, publicFolder: resolve('public'), moduleAddress: `/${EDITOR_PAGE_MODULE}`, handle }).catch((error: unknown) => {
+    console.error(`The built editor page could not be served (${error instanceof Error ? error.message : String(error)}). ${SOURCE_INSTEAD}`);
+    return null;
+  })) || await serveSourcePage(cacheDir, handle);
 
   let browser: Browser | undefined;
   let egressSink: EgressSink | undefined;
