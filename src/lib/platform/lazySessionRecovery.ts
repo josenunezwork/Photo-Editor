@@ -9,10 +9,7 @@ import type { RecoveryCheckpointWitness } from './sessionRecovery';
 export type * from './sessionRecovery';
 export { getRecoveryResourcePoolSize } from './recoveryResourceClient';
 export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
-export {
-  isTiledRecoverySession, migrateRecoveryDocumentMetadata, recoveryAgeLabel, recoveryCheckpointNewerThanSave,
-  recoveryCheckpointWitnessFromOffer, recoverySummary,
-} from './recoverySessionOffer';
+export { isTiledRecoverySession, recoveryCheckpointNewerThanSave, recoveryCheckpointWitnessFromOffer } from './recoverySessionOffer';
 
 type SessionRecovery = typeof import('./sessionRecovery');
 
@@ -82,3 +79,16 @@ export function onRecoveryInventoryChange(listener: () => void): () => void {
 /** Answered while the page is leaving. With no storage code yet, this page captured nothing. */
 export const recoveryCheckpointIdsForDeparture: SessionRecovery['recoveryCheckpointIdsForDeparture'] = (...capture) =>
   loaded?.recoveryCheckpointIdsForDeparture(...capture) ?? [];
+
+/** For a stored copy already read, which only the loaded storage code can have done. */
+function readerOfStoredCopies(): SessionRecovery {
+  if (!loaded) throw new Error('No recovery copy has been read yet.');
+  return loaded;
+}
+
+export const migrateRecoveryDocumentMetadata: SessionRecovery['migrateRecoveryDocumentMetadata'] = (document) =>
+  readerOfStoredCopies().migrateRecoveryDocumentMetadata(document);
+
+export const recoverySummary: SessionRecovery['recoverySummary'] = (meta) => readerOfStoredCopies().recoverySummary(meta);
+
+export const recoveryAgeLabel: SessionRecovery['recoveryAgeLabel'] = (savedAt, now) => readerOfStoredCopies().recoveryAgeLabel(savedAt, now);

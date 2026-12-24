@@ -1,7 +1,9 @@
 /** Which tabs were just saved, and exactly what each save holds. Asked at once on every edit, so it loads with the page. */
-import type { Document } from '@/model/Document';
-import type { SavedSelection } from '@/model/SavedSelection';
 import { recoveryCopyIsHeld } from './recoveryHold';
+import type { SaveTiledRecoverySessionOptions } from './sessionRecovery';
+
+type Document = SaveTiledRecoverySessionOptions['document'];
+type SavedSelection = NonNullable<SaveTiledRecoverySessionOptions['savedSelections']>[number];
 
 export interface RecoverySavepoint {
   readonly document: Document;
