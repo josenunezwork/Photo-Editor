@@ -123,7 +123,7 @@ export interface PanelDockFocusRequest {
   target?: PanelDockFocusTarget;
 }
 
-export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
+export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId' | 'activeEditTarget' | 'quickMaskActive'> & WorkspaceSliceActions;
 
 export interface WorkspaceSlicePorts<State extends WorkspaceSliceState> {
   set: SetState<State>;
