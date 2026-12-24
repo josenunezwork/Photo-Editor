@@ -97,6 +97,11 @@ export interface ForeignImageDecodeRequest {
   file: File;
   /** A `'surface'` request for a larger image is answered with the PNG, which the open path then resizes. */
   maxTextureSize?: number;
+  /**
+   * A `'surface'` request answered with exactly what the `'png'` stand-in opens as: libheif, then the browser's own
+   * conversion of a colour profile. Without it a profile may be converted by `iccTransformWasm.ts`, whose rounding differs.
+   */
+  browserColour?: boolean;
 }
 
 /** What the open path needs besides the pixels: the size, and the profile the stand-in PNG would carry. */

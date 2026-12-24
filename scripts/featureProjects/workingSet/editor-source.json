@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "783fc9da64acd18b2e5844f5f26a990f72be643c",
-  "editorRevision": "783fc9da64acd18b2e5844f5f26a990f72be643c",
+  "qualifiedBase": "efb6e5f7eb7bd0b30e6275978bf1a4ea311ea470",
+  "editorRevision": "efb6e5f7eb7bd0b30e6275978bf1a4ea311ea470",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "69b655854eb91d2d275b9cf94551453e376fc4d00f099108fbca92532510fc7f",
-      "bytes": 80567
+      "sha256": "d9e19d2d3a540e502eec3416dd8eb8542c39806ebec33aa0ed25742206647892",
+      "bytes": 81590
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -6011,7 +6011,7 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalCatalog.ts",
-      "sha256": "47927456002f95ce3bba7fcbb87f73c665268cf55546b26a685a2bebcbb70d40",
+      "sha256": "05d8992bacf9648f8bcb2aaa3b225cfebd64260c611c1eded0a6ecb2674e1fbc",
       "bytes": 24223
     },
     {
@@ -6056,8 +6056,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "eed32153ef393b4c920cca49569096515442074e0c188f857db5751ee75a73fb",
-      "bytes": 39317
+      "sha256": "83ef04e3f50706f6a57f25ff2b58cff36142919aa8dbec01a874622a74623b8b",
+      "bytes": 40360
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
@@ -6071,8 +6071,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "d597f08ea178086582666564fcd2014bb4444fe0d1a8ac356de0de6f9d141e2d",
-      "bytes": 107143
+      "sha256": "59a8e897a9a84ae9e0bfd67022dafa7c2dab1809263341c8ff74cf60650094dd",
+      "bytes": 107763
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",
@@ -9406,8 +9406,8 @@
     },
     {
       "path": "src/lib/image/decodeWorkerClient.ts",
-      "sha256": "8dd5835d82d8ad3d89792842fa86b639ec7bc8c13643e432c21e3d6c9137c597",
-      "bytes": 12716
+      "sha256": "7fdc6408d70af26477c0fefaf7304f57957b0a08ed7a3af220a2732faee5bb83",
+      "bytes": 12997
     },
     {
       "path": "src/lib/image/density.ts",
@@ -9441,13 +9441,13 @@
     },
     {
       "path": "src/lib/image/foreignImageDecode.ts",
-      "sha256": "8d4306fed6a8f2c40b047b441bbcf074649100faab492a7ad7b0d08c977d3f0e",
-      "bytes": 25170
+      "sha256": "7de1205b6f10b1edadeb94d83d081a5ddb742b7184936e8ea96c3c1aac09a471",
+      "bytes": 25685
     },
     {
       "path": "src/lib/image/foreignImageFormat.ts",
-      "sha256": "9b466f6ffdfe8ca658419c8c674f44708fdd88078cdc9c443e865b27c212d4db",
-      "bytes": 13907
+      "sha256": "60aa7586cfb5d62c72960b564dee9cbf0d7b2eef88ac95507a2401d484b7227d",
+      "bytes": 14064
     },
     {
       "path": "src/lib/image/fullResolution.ts",
@@ -9501,8 +9501,8 @@
     },
     {
       "path": "src/lib/image/open.ts",
-      "sha256": "117d13a41b789aaad7419af8336c822c3172da92dd36abb43f2154752cec8308",
-      "bytes": 40539
+      "sha256": "f4504872346b3a2e86aaf674c44ef4c54cae0c2bbaf50d15ccfbe19723fd5608",
+      "bytes": 42396
     },
     {
       "path": "src/lib/image/openDiagnosis.ts",
@@ -9553,6 +9553,11 @@
       "path": "src/lib/image/srgbSource.ts",
       "sha256": "538d382c7eee034b197002692f806c17e5f352792a8ff92e7b86c33f68ea7607",
       "bytes": 4284
+    },
+    {
+      "path": "src/lib/image/storedPng.ts",
+      "sha256": "dba1c9d4ec8e0321d10e7ebedd90e30c4851b91e3b7b9d397a7795c9ccff0c65",
+      "bytes": 4720
     },
     {
       "path": "src/lib/image/tiffDecoder.ts",
@@ -10496,8 +10501,8 @@
     },
     {
       "path": "src/lib/marketplace/maskSanity.ts",
-      "sha256": "e2e56db9cf0757c2d0b52edaaa55288bfff5d8c0e8c2ef3196abd2f5513340df",
-      "bytes": 3253
+      "sha256": "f9b1fdb19916f936987df862e856109a43a669c50b9d54daca4810273b87dbf2",
+      "bytes": 3927
     },
     {
       "path": "src/lib/marketplace/morphology.ts",
@@ -16986,8 +16991,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "889e34e1dae90bdd11795cf176fb1e048ccb04b6e6e2bc01f7592fbab046d0be",
-      "bytes": 263509
+      "sha256": "f52084fdd6a5ed60d6ce49d12b3fb721d9e3162c979d77b3c78e403c4dbb371f",
+      "bytes": 263731
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",

@@ -1,27 +1,17 @@
 {
-  "base": "a61ab7206bade62ab4c2576064d8fbb05c7621ec62fb6229721a10cb02557f41",
-  "result": "dc38eefcfb69b51b95054df55bccd601fff86283655c05b8d14f4f158e5ab61f",
+  "base": "68f657d17b83de4e918e95d33d51f53abc3d094f38263dfb3e55cc77b4f9ecd7",
+  "result": "41cf2e687a6f7dbb448fa69dabaf6bae442a12209013c506a64cb10cc7ce1f48",
   "declarations": [
     {
-      "lane": "mb-er-shops-repairs",
+      "lane": "mb-er-speed-heic",
       "files": [
-        "src/lib/automation/generalImage/methodLocalCastShadow.ts",
-        "src/lib/automation/generalImage/methodLocalFraming.ts",
-        "src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts",
-        "src/lib/automation/generalImage/methodLocalPixels.ts",
-        "src/lib/automation/generalImage/methodLocalPrintedPanel.ts",
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/generalImage/methodLocalSourceAlpha.ts",
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
-        "src/lib/selection/areaAverage.ts",
-        "src/lib/selection/keptShadowTears.ts",
-        "src/lib/selection/sourceAlphaCoverage.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "src/lib/image/decodeWorkerClient.ts",
+        "src/lib/image/foreignImageDecode.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/open.ts"
       ],
-      "kind": "identity-change",
-      "reason": "Five changes to what a Look delivers, qualified again once together. 1. Where the matte is a photo's own transparency, the draft, the full render and Keep use the photo's straight edge colours and no studio backdrop; before, soft edges were unmixed against the colour hidden under the clear pixels. Alpha of 250 or more is drawn solid. 2. When the object model's outline lies inside a larger four-sided object, it may be only what is printed on the product, so the photo is held. 3. A cutout that took in a coloured piece of the backdrop is refused as not separated, so the object model answers or the photo is held. 4. A kept shadow with hard edges the photo's own shade does not have is left out whole, judged on the working grid so a draft and the finished picture agree, and a stroke read in it holds the photo only when it is still there with the grain evened out. 5. A product with a long cast shadow to one side is centered and sized without that shadow, which is still drawn. Opaque photos with none of these keep their placement and pixels."
+      "kind": "equivalent",
+      "reason": "The new code runs only when a caller passes keepPixels to probePlacedImageSourceSize, which only Place and Replace Contents in the editor do. Without it no probe carries kept pixels and no decode request carries browserColour, so every photo a Look, a batch or the command line reads takes the same branches as before. The new branch itself also gave equal pixels: hashes of the uploaded raster matched main for ten synthetic HEIC photos (2, 24 and 48 MP, untagged and Display P3) in Chromium and in the Mac app's Electron."
     }
   ]
 }

@@ -158,6 +158,8 @@ const decodable = new WeakMap<File, Promise<File>>();
  */
 export interface ForeignImageRouteOptions {
   readonly systemImage?: PlatformImageSection | null;
+  /** See {@link ForeignImageDecodeRequest.browserColour}. */
+  readonly browserColour?: boolean;
 }
 
 /** Host-decoded PNGs, kept apart from `decodable` so a libheif caller of the same File never gets one. */
@@ -263,7 +265,7 @@ export async function decodeForeignImageSurface(
   // A system-decoded HEIC opens from its PNG, through `toBrowserDecodableImageFile` with the same option.
   if (options.systemImage && await systemHeicPng(file, options.systemImage)) return null;
   if (decodable.has(file) || typeof document === 'undefined' || typeof Worker !== 'function' || !(await sniffFile(file))) return null;
-  const reply = await decodeForeignImageOffThread({ foreign: 'surface', file, ...(maxTextureSize ? { maxTextureSize } : {}) });
+  const reply = await decodeForeignImageOffThread({ foreign: 'surface', file, ...(maxTextureSize ? { maxTextureSize } : {}), ...(options.browserColour ? { browserColour: true } : {}) });
   if (!reply || !('png' in reply)) return reply;
   if (!decodable.has(file)) remember(file, Promise.resolve(reply.png));
   return null;

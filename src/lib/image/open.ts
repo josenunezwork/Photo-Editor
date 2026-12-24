@@ -92,6 +92,30 @@ export interface PlacedImageProbe {
   readonly width: number;
   readonly height: number;
   readonly source: { readonly width: number; readonly height: number };
+  /** A HEIC or camera RAW measured with `keepPixels`: its size is only known once decoded, so the decode waits here. */
+  readonly kept?: KeptForeignPixels;
+}
+
+/** Decoded pixels with one owner: `take` hands them over once, `release` frees them unused. Afterwards nothing here refers to them. */
+export interface KeptForeignPixels {
+  take(): ForeignImageSurface | null;
+  release(): void;
+}
+
+function keepForeignPixels(surface: ForeignImageSurface): KeptForeignPixels {
+  let held = surface as ForeignImageSurface | null;
+  const take = (): ForeignImageSurface | null => {
+    const taken = held;
+    held = null;
+    return taken;
+  };
+  return {
+    take,
+    release: () => {
+      const unused = take();
+      if (unused && 'bitmap' in unused) unused.bitmap.close();
+    },
+  };
 }
 
 export interface OpenImageOptions {
@@ -208,7 +232,7 @@ async function openImageFileInternal(
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
   // On the page a HEIC is decoded and colour-converted in a worker. A caller decoding in place keeps the PNG route below.
-  const foreign = options.decodeSurface ? null : await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
+  const foreign = options.decodeSurface ? null : keptSurfaceFor(pickedFile, options) ?? await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
   if (foreign) return openedForeignImage(pickedFile, foreign, sourceImportMode);
   // Otherwise HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
   const file = await toBrowserDecodableImageFile(pickedFile);
@@ -272,6 +296,15 @@ async function openImageFileInternal(
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
     dpi, sourceProvenance, importNotes,
   };
+}
+
+/** The pixels the size check for this exact `File` already decoded, unless they no longer fit the live texture limit. */
+function keptSurfaceFor(file: File, { probe, maxTextureSize }: OpenImageOptions): ForeignImageSurface | null {
+  if (probe?.file !== file || !probe.kept) return null;
+  const { width, height } = probe.source;
+  if (!maxTextureSize || (width <= maxTextureSize && height <= maxTextureSize)) return probe.kept.take();
+  probe.kept.release();
+  return null;
 }
 
 /** The same `OpenedImage` the PNG route gives for a HEIC that fits the texture limit; the worker did that route's decode. */
@@ -344,11 +377,20 @@ async function decodeWithBrowser(file: File, target: FittedTarget, sourceBytes: 
  * cannot drift from the eventual allocation, and the returned token can be
  * handed back to `openImageFile` as `options.probe` so the prediction *is* the
  * allocation rather than a second identical measurement. Performs no GPU work.
+ *
+ * A caller that goes on to open the file passes `keepPixels`: measuring a HEIC or camera RAW decodes all of
+ * it, and the open then uses those pixels. That caller must call `kept?.release()` on every way out.
  */
 export async function probePlacedImageSourceSize(
   file: File,
   maxTextureSize: number | undefined,
+  { keepPixels = false }: { keepPixels?: boolean } = {},
 ): Promise<PlacedImageProbe> {
+  const surface = keepPixels ? await decodeForeignImageSurface(file, maxTextureSize, { browserColour: true }) : null;
+  if (surface) {
+    const { width, height } = surface.foreign;
+    return { file, width, height, source: { width, height }, kept: keepForeignPixels(surface) };
+  }
   const dimensions = await probeImageDimensions(await toBrowserDecodableImageFile(file));
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, maxTextureSize);
 

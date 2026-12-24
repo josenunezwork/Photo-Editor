@@ -10,8 +10,9 @@ import { localModelCacheDirectory } from '../marketplaceBatch/liteRtNode';
 export const RULES_POINTER = 'automation-agent-kit/AGENT_RULES.md';
 export const AGENTS_CUT_BYTES = 24_000;
 const HOLDOUT_PATH_RE = /held-?out|hold-?out/iu;
-const ENGINE_PATH_KEYS = ['sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'lama-python', 'lama-weights', 'lama-runner'] as const;
+const ENGINE_PATH_KEYS = ['sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'lama-python', 'lama-weights', 'lama-runner', 'outline-python', 'outline-weights'] as const;
 const SAM31_PATH_KEYS = ['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const;
+const OUTLINE_PATH_KEYS = ['outline-python', 'outline-weights'] as const;
 
 export function pointerSurvivesCut(text: string, bytes = AGENTS_CUT_BYTES): boolean {
   return Buffer.from(text, 'utf8').subarray(0, bytes).includes(Buffer.from(RULES_POINTER));
@@ -153,11 +154,11 @@ export function checkEngineSettingsRow(
   const record = parsed as Record<string, unknown>;
   const present: string[] = [];
   const missing: string[] = [];
-  const anySam31 = SAM31_PATH_KEYS.some(key => record[key] !== undefined);
+  const needed = [SAM31_PATH_KEYS, OUTLINE_PATH_KEYS].flatMap((keys: readonly string[]) => keys.some(key => record[key] !== undefined) ? keys : []);
   for (const key of ENGINE_PATH_KEYS) {
     const value = record[key];
     if (value === undefined) {
-      if (anySam31 && (SAM31_PATH_KEYS as readonly string[]).includes(key)) missing.push(key);
+      if (needed.includes(key)) missing.push(key);
       continue;
     }
     if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0') || HOLDOUT_PATH_RE.test(value) || statPath(value) === null) {
