@@ -119,7 +119,8 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
   const mask = docWidth * docHeight > DIRECT_FEATHER_MAX_PIXELS
     ? enlargeMask(feather(binary, width, height, Math.max(2, Math.round((featherRadiusPx * width) / docWidth))), width, height, docWidth, docHeight)
     : feather(enlargeMask(binary, width, height, docWidth, docHeight), docWidth, docHeight, featherRadiusPx);
-  return { ok: true, mask: await fitToPhoto(options, mask, featherRadiusPx, signal) };
+  const fitted = await fitToPhoto(options, mask, featherRadiusPx, signal);
+  return signal.aborted ? { ok: false, reason: 'cancelled' } : { ok: true, mask: fitted };
 }
 
 /**
