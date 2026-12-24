@@ -402,3 +402,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2077 | [ADR draft (mb-er-quality-choice): one answer per folder or project says whether its photos may be sent](2077-adr-draft-mb-er-quality-choice-one-answer-per-folder-or.md) |
 | 2078 | [Draft: folders Chromium blocks in the Mac app, and Apply after the model question](2078-draft-folders-chromium-blocks-in-the-mac-app-and-apply-after.md) |
 | 2079 | [ADR draft (mb-er-speed-batchstart): batch workers run from built files on a clean checkout](2079-adr-draft-mb-er-speed-batchstart-batch-workers-run-from.md) |
+| 2080 | [Draft ADR: The Mac app runs the command line's folder batch in its own processes](2080-draft-adr-the-mac-app-runs-the-command-line-s-folder-batch.md) |

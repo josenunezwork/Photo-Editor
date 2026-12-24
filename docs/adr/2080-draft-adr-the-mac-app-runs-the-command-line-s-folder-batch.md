@@ -1,4 +1,4 @@
-# Draft ADR: The Mac app runs the command line's folder batch in its own processes
+# ADR 2080 — Draft ADR: The Mac app runs the command line's folder batch in its own processes
 
 - Status: accepted
 - Date: 2026-12-23
