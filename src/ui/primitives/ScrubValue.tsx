@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { clsx } from 'clsx';
 
 import { clampFinite } from '@/lib/mathUtils';
+import { endStepKeyRun, pressStepKey, releaseStepKey } from '@/lib/history/stepKeyRun';
 import { isScrubGesture, scrubMultiplier, scrubValue } from '@/lib/shell/scrub';
 
 import { clampNoticeText } from './clampNotice';
@@ -277,9 +278,10 @@ export function ScrubValue({
       )}
       data-scrub-readout={label}
       ref={readoutRef}
-      onBlur={() => { setQuiet(false); }}
+      onBlur={(event) => { endStepKeyRun(event.target); setQuiet(false); }}
       onDoubleClick={resetToDefault}
-      onKeyDown={pointerOnly ? (event) => { if (event.key === 'Escape') handleKeyDown(event); } : handleKeyDown}
+      onKeyDown={pointerOnly ? (event) => { if (event.key === 'Escape') handleKeyDown(event); } : (event) => { pressStepKey(event.target, event.key); handleKeyDown(event); }}
+      onKeyUp={(event) => { releaseStepKey(event.target, event.key); }}
       onPointerCancel={endDrag}
       onLostPointerCapture={createGesture ? endDrag : undefined}
       onPointerDown={handlePointerDown}
