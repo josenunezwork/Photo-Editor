@@ -2,9 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { clsx } from 'clsx';
 
 import type { ExportPreviewBackdrop } from '@/lib/export/exportSizePresets';
-import { splitCompareVisibleSpan, splitCompareX } from '@/ui/canvas/overlay/resultSplitGeometry';
 import { ExportPreviewDivider } from './ExportPreviewDivider';
-import { exportPreviewLayout, exportPreviewPan, exportPreviewZoomAt, type ExportPreviewView, type PreviewBox, type PreviewRect } from './exportPreviewView';
+import { exportPreviewLayout, exportPreviewPan, exportPreviewSpan, exportPreviewZoomAt, type ExportPreviewView, type PreviewBox, type PreviewRect } from './exportPreviewView';
 import type { ExportPreviewPatch } from './useExportPreviewDetail';
 
 /** Space kept round a fitted picture, px. */
@@ -183,8 +182,8 @@ export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, f
   </div>;
   const originalPart = patch ? patch.original ? { at: patch, src: patch.original } : null : original ? { at: whole, src: original } : null;
   const span = splitName !== null && !held && picture && originalPart
-    ? splitCompareVisibleSpan({ left: layout.left, top: layout.top, width: width * layout.zoom, height: height * layout.zoom }, frame) : null;
-  const dividerX = span ? splitCompareX(span, fraction) : 0;
+    ? exportPreviewSpan(layout, frame, { width, height }) : null;
+  const dividerX = span ? span.left + span.width * fraction : 0;
   return (
     <div
       aria-label={label}

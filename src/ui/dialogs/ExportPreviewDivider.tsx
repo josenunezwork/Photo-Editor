@@ -1,11 +1,10 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { clsx } from 'clsx';
+import { ChevronsLeftRight } from 'lucide-react';
 
-import { splitCompareFractionAt, splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
-import { CompareGripGlyph } from '@/ui/primitives/compareSplit';
 import { EXPORT_FLOW_COPY as COPY } from './exportFlowCopy';
 import { PREVIEW_PLATE_CLASS } from './exportPreviewStatus';
-import type { PreviewRect } from './exportPreviewView';
+import { exportDividerKey, type PreviewRect } from './exportPreviewView';
 
 /** The line's grab width and the disc on it, px. */
 const GRAB = 20, DISC = 28;
@@ -30,14 +29,14 @@ export function ExportPreviewDivider({ span, x, exportName, onFraction }: {
   const move = (event: PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
     const at = event.clientX - grab.current;
-    onFraction(() => splitCompareFractionAt(span, at));
+    onFraction(() => Math.min(1, Math.max(0, (at - span.left) / span.width)));
   };
   const end = () => setDragging(false);
   const key = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || splitCompareKeyFraction(0, event.key, false) === null) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || exportDividerKey(0, event.key, false) === null) return;
     event.preventDefault();
     event.stopPropagation();
-    onFraction((fraction) => splitCompareKeyFraction(fraction, event.key, event.shiftKey) ?? fraction);
+    onFraction((fraction) => exportDividerKey(fraction, event.key, event.shiftKey) ?? fraction);
   };
   const percent = Math.round((x - span.left) / span.width * 100);
   const right = span.left + span.width;
@@ -72,7 +71,7 @@ export function ExportPreviewDivider({ span, x, exportName, onFraction }: {
         className={clsx('absolute grid place-items-center rounded-full bg-elevated text-primary shadow-raised transition-transform duration-[var(--motion-fast)] ease-pro group-focus-visible:ring-2 group-focus-visible:ring-white',
           dragging ? 'scale-110' : 'group-hover:scale-105')}
         style={{ width: DISC, height: DISC, left: disc - (x - GRAB / 2), top: `calc(50% - ${(DISC / 2).toString()}px)` }}
-      ><CompareGripGlyph /></span>
+      ><ChevronsLeftRight className="h-4 w-4" /></span>
     </div>
   </>;
 }
