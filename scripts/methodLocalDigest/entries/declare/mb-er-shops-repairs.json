@@ -1,0 +1,21 @@
+{
+  "lane": "mb-er-shops-repairs",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalCastShadow.ts",
+    "src/lib/automation/generalImage/methodLocalFraming.ts",
+    "src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts",
+    "src/lib/automation/generalImage/methodLocalPixels.ts",
+    "src/lib/automation/generalImage/methodLocalPrintedPanel.ts",
+    "src/lib/automation/generalImage/methodLocalRunner.ts",
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/generalImage/methodLocalSourceAlpha.ts",
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
+    "src/lib/selection/areaAverage.ts",
+    "src/lib/selection/keptShadowTears.ts",
+    "src/lib/selection/sourceAlphaCoverage.ts",
+    "src/lib/selection/subjectBackgroundFill.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "Five changes to what a Look delivers, qualified again once together. 1. Where the matte is a photo's own transparency, the draft, the full render and Keep use the photo's straight edge colours and no studio backdrop; before, soft edges were unmixed against the colour hidden under the clear pixels. Alpha of 250 or more is drawn solid. 2. When the object model's outline lies inside a larger four-sided object, it may be only what is printed on the product, so the photo is held. 3. A cutout that took in a coloured piece of the backdrop is refused as not separated, so the object model answers or the photo is held. 4. A kept shadow with hard edges the photo's own shade does not have is left out whole, judged on the working grid so a draft and the finished picture agree, and a stroke read in it holds the photo only when it is still there with the grain evened out. 5. A product with a long cast shadow to one side is centered and sized without that shadow, which is still drawn. Opaque photos with none of these keep their placement and pixels."
+}

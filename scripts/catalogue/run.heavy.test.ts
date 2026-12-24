@@ -289,10 +289,12 @@ it('updates price snapshots and only reruns stages for a changed dependency, dam
     const legacy = { ...current, rows: current.rows.map(({ renderOrigin: _origin, ...row }) => row) };
     await writeFile(join(options.out, 'manifest.json'), JSON.stringify(legacy));
     await rm(join(options.out, 'rows.ndjson'));
-    await resume([], 'unchanged legacy snapshot');
+    // These rows cannot show which render revision made them, so revision 2 makes them again once.
+    await resume([heldId, preparedId], 'legacy snapshot without a render fingerprint');
+    await resume([], 'legacy snapshot made again');
     revised[1]!.price = 155;
     await writeListings(revised);
-    await resume([preparedId], 'price revision without a legacy render fingerprint');
+    await resume([], 'price revision after a legacy snapshot was made again');
   } finally {
     separation.mockRestore();
     tone.mockRestore();

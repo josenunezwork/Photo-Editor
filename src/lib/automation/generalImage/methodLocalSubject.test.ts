@@ -7,11 +7,13 @@ import {
   countSubjectMattePieces,
   deriveClassicalSubject,
   deriveLocalSubjectEvidence,
+  estimateStudioSweepField,
   localMethodWorkingSource,
   setAsideCornerMarkPieces,
   setsAsideCornerMarks,
   type ValidatedLocalMethodMark,
 } from './methodLocalSubject';
+import { outlineHoldsBackdrop } from './methodLocalLeakedBackdrop';
 
 function makeSolidPhoto(width: number, height: number, bg: readonly [number, number, number] = [255, 255, 255]) {
   const rgba = new Uint8Array(width * height * 4);
@@ -405,5 +407,36 @@ describe('corner marks are set aside before the product count', () => {
     maskRect(400, 300, 358, 9, 33, 33, mask);
     const admitted = deriveLocalSubjectEvidence(studio({ x: 358, y: 9 }), { alpha: mask, confidence: 0.99, reason: null, route: 'local-object-model', borderContact: 0 });
     expect(admitted.reason).toBe('more-than-one-product');
+  });
+});
+
+describe('an outline that took in a piece of the backdrop', () => {
+  const size = 320;
+  /** A dark box on a pale sweep, with light of another colour lying on the floor beside it, and a matte of both. */
+  const scene = (light: readonly [number, number, number] | null, body: readonly [number, number, number] = [96, 44, 30]) => {
+    const photo = makeSolidPhoto(size, size, [240, 238, 234]);
+    if (light) {
+      for (let y = 110; y < 240; y++) for (let x = 40; x < 120; x++) {
+        // The light fades out toward the frame, so the outline that cuts it follows no edge of the photo.
+        const part = Math.min(1, (x - 40) / 60, (y - 110) / 40, (240 - y) / 40);
+        const at = (c: number) => Math.round([240, 238, 234][c]! * (1 - part) + light[c]! * part);
+        paintRect(photo, x, y, 1, 1, [at(0), at(1), at(2)]);
+      }
+    }
+    paintRect(photo, 120, 90, 130, 150, body);
+    const matte = maskRect(size, size, 120, 90, 130, 150);
+    if (light) maskRect(size, size, 70, 130, 50, 90, matte);
+    const working = localMethodWorkingSource(photo);
+    return outlineHoldsBackdrop(matte, working, estimateStudioSweepField(working));
+  };
+
+  it('is found when coloured light on the backdrop was kept as product', () => {
+    expect(scene([236, 200, 140])).toBe(true);
+  });
+
+  it('is not claimed of a clean outline, of neutral shade, or of a product as pale as its backdrop', () => {
+    expect(scene(null)).toBe(false);
+    expect(scene([196, 194, 190])).toBe(false);
+    expect(scene(null, [234, 233, 230])).toBe(false);
   });
 });
