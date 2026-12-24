@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "eb8fffc21b4ee2c09968474de200f602a35bb3a0",
-  "editorRevision": "eb8fffc21b4ee2c09968474de200f602a35bb3a0",
+  "qualifiedBase": "427eb314b3cdf0df4bc8cf0722b14dcd4edece6f",
+  "editorRevision": "427eb314b3cdf0df4bc8cf0722b14dcd4edece6f",
   "files": [
     {
       "path": "index.html",
@@ -3516,8 +3516,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "d611ab1af97fb686518d0fedb1c63da0ac535e581d560a196f541c3ab78cada1",
-      "bytes": 67608
+      "sha256": "c538f8303e3e2a1a40f8272bb9b2176fab847dc9a20f23055a34e6a2b8a66ed5",
+      "bytes": 67872
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -12216,8 +12216,8 @@
     },
     {
       "path": "src/lib/shell/toolbarNav.ts",
-      "sha256": "a627172a94d8fb512e8c8d52e0199193dba10b6d9efe9bd50ab1107d45c8f569",
-      "bytes": 3316
+      "sha256": "736c895ca381849077d6975b3b59b941761a057d055e5cb824d6c13ef2c0bdf0",
+      "bytes": 4939
     },
     {
       "path": "src/lib/shell/touchGesture.ts",
@@ -12546,8 +12546,8 @@
     },
     {
       "path": "src/model/toolRegistry.ts",
-      "sha256": "09c7d1735e517a10c557d1e7aa2ab14996546e1b9ef58fbd050e1565cd88e4bb",
-      "bytes": 16798
+      "sha256": "d953d5664de475f473e70c01a32459925d8323c40eef11381886b8f9dd90f490",
+      "bytes": 17862
     },
     {
       "path": "src/model/types.ts",
@@ -19406,8 +19406,8 @@
     },
     {
       "path": "src/ui/layout/Toolbar.tsx",
-      "sha256": "b64d1214df29398a0065a1aa8234f72387c495af527df8f9eb8409b810e4f0ed",
-      "bytes": 35423
+      "sha256": "cafbac17e4d97400e59d0496dd6ded8d98001caef4604436813056348c4e0ec4",
+      "bytes": 39073
     },
     {
       "path": "src/ui/layout/TwoUpPane.tsx",
@@ -19586,8 +19586,8 @@
     },
     {
       "path": "src/ui/layout/toolbarCopy.ts",
-      "sha256": "2f8f3fb0dbfacd86c9a882b0d8841836ebe2d83f660cc689497113f56e89091d",
-      "bytes": 1873
+      "sha256": "a571cb9f5c3915d12381493bf20353bf199393d07b4e117cd0a3ec025de6503d",
+      "bytes": 2102
     },
     {
       "path": "src/ui/layout/twoUpCopy.ts",
@@ -21041,8 +21041,8 @@
     },
     {
       "path": "src/ui/primitives/Dropdown.tsx",
-      "sha256": "e7b423b7daecfa7613024beb4d2d8afe8ce1d98f3b92cf689fff44396a91f0bc",
-      "bytes": 19774
+      "sha256": "801af7ab6b3d2d24a0e98ff6430f0f28741b51b13191076ca87471a9a95cd2f6",
+      "bytes": 20151
     },
     {
       "path": "src/ui/primitives/IconButton.tsx",
@@ -21131,8 +21131,8 @@
     },
     {
       "path": "src/ui/primitives/Tooltip.tsx",
-      "sha256": "5bfa67668972b171930569aea9801b7167f6fb3a90a54d9ebc81d59f2ab28bd5",
-      "bytes": 9832
+      "sha256": "4e0c6e978d310e917cc55d591033a0cab3ad03aaa71553dea47085ad0dcfde83",
+      "bytes": 10091
     },
     {
       "path": "src/ui/primitives/TooltipIconButton.tsx",
