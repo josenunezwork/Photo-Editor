@@ -427,3 +427,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2102 | [Draft: the Pro tool rail is one column of shared slots](2102-draft-the-pro-tool-rail-is-one-column-of-shared-slots.md) |
 | 2103 | [The install JavaScript ceiling is 2,650 kB](2103-the-install-javascript-ceiling-is-2-650-kb.md) |
 | 2104 | [The slider is drawn: a capsule, a track that says what it measures, a plate while dragging](2104-the-slider-is-drawn-a-capsule-a-track-that-says-what-it.md) |
+| 2105 | [The giant canvas and menu files are split into named parts](2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md) |

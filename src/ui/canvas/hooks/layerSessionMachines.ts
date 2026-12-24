@@ -85,7 +85,7 @@ import {
 //   1. Frame flush and async tile save — Coalesced pointer samples, the GPU clone, async tile commits, and the smudge and convolve flushes.
 //   2. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
 //   3. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
-// Search for "── N." to jump. Moved out of useCanvasInteraction.ts (docs/adr/draft-split-giant-files.md); only that hook and tests import it.
+// Search for "── N." to jump. Moved out of useCanvasInteraction.ts (docs/adr/2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md); only that hook and tests import it.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Frame flush and async tile save ───────────────────────────────────────

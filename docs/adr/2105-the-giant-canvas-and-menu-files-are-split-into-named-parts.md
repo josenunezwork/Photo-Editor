@@ -1,4 +1,4 @@
-# The giant canvas and menu files are split into named parts
+# ADR 2105 — The giant canvas and menu files are split into named parts
 
 Decided by the owner, 24 December 2026. Amends ADR 0068 (`docs/adr/0068-deliberate-largeness.md`), which said
 `useCanvasInteraction.ts`, `CanvasView.tsx` and `MenuBar.tsx` work better big.

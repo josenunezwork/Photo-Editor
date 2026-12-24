@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "7c8e17a386101241657518b2339b1690075f433b",
-  "editorRevision": "7c8e17a386101241657518b2339b1690075f433b",
+  "qualifiedBase": "83c624971995c26abcbae800a0ba35ab9c6740fc",
+  "editorRevision": "83c624971995c26abcbae800a0ba35ab9c6740fc",
   "files": [
     {
       "path": "index.html",
@@ -16926,8 +16926,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/layerSessionMachines.ts",
-      "sha256": "8c5e606c862724ca88ba31c2d346de0fa4d855f01d85e84b8a503cce9304cd19",
-      "bytes": 64778
+      "sha256": "417a345d644db778333a258afb10bcfdfac72a6e2a1da9d097b752b9cad4f648",
+      "bytes": 64818
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
