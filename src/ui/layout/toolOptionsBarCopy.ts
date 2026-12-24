@@ -131,7 +131,6 @@ export const toolOptionsBarCopy = {
     layer: 'Pick up the layer under the pointer',
     group: 'Pick up the whole group under the pointer',
   },
-  cropAspectRatio: 'Crop aspect ratio',
   cropStartCaption: 'Frame',
   cropStartCanvas: 'Reset',
   cropStartCanvasAria: 'Reset the crop frame',
