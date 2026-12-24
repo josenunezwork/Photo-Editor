@@ -6,7 +6,7 @@ import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import * as encoding from '@/lib/export/encode';
+import * as encoding from '@/lib/export/exportFormats';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { BATCH_EXPORT_SETTINGS_STORAGE_KEY, DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportSettings } from '@/lib/library/batchExportSettings';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';

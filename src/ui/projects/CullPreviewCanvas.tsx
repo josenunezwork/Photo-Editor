@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 
 import { CULL_PREVIEW_ZOOM_IN, CULL_PREVIEW_ZOOM_OUT } from './cullPreviewCopy';
 

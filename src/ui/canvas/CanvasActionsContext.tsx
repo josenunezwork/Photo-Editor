@@ -44,7 +44,7 @@ import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import type { TextContent } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';

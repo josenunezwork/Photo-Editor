@@ -5,7 +5,7 @@
  */
 
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { parseImageMetadataDimensionsFromPrefix, type ProbedImageDimensions } from '@/lib/image/fastHeaderProbe';
 import { JPEG_XMP_ORIENTATION_HEAD_BYTES, jpegXmpOnlyOrientation } from '@/lib/image/jpegXmpOrientation';

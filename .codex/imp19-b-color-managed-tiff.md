@@ -37,7 +37,7 @@ The lane brief carried three premises. Verdicts, with evidence:
   and the import path `src/lib/image/open.ts:19,89,176`. No file under `src/lib/export/**`
   touches it, and no conversion machinery (CMM, profile transform) exists anywhere.
 - False half: exports are **not** profile-blind. Since IMP17-E, every TIFF and PDF export embeds
-  a **generated sRGB ICC profile**: `src/lib/export/encode.ts:196–199` (`exportColorProfile()`
+  a **generated sRGB ICC profile**: `src/lib/export/exportFormats.ts:196–199` (`exportColorProfile()`
   lazy-loads `./srgbProfile`), consumed at :206–221 (TIFF tag 34675 via `encodeTiffExport`) and
   :298, :327, :349 (PDF `/ICCBased`). The profile builder is
   `src/lib/export/srgbProfile.ts:143–222` (byte-reproducible ICC v2.1 matrix/TRC).
@@ -54,7 +54,7 @@ The lane brief carried three premises. Verdicts, with evidence:
 
 **P2 — "no 16-bit export exists": HOLDS.**
 - The entire export surface is 8-bit: `PixelBuffer.data: Uint8Array` +
-  `checkedRgba8BufferByteLength` (`src/lib/export/encode.ts:10–14, 258`), TIFF
+  `checkedRgba8BufferByteLength` (`src/lib/export/exportFormats.ts:10–14, 258`), TIFF
   `BITS_PER_SAMPLE = 8` (`src/lib/export/tiff.ts:65`), PSD `bitsPerChannel: 8`
   (`src/lib/project/photoshop.ts`, the `Psd` literal), and the GPU readback that feeds every
   export is RGBA8/UNSIGNED_BYTE with an 8-bit quantization inside the shader pass
@@ -334,7 +334,7 @@ temporary gap is harmless (`docs:check` walks files, it does not require contigu
 - `docs/adr/0017-color-managed-output.md` *(new)*
 - `src/lib/export/tiff16.ts` + `tiff16.test.ts` *(new)*; `src/lib/export/tiff.ts` (shared-
   machinery refactor under Constraint 4); optionally a new shared-internal module beside them
-- `src/lib/export/encode.ts` — only if you route shared types; prefer zero edits here
+- `src/lib/export/exportFormats.ts` — only if you route shared types; prefer zero edits here
 - `src/lib/dimensions.ts` — one additive checked-guard export
 - `src/engine/CompositorReadback.ts`, `src/engine/Compositor.ts` — append-only methods/types
   named above

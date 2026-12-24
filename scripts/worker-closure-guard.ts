@@ -85,7 +85,7 @@ export const FORBIDDEN_WORKER_CLOSURE_CHUNK_STEMS: readonly string[] = Object.fr
   'assets/vendor',
   'assets/editor-core',
   'assets/AutomationRoot',
-  'assets/lazyEditorSurfaces',
+  'assets/lazyEditorChrome',
   'assets/radix',
   'assets/radix-lazy',
   'assets/icons',

@@ -10,7 +10,7 @@ import { GeneralImageRetry } from './GeneralImageRetry';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageRemovalSeed, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';

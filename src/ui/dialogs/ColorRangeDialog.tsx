@@ -8,7 +8,7 @@ import {
   COLOR_RANGE_MODE_OPTIONS,
   type ColorRangeSettings,
 } from '@/lib/color/colorRange';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';

@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/generalImage/methodLibrary';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
 import { loadProjectStrict, loadProjectsStrict, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryOutcome';
-import * as exportEncode from '@/lib/export/encode';
+import * as exportEncode from '@/lib/export/exportFormats';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -11,8 +11,8 @@ import { createCompositeExportActions } from './compositeExportActions';
 import type { CompositeExportPorts, ReviewedExportRecord } from './useCompositeExport';
 
 const downloadBlob = vi.fn();
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: (blob: Blob, fileName: string) => downloadBlob(blob, fileName),
 }));
 

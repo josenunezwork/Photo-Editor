@@ -14,8 +14,8 @@ import { BrandKitsDialog } from './BrandKitsDialog';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 const ports = vi.hoisted(() => ({ saveTextFile: vi.fn() }));
-vi.mock('@/lib/export/encode', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   saveTextFile: ports.saveTextFile,
 }));
 

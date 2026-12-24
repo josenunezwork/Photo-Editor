@@ -113,8 +113,8 @@ vi.mock('@/lib/library/libraryDb', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/libraryDb')>()),
   readProjectLookLabels: mocks.readProjectLookLabels,
 }));
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/export/encode')>()),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/export/exportFormats')>()),
   downloadBlob: mocks.downloadBlob,
 }));
 vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({

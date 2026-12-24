@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { isLibraryThumbnailReference } from './documentThumbnailStore';
 import {
   fitsLibraryThumbnailBudget,

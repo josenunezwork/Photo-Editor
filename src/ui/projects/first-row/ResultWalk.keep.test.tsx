@@ -6,7 +6,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CatalogueKeepAllOutcome } from '@/ui/projects/catalogue-flow/catalogueKeepAllReady';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import type { WalkStop } from './walkOrder';
 
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodInspectorViewport', () => ({
@@ -131,7 +131,7 @@ describe('ResultWalk Keep', () => {
     fireEvent.keyDown(dialog(), { key: 'Enter' });
     await waitFor(() => expect(keepPort).toHaveBeenCalledTimes(1));
     await settle({ requested: 1, kept: 0, earlierLook: 1, editorUpdated: 0 });
-    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(CATALOGUE_BAND_COPY.keptWithEarlierLook(0, 1), 'info'));
+    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(PROJECT_STATUS_BAND_COPY.keptWithEarlierLook(0, 1), 'info'));
     expect(position()).toBe('Spot check 1 of 13');
     // Keys work again once it settled.
     fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
@@ -145,7 +145,7 @@ describe('ResultWalk Keep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
     await waitFor(() => expect(keepPort).toHaveBeenCalledTimes(1));
     await settle(null);
-    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(CATALOGUE_BAND_COPY.keepUnavailable, 'error'));
+    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith(PROJECT_STATUS_BAND_COPY.keepUnavailable, 'error'));
     expect(position()).toBe('Spot check 1 of 13');
   });
 });

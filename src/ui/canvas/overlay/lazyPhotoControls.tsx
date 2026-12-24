@@ -8,14 +8,14 @@ import { Suspense, useRef, type ComponentProps } from 'react';
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useEditorStore } from '@/state/editorStore';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { editingTools, importEditorSurfaces } from '@/ui/layout/editorSurfacesImport';
+import { editingTools, importEditorChrome } from '@/ui/layout/editorChromeImport';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 
-const ViewBar = retryableSurface(async () => ({ default: (await importEditorSurfaces()).CanvasViewBar }), 'View Controls', 'corner', false, { group: editingTools });
-const GuideStrips = retryableSurface(async () => ({ default: (await importEditorSurfaces()).CanvasGuideStrips }), 'Guides', 'corner', false, { group: editingTools });
-const Selection = retryableSurface(async () => ({ default: (await importEditorSurfaces()).SelectionBar }), 'Selection Controls', 'corner', false, { group: editingTools });
-const NextSteps = retryableSurface(async () => ({ default: (await importEditorSurfaces()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
-const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorSurfaces()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
+const ViewBar = retryableSurface(async () => ({ default: (await importEditorChrome()).CanvasViewBar }), 'View Controls', 'corner', false, { group: editingTools });
+const GuideStrips = retryableSurface(async () => ({ default: (await importEditorChrome()).CanvasGuideStrips }), 'Guides', 'corner', false, { group: editingTools });
+const Selection = retryableSurface(async () => ({ default: (await importEditorChrome()).SelectionBar }), 'Selection Controls', 'corner', false, { group: editingTools });
+const NextSteps = retryableSurface(async () => ({ default: (await importEditorChrome()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
+const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
 registerEditorEntryWarmup(() => {
   for (const surface of [ViewBar, GuideStrips, Selection, NextSteps, CloseQuestion]) void surface.preload();

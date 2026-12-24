@@ -190,7 +190,7 @@ export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card
  * measures it to decide whether it stands under seat 1 and so owes the peek
- * inset (`AgentWorkspaceShell`); the census finds the bar by the same marker.
+ * inset (`AskPanel`); the census finds the bar by the same marker.
  */
 export const CANVAS_VIEW_BAR_SELECTOR = '[data-canvas-bottom-controls="true"]';
 

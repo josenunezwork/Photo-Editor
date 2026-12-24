@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { AGY_PLAN_REQUEST, isAgyPlanReceipt } from '@/lib/shell/agyPlan';
 import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageStopSettlement, GeneralImageUpstreamFailureReason } from './types';
 
@@ -44,8 +45,18 @@ function openBalanceClause(heldMicros: number, unconfirmedMicros: number, unconf
 /**
  * One sentence summarizing spend and open holds after Stop, without repeating the "Stopped" heading.
  * Preserves the "estimated" label across every terminal and stopped rendering whenever any settled charge was estimated.
+ * `agyPlan`: the request used the person's Antigravity (`usedAgyPlan`), whose charges, if any, the app cannot see.
  */
-export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettlement): string {
+export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettlement, agyPlan = false): string {
+  if (!agyPlan) return pricedStopSettlementCopy(settlement);
+  if (settlement.totalSpentMicros > 0) return `${pricedStopSettlementCopy(settlement)} ${AGY_PLAN_REQUEST}`;
+  const count = settlement.stoppedCallCount ?? 1, subject = stoppedSubject(count), verb = count > 1 ? 'were' : 'was';
+  const state = settlement.status === 'settling' ? `Still confirming ${subject}. `
+    : settlement.status === 'unconfirmed' ? `Google has not confirmed ${subject}. `
+      : settlement.status === 'released-not-sent' ? `${subject.charAt(0).toUpperCase()}${subject.slice(1)} ${verb} not sent. ` : '';
+  return state + AGY_PLAN_REQUEST;
+}
+function pricedStopSettlementCopy(settlement: GeneralImageStopSettlement): string {
   const count = settlement.stoppedCallCount ?? 1;
   const subject = stoppedSubject(count);
   const total = formatGeneralImageMoney(settlement.totalSpentMicros);
@@ -117,7 +128,14 @@ export function generalImageStopSettlementCopy(settlement: GeneralImageStopSettl
   }
 }
 
+/** One line per receipt; the Antigravity line is the same for every call, so it is said once. */
+export function generalImageReceiptLines(receipts: readonly GeneralImageImageReceipt[] | undefined): readonly string[] {
+  const lines = (receipts ?? []).map(generalImageSpendCopy);
+  return lines.filter((line, index) => line !== AGY_PLAN_REQUEST || lines.indexOf(line) === index);
+}
+
 export function generalImageSpendCopy(receipt: GeneralImageImageReceipt): string {
+  if (isAgyPlanReceipt(receipt)) return AGY_PLAN_REQUEST;
   const amount = generalImageSpendMoney(receipt.chargedMicros);
   const cost = receipt.usageStatus === 'not-billed-provider-docs'
     ? `${amount} — not billed (provider documentation).`

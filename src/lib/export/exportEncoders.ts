@@ -13,7 +13,7 @@ import {
   type ExportFormat,
   type PixelBuffer,
   type PixelBuffer16,
-} from './encode';
+} from './exportFormats';
 
 let avifExportSupportProbe: Promise<boolean> | null = null;
 

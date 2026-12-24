@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, chown, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -139,6 +139,18 @@ describe('Codex process owner', () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
     const { path, real } = build(root);
     expect(resolveOwnPath(path)).toBe(real);
+  });
+  it('lets the group that may already replace a program tree write there, and only there', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
+    const cli = join(root, 'tree/bin/cli'), outside = join(root, 'other/cli'), gid = process.getgid!();
+    for (const path of [cli, outside]) { await mkdir(dirname(path), { recursive: true }); await writeFile(path, ''); await chown(dirname(path), -1, gid); await chmod(dirname(path), 0o775); }
+    const tree = { prefixes: [join(root, 'tree')], group: gid };
+    expect(resolveOwnPath(cli)).toBeNull();
+    expect(resolveOwnPath(cli, tree)).toBe(cli);
+    expect(resolveOwnPath(outside, tree)).toBeNull();
+    expect(resolveOwnPath(cli, { ...tree, group: gid + 1 })).toBeNull();
+    await chmod(dirname(cli), 0o777);
+    expect(resolveOwnPath(cli, tree)).toBeNull();
   });
   it('a dangling node link keeps the folder off the front of the search path', async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);

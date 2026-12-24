@@ -2,7 +2,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { normalizeExportMetadata } from './metadata';
 import { encodePdf, encodePdfPages, type PdfStreamCompressor } from './pdf';
 

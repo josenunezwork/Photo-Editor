@@ -1,4 +1,4 @@
-import { exportExtension } from '@/lib/export/encode';
+import { exportExtension } from '@/lib/export/exportFormats';
 
 import {
   batchExportBaseName,

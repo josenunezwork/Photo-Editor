@@ -1,4 +1,4 @@
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';

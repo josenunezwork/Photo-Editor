@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { FOREIGN_IMAGE_SNIFF_BYTES, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';

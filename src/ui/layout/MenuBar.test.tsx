@@ -302,7 +302,7 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 // The file the strip's mount loads from also holds every panel; only the mount matters here.
-vi.mock('@/ui/layout/lazyEditorSurfaces', async () => ({
+vi.mock('@/ui/layout/lazyEditorChrome', async () => ({
   NextStepsStripMount: (await import('@/ui/canvas/overlay/NextStepsStripMount')).NextStepsStripMount,
 }));
 vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({

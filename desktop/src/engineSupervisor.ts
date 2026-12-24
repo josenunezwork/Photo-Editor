@@ -26,6 +26,7 @@ import * as fs from 'node:fs';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_APP_ORIGIN, type DesktopEngineState } from '../../src/lib/platform/host/desktopBridgeContract';
+import type { EngineChannel } from './enginePictures';
 
 export const ENGINE_HOST = '127.0.0.1';
 export const ENGINE_PORT = 48732;
@@ -99,7 +100,7 @@ export interface ForkOptionsLike {
   readonly env: Readonly<Record<string, string>>;
 }
 /** A forked utility process: `kill()` is SIGTERM to its own pid. Resolves once it has a pid (or throws). */
-export interface ForkedChildLike extends ChildLike { kill(): boolean }
+export interface ForkedChildLike extends ChildLike { kill(): boolean; readonly channel?: EngineChannel }
 export type ForkLike = (entry: string, args: readonly string[], options: ForkOptionsLike) => Promise<ForkedChildLike>;
 
 export interface SupervisorDeps {
