@@ -420,3 +420,8 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2095 | [Menus arrive from their edge, filter as you type, and say why a row is off](2095-menus-arrive-from-their-edge-filter-as-you-type-and-say-why.md) |
 | 2096 | [Draft ADR — The first result can be judged and corrected before a second yes sends the rest](2096-draft-adr-the-first-result-can-be-judged-and-corrected.md) |
 | 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
+| 2098 | [Options few people touch rest in More](2098-options-few-people-touch-rest-in-more.md) |
+| 2099 | [Every value is direct: the slider and the number field](2099-every-value-is-direct-the-slider-and-the-number-field.md) |
+| 2100 | [Draft ADR: after a Keep, a request uses the area marked now](2100-draft-adr-after-a-keep-a-request-uses-the-area-marked-now.md) |
+| 2101 | [Filters are set on the photo](2101-filters-are-set-on-the-photo.md) |
+| 2102 | [Draft: the Pro tool rail is one column of shared slots](2102-draft-the-pro-tool-rail-is-one-column-of-shared-slots.md) |

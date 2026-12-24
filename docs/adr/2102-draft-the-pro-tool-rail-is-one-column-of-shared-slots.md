@@ -1,4 +1,4 @@
-# Draft: the Pro tool rail is one column of shared slots
+# ADR 2102 — Draft: the Pro tool rail is one column of shared slots
 
 Date: 2026-12-24. Decided by the tool rail lane of UI round 2, under the owner's delegation.
 

@@ -1,4 +1,4 @@
-# Every value is direct: the slider and the number field
+# ADR 2099 — Every value is direct: the slider and the number field
 
 Decided on 2026-12-24 under the owner's delegation (UI round 2). Amends "Slider" and "Numbers" in `docs/DESIGN_SYSTEM.md`.
 
