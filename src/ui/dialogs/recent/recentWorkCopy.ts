@@ -1,6 +1,6 @@
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
-export const RECENTS_SECTION_COPY = {
+export const RECENT_WORK_COPY = {
   emptyTitle: 'Nothing here yet',
   emptyDescription: 'What you work on appears here, newest first. Drop a photo anywhere to begin.',
   startAction: 'Choose Photos…',
@@ -15,6 +15,14 @@ export const RECENTS_SECTION_COPY = {
   showAllProjectsLabel: 'Show All Projects',
   openProjectLabel: (name: string) => `Open ${name}`,
   openLabel: (name: string) => `Open ${name}`,
+  /** What a row's own button says at its end. */
+  open: 'Open',
+  restore: 'Restore',
+  reopen: 'Reopen',
+  pickAgain: 'Choose…',
+  /** The hub's search gives the state under a piece of work a line of its own. */
+  originalOf: (name: string) => `The original of ${name}`,
+  savedVersionOf: (name: string) => `The saved version of ${name}`,
   /** Where a piece of work lives. */
   inProject: (name: string) => `In project ${name}`,
   onComputer: 'On this computer',

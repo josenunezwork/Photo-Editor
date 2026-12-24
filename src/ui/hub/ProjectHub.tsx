@@ -30,7 +30,7 @@ import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projec
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
-import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
+import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchRecent, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { askSetKeepFocusOwed } from '@/ui/projects/askSetKeepFocus';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
@@ -50,9 +50,13 @@ import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useStartRecentProjects } from './startRecentProjects';
 import { focusHubCards } from './hubCardKeys';
 import { existingSampleProject } from './hubSampleExisting';
-import { recentWork } from './recentWork';
+import { isSavedUnder, recentUnderName, recentWork } from '@/ui/dialogs/recent/recentWork';
+import { provideRecentWorkHubParts } from '@/ui/dialogs/recent/recentWorkHubParts';
+import { recentWorkFace } from '@/ui/dialogs/recent/recentWorkFace';
 import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
+import { RECENT_WORK_COPY } from '@/ui/dialogs/recent/recentWorkCopy';
 import { SAMPLE_PHOTO } from './samplePhoto';
+import { useOpenRecentWork } from '@/ui/dialogs/recent/useOpenRecentWork';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
@@ -77,6 +81,8 @@ import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending }
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { Spot } from '@/ui/primitives/Spot';
+
+provideRecentWorkHubParts({ loadOpener: () => import('./openRecentWork'), loadStoredPicture: () => import('./StoredPicture') });
 
 type FolderPicker = typeof import('./pickFolderAsProject');
 /** Fetched as the hub opens. Once here it is called directly, so the browser's folder picker opens within the click. */
@@ -380,6 +386,13 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [mobileSearchOpen]);
 
   const trimmedQuery = query.trim();
+  const recentWorks = useMemo(() => recentWork(props.recentPreview, allProjects, recoveryCopies, continueTabs),
+    [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
+  // A project has its own rows in these results.
+  const searchableRecents = useMemo(() => recentWorks.flatMap((work): HubSearchRecent[] => work.kind === 'project' ? [] : [{
+    id: work.id, name: work.name, at: work.at, kind: work.kind === 'file' ? work.entry.kind : 'image',
+    ...(work.under ? { underName: recentUnderName(work.under) } : {}),
+  }]), [recentWorks]);
   // Group for display (Projects, Photos, Recent, then notes-only projects) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
   // `matchTotal` is the uncapped count from the same scan; the rendered page can
@@ -387,10 +400,10 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchPage = useMemo(() => searchLibraryPage(
       searchableProjects,
       query,
-      props.recentPreview,
+      searchableRecents,
       searchKind,
       searchResultLimit,
-    ), [searchableProjects, props.recentPreview, query, searchKind, searchResultLimit]);
+    ), [searchableProjects, searchableRecents, query, searchKind, searchResultLimit]);
   const { total: matchTotal, kindTotals } = searchPage;
   const projectResults = useMemo(() => searchPage.results.filter((result) => hubSearchResultGroup(result) === 'project'), [searchPage]);
   const notesResults = useMemo(() => searchPage.results.filter((result) => hubSearchResultGroup(result) === 'notes'), [searchPage]);
@@ -463,7 +476,9 @@ export function ProjectHub(props: ProjectHubProps) {
   // cleared after a beat so the highlight is momentary. Both dismiss the dropdown.
   const activateSearchResult = (result: HubSearchResult) => {
     if (result.kind === 'recent') {
-      props.onOpenRecent(result.recentEntry);
+      const work = recentWorks.find(candidate => candidate.id === result.recentId);
+      if (work && !result.under) recentOpener.openWork(work);
+      else if (work && work.kind !== 'project' && work.under) recentOpener.openUnder(work.under);
       setQuery('');
       setSearchKind('all');
       setSearchPopoverOpen(false);
@@ -573,6 +588,13 @@ export function ProjectHub(props: ProjectHubProps) {
     }
   };
 
+  const recentContext = ({ recentId, under }: Extract<HubSearchResult, { kind: 'recent' }>): string => {
+    const work = recentWorks.find(candidate => candidate.id === recentId);
+    if (!work) return '';
+    if (!under || work.kind === 'project' || !work.under) return recentWorkFace(work, props.recentAssets, allProjects).meta;
+    return isSavedUnder(work.under) ? RECENT_WORK_COPY.savedVersionOf(work.name) : RECENT_WORK_COPY.originalOf(work.name);
+  };
+
   // One listbox option. `onMouseDown` (not `onClick`) with `preventDefault`
   // activates without first blurring the input — the blur would tear the dropdown
   // down before the click resolved.
@@ -610,14 +632,8 @@ export function ProjectHub(props: ProjectHubProps) {
         {result.kind === 'document' && result.projectName ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
         ) : null}
-        {result.kind === 'recent' && result.recentKind ? (
-          <span className="block min-w-0 truncate text-[11px] text-muted">
-            {result.kindOnly
-              ? highlightRanges(PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind), [[
-                  0, PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length,
-                ]])
-              : PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind)}
-          </span>
+        {result.kind === 'recent' ? (
+          <span className="numeric block min-w-0 truncate text-[11px] text-muted">{recentContext(result)}</span>
         ) : null}
         {result.snippet ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">
@@ -812,8 +828,6 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
 
-  const recentWorks = useMemo(() => recentWork(props.recentPreview, allProjects, recoveryCopies, continueTabs),
-    [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
   // Trying the sample photo leaves someone new: Start keeps offering the sample project until a file of their own is recent.
   const ownRecents = useMemo(() => {
     const sample = existingSampleProject(allProjects);
@@ -909,6 +923,7 @@ export function ProjectHub(props: ProjectHubProps) {
   };
   const showTab = (tabId: string) => { void handleContinue(tabId); };
   const restoreUnsaved = props.recoveryNotice?.onRestore ?? props.onReviewRecovery;
+  const recentOpener = useOpenRecentWork({ recentAssets: props.recentAssets, onOpenRecent: props.onOpenRecent, onRestoreUnsaved: restoreUnsaved, onShowTab: showTab });
 
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === shownSection) ??
