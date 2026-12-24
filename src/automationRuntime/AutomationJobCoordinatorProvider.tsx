@@ -52,7 +52,7 @@ import {
   type SourceFileWitness,
 } from '@/lib/automation/core/sourceFileWitness';
 
-import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
+import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { noteRunsWorking, runStoppedByQuit } from '@/ui/projects/away/quitMarker';

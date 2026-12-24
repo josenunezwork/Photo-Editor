@@ -7,7 +7,7 @@ import { noteObjectModelRefusal, OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmenta
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { withdrawObjectModelDownload } from '@/ui/projects/away/objectModelAsk';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -73,7 +73,7 @@ const settle = () => act(async () => { await new Promise(resolve => setTimeout(r
 
 async function trySamples() {
   const user = userEvent.setup();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
   fireEvent.change(screen.getByRole('textbox', { name: COPY.renameTo }), { target: { value: 'New name' } });

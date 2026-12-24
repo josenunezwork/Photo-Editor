@@ -8,7 +8,7 @@ import {
   AUTOMATION_JOB_CONTROL_OUTCOME_COPY,
   automationJobSavedStateTime,
 } from './automationJobControlOutcomeCopy';
-import { automationJobStatusLabel } from './automationJobsDialogModel';
+import { automationJobStatusLabel } from './activityDialogModel';
 
 export function AutomationJobControlOutcome({ outcome, latest = false, pending = false, onCheckSavedState }: {
   readonly outcome: AutomationJobControlOutcomeRecord;

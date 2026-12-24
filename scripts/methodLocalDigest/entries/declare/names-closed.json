@@ -1,0 +1,6 @@
+{
+  "lane": "names-closed",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"],
+  "kind": "equivalent",
+  "reason": "The only change is one import path: src/ui/projects/catalogue-check-lazy/ is now src/ui/projects/consistency/, moved with git mv and otherwise the same bytes apart from its own import paths. No code that decides pixels, mattes, tones or holds changed."
+}

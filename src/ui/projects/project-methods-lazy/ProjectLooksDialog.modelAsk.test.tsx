@@ -8,7 +8,7 @@ import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownloa
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { withdrawObjectModelDownload } from '@/ui/projects/away/objectModelAsk';
 import { endObjectModelVisit } from '@/ui/projects/away/objectModelNotNow';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 // Applying a saved look on a device without the look model. Everything between the button and the model worker is real:
@@ -58,7 +58,7 @@ async function pressApply() {
   ports.saved.mockResolvedValue({ methods: [{ methodId: version.methodId, name: version.definition.name, versions: [{ version, proof, stale: false }] }] });
   ports.readSource.mockImplementation(async (_project, id) => sources.find(source => source.identity === id));
   ports.submit.mockResolvedValue({ status: 'created', job: { id: 'job' } });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.run(5) }));
   await screen.findByRole('button', { name: 'Download' });
