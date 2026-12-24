@@ -102,7 +102,7 @@ import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
-import { MenuCheck, MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
+import { MenuCheck, MenuKeys, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_STACKED_CLASS,
   MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
@@ -3483,19 +3483,27 @@ function layerMenuGlyphsFor(items: readonly LayerContextMenuItem[]): LayerMenuGl
   return rows.filter((item) => glyphOf(item)).length * 2 > rows.length ? glyphOf : null;
 }
 
-function LayerContextMenuLabel({ glyphOf, item, ticks }: { glyphOf: LayerMenuGlyph | null; item: LayerContextMenuItem; ticks: boolean }) {
+function LayerContextMenuLabel({ glyphOf, item, reason = null, ticks }: { glyphOf: LayerMenuGlyph | null; item: LayerContextMenuItem; reason?: string | null; ticks: boolean }) {
   const Glyph = glyphOf?.(item);
+  // Only the lead marks and the label dim, so the reason under them stays readable.
   return (
-    <span className={clsx('flex min-w-0 flex-1 items-center gap-2', MENU_ROW_DIM_CLASS)}>
-      {ticks ? <MenuCheck on={item.checked === true} /> : null}
-      {glyphOf ? <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center">{Glyph ? <Glyph className="h-4 w-4" /> : null}</span> : null}
-      {item.swatch === undefined ? null : <span
-        aria-hidden="true"
-        className={clsx('h-3 w-3 shrink-0 rounded-sm', item.swatch === null && 'border border-dashed border-muted')}
-        data-layer-label-swatch="true"
-        style={item.swatch === null ? undefined : { backgroundColor: item.swatch }}
-      />}
-      <span className="min-w-0 truncate">{item.label}</span>
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      {ticks || glyphOf || item.swatch !== undefined ? (
+        <span className={clsx('flex shrink-0 items-center gap-2', MENU_ROW_DIM_CLASS, reason && 'self-start')}>
+          {ticks ? <MenuCheck on={item.checked === true} /> : null}
+          {glyphOf ? <span aria-hidden="true" className="grid h-4 w-4 shrink-0 place-items-center">{Glyph ? <Glyph className="h-4 w-4" /> : null}</span> : null}
+          {item.swatch === undefined ? null : <span
+            aria-hidden="true"
+            className={clsx('h-3 w-3 shrink-0 rounded-sm', item.swatch === null && 'border border-dashed border-muted')}
+            data-layer-label-swatch="true"
+            style={item.swatch === null ? undefined : { backgroundColor: item.swatch }}
+          />}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1">
+        <span className={clsx('block truncate', MENU_ROW_DIM_CLASS)}>{item.label}</span>
+        {reason ? <MenuReason>{reason}</MenuReason> : null}
+      </span>
     </span>
   );
 }
@@ -3526,7 +3534,7 @@ function LayerContextMenuEntries({
     const checkable = item.checked !== undefined;
 
     return (
-      <MenuReasonTip key={key} reason={disabledMeta.reasonLabel}>
+      <MenuReasonTip key={key} reason={(disabledMeta.reasonLabel?.length ?? 0) > MENU_REASON_LENGTH ? disabledMeta.reasonLabel : null}>
         <ContextMenu.Item
           aria-checked={item.checked}
           aria-haspopup={item.children?.length ? 'menu' : undefined}
@@ -3542,10 +3550,10 @@ function LayerContextMenuEntries({
           role={checkable ? 'menuitemradio' : 'menuitem'}
           {...(refused ? REFUSED_ROW_PROPS : {})}
         >
-          <LayerContextMenuLabel glyphOf={glyphOf} item={item} ticks={ticks} />
+          <LayerContextMenuLabel glyphOf={glyphOf} item={item} reason={disabledMeta.reasonLabel} ticks={ticks} />
           {item.children?.length
-            ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-            : item.shortcut ? <MenuKeys keys={item.shortcut} /> : null}
+            ? <ChevronRight aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0 text-muted', refused && 'self-start')} />
+            : item.shortcut ? <span className={refused ? 'self-start' : undefined}><MenuKeys keys={item.shortcut} /></span> : null}
         </ContextMenu.Item>
       </MenuReasonTip>
     );
