@@ -18,7 +18,7 @@ them anyway. A black object added on white was lifted by 17 to 27 levels of 255;
   proportion to the tone, so it is nothing at black. The two parts meet, so there is no step.
 - The bounded offset used on uniform rings (skip code 6) follows the same rule, from the ring's 10th percentile.
 - Tones at or above the ring's darkest are corrected as before. Rings that are not plain are corrected as before.
-- Skip codes, limits and reported measurements still come from the plain fit and do not change.
+- Skip codes, limits and reported measurements still come from the full fit and do not change.
 
 ## Consequences
 

@@ -135,7 +135,7 @@ const PLAIN_RING_MAX_LEVELS = 48;
 function isPlainRing(sourceBand: Float64Array): boolean {
   for (let channel = 0; channel < 3; channel++) {
     const tones = sourceBand.filter((_, at) => at % 3 === channel);
-    // 1st to 99th percentile: a ring where even a small part shows dark tones is evidence for them, and keeps the plain fit.
+    // 1st to 99th percentile: a ring where even a small part shows dark tones is evidence for them, and keeps the full fit.
     if (srgbByte(quantile(tones, 0.99)) - srgbByte(quantile(tones, 0.01)) >= PLAIN_RING_MAX_LEVELS) return false;
   }
   return true;
@@ -170,7 +170,8 @@ function isUniformSourceRing(source: Uint8Array, samples: readonly number[]): bo
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
  * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
  * any person mask; every other byte stays the candidate's. On a plain or softly graded ring the fit is not extended to
- * tones darker than the ring showed: there the correction fades to nothing at black. Skips leave the candidate unchanged: no mask (1), too few
+ * tones darker than the ring showed: there the correction fades to nothing at black.
+ * Skips leave the candidate unchanged: no mask (1), too few
  * calibration pixels after structural exclusion (2; the drift reported is then the pool's, over pool pixels farther
  * than the 9x9 local mean's reach from the mask, when the mask has at least 64 pixels and at least 5000 such pool
  * pixels remain, else the agreeing pixels'), a fit that does not
