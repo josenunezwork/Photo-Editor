@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 import { createOncePerFrame } from '@/lib/platform/oncePerFrame';
+import { editorSurfaceKeysSuspended } from '@/lib/shell/keymap';
 import { isScrubGesture, scrubMultiplier } from '@/lib/shell/scrubGesture';
 import { finishViewportGlide, glideViewportChange } from '@/lib/shell/viewportGlide';
 import { clampViewportZoom } from '@/lib/shell/viewportZoom';
@@ -45,7 +46,7 @@ export function useZoomScrub(inputRef: RefObject<HTMLInputElement | null>) {
     if (!scrubbing) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       const drag = dragRef.current;
-      if (event.key !== 'Escape' || !drag) return;
+      if (event.key !== 'Escape' || !drag || editorSurfaceKeysSuspended()) return;
       event.preventDefault();
       event.stopPropagation();
       drag.frames.drop();
