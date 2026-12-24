@@ -9,6 +9,8 @@ import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
 import { containedReleasePath, DISPUTED, readReleaseDecisions, releaseReviewMarks, rowIn, rowPictures, standingDecision, type DecidableRow } from './releaseDecisions';
 import { refuseWorkingRelease, RELEASE_TREE_REPORT, releaseRoot as rootOf } from './releaseState';
+import { acceptedFolder } from './reviewPack/accepted';
+import { namedAccepts, type NamedAccept } from './reviewPack/report';
 import { directory, inside, message, outputPath } from './storage';
 
 const GIMPSHOP_OUTPUT = /\.gimpshop$/iu;
@@ -53,6 +55,8 @@ export interface PackagedFileEntry {
   readonly sku?: string;
   /** When the person accepted this exact picture; without that answer it would have been left out. */
   readonly acceptedAt?: string;
+  /** The named reviewer who accepted this exact picture. It is in that name's folder and the device never proved it. */
+  readonly acceptedBy?: string;
 }
 
 export interface PackageLeftOut {
@@ -84,6 +88,8 @@ export interface CataloguePackageResult {
   readonly packagedPhotos: number;
   /** Of those, the ones that are in only because the person accepted them. */
   readonly accepted: number;
+  /** Photos in only because a named reviewer accepted them, by name; never in `byRoute`. Absent when there are none. */
+  readonly acceptedBy?: Readonly<Record<string, number>>;
   /** Every photo in the report(s) that is not in the package, and why. */
   readonly leftOut: readonly PackageLeftOut[];
   /** Number of files written to the package (images, plus sidecars when `includeGimpshop` is true). */
@@ -124,6 +130,7 @@ interface PlannedOutput {
   readonly sha256: string;
   readonly sku?: string;
   readonly acceptedAt?: string;
+  readonly acceptedBy?: string;
 }
 
 function safeRelativePath(raw: string, label: string): string {
@@ -345,7 +352,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
   const whole = await rootOf(releaseRoot), within = relative(whole, releaseRoot).split(sep).join('/');
   const finished = async () => [await refuseWorkingRelease(whole), await refuseWorkingRelease(releaseRoot)].join();
   const before = await finished();
-  const decisions = await readReleaseDecisions(whole);
+  const decisions = await readReleaseDecisions(whole), byName = await namedAccepts(whole);
   const { folders, treeSkippedPhotos } = await readReleaseFolders(releaseRoot);
   const inputs: string[] = [];
   const allSources = new Set<string>();
@@ -358,6 +365,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     readonly images: readonly ParsedOutput[];
     readonly gimpshops: readonly ParsedOutput[];
     readonly acceptedAt?: string;
+    readonly named?: NamedAccept;
   }[] = [];
   const leftOut: PackageLeftOut[] = [];
   let totalCount = 0;
@@ -388,7 +396,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       const standing = standingDecision(rowIn(within, { ...row, source: treeSource }), decisions);
       const disputed = standing !== null && standing !== 'changed' && standing.disputed;
       const accepted = standing !== null && standing !== 'changed' && standing.decision === 'accept' ? standing : null;
-      if (!accepted && (held || marks.length || standing)) {
+      const named = held && !accepted ? byName.get(within ? `${within}/${treeSource}` : treeSource) : undefined;
+      if (!accepted && !named && (held || marks.length || standing)) {
         leftOut.push({ source: treeSource, reasons: [...held ? row.reasons : marks, ...disputed ? [DISPUTED] : []],
           why: disputed ? 'needs-review' : standing === 'changed' ? 'picture-changed' : standing ? 'rejected' : held ? 'held' : 'needs-review' });
         continue;
@@ -396,8 +405,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       if (!held && !row.route) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no route in ${reportLabel}.`);
       }
-      const outputs = held ? row.draft!.outputs : row.outputs;
-      const images = rowPictures(row);
+      const outputs = named?.files ?? (held ? row.draft!.outputs : row.outputs);
+      const images = named ? named.files.filter(file => !GIMPSHOP_OUTPUT.test(file.path)) : rowPictures(row);
       if (!images.length) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no image output in ${reportLabel}.`);
       }
@@ -405,12 +414,13 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       releasedSources.add(treeSource);
       releasedRows.push({
         source: treeSource,
-        route: held ? row.draft!.stage : row.paidOutline ? 'outline' : row.route!,
+        route: held ? row.draft?.stage ?? 'method' : row.paidOutline ? 'outline' : row.route!,
         folder,
         base,
         images,
         gimpshops,
         ...(accepted && (held || marks.length) ? { acceptedAt: accepted.decidedAt } : {}),
+        ...(named ? { named } : {}),
       });
     }
   }
@@ -443,7 +453,8 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
 
   for (const row of releasedRows) {
     const sku = skus?.get(row.source);
-    const stem = sku ?? sourceStem(row.source);
+    const stem = (row.named ? row.named.filedIn + '/' : '') + (sku ?? sourceStem(row.source));
+    if (!row.named && /^accepted-by-[^/]*\//iu.test(stem) && releasedRows.some(other => other.named)) throw new Error(`${JSON.stringify(row.source)} would be packaged among the pictures accepted by name. Rename its folder, or pass --sku-map.`);
     for (let index = 0; index < row.images.length; index++) {
       const output = row.images[index]!;
       const ext = posix.extname(output.path).toLowerCase();
@@ -461,6 +472,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         sha256: output.sha256,
         ...(sku ? { sku } : {}),
         ...(row.acceptedAt ? { acceptedAt: row.acceptedAt } : {}),
+        ...(row.named ? { acceptedBy: row.named.by.name } : {}),
       });
     }
     for (let index = 0; index < row.gimpshops.length; index++) {
@@ -479,6 +491,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         sha256: output.sha256,
         ...(sku ? { sku } : {}),
         ...(row.acceptedAt ? { acceptedAt: row.acceptedAt } : {}),
+        ...(row.named ? { acceptedBy: row.named.by.name } : {}),
       });
     }
   }
@@ -525,6 +538,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         bytes: bytes.byteLength,
         ...(item.sku ? { sku: item.sku } : {}),
         ...(item.acceptedAt ? { acceptedAt: item.acceptedAt } : {}),
+        ...(item.acceptedBy ? { acceptedBy: item.acceptedBy } : {}),
       });
     }
     const written = await writeVerifiedMethodArchive(file, writer.finish());
@@ -543,6 +557,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       skippedPhotos,
       packagedPhotos: releasedRows.length,
       accepted: releasedRows.filter(row => row.acceptedAt).length,
+      ...countsByName(releasedRows, byRoute, files),
       leftOut,
       packagedFiles: files.length,
       byRoute,
@@ -604,6 +619,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       bytes: bytes.byteLength,
       ...(item.sku ? { sku: item.sku } : {}),
       ...(item.acceptedAt ? { acceptedAt: item.acceptedAt } : {}),
+      ...(item.acceptedBy ? { acceptedBy: item.acceptedBy } : {}),
     });
   }
 
@@ -622,6 +638,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     skippedPhotos,
     packagedPhotos: releasedRows.length,
     accepted: releasedRows.filter(row => row.acceptedAt).length,
+    ...countsByName(releasedRows, byRoute, files),
     leftOut,
     packagedFiles: files.length,
     byRoute,
@@ -631,6 +648,14 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     exitCode: leftOut.length > 0 || skippedPhotos > 0 ? 2 : 0,
     files,
   };
+}
+
+/** Counts the pictures accepted by name apart and takes them out of the counts of what the release itself finished. */
+function countsByName(rows: readonly { readonly named?: NamedAccept }[], byRoute: { [route in CataloguePackageRoute]?: number }, files: readonly PackagedFileEntry[]): Pick<CataloguePackageResult, 'acceptedBy'> {
+  const acceptedBy: Record<string, number> = {};
+  for (const { named } of rows) if (named) acceptedBy[named.by.name] = (acceptedBy[named.by.name] ?? 0) + 1;
+  for (const file of files) if (file.acceptedBy && file.kind === 'image') byRoute[file.route] = byRoute[file.route]! - 1;
+  return Object.keys(acceptedBy).length ? { acceptedBy } : {};
 }
 
 const LEFT_OUT: readonly (readonly [PackageLeftOut['why'], string])[] = [
@@ -667,7 +692,8 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
   ].filter(Boolean).join('; ');
   const undecided = result.leftOut.some(item => item.why !== 'rejected');
   return [`Packaged ${result.packagedPhotos} of ${result.count} photos to ${result.destination} (${extras}; exit ${result.exitCode}).`,
-    ...(result.accepted ? [`${result.accepted} of them because you accepted the picture.`] : []), ...leftOutText(result.leftOut),
+    ...(result.accepted ? [`${result.accepted} of them because you accepted the picture.`] : []),
+    ...Object.entries(result.acceptedBy ?? {}).map(([name, count]) => `${count} of them Accepted by ${name}, not Ready: in ${acceptedFolder(name)}/.`), ...leftOutText(result.leftOut),
     ...(undecided ? ['To include one, accept its picture on the review sheet: npm run catalogue:review -- --release DIR'] : [])].join('\n');
 }
 
@@ -676,7 +702,8 @@ export const CATALOGUE_PACKAGE_USAGE = `npm run catalogue:package -- --release D
 Collects verified released outputs from a finished flat or --recursive catalogue release into one clean folder
 (--dir) or ZIP archive (--file), named by original relative path (with each output's real extension) or by
 --sku-map. A held photo, or a released picture still marked for review, is left out until you accept it with
-catalogue:review; a picture you rejected is left out too. The summary and the JSON name every photo left out.
+catalogue:review; a picture you rejected is left out too. A held photo a named reviewer accepted (--answers) goes into
+its own folder, accepted-by-NAME/, and is counted apart. The summary and the JSON name every photo left out.
 Skips .gimpshop editable projects by default; pass --include-gimpshop to include them.
 Local only; reads only the release folder and writes nothing back into it. Prints JSON to stdout and a short
 summary to stderr. Exit 0 when every photo is in the package, 2 when any was left out or not read, 1 on refusal.`;
