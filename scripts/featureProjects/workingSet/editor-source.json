@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c98f4dd4524abff7162af9ebd5f43a0da0a3c887",
-  "editorRevision": "c98f4dd4524abff7162af9ebd5f43a0da0a3c887",
+  "qualifiedBase": "e3d752994054dad8474ecd69b180c40f86647494",
+  "editorRevision": "e3d752994054dad8474ecd69b180c40f86647494",
   "files": [
     {
       "path": "index.html",
@@ -18421,8 +18421,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "3b375ceff0e04f0bba6e98d3aef6310f14bb3b0163c6d231dc6cf61448acdbe6",
-      "bytes": 159403
+      "sha256": "356ccfb79bd52d134610d3eb2e6c975cb3281752bf2747529f05c38d2487e635",
+      "bytes": 160118
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -18451,8 +18451,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportPreviewViewport.tsx",
-      "sha256": "1e4ffb09e6f016e072c9b3656d7f8b029359abcacb65e14e9c928738bd56efae",
-      "bytes": 8898
+      "sha256": "f450271e64e98f8fc4c8bcfb64f0e20e230def58159e73687e81b726eff90a1e",
+      "bytes": 9148
     },
     {
       "path": "src/ui/dialogs/ExportQueuePanel.tsx",
@@ -19636,8 +19636,8 @@
     },
     {
       "path": "src/ui/layout/CommandPalette.tsx",
-      "sha256": "c60bc19221ff8467c848b20e7cd6e65573528d7b150262ba37306490b22bbb10",
-      "bytes": 65090
+      "sha256": "23cae0012d0cc35975529300ae6937c46027bbb682ef4d7259d81c58005cbbfa",
+      "bytes": 65455
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
@@ -21961,8 +21961,8 @@
     },
     {
       "path": "src/ui/primitives/useSubmenu.ts",
-      "sha256": "46feafb35c89d726ad1deb70f4fbe9c3fde52e04152360fd24e76005591b3fa0",
-      "bytes": 3483
+      "sha256": "9a284361f7e70cf82fd7a96df0953db222bc605f46f7e1de982dc4fc95b62333",
+      "bytes": 3772
     },
     {
       "path": "src/ui/primitives/waitingCopy.ts",
