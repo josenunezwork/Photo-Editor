@@ -28,7 +28,7 @@ import { askSetContinuedAssignment, askSetEngineLimitsKey, askSetEnginePhotoHold
 import type { AskSetEngineAssignment, AskSetEngineContinue, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import { askSetSentAllowances, readAskSetAllowances, setAsideUnknownOutcomes } from './askSetEngineOutcomes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { photoPeopleCheck } from '@/ui/automation/agentRun/generalImage/photoPeopleCheck';
+import { photoPeopleCheck } from './photoPeopleCheck';
 
 /**
  * A correction is one more round of the photo's own task, and that task ends at a fixed time after it started. One

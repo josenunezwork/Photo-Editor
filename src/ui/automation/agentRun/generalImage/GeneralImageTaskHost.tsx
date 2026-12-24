@@ -34,7 +34,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askCaptureProviderTarget } from '@/lib/automation/generalImage/wholePhotoScale';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
-import { photoPeopleCheck } from './photoPeopleCheck';
+import { photoPeopleCheck } from '@/ui/automation/agentRun/creative/partner/photoPeopleCheck';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 const projectProgramMemories = new Map<string, ProgramMemoryStore>();
