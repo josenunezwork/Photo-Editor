@@ -11,10 +11,12 @@ export interface HoldClusters {
   complete: boolean;
   count: number;
   held: number;
+  /** Of the held ones, how many a named reviewer accepted. They stay in the clusters, which are about the tool. */
+  accepted?: number;
   clusters: HoldCluster[];
 }
 
-interface ReportRow { source: string; status: string; reasons: unknown; prepareReasons: unknown; methodReasons: unknown }
+interface ReportRow { acceptedBy?: unknown; source: string; status: string; reasons: unknown; prepareReasons: unknown; methodReasons: unknown }
 interface ReportShape {
   schema?: unknown;
   complete?: unknown;
@@ -83,7 +85,8 @@ export function holdClusters(input: unknown): HoldClusters {
     cluster.photos.push(row.source);
     clusters.set(key, cluster);
   }
-  return { schema: 'catalogue-hold-clusters-v1', complete: report.complete === true, count: rows.length, held: held.length,
+  const accepted = held.filter(row => row.acceptedBy).length;
+  return { schema: 'catalogue-hold-clusters-v1', complete: report.complete === true, count: rows.length, held: held.length, ...(accepted ? { accepted } : {}),
     clusters: [...clusters.values()].sort((a, b) => b.count - a.count || byKey(a.groups, b.groups)) };
 }
 
@@ -99,12 +102,14 @@ export function holdClustersForTree(
   let complete = treeComplete;
   let count = 0;
   let held = 0;
+  let accepted = 0;
   for (const entry of entries) {
     const prefix = entry.folder && entry.folder !== '.' ? entry.folder.replace(/\/+$/u, '') + '/' : '';
     const sub = holdClusters(entry.report);
     if (!sub.complete) complete = false;
     count += sub.count;
     held += sub.held;
+    accepted += sub.accepted ?? 0;
     for (const item of sub.clusters) {
       const key = JSON.stringify(item.groups);
       const cluster = clusters.get(key) ?? { groups: [...item.groups], count: 0, photos: [] };
@@ -118,13 +123,14 @@ export function holdClustersForTree(
     complete,
     count,
     held,
+    ...(accepted ? { accepted } : {}),
     clusters: [...clusters.values()].sort((a, b) => b.count - a.count || byKey(a.groups, b.groups)),
   };
 }
 
 /** The terminal lines: one per cluster, largest first. */
 export function holdClustersText(result: HoldClusters): string {
-  const head = `held ${result.held} of ${result.count} photos` + (result.held ? ', each counted once by the last stage that held it:' : '.');
+  const head = `held ${result.held} of ${result.count} photos` + (result.accepted ? `, ${result.accepted} of them accepted by a named reviewer` : '') + (result.held ? ', each counted once by the last stage that held it:' : '.');
   const lines = [result.complete ? head[0]!.toUpperCase() + head.slice(1) : 'INCOMPLETE report (the run did not finish): ' + head];
   for (const cluster of result.clusters) lines.push(`  ${cluster.count}: ${cluster.groups.join(' + ') || '(no reason given)'}`);
   return lines.join('\n');
