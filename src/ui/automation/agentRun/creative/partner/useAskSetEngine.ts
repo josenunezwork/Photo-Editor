@@ -17,14 +17,14 @@ import type {
 } from '@/lib/automation/generalImage/types';
 import { generalImageSessionSetup, type GeneralImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { askSetEngineConsentKey, askSetEngineLimitsKey } from './askSetEngineConsent';
+import { askSetEngineConsentKey } from './askSetEngineConsent';
 import type { AskSetCorrectionOutcome, AskSetEngineResult, AskSetPressEnd, AskSetTileSource, AskSetTileView, InternalTileData } from './askSetTypes';
 import { engineTaskIdleOnQuestion, engineTaskWorking, abortEngineRuns } from './askSetTilePure';
 import type { Document } from '@/model/Document';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import { askSetContinuedAssignment, askSetEnginePhotoHold, askSetEngineSpend, askSetOpenedSpend } from './askSetEngineAllowance';
+import { askSetContinuedAssignment, askSetEngineLimitsKey, askSetEnginePhotoHold, askSetEngineSpend, askSetOpenedSpend } from './askSetEngineAllowance';
 import type { AskSetEngineAssignment, AskSetEngineContinue, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import { askSetSentAllowances, readAskSetAllowances, setAsideUnknownOutcomes } from './askSetEngineOutcomes';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';

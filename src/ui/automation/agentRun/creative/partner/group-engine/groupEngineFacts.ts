@@ -2,8 +2,7 @@
 import { effectiveSpendCallChargedMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import type { GroupApprovalRefusal, GroupEngineCorrectionView, GroupEngineFactsV1, GroupEngineNothingLeft } from '@/lib/automation/project/groupEngine';
-import type { AskSetEngineSpend } from '@/ui/automation/agentRun/creative/partner/askSetEngineAllowance';
-import { askSetEngineTerms } from '@/ui/automation/agentRun/creative/partner/askSetEngineConsent';
+import { askSetEngineTerms, type AskSetEngineSpend } from '@/ui/automation/agentRun/creative/partner/askSetEngineAllowance';
 import { askSetWordsAfter } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetEngineResult } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
