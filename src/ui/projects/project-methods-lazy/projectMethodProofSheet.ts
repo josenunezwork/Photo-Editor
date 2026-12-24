@@ -20,7 +20,7 @@ import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/me
 import type { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectMethodJobs } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { blobMatchesExportFormat, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { blobMatchesExportFormat, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import type { PdfImage } from '@/lib/export/pdf';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';

@@ -71,7 +71,7 @@ import { parseLibraryThumbnailReference, DUPLICATE_DOCUMENT_ID_MESSAGE, isLibrar
 import type { ProjectCollectionAppendRequest } from './organization-lazy/projectCollectionAppendActions';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { encodePixelsToBlob } from '@/lib/export/encode';
+import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { toSyncableProject } from '@/lib/hosted/syncEngine';
 import { buildProjectArchiveWithManifest } from '@/lib/project/projectArchive';
 import { ingestFilesToProject } from './bulkIngest';

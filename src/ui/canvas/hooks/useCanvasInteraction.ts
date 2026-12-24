@@ -92,7 +92,7 @@ import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { nextZoomPercent, snapZoomStep, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, snapRectToPixels } from '@/lib/rect';
-import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { bumpRevision, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';

@@ -39,7 +39,7 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-l
 import * as selectionPort from './useProjectDocumentSelection';
 import { useProjectWaiting } from './useProjectWaiting';
 import * as projectDocuments from '@/lib/library/projectDocuments';
-import * as exportEncoder from '@/lib/export/encode';
+import * as exportEncoder from '@/lib/export/exportFormats';
 import { createDocument } from '@/model/Document';
 import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';

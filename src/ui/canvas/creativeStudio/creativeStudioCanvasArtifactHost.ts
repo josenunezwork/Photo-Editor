@@ -1,6 +1,6 @@
 /** Canvas-owned, transient WebGL host for local Creative Studio review artifacts. */
 import type { Compositor, DocumentResourceResidencyWitnessV1 } from '@/engine/Compositor';
-import { encodePixelsToBlob } from '@/lib/export/encode';
+import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { Document } from '@/model/Document';
 import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';

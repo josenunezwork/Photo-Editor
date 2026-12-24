@@ -39,7 +39,7 @@ import { loadFixes, subscribeFixes } from '@/ui/projects/projectMethodFixes';
 import { recordFix, clearFix } from '@/ui/projects/projectMethodFixRecords';
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';

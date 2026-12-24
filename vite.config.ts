@@ -831,7 +831,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/mathUtils.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/color/color.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/resolution.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/encode.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/exportFormats.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/guards.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },

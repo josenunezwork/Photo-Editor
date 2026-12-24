@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, CircleAlert, Clock, MinusCircle } from 'lucide-react';
 
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
 import { countOutcome, deliveryReportCsv, deliveryReportText, type ReportOutcome, type ReportSection, type ReportWords } from '@/lib/library/deliverables/deliveryReport';
 import { exactTimeText } from '@/lib/shell/timeFormat';

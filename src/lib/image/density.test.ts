@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { encodeBmp } from '@/lib/export/bmp';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { embedJpegPixelDensity, embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeTiff } from '@/lib/export/tiff';
 

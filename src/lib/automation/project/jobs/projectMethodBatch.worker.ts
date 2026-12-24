@@ -3,7 +3,7 @@ import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/genera
 import type { ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
 import { decodeProjectPhotoForBrandMarks } from '@/lib/library/projectPhotoBrandRaster';
 import { summarizePhotoForBrandMarks } from '@/lib/marketplace/brandMarks';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { ObjectSegmentationPort } from '@/lib/segmentation/objectSegmentationPort';
 import type {
   ProjectMethodWorkerCall, ProjectMethodWorkerCallValue, ProjectMethodWorkerConfig,

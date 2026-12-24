@@ -960,7 +960,7 @@ has a small finished run. No tool writes the format yet, and it is not in the we
 and its File System Access declarations support the feature-detected platform wrapper.
 
 - `src/lib/image/open.ts`: decode browser images and produce source pixels.
-- `src/lib/export/encode.ts`: WebGL readback and PNG/JPEG/WebP encoding.
+- `src/lib/export/exportFormats.ts`: export formats, file names, download, and the way into the encoders in `exportEncoders.ts`.
 - `src/lib/export/pngWriter.ts`: an exact 8-bit RGBA PNG writer, used wherever straight alpha has to survive.
   A 2D canvas backing store is premultiplied 8-bit, so `putImageData` -> `convertToBlob` quantizes
   RGB by alpha — bounded by roughly `255 / (2a)`, which is one code value at alpha 128 and total

@@ -75,8 +75,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   },
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/export/encode')>()),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/export/exportFormats')>()),
   downloadBlob: mocks.downloadBlob,
 }));
 

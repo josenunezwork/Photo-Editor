@@ -39,7 +39,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { resizeExportPixels } from '@/lib/export/resize';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { filtersWasmCallCount, loadFiltersWasm, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
 import { anisotropicDiffusion } from '@/lib/pixelOps/anisotropic';
 import { bilateral } from '@/lib/pixelOps/bilateral';

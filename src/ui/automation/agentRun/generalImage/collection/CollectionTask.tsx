@@ -19,7 +19,7 @@ import { isCollectionLearningDraftLifecycleCurrent } from '@/lib/automation/gene
 import { useCollectionLearning, type CollectionLearningReady } from './useCollectionLearning';
 import { CollectionLearningOption } from './CollectionLearningOption';
 import { prepareGeneralImageCollectionReference, reattachGeneralImageCollectionReference, type GeneralImageCollectionPreparedReference } from '@/lib/automation/generalImage/collection/collectionReferencePrepare';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { CollectionReferenceSetup } from './CollectionReferenceSetup';
 import { CollectionReferenceStatus } from './CollectionReferenceStatus';
 import { isCollectionReferenceMethod, canPrepareCollectionReferenceMethod } from './collectionReferenceUi';
@@ -43,7 +43,7 @@ import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary'
 import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { FIELD_CLASS, TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';

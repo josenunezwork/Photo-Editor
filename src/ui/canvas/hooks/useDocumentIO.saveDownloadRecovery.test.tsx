@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Compositor } from '@/engine/Compositor';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { createDocument, type Document } from '@/model/Document';
@@ -22,8 +22,8 @@ vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   createGimpshopArchive: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: vi.fn(),
 }));
 

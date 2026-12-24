@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { beginBrushStroke, extendBrushStroke, strokeCoverageAt, strokeDirtyRect, type BrushStroke, type StrokeDirtyRect } from '@/tools/paint/brush';

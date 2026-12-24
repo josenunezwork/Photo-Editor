@@ -86,7 +86,7 @@ import {
   automationVariantReportMarkdown
 } from '@/lib/automation/recipe/automationRunReports';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';

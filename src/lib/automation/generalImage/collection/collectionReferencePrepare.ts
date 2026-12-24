@@ -1,6 +1,6 @@
 import { encodeCenteredRasterThumbnailPng } from '@/lib/automation/generalImage/rasterPreparation';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png, type Rgba8Pixels } from '@/lib/export/pngWriter';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';

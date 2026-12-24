@@ -294,7 +294,7 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
