@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { detectPaidPatchKind, PAID_PATCH_KINDS, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 
@@ -18,6 +19,12 @@ function hash(x: number, y: number, salt: number): number {
   return ((n ^ n >>> 16) >>> 0) / 4294967296;
 }
 const grain = (x: number, y: number, amount: number) => amount * (hash(x, y, 0) + hash(x, y, 2) - 1);
+/** About normal with deviation 1: twelve uniform draws. */
+function bell(x: number, y: number, channel: number): number {
+  let sum = -6;
+  for (let draw = 0; draw < 12; draw++) sum += hash(x, y, 10 + channel * 12 + draw);
+  return sum;
+}
 const inObject = (x: number, y: number) => Math.abs(x - 300) <= 45 && Math.abs(y - 225) <= 35;
 const inMask = (x: number, y: number) => Math.abs(x - 300) <= 85 && Math.abs(y - 225) <= 75;
 const inCore = (x: number, y: number) => Math.abs(x - 300) <= 35 && Math.abs(y - 225) <= 25;
@@ -32,21 +39,21 @@ const busy: Paint = (x, y) => { const v = 40 + 160 * wave(x, 40) * wave(y, 50) +
 const besideDark: Paint = (x, y) => { const v = x >= 120 && x < 150 && y >= 175 && y < 275 ? 50 : 255; return [v, v, v]; };
 
 interface Scene { readonly source: Uint8Array; readonly wanted: Uint8Array; readonly reply: Uint8Array; readonly mask: Uint8Array }
-function scene(backdrop: Paint, object: Rgb | null, gains: Rgb = TYPICAL): Scene {
+function scene(backdrop: Paint, object: Rgb | null, gains: Rgb = TYPICAL, noise = 0, lift = 0): Scene {
   const source = new Uint8Array(WIDTH * HEIGHT * 4).fill(255), wanted = source.slice(), reply = source.slice(), mask = new Uint8Array(source.length);
   for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
     const at = (y * WIDTH + x) * 4, around = backdrop(x, y);
     for (let c = 0; c < 3; c++) {
       source[at + c] = byte(around[c]!);
       wanted[at + c] = object && inObject(x, y) ? byte(object[c]! + grain(x, y, 3)) : source[at + c]!;
-      reply[at + c] = toByte(toLinear(wanted[at + c]!) * gains[c]!);
+      reply[at + c] = byte(toByte(toLinear(wanted[at + c]!) * gains[c]! + lift) + (noise ? bell(x, y, c) * noise : 0));
     }
     if (inMask(x, y)) mask.fill(255, at, at + 4);
   }
   return { source, wanted, reply, mask };
 }
-const drift = (s: Scene) => correctGenerativeDrift(s.source, s.reply, s.mask, WIDTH, HEIGHT, { apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS });
-const compose = (s: Scene, prompt: string, patchKind?: 'remove') => composePaidCarrierResult({
+const drift = (s: Scene, newContent = true) => correctGenerativeDrift(s.source, s.reply, s.mask, WIDTH, HEIGHT, { apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS, newContent });
+const compose = (s: Scene, prompt: string, patchKind?: PaidPatchKind) => composePaidCarrierResult({
   frame: s.reply.slice(), source: s.source, mask: s.mask, width: WIDTH, height: HEIGHT,
   target: { source: s.source, mask: s.mask, width: WIDTH, height: HEIGHT },
   focus: null, fullFrame: true, gateMode: 'off', targetRects: null, prompt, ...(patchKind ? { patchKind } : {}),
@@ -75,7 +82,7 @@ describe('a colour the plain ring never showed', () => {
     const s = scene(backdrop, object, gains), out = drift(s);
     expect(out.measurements.driftSkipCode).toBe(code);
     expect(worst(shift(out.pixels, s.wanted)), `drift step ${shift(out.pixels, s.wanted).join(' / ')}`).toBeLessThanOrEqual(bound);
-    const composed = compose(s, 'Add a box.');
+    const composed = compose(s, 'Add a box.', 'add-integrate');
     expect(worst(shift(composed, s.wanted)), `composed ${shift(composed, s.wanted).join(' / ')}`).toBeLessThanOrEqual(bound);
   });
 
@@ -113,9 +120,9 @@ describe('what stays exactly as it was', () => {
     ['black on white beside a dark product', besideDark, BLACK, 'add', 'db227eac4300707a a548532bc783f177'],
     ['a removal on a busy surface', busy, null, 'remove', '192f258eb793494d fec668f01c135b71'],
   ] as const)('%s', (_, backdrop, object, kind, pinned) => {
-    const s = scene(backdrop, object, STRONGER), out = drift(s);
+    const s = scene(backdrop, object, STRONGER), out = drift(s, kind === 'add');
     expect(out.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    const composed = kind === 'remove' ? compose(s, 'Remove the box.', 'remove') : compose(s, 'Add a box.');
+    const composed = kind === 'remove' ? compose(s, 'Remove the box.', 'remove') : compose(s, 'Add a box.', 'add-integrate');
     expect(`${digest(out.pixels)} ${digest(composed)}`).toBe(pinned);
   });
 
@@ -130,5 +137,68 @@ describe('what stays exactly as it was', () => {
   it('a removal on a plain backdrop still lands on the backdrop', () => {
     const s = scene(graded, null), composed = compose(s, 'Remove the box.', 'remove');
     expect(worst(shift(composed, s.source))).toBeLessThanOrEqual(0.5);
+  });
+});
+
+// The curve is for new content only. Everything else, and any request without a kind, is the code before this rule.
+describe('requests that paint nothing new', () => {
+  it.each([
+    ['remove', '0e441bc3ead85365'],
+    ['clean-plate', '0e441bc3ead85365'],
+    ['surgical-repair', 'f52d9ff21a44ed0b'],
+    ['composite-relight', '75a43b53e37da2bc'],
+    ['paste-harmonize', '75a43b53e37da2bc'],
+    [undefined, '847d1ba7b64d78d1'],
+  ] as const)('%s keeps every byte on plain backdrops, with a clean or a noisy reply', (kind, pinned) => {
+    const plates = [0, 2, 6].flatMap(noise => [
+      scene(dark, null, [1, 1, 1], noise, 0.02), scene(white, BLACK, TYPICAL, noise), scene(graded, BLACK, TYPICAL, noise),
+    ]);
+    const all = createHash('sha256');
+    for (const s of plates) all.update(compose(s, 'Add a black box on the white background.', kind));
+    expect(all.digest('hex').slice(0, 16)).toBe(pinned);
+  }, 30_000);
+
+  it('never takes the kind from how a request is worded', () => {
+    for (const prompt of ['Add a black box on the white background.', 'Extend the background to the left.', 'Integrate a black clasp naturally onto the surface.']) {
+      expect(detectPaidPatchKind(prompt)).toBeUndefined();
+    }
+  });
+
+  it('applies the curve to the two kinds that paint new content and to no other', () => {
+    const s = scene(white, BLACK), changed = PAID_PATCH_KINDS.filter(kind => worst(shift(compose(s, 'Add a box.', kind), s.wanted)) <= 1);
+    expect(changed).toEqual(['add-integrate', 'outpaint-frame']);
+  });
+});
+
+// ADR 0228: a removal keeps a fill that already matched, judged on the full correction. Dark wood in a plain bright wall.
+describe('a removal on dark wood in a plain bright wall', () => {
+  const box: Rgb = [200, 30, 30];
+  const inWood = (x: number, y: number) => Math.abs(x - 300) <= 70 && Math.abs(y - 225) <= 60;
+  const inBox = (x: number, y: number) => Math.abs(x - 300) <= 25 && Math.abs(y - 225) <= 20;
+  function removal(wallShift: number, woodShift: number, wood: Rgb, wall: number) {
+    const source = new Uint8Array(WIDTH * HEIGHT * 4).fill(255), wanted = source.slice(), reply = source.slice(), mask = new Uint8Array(source.length), core = new Uint8Array(WIDTH * HEIGHT);
+    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+      const at = (y * WIDTH + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        wanted[at + c] = inWood(x, y) ? wood[c]! : wall;
+        source[at + c] = inBox(x, y) ? box[c]! : wanted[at + c]!;
+        reply[at + c] = wanted[at + c]! + (inWood(x, y) ? woodShift : wallShift);
+      }
+      if (inMask(x, y)) mask.fill(255, at, at + 4);
+      if (inBox(x, y)) core[y * WIDTH + x] = 255;
+    }
+    const { pixels, measurements } = composePaidCarrierResult({
+      frame: reply, source, mask, width: WIDTH, height: HEIGHT, target: { source, mask, width: WIDTH, height: HEIGHT }, focus: null, fullFrame: true,
+      gateMode: 'off', targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove the red box.', softZone: { core },
+    });
+    return { code: measurements.driftSkipCode, off: worst(shift(pixels, wanted)) };
+  }
+  it('keeps a fill that already matched the wood', () => {
+    const { code, off } = removal(-7, 0, [110, 80, 60], 210);
+    expect.soft(code).toBe(DRIFT_SKIP_CODE.zoneWorse);
+    expect.soft(off).toBeLessThan(1.5);
+  });
+  it('is not refused after payment', () => {
+    expect(() => removal(-6, -6, [70, 48, 36], 238)).not.toThrow();
   });
 });

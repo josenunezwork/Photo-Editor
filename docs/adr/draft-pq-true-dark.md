@@ -13,6 +13,8 @@ them anyway. A black object added on white was lifted by 17 to 27 levels of 255;
 
 ## Decision
 
+- The rule applies only when the request's kind says it paints new content: `add-integrate` or `outpaint-frame`. Removals,
+  repairs, lighting and requests without a kind keep the full fit, so the ADR 0228 removal guard judges what it always did.
 - A ring is plain when its local means span fewer than 48 encoded levels (1st to 99th percentile) in all three channels.
 - On a plain ring the fitted correction is used down to the darkest reply tone the ring showed. Below that it shrinks in
   proportion to the tone, so it is nothing at black. The two parts meet, so there is no step.
@@ -26,5 +28,7 @@ them anyway. A black object added on white was lifted by 17 to 27 levels of 255;
 - A ring that itself holds a dark product is not plain, and keeps the full fit, because it does show how dark tones moved.
 - The rule assumes drift acts like exposure: proportional, with black staying black. If a reply lifts its blacks by a true
   offset, a plain ring cannot show it, and the object keeps the reply's own tone.
+- Ask's planner cannot set a kind yet, so its free-form additions keep the old correction until it can. Placed graphics,
+  which are sent as `add-integrate`, get the new one now.
 - White objects on a plain dark surface are unchanged, including their existing blue error. Extending the rule upwards
   would need evidence of how replies drift on dark surfaces.

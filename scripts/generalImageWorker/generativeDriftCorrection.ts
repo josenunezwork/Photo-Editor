@@ -21,6 +21,11 @@ export interface GenerativeDriftCorrectionOptions {
   readonly maxDeltaChroma?: number;
   /** Maximum median ΔE remaining on the calibration ring after fitting; higher residuals indicate non-uniform change. */
   readonly maxAfterDeltaE?: number;
+  /**
+   * The edit paints something the photo did not hold, so its tones may be ones the ring never showed. Only then does the
+   * correction fade towards black on a plain ring; removals, repairs and lighting keep the full fit at every tone.
+   */
+  readonly newContent?: boolean;
 }
 export interface GenerativeDriftCorrection {
   readonly pixels: Uint8Array;
@@ -169,7 +174,7 @@ function isUniformSourceRing(source: Uint8Array, samples: readonly number[]): bo
  * Pixels with mask alpha 0 and source alpha above 0 are calibration evidence: the carrier was told not to change
  * them, so their difference from the source is model and transport drift. A robust per-channel linear-light gain
  * and offset fitted there on local means is inverted only where mask and source alpha are both nonzero and outside
- * any person mask; every other byte stays the candidate's. On a plain or softly graded ring the fit is not extended to
+ * any person mask; every other byte stays the candidate's. For new content on a plain or softly graded ring the fit is not extended to
  * tones darker than the ring showed: there the correction fades to nothing at black.
  * Skips leave the candidate unchanged: no mask (1), too few
  * calibration pixels after structural exclusion (2; the drift reported is then the pool's, over pool pixels farther
@@ -281,7 +286,8 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
       for (let channel = 0; channel < 3; channel++) {
         // The ring passed as uniform on its 90th percentile, so its 10th percentile is the darkest tone that vouches for the offset.
         const darkest = quantile(candidateBand.filter((_, at) => at % 3 === channel), 0.1);
-        const correct = fadeTowardsBlack(value => value - offsets[channel]!, darkest);
+        const shifted = (value: number) => value - offsets[channel]!;
+        const correct = options.newContent ? fadeTowardsBlack(shifted, darkest) : shifted;
         for (let value = 0; value < 256; value++) lookup[channel * 256 + value] = srgbByte(correct(linear[value]!));
       }
       for (let index = 0; index < pixels; index++) {
@@ -310,13 +316,13 @@ export function correctGenerativeDrift(source: Uint8Array, candidate: Uint8Array
     }
   }
 
-  const lookup = new Uint8Array(3 * 256), corrected = new Float64Array(candidateBand.length), plainRing = isPlainRing(sourceBand);
+  const lookup = new Uint8Array(3 * 256), corrected = new Float64Array(candidateBand.length), fades = options.newContent === true && isPlainRing(sourceBand);
   for (let channel = 0; channel < 3; channel++) {
     const x = Float64Array.from(samples, (_, at) => sourceBand[at * 3 + channel]!), y = Float64Array.from(samples, (_, at) => candidateBand[at * 3 + channel]!);
     const [gain, offset] = fitChannel(x, y);
     if (!(gain >= MIN_CHANNEL_GAIN && gain <= MAX_CHANNEL_GAIN)) return uniformFallback() ?? result(output, before, before, kept.length, DRIFT_SKIP_CODE.noGain);
     const fitted = (value: number) => (value - offset) / gain;
-    const correct = plainRing ? fadeTowardsBlack(fitted, quantile(y, 0.01)) : fitted;
+    const correct = fades ? fadeTowardsBlack(fitted, quantile(y, 0.01)) : fitted;
     for (let value = 0; value < 256; value++) lookup[channel * 256 + value] = srgbByte(correct(linear[value]!));
     for (let at = 0; at < samples.length; at++) corrected[at * 3 + channel] = (y[at]! - offset) / gain;
   }
