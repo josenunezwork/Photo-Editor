@@ -81,7 +81,7 @@ import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHu
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
-import { READOUT_FONT, READOUT_TEXT, crisp, crispLine, drawHandle, drawReadoutPlate, drawTargetMark, readoutTextWidth, strokeCased, type HandleState } from './overlay/markPainters';
+import { crisp, crispLine, drawHandle, drawReadout, drawTargetMark, strokeCased, type HandleState } from './overlay/markPainters';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -176,7 +176,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import {
-  anchorPositionText, cornerRadiusText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
+  anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
 } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
@@ -278,7 +278,6 @@ import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
 import { guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
 import {
   CANVAS_GUIDE_INSTRUCTIONS,
-  DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHasOutline, selectionHudSummary } from '@/lib/selection/selectionHud';
@@ -332,6 +331,8 @@ import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntr
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
+import { PhotoPlate } from '@/ui/canvas/overlay/PhotoPlate';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -490,10 +491,8 @@ import {
   drawPenAnchors,
   drawVectorEditAnchors,
   drawGuideSnapMarks,
-  guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
-  guideTooltip,
   guidesWithDraft,
   RULER_LEFT_WIDTH,
   RULER_TOP_HEIGHT,
@@ -1476,9 +1475,7 @@ const CanvasZoomReadout = memo(function CanvasZoomReadout({
   }
 
   return (
-    <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel'}>
-      {Math.round(zoomReadout * 100)}%
-    </div>
+    <PhotoPlate className="absolute left-1/2 top-9 z-[12] -translate-x-1/2" text={Math.round(zoomReadout * 100).toString() + '%'} />
   );
 });
 
@@ -4503,21 +4500,7 @@ export function CanvasView() {
         return;
       }
 
-      const label = dimensionText(Math.round(size.w), Math.round(size.h));
-      const padX = 6;
-      const height = 20;
-
-      context.font = READOUT_FONT;
-      context.textBaseline = 'middle';
-
-      const width = Math.ceil(readoutTextWidth(context, label)) + padX * 2;
-      const { x, y } = place({ height, width });
-
-      drawReadoutPlate(context, x, y, width, height);
-      context.fillStyle = READOUT_TEXT;
-      context.fillText(label, x + padX, y + height / 2);
-      // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
-      context.textBaseline = 'alphabetic';
+      drawReadout(context, dimensionText(Math.round(size.w), Math.round(size.h)), place);
     };
 
     const drawRectMeasurement = (rect: RectShape) => drawSizeChip(rect, (box) => rectMeasurementPlacement(
@@ -4927,20 +4910,8 @@ export function CanvasView() {
     };
 
     // A one-line readout, offset from a screen point.
-    const drawHudPill = (text: string, anchor: { x: number; y: number }, avoid?: ReturnType<typeof claimHandles>) => {
-      context.font = READOUT_FONT;
-      const pillWidth = hudPanelWidth([readoutTextWidth(context, text)], 16, canvasSize.width);
-      const pillHeight = 20;
-      const { x: pillX, y: pillY } = avoid ? pointerPillPlacement(anchor, { width: pillWidth, height: pillHeight }, canvasBox, avoid) : {
-        x: clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6)),
-        y: clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6)),
-      };
-
-      drawReadoutPlate(context, pillX, pillY, pillWidth, pillHeight);
-      context.fillStyle = READOUT_TEXT;
-      context.fillText(text, pillX + 8, pillY + 14);
-      return { left: pillX, right: pillX + pillWidth, top: pillY, bottom: pillY + pillHeight };
-    };
+    const drawHudPill = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
+      drawReadout(context, text, (size) => pointerPillPlacement(anchor, size, canvasBox, avoid));
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
@@ -10607,7 +10578,6 @@ export function CanvasView() {
           </button>
         </div>
       ) : null}
-      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
     </EditorNotice>
     <input
       accept={OPEN_FILE_INPUT_ACCEPT}
@@ -10756,6 +10726,7 @@ export function CanvasView() {
         />
       ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
+      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
@@ -10882,51 +10853,15 @@ export function CanvasView() {
           className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
           style={{ left: outlineLeft, top: outlineTop, width: previewDoc.width * outlineZoom, height: previewDoc.height * outlineZoom }} />;
       })() : null}
-      {document && showGuides ? document.guides.map((guide) => {
-        const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
-        const documentLeft = viewport.panX;
-        const documentTop = viewport.panY;
-        const documentRight = documentLeft + document.width * viewport.zoom;
-        const documentBottom = documentTop + document.height * viewport.zoom;
-        const crossStart = guide.orientation === 'vertical'
-          ? Math.max(0, documentTop)
-          : Math.max(0, documentLeft);
-        const crossEnd = guide.orientation === 'vertical'
-          ? Math.min(canvasSize.height, documentBottom)
-          : Math.min(canvasSize.width, documentRight);
-
-        if (crossEnd <= crossStart) {
-          return null;
-        }
-
-        const screenPosition = (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + position * viewport.zoom;
-        const vertical = guide.orientation === 'vertical';
-
-        return (
-          <button
-            aria-describedby="canvas-guide-instructions"
-            aria-keyshortcuts={vertical ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Delete' : 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Delete'}
-            aria-label={guideAccessibleLabel({ ...guide, position })}
-            // `focus-ring`, not `outline-none`: the strip is transparent and sized
-            // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
-            // Delete and Escape from any tool. Suppressing the outline left the
-            // only keyboard target on the canvas with nothing to show for focus.
-            // A layer dragged across a guide keeps the move cursor: the strips step aside while the canvas is pressed.
-            className={vertical
-              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'
-              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'}
-            data-canvas-guide-id={guide.id}
-            key={guide.id}
-            onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
-            onFocus={() => setSelectedGuideId(guide.id)}
-            style={vertical
-              ? { cursor: canvasCursor('cursor-ew-resize', { tool: null }), height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
-              : { cursor: canvasCursor('cursor-ns-resize', { tool: null }), height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
-            title={guideTooltip({ ...guide, position })}
-            type="button"
-          />
-        );
-      }) : null}
+      {document && showGuides ? <CanvasGuideStrips
+        canvasSize={canvasSize}
+        document={document}
+        draft={guideDraft}
+        grabbable={activeTool === 'move'}
+        selectedId={selectedGuideId}
+        select={setSelectedGuideId}
+        viewport={viewport}
+      /> : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <BeforePill
           className="z-[12] max-w-[calc(100%-24px)] truncate"
@@ -11077,6 +11012,7 @@ export function CanvasView() {
           canvasHeight={canvasSize.height}
           canvasWidth={canvasSize.width}
           dpr={canvasSize.dpr}
+          guideDraft={guideDraft}
           horizontalTicks={horizontalRulerTicks}
           verticalTicks={verticalRulerTicks}
         />
