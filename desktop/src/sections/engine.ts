@@ -5,9 +5,10 @@
 // is a developer override.
 //
 // `engine.setup`, `engine.configure` and `engine.startSandbox` (engineSetup.ts): what the bundled engine will
-// use, the person's planner and per-provider key switches (default off; a change applies at the next start),
+// use, the person's choices for thinking and pictures with the key switches behind them (default off; a change
+// applies at the next start, and the shell never restarts the engine by itself: the page does, from the same click),
 // and a one-click start of an installed colima profile or Docker Desktop. A sandbox started while the engine
-// runs is used after the next engine start; nothing restarts the engine. At quit, after the engine has
+// runs is used after the next engine start. At quit, after the engine has
 // drained, colima is stopped only if this app started it.
 
 import { execFile, spawn } from 'node:child_process';
@@ -18,7 +19,7 @@ import { homedir } from 'node:os';
 
 import { safeStorage, utilityProcess } from 'electron';
 
-import { DESKTOP_APP_ORIGIN } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import {
   configureEngine,
@@ -126,11 +127,17 @@ function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
 export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps }): DesktopSection {
   const setupDeps = injected?.setup ?? nodeSetupDeps(context);
   const sandbox = createSandboxControl(setupDeps);
+  // Providers only, never a key: what the last start handed the engine.
+  let startedWith = [] as readonly DesktopKeyProvider[];
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
     resourcesPath: setupDeps.resourcesPath,
     fork: forkUtility,
-    prepareBundled: () => prepareBundledStart(setupDeps),
+    prepareBundled: async () => {
+      const prepared = await prepareBundledStart(setupDeps);
+      startedWith = prepared?.keys ?? [];
+      return prepared === null ? null : { env: prepared.env };
+    },
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
     isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
@@ -139,7 +146,11 @@ export function createSection(context: SectionContext, injected?: { readonly set
   });
 
   const reply = () => ({ state: supervisor.status().state });
-  const setupReply = async () => (await engineSetup(setupDeps)).reply;
+  const setupReply = async () => {
+    const { reply: setup } = await engineSetup(setupDeps);
+    const { state } = supervisor.status();
+    return { ...setup, keysInUse: state === 'running' || state === 'starting' || state === 'draining' ? startedWith : [] };
+  };
 
   return {
     handlers: {

@@ -7,12 +7,14 @@ import type { Document } from '@/model/Document';
 import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { replayViewportGlide, VIEWPORT_GLIDE_MS } from '@/lib/shell/viewportGlide';
+import type { RectShape } from '@/lib/rect';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
-import { rectHasArea } from '@/ui/canvas/geometry/rectTransform';
+import { hitCropTarget, rectHasArea } from '@/ui/canvas/geometry/rectTransform';
 
 import type { CanvasInteractionState } from './useCanvasInteractionState';
-import type { CanvasInteraction } from './interactionTypes';
+import type { CanvasInteraction, RectInteraction } from './interactionTypes';
 import { cropPreviewEntryCopy as COPY } from './cropPreviewEntryCopy';
 
 interface Ports {
@@ -40,6 +42,43 @@ interface Entry {
   retired: boolean;
 }
 
+const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+
+/** Whether a crop to `rect` would leave the photo as it is. */
+export function cropCoversPhoto(rect: RectShape, photo: { width: number; height: number }, angle = 0): boolean {
+  return !angle && near(rect.x, 0) && near(rect.y, 0) && near(rect.w, photo.width) && near(rect.h, photo.height);
+}
+
+/** What a press at `point` would do. A box round the whole photo has nowhere to move, so a drag inside it draws a new one. */
+export function cropTargetAt(rect: RectShape, point: { x: number; y: number }, zoom: number, photo: { width: number; height: number }, angle = 0) {
+  const target = hitCropTarget(rect, point, zoom);
+  return target === 'move' && cropCoversPhoto(rect, photo, angle) ? 'draw' : target;
+}
+
+/**
+ * Whether this is still the frame Crop starts with: the whole photo, or as much of it as the ratio allows, unturned
+ * and not held. It holds nothing the person made, so it must not count as an unfinished edit: Save, tab switches and
+ * Rotate would wait on it, and Undo would take it away instead of the last edit.
+ */
+export function cropFrameAtRest(live: CanvasInteraction): boolean {
+  if (live?.type !== 'crop' || live.angle || live.drag || live.turn || live.turning || live.horizon || live.drawHorizon) return false;
+  const { document, toolOptions } = useEditorStore.getState();
+  if (!document) return false;
+  const start = sessionCropRect(toolOptions.cropAspectRatio, document);
+  return near(live.rect.x, start.x) && near(live.rect.y, start.y) && near(live.rect.w, start.w) && near(live.rect.h, start.h);
+}
+
+/** An unturned crop interaction round `rect` that nobody holds. */
+function cropFrame(rect: RectShape): RectInteraction {
+  return {
+    type: 'crop',
+    constrain: useCropSession.getState().constrain,
+    start: { x: rect.x, y: rect.y },
+    current: { x: rect.x + rect.w, y: rect.y + rect.h },
+    rect: { ...rect },
+  };
+}
+
 function visible(node: HTMLElement): boolean {
   return node.isConnected && !node.closest('[inert], [hidden], [aria-hidden="true"]')
     && node.getClientRects().length > 0;
@@ -47,12 +86,19 @@ function visible(node: HTMLElement): boolean {
 
 /**
  * Human entry seeds the existing Crop interaction without acquiring a pointer
- * or execution capability. The weak source witness belongs only to this entry;
+ * or execution capability. Picking Crop starts its frame at once and without a
+ * word; `start` is a person's choice of ratio, selection or Reset.
+ * The weak source witness belongs only to an entry made by `start`;
  * native drawn previews keep their existing lifecycle and completion rules.
  * CropActionStrip owns field drafts and useCanvasInteraction owns crop geometry.
  */
 export function useCropPreviewEntry(ports: Ports) {
   const entryRef = useRef<Entry | null>(null);
+  /** The frame at rest as last painted. When it stops being one untouched, the photo or the ratio changed under it. */
+  const restingRef = useRef<CanvasInteraction>(null);
+  const viewRef = useRef(useEditorStore.getState().viewport);
+  /** The applied crop whose result is still gliding to its place. */
+  const landingRef = useRef<RectInteraction['applying']>(undefined);
 
   const eligible = (entering = true): boolean => {
     const live = useEditorStore.getState(), tabs = useDocumentTabsStore.getState();
@@ -110,7 +156,11 @@ export function useCropPreviewEntry(ports: Ports) {
       return true;
     }
     if (entry.retired) return false;
-    if (!sourceMatches(entry) || !eligible(false)) { retire(entry); return false; }
+    if (!sourceMatches(entry) || !eligible(false)) {
+      if (cropFrameAtRest(ports.state.interactionRef.current)) { entryRef.current = null; return true; }
+      retire(entry);
+      return false;
+    }
     return true;
   };
 
@@ -132,6 +182,47 @@ export function useCropPreviewEntry(ports: Ports) {
     return focusGeometry();
   };
 
+  // A layout effect, so a frame that starts, or gives way to the cropped photo, is in the same paint as its cause.
+  useLayoutEffect(() => {
+    const { interaction: painted, interactionRef, setInteraction } = ports.state;
+    const live = useEditorStore.getState(), from = viewRef.current;
+    viewRef.current = live.viewport;
+    const applied = painted?.type === 'crop' ? painted.applying : undefined;
+    if (applied && (live.document === applied.source || applied === landingRef.current)) return;
+    if (applied && live.document?.id === applied.source.id
+      && live.document.width === applied.rect.w && live.document.height === applied.rect.h) {
+      // The view has already moved to the result: show the way there from where the box sat.
+      replayViewportGlide(useEditorStore.getState, {
+        zoom: from.zoom, panX: from.panX + applied.rect.x * from.zoom, panY: from.panY + applied.rect.y * from.zoom,
+      });
+      if (useEditorStore.getState().viewport !== live.viewport) {
+        // The photo repaints a frame behind the overlay while the view glides, so a frame round it would come loose.
+        // An empty box being drawn paints nothing and keeps the crop bar as it is; the frame starts when the photo lands.
+        const whole = cropFrame({ x: 0, y: 0, w: applied.rect.w, h: applied.rect.h });
+        landingRef.current = applied;
+        setInteraction({
+          ...whole, rect: { ...whole.rect, w: 0, h: 0 }, drag: { pointerId: -1, kind: 'draw', start: whole.start, baseRect: whole.rect }, applying: applied,
+        });
+        window.setTimeout(() => {
+          setInteraction((current) => (current?.type === 'crop' && current.applying === applied ? null : current));
+        }, VIEWPORT_GLIDE_MS);
+        return;
+      }
+    }
+    const stale = applied !== undefined
+      || (painted !== null && painted === restingRef.current && painted === interactionRef.current && !cropFrameAtRest(painted));
+    if (stale) {
+      entryRef.current = null;
+      interactionRef.current = null;
+    }
+    if (interactionRef.current === null && live.activeTool === 'crop' && live.document
+      && !fullResolutionBlockReason(live.document.id) && eligible()) {
+      interactionRef.current = cropFrame(sessionCropRect(live.toolOptions.cropAspectRatio, live.document));
+      setInteraction(interactionRef.current);
+    } else if (stale) setInteraction(null);
+    restingRef.current = cropFrameAtRest(interactionRef.current) ? interactionRef.current : null;
+  });
+
   useLayoutEffect(() => {
     const entry = entryRef.current, interaction = ports.state.interactionRef.current;
     if (!entry) return;
@@ -143,7 +234,8 @@ export function useCropPreviewEntry(ports: Ports) {
 
   /**
    * Opens a crop box, or replaces the open one, from the whole photo or the selection. `refit` (a ratio was chosen)
-   * keeps an open box where it is and only gives it the new shape.
+   * keeps an open box where it is and only gives it the new shape. A button that starts over from the whole photo is
+   * Reset: the photo stands straight again and the focus stays on the button.
    */
   const start = (source: 'canvas' | 'selection', opener?: HTMLElement, refit = false, drawHorizon = false): boolean => {
     const live = useEditorStore.getState();
@@ -154,7 +246,8 @@ export function useCropPreviewEntry(ports: Ports) {
     if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
     const open = ports.state.interactionRef.current;
     // The selection was made on the photo as it stands, so its box starts unturned.
-    const priorCrop = open?.type === 'crop' && source === 'canvas' ? open : null;
+    const reset = source === 'canvas' && opener !== undefined && !refit;
+    const priorCrop = open?.type === 'crop' && source === 'canvas' && !reset ? open : null;
     const rect = source === 'selection' ? live.document.selection?.bounds
       : refit && priorCrop && rectHasArea(priorCrop.rect)
         ? refitCropRect(priorCrop.rect, sessionCropRatio(live.toolOptions.cropAspectRatio, live.document), live.document)
@@ -164,14 +257,11 @@ export function useCropPreviewEntry(ports: Ports) {
       ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'info');
       return false;
     }
-    const interaction = {
-      type: 'crop' as const,
+    const interaction: RectInteraction = {
+      ...cropFrame(rect),
       angle: priorCrop?.angle,
-      constrain: priorCrop ? priorCrop.constrain : useCropSession.getState().constrain,
+      ...(priorCrop ? { constrain: priorCrop.constrain } : {}),
       ...(drawHorizon ? { drawHorizon: true } : {}),
-      start: { x: rect.x, y: rect.y },
-      current: { x: rect.x + rect.w, y: rect.y + rect.h },
-      rect: { ...rect },
     };
     const bridge = live.resourceBridge, canvas = ports.canvasRef.current;
     if (!bridge || !canvas) return false;
@@ -181,7 +271,7 @@ export function useCropPreviewEntry(ports: Ports) {
       opener: opener ? new WeakRef(opener) : globalThis.document.activeElement instanceof HTMLElement
         ? new WeakRef(globalThis.document.activeElement) : null,
       epoch: live.documentReplacementEpoch, revision: live.document.revision,
-      tabId: useDocumentTabsStore.getState().activeTabId, pendingFocus: true,
+      tabId: useDocumentTabsStore.getState().activeTabId, pendingFocus: !reset,
       retired: false,
     };
     entryRef.current = entry;

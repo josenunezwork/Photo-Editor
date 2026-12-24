@@ -109,6 +109,20 @@ describe('engine settings', () => {
     expect(required.checks.find(check => check.name === 'Image service')?.ok).toBe(false);
   });
 
+  it('keeps agy when the key of the service after it is missing, and says once which one was left out', async () => {
+    const start = async (order: string, environment: NodeJS.ProcessEnv, more: string[] = []) => {
+      const prepared = await prepareEngineLaunch(['--planner-provider', 'agy-cli', '--image-providers', order, ...more], ports({ environment, defaultAgyExecutable: '/opt/agy' }));
+      return { config: generalImageLauncherBackendConfiguration(prepared.args), check: prepared.checks.find(check => check.name === 'Image service')! };
+    };
+    const alone = await start('agy,gemini', {}, ['--image-cost-micros', '1500000']);
+    expect(alone.config).toMatchObject({ imageProvider: 'agy', imageCost: 1 });
+    expect(alone.check).toMatchObject({ ok: true, detail: expect.stringContaining('On: agy') });
+    expect(alone.check.detail.match(/gemini/giu)).toHaveLength(1);
+    const middle = await start('agy,gemini,openai', { OPENAI_API_KEY: 'fixture' });
+    expect(middle.config).toMatchObject({ imageProviders: ['agy', 'openai'], imageCost: 1_500_000 });
+    expect((await start('agy,gemini', { GEMINI_API_KEY: 'fixture' })).config).toMatchObject({ imageProviders: ['agy', 'gemini'] });
+  });
+
   it('falls back for an unavailable optional session image credential without weakening session diagnostics', async () => {
     const args = ['--planner-provider', 'codex-cli', '--credential-source', 'photo-editor-session'];
     const missing = await prepareEngineLaunch(args, ports({ loadSessionClient: readySessionClient({}) }));

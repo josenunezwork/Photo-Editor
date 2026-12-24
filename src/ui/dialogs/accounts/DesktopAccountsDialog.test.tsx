@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DesktopAccountList, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
+import type { DesktopAccountList, DesktopEngineConfigure, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { ACCOUNTS_COPY as COPY, HELPER_STATE_COPY, KEY_TEST_COPY, SANDBOX_COPY, plannerReadinessLine, type KeyTestResult } from './accountsCopy';
+import { ACCOUNTS_COPY as COPY, HELPER_STATE_COPY, KEY_TEST_COPY, powerSuggestion, thinkingRequest, type KeyTestResult } from './accountsCopy';
 import { DesktopAccountsDialog } from './DesktopAccountsDialog';
-import type { DesktopAccountsActions } from './desktopAccountsActions';
+import type { DesktopAccountsActions, RestartOutcome } from './desktopAccountsActions';
 import type { AccountsKeyStore } from './useDesktopAccounts';
 
 const current = vi.hoisted(() => ({ host: null as unknown }));
@@ -56,8 +57,9 @@ function fakeHost(options: { accounts?: boolean; setup?: boolean; saved?: Array<
   const actions = {
     testProviderKey: vi.fn(async (): Promise<KeyTestResult | 'refused'> => 'ok'),
     signInCli: vi.fn(async () => true),
-    configureEngine: vi.fn(async () => ({ ...SETUP, keyUse: { openai: true, gemini: false } })),
+    configureEngine: vi.fn(async (_click: unknown, _request: DesktopEngineConfigure): Promise<DesktopEngineSetup | null> => ({ ...SETUP, keyUse: { openai: true, gemini: false } })),
     startEngineSandbox: vi.fn(async () => ({ ...SETUP, sandbox: 'ready' as const })),
+    restartEngine: vi.fn(async (): Promise<RestartOutcome> => 'idle'),
   } satisfies DesktopAccountsActions;
   return { host, keys, accounts, engine, store, actions, emit: (list: DesktopAccountList) => act(async () => { emit?.(list); }) };
 }
@@ -72,54 +74,26 @@ async function mount(f: ReturnType<typeof fakeHost>) {
 }
 
 const row = (selector: string) => document.querySelector(selector) as HTMLElement;
+const card = (job: 'thinking' | 'pictures') => row(`[data-power-card="${job}"]`);
+const choice = (id: string) => within(row(`[data-power-choice="${id}"]`)).getAllByRole('button')[0]!;
+/** Forget lives in the key tile's menu; choosing it only asks. */
+const askForget = () => {
+  fireEvent.keyDown(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.more('OpenAI') }), { key: 'Enter' });
+  fireEvent.click(screen.getByRole('menuitem', { name: COPY.forget }));
+};
 
 afterEach(() => { cleanup(); current.host = null; vi.clearAllMocks(); });
 
 describe('DesktopAccountsDialog', () => {
-  it('orders the sections Image engine, AI tools, API keys, and points a refused key below', async () => {
+  it('shows what each account needs, by its one next step', async () => {
     await mount(fakeHost());
-    expect([...document.querySelectorAll('[data-accounts-section]')].map(section => section.querySelector('h3')?.textContent))
-      .toEqual(['Image engine', 'AI tools', 'API keys']);
-    expect(plannerReadinessLine({ kind: 'unconfirmed', planner: 'openai', reason: 'key-refused', cli: null, switchTo: null })).toContain('Save a new key below.');
-  });
-
-  it('renders key, AI tool and engine rows from the shell', async () => {
-    await mount(fakeHost());
-    expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
-    expect(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.test })).toBeTruthy();
-    expect(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })).toBeTruthy();
+    const next = (selector: string) => within(row(selector)).queryAllByRole('button').map(button => button.textContent || button.getAttribute('aria-label'));
+    expect(next('[data-cli-row="claude"]')).toEqual([]);
+    expect(next('[data-cli-row="codex"]')).toEqual([COPY.signIn]);
+    expect(next('[data-cli-row="gemini"]')).toEqual([expect.stringContaining(COPY.checkAgain)]);
+    expect(next('[data-key-row="openai"]')).toEqual([COPY.more('OpenAI'), expect.stringContaining(COPY.test)]);
     expect(within(row('[data-key-row="gemini"]')).getByLabelText('Google Gemini API key')).toBeTruthy();
-    expect(within(row('[data-cli-row="claude"]')).getByTitle('Installed · Signed in')).toBeTruthy();
-    expect(within(row('[data-cli-row="codex"]')).getByRole('button', { name: COPY.signIn })).toBeTruthy();
-    expect(within(row('[data-cli-row="gemini"]')).getByRole('button', { name: COPY.checkAgain })).toBeTruthy();
-    expect(within(row('[data-cli-row="agy"]')).getByText(COPY.notInstalled)).toBeTruthy();
-    expect(screen.getByText(HELPER_STATE_COPY.stopped)).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.startSandbox })).toBeTruthy();
-    // Mac GPU models not set up needs nothing from the person, so nothing shows.
-    expect(document.querySelector('[data-engine-native]')).toBeNull();
-    expect(screen.getByRole('option', { name: 'OpenAI API key · costs per request' })).toBeTruthy();
-    // The key-use switch shows the shell's value, off.
-    expect(screen.getByRole('switch', { name: COPY.keyUse }).getAttribute('aria-checked')).toBe('false');
-    // The name is the label alone; the cost is the muted second line, read as the switch's description.
-    const keyUse = screen.getByRole('switch', { name: 'Let the image engine use this key' });
-    const spend = document.getElementById(keyUse.getAttribute('aria-describedby')!);
-    expect(spend?.textContent).toBe('It can then spend with this key: on image generation, and on planning and review when Ask plans with it.');
-    expect(spend?.className.split(' ')).toEqual(expect.arrayContaining(['block', 'text-[11px]', 'text-muted']));
-    // Drawn as a Preferences switch row, indented past the name column so it reads as belonging to this key.
-    expect(keyUse.parentElement?.firstElementChild).toBe(keyUse);
-    expect(keyUse.parentElement?.className.split(' ')).toContain('pl-[120px]');
-  });
-
-  it('speaks plainly: no versions, a next step for Can’t tell, not-signed-in planners marked, no Terminal command by default', async () => {
-    await mount(fakeHost());
-    const body = document.body.textContent ?? '';
-    expect(body).not.toMatch(/v\d+\.\d+/);
-    expect(within(row('[data-cli-row="gemini"]')).getByText('Open Terminal and run gemini once to sign in.')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Codex · not signed in' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Claude Code' })).toBeTruthy();
-    expect(SANDBOX_COPY['not-installed']).not.toMatch(/brew|docker|Colima|sandbox/i);
-    expect(Object.values(SANDBOX_COPY).join(' ')).not.toMatch(/sandbox/i);
-    expect(Object.values(HELPER_STATE_COPY).join(' ')).not.toMatch(/brew|docker|Colima|sandbox/i);
+    expect(within(row('[data-engine-sandbox="stopped"]')).getByRole('button', { name: COPY.startSandbox })).toBeTruthy();
   });
 
   it('a missing cut-out helper explains itself and keeps the install command behind How to install', async () => {
@@ -143,13 +117,10 @@ describe('DesktopAccountsDialog', () => {
     let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const button = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement;
-    // Check again sits right of the sentence, as Start Cut-out Helper does; How to install stays full width below it.
-    expect(button.previousElementSibling?.textContent).toBe(HELPER_STATE_COPY['not-installed']);
-    expect(button.nextElementSibling?.tagName).toBe('DETAILS');
     await act(async () => { fireEvent.click(button); });
     expect(f.engine.setup.mock.calls.length).toBe(reads + 1);
     const busy = within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checking }) as HTMLButtonElement;
-    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
     await act(async () => { answer?.({ ok: true, value: { ...SETUP, sandbox: 'stopped' } }); });
     await flush();
     expect(document.querySelector('[data-engine-sandbox="not-installed"]')).toBeNull();
@@ -167,7 +138,7 @@ describe('DesktopAccountsDialog', () => {
     await flush();
     const sandboxRow = row('[data-engine-sandbox="not-installed"]');
     expect(within(sandboxRow).getByRole('status').textContent).toBe(COPY.sandboxCheckFailed);
-    expect((within(sandboxRow).getByRole('button', { name: COPY.checkAgain }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(sandboxRow).getByRole('button', { name: COPY.checkAgain }).getAttribute('aria-disabled')).toBeNull();
   });
 
   it('a stale Check again reply does not overwrite a newer planner', async () => {
@@ -178,13 +149,14 @@ describe('DesktopAccountsDialog', () => {
     let answer = null as ((value: { ok: true; value: DesktopEngineSetup }) => void) | null;
     f.engine.setup.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     await act(async () => { fireEvent.click(within(row('[data-engine-sandbox="not-installed"]')).getByRole('button', { name: COPY.checkAgain })); });
-    await act(async () => { fireEvent.change(screen.getByLabelText(COPY.plannerLabel), { target: { value: 'claude-cli' } }); });
+    fireEvent.click(card('thinking'));
+    await act(async () => { fireEvent.click(choice('claude-cli')); });
     await flush();
-    expect((screen.getByLabelText(COPY.plannerLabel) as HTMLSelectElement).value).toBe('claude-cli');
+    expect(card('thinking').getAttribute('data-power-source')).toBe('claude-cli');
     // The read started before the switch answers with the old planner (none chosen); it is dropped.
     await act(async () => { answer?.({ ok: true, value: { ...SETUP, sandbox: 'not-installed' } }); });
     await flush();
-    expect((screen.getByLabelText(COPY.plannerLabel) as HTMLSelectElement).value).toBe('claude-cli');
+    expect(card('thinking').getAttribute('data-power-source')).toBe('claude-cli');
   });
 
   it('never fills the key field from a reply, and the key leaves the page once saved', async () => {
@@ -200,9 +172,9 @@ describe('DesktopAccountsDialog', () => {
     expect(f.store.set).toHaveBeenCalledWith('openai', FAKE_KEY);
     expect(view.container.ownerDocument.body.innerHTML).not.toContain(FAKE_KEY);
     for (const input of document.querySelectorAll('input')) expect(input.value).not.toContain(FAKE_KEY);
-    expect(within(row('[data-key-row="openai"]')).getByTitle('Saved · ends in 0000')).toBeTruthy();
+    expect(row('[data-key-row="openai"]').getAttribute('data-key-saved')).toBe('true');
     // Forget, then the field is empty again: nothing refills it.
-    fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget }));
+    askForget();
     await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
     await flush();
     expect(f.store.forget).toHaveBeenCalledWith('openai');
@@ -210,15 +182,23 @@ describe('DesktopAccountsDialog', () => {
     expect((within(row('[data-key-row="openai"]')).getByLabelText('OpenAI API key') as HTMLInputElement).value).toBe('');
   });
 
-  it('a failed save still empties the field and says so', async () => {
+  it('a key is in the page only while typed: gone while the save runs, and gone if it fails', async () => {
     const f = fakeHost({ saved: [] });
-    f.store.set.mockRejectedValueOnce(new Error('refused'));
+    let refuse = () => undefined as void;
+    f.store.set.mockImplementationOnce(() => new Promise<void>((_, reject) => { refuse = () => reject(new Error('refused')); }));
     await mount(f);
+    const absent = () => {
+      expect(document.documentElement.outerHTML).not.toContain(FAKE_KEY);
+      for (const input of document.querySelectorAll('input')) expect(input.value).not.toContain(FAKE_KEY);
+    };
     const field = within(row('[data-key-row="gemini"]')).getByLabelText('Google Gemini API key') as HTMLInputElement;
     fireEvent.change(field, { target: { value: FAKE_KEY } });
     await act(async () => { fireEvent.submit(field.form as HTMLFormElement); });
+    expect(f.store.set).toHaveBeenCalledWith('gemini', FAKE_KEY);
+    absent();
+    await act(async () => { refuse(); });
     await flush();
-    expect(document.body.innerHTML).not.toContain(FAKE_KEY);
+    absent();
     expect(screen.getByText(COPY.saveFailed)).toBeTruthy();
   });
 
@@ -242,29 +222,22 @@ describe('DesktopAccountsDialog', () => {
     expect(screen.getByText(COPY.signInOpened)).toBeTruthy();
   });
 
-  it('the key switch and sandbox go through the actions with the click; a running engine says restart', async () => {
+  it('the cut-out helper starts through the action with the click', async () => {
     const f = fakeHost();
     await mount(f);
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: COPY.keyUse })); });
-    await flush();
-    expect(f.actions.configureEngine).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), { keyUse: { provider: 'openai', allowed: true } });
-    expect(screen.getByRole('switch', { name: COPY.keyUse }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByText(COPY.restartToUse)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.startSandbox })); });
     await flush();
     expect(f.actions.startEngineSandbox).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
-    expect(screen.getByText(HELPER_STATE_COPY.ready)).toBeTruthy();
+    expect(document.querySelector('[data-engine-sandbox="ready"]')).not.toBeNull();
     // No channel was called directly.
-    expect(f.engine.configure).not.toHaveBeenCalled();
     expect(f.engine.startSandbox).not.toHaveBeenCalled();
-    expect(f.keys.test).not.toHaveBeenCalled();
   });
 
   it('Forget turns the engine key switch off for that provider', async () => {
     const f = fakeHost();
     f.engine.setup.mockImplementation(async () => ({ ok: true as const, value: { ...SETUP, keyUse: { openai: true, gemini: false } } }));
     await mount(f);
-    fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget }));
+    askForget();
     await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
     await flush();
     expect(f.actions.configureEngine).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), { keyUse: { provider: 'openai', allowed: false } });
@@ -281,13 +254,11 @@ describe('DesktopAccountsDialog', () => {
     expect(f.engine.setup.mock.calls.length).toBeGreaterThan(before);
   });
 
-  it('without an accounts section the AI tools block is absent; without engine.setup the engine block is absent', async () => {
+  it('without tools or engine setup only the keys show, and nothing offers to choose', async () => {
     await mount(fakeHost({ accounts: false, setup: false }));
     expect(document.querySelector('[data-key-row="openai"]')).not.toBeNull();
-    expect(document.querySelector('[data-accounts-section="accounts-clis"]')).toBeNull();
-    expect(document.querySelector('[data-accounts-section="accounts-engine"]')).toBeNull();
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.queryByText(COPY.clisHeading)).toBeNull();
+    expect(document.querySelector('[data-cli-row]')).toBeNull();
+    expect(document.querySelector('[data-power-cards], [data-power-suggestion], [data-engine-sandbox]')).toBeNull();
   });
 });
 
@@ -319,27 +290,24 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
   it('the first Forget asks and deletes nothing, with focus on Don’t forget', async () => {
     const f = fakeHost();
     await mount(f);
-    fireEvent.click(button(COPY.forget));
+    askForget();
     await flush();
     const question = within(openai()).getByRole('group', { name: COPY.forgetConfirm('OpenAI') });
     expect(question.textContent).toContain(COPY.forgetConfirm('OpenAI'));
     expect(f.store.forget).not.toHaveBeenCalled();
     expect(f.actions.configureEngine).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.keep }));
-    expect(within(question).queryByRole('button', { name: 'Keep' })).toBeNull();
-    expect(document.activeElement?.textContent).toBe('Don’t forget');
-    expect(within(question).getByRole('button', { name: COPY.forget }).className).toContain('bg-danger-action');
   });
 
-  it('Don’t forget leaves the key saved and puts focus back on Forget', async () => {
+  it('Don’t forget leaves the key saved and puts focus back on the menu', async () => {
     const f = fakeHost();
     await mount(f);
-    fireEvent.click(button(COPY.forget));
+    askForget();
     fireEvent.click(button(COPY.keep));
     await flush();
     expect(f.store.forget).not.toHaveBeenCalled();
     expect(within(openai()).queryByRole('group')).toBeNull();
-    expect(document.activeElement).toBe(button(COPY.forget));
+    expect(document.activeElement).toBe(button(COPY.more('OpenAI')));
   });
 
   it('Escape on the question answers Don’t forget and leaves the dialog open', async () => {
@@ -348,34 +316,34 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     const onOpenChange = vi.fn();
     render(<DesktopAccountsDialog open onOpenChange={onOpenChange} host={f.host} actions={f.actions} keyStore={f.store} />);
     await flush();
-    fireEvent.click(button(COPY.forget));
+    askForget();
     await flush();
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
     await flush();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
     expect(f.store.forget).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(button(COPY.forget));
+    expect(document.activeElement).toBe(button(COPY.more('OpenAI')));
   });
 
   it('answering Forget deletes the key once and moves focus to the empty key field', async () => {
     const f = fakeHost();
     await mount(f);
-    fireEvent.click(button(COPY.forget));
+    askForget();
     await act(async () => { fireEvent.click(button(COPY.forget)); });
     await flush();
     expect(f.store.forget).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(keyField());
   });
 
-  it('a Forget that fails keeps focus on Forget', async () => {
+  it('a Forget that fails puts focus on the menu that holds it', async () => {
     const f = fakeHost();
     f.store.forget.mockResolvedValueOnce(false);
     await mount(f);
-    fireEvent.click(button(COPY.forget));
+    askForget();
     await act(async () => { fireEvent.click(button(COPY.forget)); });
     await flush();
     expect(within(openai()).getByText(COPY.forgetFailed)).toBeTruthy();
-    expect(document.activeElement).toBe(button(COPY.forget));
+    expect(document.activeElement).toBe(button(COPY.more('OpenAI')));
   });
 
   it('Sign in… is busy while pending, so a double click opens Terminal once', async () => {
@@ -393,5 +361,346 @@ describe('DesktopAccountsDialog focus and Forget question', () => {
     await flush();
     expect(signIn.getAttribute('aria-busy')).toBeNull();
     expect(within(row('[data-cli-row="codex"]')).getByText(COPY.signInOpened)).toBeTruthy();
+  });
+});
+
+describe('Power screen choices', () => {
+  const FREE: DesktopEngineSetup = { ...SETUP, sandbox: 'ready', planner: { chosen: 'claude-cli', choices: ['claude-cli', 'openai'], saved: 'claude-cli' },
+    pictures: { chosen: 'none', choices: ['gemini', 'openai', 'none'], saved: 'none' } };
+  const PAID: DesktopEngineSetup = { ...FREE, pictures: { chosen: 'openai', choices: ['gemini', 'openai', 'none'], saved: 'openai' }, keyUse: { openai: true, gemini: false } };
+  const start = async (setup: DesktopEngineSetup, next: DesktopEngineSetup | null = PAID) => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: setup } as never);
+    f.actions.configureEngine.mockResolvedValue(next);
+    await mount(f);
+    return f;
+  };
+  const requests = (f: ReturnType<typeof fakeHost>) => f.actions.configureEngine.mock.calls.map(call => call[1]);
+
+  it('a key is spent only after one yes, which saves the choice and its switch together', async () => {
+    const f = await start(FREE);
+    expect(card('pictures').getAttribute('data-power-source')).toBe('none');
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('openai'));
+    await flush();
+    expect(f.actions.configureEngine).not.toHaveBeenCalled();
+    const question = row('[data-power-spend="pictures"]');
+    // Return pressed again by habit answers no.
+    expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.notNow }));
+    const yes = within(question).getByRole('button', { name: COPY.useKey });
+    fireEvent.click(yes); fireEvent.click(yes);
+    await flush();
+    expect(requests(f)).toEqual([{ pictures: 'openai', keyUse: { provider: 'openai', allowed: true } }]);
+    expect(f.actions.configureEngine).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), expect.anything());
+    expect(card('pictures').getAttribute('data-power-source')).toBe('openai');
+    expect(row('[data-key-row="openai"]').querySelector('[data-power-badge="pictures"]')).not.toBeNull();
+    expect(f.engine.configure).not.toHaveBeenCalled();
+  });
+
+  it('Not Now spends nothing and saves nothing', async () => {
+    const f = await start(FREE);
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('openai'));
+    fireEvent.click(within(row('[data-power-spend]')).getByRole('button', { name: COPY.notNow }));
+    await flush();
+    expect(f.actions.configureEngine).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-power-spend]')).toBeNull();
+  });
+
+  it('Off asks nothing, and the shell’s reply shows the key no longer used', async () => {
+    const f = await start(PAID, FREE);
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('none'));
+    await flush();
+    expect(requests(f)).toEqual([{ pictures: 'none' }]);
+    expect(card('pictures').getAttribute('data-power-source')).toBe('none');
+    expect(document.querySelector('[data-power-badge="pictures"]')).toBeNull();
+  });
+
+  it('paying for thinking never turns on paid pictures that nobody chose', () => {
+    const never: DesktopEngineSetup = { ...SETUP, pictures: { chosen: null, choices: ['gemini', 'openai', 'none'], saved: null } };
+    expect(thinkingRequest('openai', never)).toEqual({ planner: 'openai', pictures: 'none', keyUse: { provider: 'openai', allowed: true } });
+    expect(thinkingRequest('openai', PAID)).toEqual({ planner: 'openai', keyUse: { provider: 'openai', allowed: true } });
+    expect(thinkingRequest('claude-cli', never)).toEqual({ planner: 'claude-cli' });
+  });
+
+  it('a source that is not ready cannot be chosen and offers its one step in place', async () => {
+    const f = await start(FREE);
+    fireEvent.click(card('thinking'));
+    expect(row('[data-power-choice="codex-cli"]').getAttribute('data-power-ready')).toBe('false');
+    fireEvent.click(choice('codex-cli'));
+    await flush();
+    expect(f.actions.signInCli).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }), 'codex');
+    expect(f.actions.configureEngine).not.toHaveBeenCalled();
+  });
+
+  it('a key added inside the list leaves the page once saved, and saving it does not choose it', async () => {
+    const f = await start(FREE);
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('gemini'));
+    const field = within(row('[data-power-choice="gemini"]')).getByLabelText('Google Gemini API key') as HTMLInputElement;
+    expect(field.type).toBe('password');
+    fireEvent.change(field, { target: { value: FAKE_KEY } });
+    await act(async () => { fireEvent.submit(field.form!); });
+    await flush();
+    expect(f.store.set).toHaveBeenCalledWith('gemini', FAKE_KEY);
+    expect(document.body.innerHTML).not.toContain(FAKE_KEY);
+    for (const input of document.querySelectorAll('input')) expect(input.value).not.toContain(FAKE_KEY);
+    expect(f.actions.configureEngine).not.toHaveBeenCalled();
+    expect(row('[data-power-choice="gemini"]').getAttribute('data-power-ready')).toBe('true');
+  });
+
+  it('a save the shell refused keeps the old choice, the list and says so', async () => {
+    const f = await start(PAID, null);
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('none'));
+    await flush();
+    expect(card('pictures').getAttribute('data-power-source')).toBe('openai');
+    expect(row('[data-power-note]').textContent).toBe(COPY.choiceFailed);
+    expect(f.actions.restartEngine).not.toHaveBeenCalled();
+  });
+
+  it('restarts for a changed choice only, one at a time, and says when it waits for the next start', async () => {
+    const f = await start(PAID, FREE);
+    let finish = (_: RestartOutcome) => undefined as void;
+    f.actions.restartEngine.mockImplementationOnce(() => new Promise<RestartOutcome>(resolve => { finish = resolve; }));
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('none'));
+    await flush();
+    expect(card('pictures').querySelector('[data-power-phase="restarting"]')).not.toBeNull();
+    // A second choice while the first is being put to use does nothing.
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('openai'));
+    await flush();
+    expect(f.actions.configureEngine).toHaveBeenCalledTimes(1);
+    await act(async () => { finish('next-start'); });
+    await flush();
+    expect(row('[data-power-note]').textContent).toBe(COPY.nextStart);
+    // Saving what is already in use changes nothing the engine reads, so it is left alone.
+    f.actions.configureEngine.mockResolvedValue({ ...FREE, planner: { ...FREE.planner, saved: null } });
+    fireEvent.click(choice('openai'));
+    fireEvent.click(within(row('[data-power-spend]')).getByRole('button', { name: COPY.useKey }));
+    await flush();
+    expect(f.actions.configureEngine).toHaveBeenCalledTimes(2);
+    expect(f.actions.restartEngine).toHaveBeenCalledTimes(1);
+  });
+
+  it('[R1-2] a key the running engine still holds is said so, and the restart is offered, not taken', async () => {
+    const f = await start({ ...PAID, keysInUse: ['openai'] }, { ...FREE, keysInUse: ['openai'] });
+    // Off while a task runs: the engine goes on with the key.
+    f.actions.restartEngine.mockResolvedValue('next-start');
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('none'));
+    await flush();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...FREE, keysInUse: ['openai'] } } as never);
+    askForget();
+    await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.forget })); });
+    await flush();
+    expect(f.actions.restartEngine).toHaveBeenCalledTimes(1);
+    const held = row('[data-key-held="openai"]');
+    expect(held.textContent).toContain(COPY.keyHeld);
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...FREE, keysInUse: [] } } as never);
+    f.actions.restartEngine.mockResolvedValue('restarted');
+    await act(async () => { fireEvent.click(within(held).getByRole('button', { name: COPY.restartEngine })); });
+    await flush();
+    expect(f.actions.restartEngine).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-key-held]')).toBeNull();
+  });
+
+  it('[R2-1] a key replaced after this screen restarted the engine with it: the old one is said to be held', async () => {
+    const f = await start(FREE, PAID);
+    f.actions.restartEngine.mockImplementation(async () => {
+      f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...PAID, keysInUse: ['openai'] } } as never);
+      return 'restarted';
+    });
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('openai'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.useKey })); });
+    await flush();
+    await refuseAndReplace(f);
+    expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
+  });
+
+  it('[R2-2] focus stays on the source after its key is replaced', async () => {
+    const f = await start(FREE);
+    await refuseAndReplace(f);
+    expect(document.activeElement).toBe(choice('openai'));
+  });
+
+  it('[R2-2] focus stays on the source after Check Again reads its key', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: FREE } as never);
+    f.store.list.mockResolvedValueOnce(null);
+    await mount(f);
+    fireEvent.click(card('pictures'));
+    const again = within(row('[data-power-choice="openai"]')).getByRole('button', { name: COPY.checkAgain });
+    again.focus();
+    await act(async () => { fireEvent.click(again); });
+    await flush();
+    expect(document.activeElement).toBe(choice('openai'));
+  });
+
+  it('[R2-2] focus stays on the source after Check Again finds its tool signed in, unless the person moved on', async () => {
+    for (const moved of [false, true]) {
+      const f = await start({ ...FREE, planner: { chosen: 'claude-cli', choices: ['claude-cli', 'agy-cli'], saved: 'claude-cli' } });
+      fireEvent.click(card('thinking'));
+      const again = within(row('[data-power-choice="agy-cli"]')).getByRole('button', { name: COPY.checkAgain });
+      f.accounts.refresh.mockResolvedValue({ ok: true as const, value: { clis: LIST.clis.map(cli => (cli.id === 'agy' ? { ...cli, installed: true, signedIn: 'yes' as const } : cli)) } });
+      again.focus();
+      fireEvent.click(again);
+      if (moved) choice('claude-cli').focus();
+      await flush();
+      expect(document.activeElement).toBe(choice(moved ? 'claude-cli' : 'agy-cli'));
+      cleanup();
+    }
+  });
+
+  it('[R2-3] a restart the engine is too busy for says so beside its button, and nowhere else', async () => {
+    const f = await start({ ...FREE, keysInUse: ['gemini'] });
+    const held = () => row('[data-key-held="gemini"]');
+    for (const [outcome, line] of [['busy', COPY.engineBusy], ['next-start', COPY.restartLater]] as const) {
+      f.actions.restartEngine.mockResolvedValue(outcome);
+      const button = within(held()).getByRole('button', { name: COPY.restartEngine });
+      button.focus();
+      await act(async () => { fireEvent.click(button); });
+      await flush();
+      expect(held().textContent).toContain(line);
+      expect(document.querySelector('[data-power-note]')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    }
+  });
+
+  it('[R1-1] an older setup with both keys on: picking one saves it and says the other stops', async () => {
+    const both: DesktopEngineSetup = { ...FREE, pictures: { chosen: 'gemini', choices: ['gemini', 'openai', 'none'], saved: null }, keyUse: { openai: true, gemini: true } };
+    const f = fakeHost({ saved: ['openai', 'gemini'] });
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: both } as never);
+    await mount(f);
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('gemini'));
+    await flush();
+    const question = row('[data-power-spend="pictures"]');
+    expect(question.textContent).toContain(COPY.otherKeyStops('OpenAI key'));
+    fireEvent.click(within(question).getByRole('button', { name: COPY.useKey }));
+    await flush();
+    expect(requests(f)).toEqual([{ pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } }]);
+  });
+
+  it('[R1-8] Escape in the key field inside a list returns to that source, and [R1-9] Escape on its Save keeps the dialog', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: FREE } as never);
+    const change = vi.fn();
+    render(<DesktopAccountsDialog open onOpenChange={change} host={f.host} actions={f.actions} keyStore={f.store} />);
+    await flush();
+    fireEvent.click(card('pictures'));
+    const gemini = () => row('[data-power-choice="gemini"]');
+    for (const from of ['field', 'save'] as const) {
+      await act(async () => { fireEvent.click(within(gemini()).getByRole('button', { name: COPY.addKey })); });
+      const target = from === 'field' ? within(gemini()).getByLabelText('Google Gemini API key') : within(gemini()).getByRole('button', { name: COPY.save });
+      target.focus();
+      await act(async () => { fireEvent.keyDown(target, { key: 'Escape' }); });
+      await flush();
+      expect(document.activeElement, from).toBe(within(gemini()).getByRole('button', { name: COPY.addKey }));
+    }
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('[R1-11] a refused key offers a new one in place, and saving it clears the refusal', async () => {
+    const f = await start(FREE);
+    f.actions.testProviderKey.mockResolvedValue('rejected');
+    await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.test })); });
+    await flush();
+    fireEvent.click(card('pictures'));
+    await act(async () => { fireEvent.click(within(row('[data-power-choice="openai"]')).getByRole('button', { name: COPY.replaceKey })); });
+    const field = within(row('[data-power-choice="openai"]')).getByLabelText('OpenAI API key') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: FAKE_KEY } });
+    await act(async () => { fireEvent.submit(field.form!); });
+    await flush();
+    expect(f.store.set).toHaveBeenCalledWith('openai', FAKE_KEY);
+    expect(row('[data-power-choice="openai"]').getAttribute('data-power-ready')).toBe('true');
+  });
+
+  it('[R1-12] saved keys that cannot be read say so with one way on', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: FREE } as never);
+    f.store.list.mockResolvedValueOnce(null);
+    await mount(f);
+    fireEvent.click(card('pictures'));
+    const openai = () => row('[data-power-choice="openai"]');
+    expect(openai().querySelector('[data-source-state]')?.getAttribute('data-source-state')).toBe('unreadable');
+    await act(async () => { fireEvent.click(within(openai()).getByRole('button', { name: COPY.checkAgain })); });
+    await flush();
+    expect(openai().getAttribute('data-power-ready')).toBe('true');
+  });
+
+  it('[R1-14] the restart is announced from outside the card, which is a button', async () => {
+    const f = await start(PAID, FREE);
+    f.actions.restartEngine.mockImplementationOnce(() => new Promise<RestartOutcome>(() => undefined));
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('none'));
+    await flush();
+    expect(document.querySelector('button [role="status"]')).toBeNull();
+    expect([...document.querySelectorAll('[role="status"]')].some(region => region.textContent === COPY.restarting)).toBe(true);
+  });
+
+  it('says on the card when paid images are switched off in Preferences', async () => {
+    await start(PAID);
+    expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('plain');
+    act(() => { usePaidImageGenerationPreference.getState().setChoice(false); });
+    try { expect(card('pictures').textContent).toContain(COPY.paidImagesOff); }
+    finally { act(() => { usePaidImageGenerationPreference.setState({ choice: null }); localStorage.clear(); }); }
+  });
+
+  /** Test refuses the OpenAI key, then a new one is pasted from the Pictures list. */
+  const refuseAndReplace = async (f: ReturnType<typeof fakeHost>) => {
+    f.actions.testProviderKey.mockResolvedValue('rejected');
+    await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.test })); });
+    await flush();
+    fireEvent.click(card('pictures'));
+    await act(async () => { fireEvent.click(within(row('[data-power-choice="openai"]')).getByRole('button', { name: COPY.replaceKey })); });
+    const field = within(row('[data-power-choice="openai"]')).getByLabelText('OpenAI API key') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: FAKE_KEY } });
+    await act(async () => { fireEvent.submit(field.form!); });
+    await flush();
+  };
+
+  describe('the suggestion', () => {
+    const none: DesktopEngineSetup = { ...SETUP, planner: { chosen: null, choices: ['claude-cli', 'codex-cli', 'openai', 'gemini'] }, pictures: { chosen: null, choices: ['gemini', 'openai', 'none'], saved: null } };
+    const facts = (signedIn: boolean, keys: Array<'openai' | 'gemini'>) => ({ clis: [{ id: 'claude' as const, installed: true, signedIn: signedIn ? 'yes' as const : 'no' as const }], savedKeys: new Set(keys), keyTests: {} });
+
+    it('never proposes a key for Thinking', () => {
+      expect(powerSuggestion(none, facts(false, ['openai', 'gemini']))).toBeNull();
+      expect(powerSuggestion(none, facts(true, ['openai', 'gemini']))?.request).toEqual({ planner: 'claude-cli', pictures: 'gemini', keyUse: { provider: 'gemini', allowed: true } });
+      expect(powerSuggestion(none, facts(true, []))).toMatchObject({ spend: null, request: { planner: 'claude-cli' } });
+    });
+
+    it('[R1-10] Use This Setup hands focus to the card it fills', async () => {
+      const f = await start(none, FREE);
+      const use = screen.getByRole('button', { name: COPY.useSetup });
+      use.focus();
+      await act(async () => { fireEvent.click(use); });
+      await flush();
+      expect(f.actions.configureEngine).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(card('thinking'));
+    });
+
+    it('[R1-13] does not hide that the chosen planner is signed out', async () => {
+      await start({ ...none, planner: { chosen: 'codex-cli', choices: ['claude-cli', 'codex-cli'], saved: 'codex-cli' } });
+      expect(row('[data-power-suggestion]')).not.toBeNull();
+      expect(within(row('[data-planner-notice="not-signed-in"]')).getByRole('button', { name: COPY.signIn })).toBeTruthy();
+    });
+
+    it('leaves a choice the person made alone', () => {
+      expect(powerSuggestion(FREE, facts(true, ['gemini']))).toBeNull();
+      expect(powerSuggestion({ ...none, pictures: FREE.pictures }, facts(true, ['gemini']))?.request).toEqual({ planner: 'claude-cli' });
+    });
+
+    it('says what it will spend beside the button that says yes', async () => {
+      const f = await start(none);
+      const box = row('[data-power-suggestion]');
+      expect(box.querySelector('[data-power-suggestion-spend]')?.textContent).toContain(COPY.picturesSpend);
+      await act(async () => { fireEvent.click(within(box).getByRole('button', { name: COPY.useSetup })); });
+      await flush();
+      expect(requests(f)).toEqual([{ planner: 'claude-cli', pictures: 'openai', keyUse: { provider: 'openai', allowed: true } }]);
+    });
   });
 });

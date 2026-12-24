@@ -14,6 +14,7 @@ import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHol
 import { deriveSpendLedgerLockPort, isSpendRecordDiskError, openImageReservationLedger, resolveSpendLedgerRealPath } from './imageReservationLedger';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { createGeneralImageWorkerService, WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
+import { RESTART_QUIET_MS } from './restartHold';
 import { admitImageRequest } from './postedImageRequests';
 import { ImageServiceFailure } from './imageServiceFailure';
 
@@ -259,6 +260,30 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect((await restarted.call('image-edit', makeEdit('task-after-restart-room'), undefined, secondTry)).status).toBe(200);
     expect((await restarted.call('image-edit', makeEdit('task-after-restart-room'), undefined, secondTry)).status).toBe(422);
     expect(post).toHaveBeenCalledTimes(6);
+  });
+
+  it('a sent picture nobody waits for any more still keeps the engine from being restarted, until its cost is known', async () => {
+    const f = await startFixture();
+    const real = Date.now;
+    let ahead = 0;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + ahead);
+    const hold = async () => { ahead += RESTART_QUIET_MS + 1; return (await f.call('restart-hold', {})).status; };
+    let resolveEdit!: (result: GeneralImageServiceResult) => void;
+    const started = new Promise<void>(entered => {
+      vi.mocked(f.backend.imageEdit).mockImplementationOnce(() => { entered(); return new Promise(resolve => { resolveEdit = resolve; }); });
+    });
+    const transport = new AbortController();
+    const edit = f.call('image-edit', makeEdit('task-stop'), transport.signal).catch(() => null);
+    try {
+      await started;
+      transport.abort();
+      await edit;
+      expect((await f.call('cancel', { taskId: 'task-stop' })).status).toBe(200);
+      expect(await hold()).toBe(409);
+      resolveEdit({ pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 }, summary: 'Late', measurements: {}, chargedMicros: 47_000, costStatus: 'actual', reservedMicros: 1_500_000,
+        usage: { textInputTokens: 120, imageInputTokens: 258, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 } });
+      await vi.waitFor(async () => { expect(await hold()).toBe(200); });
+    } finally { clock.mockRestore(); }
   });
 
   it('settles a late-reporting single edit after Stop, discards pixels, and updates the disk ledger', async () => {

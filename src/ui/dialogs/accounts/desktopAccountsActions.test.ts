@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
-import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { REFUSED, configureEngine, signInCli, startEngineSandbox, testProviderKey, type PersonClick } from './desktopAccountsActions';
+import type { EngineWindowRestart, PlatformHost } from '@/lib/platform/host/platformHost';
+import { REFUSED, configureEngine, restartEngineForChoice, signInCli, startEngineSandbox, testProviderKey, type PersonClick } from './desktopAccountsActions';
 
 const SETUP = {
   runtime: 'bundled', sandbox: 'ready', nativeModels: 'not-configured',
@@ -14,6 +14,8 @@ function fakeHost() {
   const engine = {
     configure: vi.fn(async () => ({ ok: true as const, value: SETUP })),
     startSandbox: vi.fn(async () => ({ ok: true as const, value: SETUP })),
+    status: vi.fn(async () => ({ ok: true as const, value: { state: 'running' } })),
+    windowRestart: { current: null as EngineWindowRestart | null },
   };
   return { keys, accounts, engine, host: { keys, accounts, engine } as unknown as PlatformHost };
 }
@@ -31,7 +33,9 @@ describe('desktopAccountsActions', () => {
       expect(await signInCli(event, 'claude', f.host)).toBe(REFUSED);
       expect(await configureEngine(event, { planner: 'openai' }, f.host)).toBe(REFUSED);
       expect(await startEngineSandbox(event, f.host)).toBe(REFUSED);
+      expect(await restartEngineForChoice(event, f.host)).toBe(REFUSED);
     }
+    expect(f.engine.status).not.toHaveBeenCalled();
     expect(f.keys.test).not.toHaveBeenCalled();
     expect(f.accounts.signIn).not.toHaveBeenCalled();
     expect(f.engine.configure).not.toHaveBeenCalled();
@@ -69,6 +73,24 @@ describe('desktopAccountsActions', () => {
     const none = { keys: null, accounts: null, engine: null } as unknown as PlatformHost;
     expect(await testProviderKey(PERSON, 'openai', none)).toBe('failed');
     expect(await startEngineSandbox(PERSON, none)).toBeNull();
+  });
+});
+
+describe('restartEngineForChoice', () => {
+  it('asks Ask’s restart only while the engine runs, and leaves the engine alone when nobody can say if a task runs', async () => {
+    const f = fakeHost();
+    expect(await restartEngineForChoice(PERSON, f.host)).toBe('next-start');
+    const restart = vi.fn(async () => 'restarted' as const);
+    f.engine.windowRestart.current = restart;
+    for (const [state, outcome] of [['stopped', 'idle'], ['failed', 'idle'], ['starting', 'next-start'], ['draining', 'next-start']]) {
+      f.engine.status.mockResolvedValueOnce({ ok: true, value: { state: state! } });
+      expect(await restartEngineForChoice(PERSON, f.host)).toBe(outcome);
+    }
+    f.engine.status.mockResolvedValueOnce({ ok: false, code: 'unavailable' } as never);
+    expect(await restartEngineForChoice(PERSON, f.host)).toBe('next-start');
+    expect(restart).not.toHaveBeenCalled();
+    expect(await restartEngineForChoice(PERSON, f.host)).toBe('restarted');
+    expect(restart).toHaveBeenCalledTimes(1);
   });
 });
 

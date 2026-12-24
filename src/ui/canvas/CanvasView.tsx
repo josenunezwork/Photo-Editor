@@ -12,6 +12,7 @@ import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacemen
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
+import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import type { GeometryProgressWork } from './GeometryProgressDialog';
@@ -76,7 +77,8 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
-import { drawBrushFalloff, drawBrushRing, drawBrushTrail, type BrushHud } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHud } from './overlay/brushRing';
+import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
 import { READOUT_FONT, READOUT_TEXT, crisp, crispLine, drawHandle, drawReadoutPlate, drawTargetMark, readoutTextWidth, strokeCased, type HandleState } from './overlay/markPainters';
@@ -292,12 +294,12 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib/shell/brushCursor';
+import { brushCursorMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
-import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -326,7 +328,7 @@ import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
 import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
 import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
-import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
+import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
@@ -485,7 +487,6 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
-  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   drawGuideSnapMarks,
@@ -1124,6 +1125,8 @@ export interface OverlayLiveSignature {
   readonly snapMarks: unknown;
   /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
   readonly snapFadeStep: number;
+  /** `overlayMotionStep()` — moves every frame while a pulse fades on the photo; 0 with none, so rest stays skipped. */
+  readonly motionStep: number;
   /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
   readonly hoveredHandle: string;
   /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
@@ -1138,8 +1141,10 @@ export interface OverlayLiveSignature {
   readonly brushRingHidden: boolean;
   /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
   readonly brushHud: BrushHud | null;
-  /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
-  readonly liquifyMark: LiquifyRingMark;
+  /** Which way the brush in hand works, as marks on its ring: the mode, reversed by Alt or by a stroke that began with it. */
+  readonly ringMark: BrushRingMark;
+  /** The ring is answering a new size or hardness. With motion on `motionStep` moves too; under reduce motion only this does. */
+  readonly brushAnswering: boolean;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
   readonly antsCommittedStep: number;
   /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
@@ -1226,9 +1231,11 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
-    && painted.liquifyMark === live.liquifyMark
+    && painted.ringMark === live.ringMark
+    && painted.brushAnswering === live.brushAnswering
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
+    && painted.motionStep === live.motionStep
     && painted.hoveredHandle === live.hoveredHandle
     && painted.moveMarks === live.moveMarks
     && painted.moveHover === live.moveHover
@@ -1876,6 +1883,7 @@ export function CanvasView() {
     activeSpatialDocumentIsolationRef,
   } = documentTabFacadesRef.current;
   const canvasInteractionState = useCanvasInteractionState();
+  const brushAnswerRef = useRef(newBrushRingAnswer());
   const {
     brushCursorRef,
     pressBlockedRef,
@@ -2404,7 +2412,7 @@ export function CanvasView() {
     // deferred commit until their pointerup/cancel path settles. Saving or a
     // document transition here could serialize a pre-commit model after its
     // pixels have already changed.
-    || interactionRef.current !== null
+    || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current))
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
@@ -3750,7 +3758,8 @@ export function CanvasView() {
     const pixelWidth = Math.max(1, Math.round(width * dpr));
     const pixelHeight = Math.max(1, Math.round(height * dpr));
 
-    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    const cleared = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+    if (cleared) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
     }
@@ -3774,6 +3783,12 @@ export function CanvasView() {
       }
     }
     dirtyRef.current = true;
+    if (!cleared) return;
+    // Sizing the canvas wiped the photo, and the scheduled frame comes after this one is shown: draw now, or the room
+    // goes black for a frame. React has not committed the new box and view yet, so they come from the store.
+    const { document: storeDocument, canvasSize, viewport } = useEditorStore.getState();
+    if (storeDocument === latestRef.current.document) latestRef.current = { ...latestRef.current, canvasSize, viewport };
+    renderNowRef.current?.(performance.now());
   }, [setCanvasSize]);
   // Resizing clears the canvas, and a Keep's presentation hold presents nothing, so a resize waits for the hold to end.
   const syncCanvasStageSize = useCallback(() => whenCanvasPresentationFree(applyCanvasStageSize), [applyCanvasStageSize]);
@@ -4371,6 +4386,7 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
+    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushHudRef.current?.adjusting != null || sourceDocumentEditIsActive());
     let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
       canvasInk = readCanvasInk();
@@ -4946,6 +4962,7 @@ export function CanvasView() {
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
       const frameNow = performance.now();
+      beginOverlayFrame(frameNow, prefersReducedMotionRef.current);
       // A mark outlives its drag in the ref; only a live drag shows it.
       snapMarks = moveRef.current !== null || guideDragRef.current !== null ? guideSnapMarksRef.current : null;
       // The effect re-runs for a new document, tool or gesture; between runs only the pointer and the view move.
@@ -4957,6 +4974,7 @@ export function CanvasView() {
           point: { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom },
         });
       }
+      const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
       const liveSignature: OverlayLiveSignature = {
         hoveredHandle: hoveredHandleKey(hovered),
         reducedMotion: prefersReducedMotionRef.current,
@@ -4974,15 +4992,20 @@ export function CanvasView() {
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
+        motionStep: overlayMotionStep(),
         moveMarks: moveRef.current?.marks ?? null,
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
         moveSelection: activeTool === 'move' || activeTool === 'transform' ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         brushRingHidden: brushRingHiddenRef.current,
         brushHud: brushHudRef.current,
-        liquifyMark: activeTool === 'liquify'
-          ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
-          : 'none',
+        ringMark: brushRingMark(activeTool, useEditorStore.getState().toolOptions, {
+          keys: { altKey: altHeldRef.current, shiftKey: false },
+          strokeReversed: liquifyRef.current?.invertMode ?? strokeRef.current?.invertMode
+            ?? (convolveRef.current ? convolveRef.current.mode !== useEditorStore.getState().toolOptions.blurSharpenMode : null),
+          hasSelection: Boolean(document?.selection?.bounds),
+        }),
+        brushAnswering: brushAnswerLevel > 0,
         antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
         antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
@@ -5155,23 +5178,32 @@ export function CanvasView() {
         const dy = interaction.current.y - interaction.start.y;
         if (Math.hypot(dx, dy) >= 1) drawHudPill(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
-        const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
+        // Until a new box has an area the frame it replaces stays, so the shade never blinks off.
+        const redrawn = interaction.drag?.kind === 'draw' && interaction.drag.pointerId >= 0 && !rectHasArea(interaction.rect)
+          ? interaction.drag.baseRect : null;
+        const drag = redrawn ? undefined : interaction.drag;
+        const shownRect = redrawn ?? interaction.rect;
+        const cropRect = document ? cropOutputRect(shownRect, document, interaction.angle ?? 0, interaction.constrain !== false) : shownRect;
 
         if (rectHasArea(cropRect)) {
           const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
-          drawCropShield(cropRect, turning || interaction.drag !== undefined);
+          drawCropShield(cropRect, turning || drag !== undefined);
           const origin = toScreen({ x: cropRect.x, y: cropRect.y });
           const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
-          drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
-          drawCropFrame(context, box, interaction.drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
-          const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
-          const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
+          drawCropGrid(context, box, turning ? 'turning' : drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
+          drawCropFrame(context, box, drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
+          const held = interaction.horizon?.current ?? (drag || interaction.turn ? interaction.current : null);
+          const zones = cropHandleZones(box);
+          // The frame Crop starts with is up for as long as the tool is, so it leaves the zoom bar alone until it is dragged.
+          const resting = redrawn !== null || cropFrameAtRest(interaction);
+          const avoid = claimHandles({ zones: resting ? [] : zones, drag: held && toScreen(held) });
+          if (resting) avoid.push(...zones);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, cropHandleZones(box)));
+            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
           }
-          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), cropHandleZones(box)));
+          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), zones));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
@@ -5352,33 +5384,13 @@ export function CanvasView() {
         cloneCursorPreviewRef.current.reset();
       }
 
-      // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
-      // of tools that draw it, and `brushCursorMetrics` already refuses every other
-      // tool, so this gate is only a data-availability check.
-      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
-        const cursor = brushCursorRef.current;
-        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, brushCursorTip);
-
-        const { adjusting = null, trail = null } = liveSignature.brushHud ?? {};
-        if (metrics && (adjusting || !liveSignature.brushRingHidden)) {
-          const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
-          const light = (alpha: number) => inkAlpha(ringInk, alpha);
-          if (adjusting) drawBrushFalloff(context, cursor, metrics, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
-          if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
-          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
-          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
-            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
-            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
-            context.globalAlpha = 0.55;
-            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
-              drawBrushRing(context, copy, { ...metrics, innerRadius: null }, light);
-            }
-            context.globalAlpha = 1;
-          }
-          drawBrushRing(context, cursor, metrics, light);
-          drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
-          if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
-        }
+      if (document) {
+        paintBrushRing(context, {
+          activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
+          controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
+          pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
+          hud: liveSignature.brushHud, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
+        });
       }
 
       frame = window.requestAnimationFrame(draw);
@@ -10197,6 +10209,8 @@ export function CanvasView() {
   const canvasPointerBoundary = useCanvasPointerBoundary();
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
+    // The dab's preview must not sit over the first strokes.
+    brushAnswerRef.current.adjusting = null;
     // A lost, restoring or failed display shows no photo. A press on that
     // blank surface must not move, paint or pick what the person cannot see.
     if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {

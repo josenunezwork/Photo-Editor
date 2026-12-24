@@ -1,7 +1,8 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
-import { ownBrushSize } from '@/lib/shell/toolSizeLimits';
-import { healEffectiveDiameter } from '@/lib/shell/healReadout';
+import { quickSelectCombineMode, type SelectionModifierKeys } from '@/lib/selection/selectionInteraction';
+import { brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
+import { healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import type { LiquifyMode } from '@/model/ToolValueTypes';
 
 type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>
@@ -25,6 +26,56 @@ export function liquifyRingMark(mode: LiquifyMode, reversed: boolean): LiquifyRi
     case 'shrink': return reversed ? 'out' : 'in';
     case 'twirl': return reversed ? 'clockwise' : 'counterclockwise';
   }
+}
+
+/** What a brush ring says about the way its tool works: Liquify's direction, or which half of a paired tool is in hand. */
+export type BrushRingMark = LiquifyRingMark | 'plus' | 'minus';
+
+type BrushRingMarkOptions = Pick<ToolOptionsState, 'blurSharpenMode' | 'dodgeBurnMode' | 'liquifyMode' | 'quickSelectMode' | 'spongeMode'>;
+
+/** A stroke that began with Alt keeps its direction whatever the key does next, so its session's value wins over the key. */
+export interface BrushRingMarkInput {
+  readonly keys: SelectionModifierKeys;
+  /** The running stroke is reversed, or null with no stroke. */
+  readonly strokeReversed: boolean | null;
+  readonly hasSelection: boolean;
+}
+
+/** `+` where the tool adds light, colour, detail or selection; `-` where it takes it away. */
+export function brushRingMark(activeTool: ToolId, options: BrushRingMarkOptions, { keys, strokeReversed, hasSelection }: BrushRingMarkInput): BrushRingMark {
+  const reversed = strokeReversed ?? keys.altKey;
+  const sign = (adds: boolean) => adds !== reversed ? 'plus' : 'minus';
+  switch (activeTool) {
+    case 'liquify': return liquifyRingMark(options.liquifyMode, reversed);
+    case 'dodgeBurn': return sign(options.dodgeBurnMode === 'dodge');
+    case 'sponge': return sign(options.spongeMode === 'saturate');
+    case 'blurSharpen': return sign(options.blurSharpenMode === 'sharpen');
+    case 'quickSelect': return quickSelectCombineMode(keys, options.quickSelectMode, hasSelection) === 'subtract' ? 'minus' : 'plus';
+    default: return 'none';
+  }
+}
+
+/** The size and hardness a stroke would use, in photo pixels and percent. `hardness` is null where the tool has none. */
+export interface BrushInHand {
+  readonly tool: ToolId;
+  readonly size: number;
+  readonly hardness: number | null;
+}
+
+export function brushInHand(tool: ToolId, options: BrushCursorOptions): BrushInHand | null {
+  // At 1:1 the ring's radius is the brush's own, so a zoom never reads as a new size.
+  const metrics = brushCursorMetrics(tool, options, 1);
+  if (!metrics) return null;
+  const hardness = !brushHasHardness(tool, options) ? null
+    : tool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness;
+  return { tool, size: metrics.outerRadius * 2, hardness };
+}
+
+/** Which value a person just changed on the brush they were already holding. Picking up another tool changes neither. */
+export function changedBrushValue(before: BrushInHand | null, now: BrushInHand | null): 'size' | 'hardness' | null {
+  if (!before || before.tool !== now?.tool) return null;
+  if (before.size !== now.size) return 'size';
+  return before.hardness !== null && now.hardness !== null && before.hardness !== now.hardness ? 'hardness' : null;
 }
 
 export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptions, zoom: number, tip: { readonly width: number; readonly height: number } | null = null): BrushCursorMetrics | null {

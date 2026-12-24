@@ -257,7 +257,7 @@ export function ScrubValue({
   }
 
   return (
-    <Tooltip content={'Drag to scrub' + resetHint} side="left">
+    <Tooltip content={'Drag to scrub' + resetHint} open={scrubbing ? false : undefined} side="left">
       {readout}
     </Tooltip>
   );

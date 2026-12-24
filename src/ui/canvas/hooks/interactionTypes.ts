@@ -392,6 +392,11 @@ export interface RectInteraction {
   current: LocalPoint;
   rect: RectShape;
   drag?: RectDragSession;
+  /**
+   * Apply was pressed: only the painted frame is left, over `source`, until the photo cropped to `rect` replaces it.
+   * `interactionRef` reads null meanwhile, because the geometry executor refuses while an interaction is live.
+   */
+  applying?: { readonly source: EditorDocument; readonly rect: RectShape };
 }
 
 export interface TransformInteraction {
