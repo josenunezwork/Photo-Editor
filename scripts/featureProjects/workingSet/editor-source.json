@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "25fbfdac24ffdca6c38ee7277d13f1b3c4226839",
-  "editorRevision": "25fbfdac24ffdca6c38ee7277d13f1b3c4226839",
+  "qualifiedBase": "7c8e17a386101241657518b2339b1690075f433b",
+  "editorRevision": "7c8e17a386101241657518b2339b1690075f433b",
   "files": [
     {
       "path": "index.html",
@@ -16825,6 +16825,11 @@
       "bytes": 4253
     },
     {
+      "path": "src/ui/canvas/hooks/canvasInteractionPorts.ts",
+      "sha256": "69d9aa40057d42c0080fc8e33a7c43de75e4ac77d338e414e849b3750715a9cb",
+      "bytes": 9310
+    },
+    {
       "path": "src/ui/canvas/hooks/canvasNavigation.ts",
       "sha256": "cee31982712b3ab1fdc5855899d5dd6b1a10637f483d158e663d0d6c79af47e4",
       "bytes": 5720
@@ -16900,9 +16905,14 @@
       "bytes": 24456
     },
     {
+      "path": "src/ui/canvas/hooks/gesturePolicies.ts",
+      "sha256": "36ded0e301e7b38f9f2eddeb6f9bbb500626941acde476bd6cfb781b39a1cae7",
+      "bytes": 16618
+    },
+    {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
-      "sha256": "472241ac46b033234a6886524e049c31cfeb488e1cad4faeb49afaae7bcee529",
-      "bytes": 22405
+      "sha256": "cf4316d48d2fa765a99d837843e81eaba4715cd3a4875ad72919d75b26cac951",
+      "bytes": 24326
     },
     {
       "path": "src/ui/canvas/hooks/launchedFiles.ts",
@@ -16913,6 +16923,11 @@
       "path": "src/ui/canvas/hooks/layerMergeRun.ts",
       "sha256": "b67aac8e49bce83889c6b8971bbfb88fe7e283013c16696a4602d897e4dee6ec",
       "bytes": 25730
+    },
+    {
+      "path": "src/ui/canvas/hooks/layerSessionMachines.ts",
+      "sha256": "8c5e606c862724ca88ba31c2d346de0fa4d855f01d85e84b8a503cce9304cd19",
+      "bytes": 64778
     },
     {
       "path": "src/ui/canvas/hooks/layeredExportCopy.ts",
@@ -17076,8 +17091,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "1abfc40c1fee4a5a27dc8dbdb662d9d8360ec692d5e7ca185b305b21bd973372",
-      "bytes": 442061
+      "sha256": "3db96cd66ec331acbf2e7dc723be1b9f74698155665c1a04d5d01cae7a273602",
+      "bytes": 356717
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
