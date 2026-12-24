@@ -24,7 +24,7 @@ import {
   type LocalPoint,
   type CropHoverTarget,
 } from '@/ui/canvas/geometry/rectTransform';
-import type { BrushHud } from '@/ui/canvas/overlay/brushRing';
+import type { BrushRingState } from '@/ui/canvas/overlay/brushRing';
 
 import type {
   CanvasInteraction,
@@ -98,7 +98,7 @@ export interface CanvasInteractionState {
   /** True while the pointer is panning or picking a color, when a ring would promise a stroke. */
   readonly brushRingHiddenRef: MutableRefObject<boolean>;
   /** The brush's live extras: a resize drag's preview, or how far a smoothed stroke has got. */
-  readonly brushHudRef: MutableRefObject<BrushHud | null>;
+  readonly brushRingStateRef: MutableRefObject<BrushRingState | null>;
   /** Alt as the canvas last saw it; the Liquify ring shows the reversed mode while it is held. */
   readonly altHeldRef: MutableRefObject<boolean>;
   readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
@@ -131,7 +131,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const brushCursorRef = useRef<LocalPoint | null>(null);
   const pressBlockedRef = useRef(false);
   const brushRingHiddenRef = useRef(false);
-  const brushHudRef = useRef<BrushHud | null>(null);
+  const brushRingStateRef = useRef<BrushRingState | null>(null);
   const altHeldRef = useRef(false);
   const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
@@ -151,7 +151,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     brushCursorRef,
     pressBlockedRef,
     brushRingHiddenRef,
-    brushHudRef,
+    brushRingStateRef,
     altHeldRef,
     cloneAlignedOffsetRef,
     healStrokeRef,

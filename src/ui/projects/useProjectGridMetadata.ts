@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ProjectFromNewerVersionError } from '@/lib/library/libraryDb';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useProjectChanges } from '@/state/projectChangeOrder';
+import { useProjectChanges } from '@/state/projectUndoStack';
 import { documentFlag, documentRating } from './browserModel';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 

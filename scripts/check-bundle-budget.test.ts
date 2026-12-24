@@ -644,7 +644,7 @@ describe('evaluateBundleBudget', () => {
       entrySources: [
         'src/main.tsx',
         'src/lib/automation/recipe/recipes.ts',
-        'src/ui/panels/PropertiesPanel.tsx',
+        'src/ui/panels/AdjustPanel.tsx',
       ],
     });
     const errors = evaluateBundleBudget(report, budget);
@@ -703,7 +703,7 @@ describe('evaluateBundleBudget', () => {
     const report = cleanReport({
       bootChunkSources: {
         'index-abc.js': ['src/main.tsx'],
-        'vendor-def.js': ['src/ui/panels/PropertiesPanel.tsx'],
+        'vendor-def.js': ['src/ui/panels/AdjustPanel.tsx'],
       },
     });
     const errors = evaluateBundleBudget(report, budget);
@@ -715,7 +715,7 @@ describe('evaluateBundleBudget', () => {
 
   it('does not double-report an entry-list offense in the entry chunk', () => {
     const report = cleanReport({
-      entrySources: ['src/main.tsx', 'src/ui/panels/PropertiesPanel.tsx'],
+      entrySources: ['src/main.tsx', 'src/ui/panels/AdjustPanel.tsx'],
     });
     const errors = evaluateBundleBudget(report, budget);
     // Exactly one error: the entry guard's. The boot walk skips the entry
@@ -831,7 +831,7 @@ describe('evaluateBundleBudget', () => {
       'src/lib/medianCut.',
       'src/lib/matchColor.',
       'src/tools/paint/redEye.',
-      'src/ui/layout/DocumentNavigatorBody.',
+      'src/ui/layout/OpenDocumentsDialog.',
       'src/ui/hub/ProjectsSection.',
       'src/ui/canvas/overlay/selectionOutline.',
       'src/engine/layerThumbnailRetention.',

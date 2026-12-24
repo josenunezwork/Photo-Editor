@@ -59,7 +59,7 @@ function run(): void {
     for (const error of errors) console.error(error);
     process.exitCode = 1;
   } else {
-    console.log('Command palette boundary: install-precached; ranking/favorites/presentation stay outside entry. recentCommands remains eager for ContextualActionBar.');
+    console.log('Command palette boundary: install-precached; ranking/favorites/presentation stay outside entry. recentCommands remains eager for NextStepsStrip.');
   }
 }
 

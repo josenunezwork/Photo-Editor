@@ -918,7 +918,7 @@ dialog components (:4279–4726) that missed the existing `src/ui/dialogs/` lazy
 zero props) to follow.
 
 > **Addendum (2026-09-15, SHAPE1 lane S-B).** The contextual suggestion strip's *mount* left this
-> file under §4. `src/ui/canvas/overlay/ContextualActionBarMount.tsx` now owns the collapsed state,
+> file under §4. `src/ui/canvas/overlay/NextStepsStripMount.tsx` now owns the collapsed state,
 > its storage write-through, the mount-time portal lookup and the `createPortal`; MenuBar keeps the
 > three pieces that read the catalog — the suggestions memo, the visibility meta and
 > `runContextualAction` — and passes suggestions, command count, callbacks and one `visible` flag in.
@@ -932,7 +932,7 @@ zero props) to follow.
 > the agent-look feature boundary asserts that no eager shell file mentions it *at all*, so this
 > file's SECTION MAP cannot name that reader even to document it.
 
-### `src/ui/panels/PropertiesPanel.tsx` — mixed
+### `src/ui/panels/AdjustPanel.tsx` — mixed
 
 > **Addendum (2026-10-03, UX258 effect drag and tab observation).** Effect drag replaces two parent
 > state cells with one owned state, three refs and two layouts. Manual reads: protected mount6+1

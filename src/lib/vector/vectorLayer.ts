@@ -2,7 +2,7 @@ import type { VectorContent, VectorShapeKind } from '@/model/VectorContent';
 
 /**
  * UI-facing pure helpers for vector layers — the copy and gating rules shared by
- * the status bar, Layers panel, Properties panel, and the Layer menu. Kept out of
+ * the status bar, Layers panel, Adjust panel, and the Layer menu. Kept out of
  * `src/model/VectorContent.ts` so the model stays presentation-free.
  *
  * This module deliberately imports only the contract **types** from the model and
@@ -61,7 +61,7 @@ export function vectorLayerKindLabel(content: VectorContent): string {
 }
 
 /**
- * The disabled-reason helpers live in `propertiesPanelState.ts`, beside the text
+ * The disabled-reason helpers live in `adjustPanelState.ts`, beside the text
  * gates they are parallel to — see `vectorSectionDisabledReason`,
  * `rasterizeVectorLayerDisabledReason`, and `vectorPathToSelectionDisabledReason`.
  */

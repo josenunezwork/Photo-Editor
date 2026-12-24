@@ -141,7 +141,7 @@ There are two presentations of the same editor.
 Picker, Zoom, and Hand directly on the toolbar; the rest stay in **More tools** with their normal
 shortcuts. Its right dock is a compact **Focus Dock** with four tabs — Layers, Adjust, History,
 Color — where only the selected panel is shown and it gets the full dock height. The status bar
-carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
+carries a short **Hint** line, and a next-steps strip over the canvas offers the best live next
 steps with a **More actions** button into Search Commands.
 
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock

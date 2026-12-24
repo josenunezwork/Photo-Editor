@@ -8,7 +8,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectUndoStack';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { NEED_YOU_COPY } from './needYouCopy';

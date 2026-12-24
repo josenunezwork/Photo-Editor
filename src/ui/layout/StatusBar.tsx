@@ -24,11 +24,11 @@ import {
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
 import { cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHintText';
+import { maskHintState, statusHintMeta } from '@/lib/shell/statusHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
-import { statusBarFieldClass } from '@/lib/shell/toolStatus';
+import { statusBarFieldClass } from '@/lib/shell/toolOptionControls';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
@@ -275,7 +275,7 @@ const PASTE_SHORTCUT = shortcutDisplayLabel('Cmd+V');
 
 /**
  * Inserts the viewer's keyboard shortcuts into the shared no-document hint from
- * `toolHints.ts`, keeping one source sentence so the empty bar cannot drift.
+ * `statusHints.ts`, keeping one source sentence so the empty bar cannot drift.
  */
 function noDocumentHintWithShortcuts(baseHint: string): string {
   const open = shortcutGlyphLabel(SHORTCUTS.open);
@@ -337,7 +337,7 @@ export function StatusBar() {
   const [imageSizeOpen, setImageSizeOpen] = useState(false);
   const openImageSize = () => { setImageSizeAsked(true); setImageSizeOpen(true); };
   const pressRefusal = toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds });
-  const hintMeta = toolHintStatusMeta(activeTool, {
+  const hintMeta = statusHintMeta(activeTool, {
     transformMode,
     transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
     transformRotating,

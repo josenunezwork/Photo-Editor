@@ -20,14 +20,14 @@ import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilte
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
 import { EDITOR_COMMAND_PARAMETERS_V1 } from './automation/recipe/editorCommandExecution';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
-import { DENOISE_PHOTO_ACTION_COPY, photoActionOptionLabel, photoActionParamLabel, photoActionParamUnit } from './wholeLayerFilterCopy';
+import { DENOISE_FILTER_COPY, filterOptionLabel, filterParamLabel, filterParamUnit } from './wholeLayerFilterCopy';
 
 import {
   WHOLE_LAYER_FILTER_COMMAND_IDS,
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionCommandParameters,
-  photoActionHistoryLabel,
-  photoActionParamsInOrder,
+  filterHistoryLabel,
+  filterParamsInOrder,
 } from './wholeLayerFilterParams';
 
 const METHODS = Object.keys(WHOLE_LAYER_FILTERS) as (keyof typeof WHOLE_LAYER_FILTERS)[];
@@ -130,50 +130,50 @@ describe('running at defaults is unchanged (the no-regression proof)', () => {
     // key set by `wholeLayerFilterCatalog.test.ts`.
     const { label } = WHOLE_LAYER_FILTER_CATALOG[method];
     const defaults = WHOLE_LAYER_FILTER_PARAMS[method].defaults;
-    expect(photoActionHistoryLabel(method, label, defaults)).toBe(label);
-    expect(photoActionHistoryLabel(method, label, {})).toBe(label);
+    expect(filterHistoryLabel(method, label, defaults)).toBe(label);
+    expect(filterHistoryLabel(method, label, {})).toBe(label);
   });
 });
 
-describe('photoActionHistoryLabel', () => {
+describe('filterHistoryLabel', () => {
   it('names only the parameters that moved', () => {
-    const copy = DENOISE_PHOTO_ACTION_COPY;
-    expect(photoActionHistoryLabel('denoiseImage', copy.title, {
+    const copy = DENOISE_FILTER_COPY;
+    expect(filterHistoryLabel('denoiseImage', copy.title, {
       patchRadius: 2, searchRadius: 5, h: 48,
     })).toBe(`${copy.title} (${copy.params.h} 48)`);
   });
 
   it('keeps integers integral and trims float noise', () => {
-    expect(photoActionHistoryLabel('surfaceBlur', 'Surface blur', { radius: 6 }))
+    expect(filterHistoryLabel('surfaceBlur', 'Surface blur', { radius: 6 }))
       .toBe('Surface blur (Radius 6 px)');
-    expect(photoActionHistoryLabel('crosshatchImage', 'Crosshatch', { lineWidth: 2.5 }))
+    expect(filterHistoryLabel('crosshatchImage', 'Crosshatch', { lineWidth: 2.5 }))
       .toBe('Crosshatch (Line width 2.5 px)');
     // A float that would otherwise print 15 digits of binary noise.
-    expect(photoActionHistoryLabel('inkSketch', 'Ink sketch', { epsilon: 0.1 + 0.2 }))
+    expect(filterHistoryLabel('inkSketch', 'Ink sketch', { epsilon: 0.1 + 0.2 }))
       .toBe('Ink sketch (Threshold 30%)');
   });
 
   it('reads 0-1 parameters as whole percents, matching the dialog', () => {
-    expect(photoActionHistoryLabel('dehazeImage', 'Dehaze', { patchRadius: 7, omega: 0.8, smoothRadius: 12 }))
+    expect(filterHistoryLabel('dehazeImage', 'Dehaze', { patchRadius: 7, omega: 0.8, smoothRadius: 12 }))
       .toBe('Dehaze (Haze removal 80%)');
-    expect(photoActionHistoryLabel('cannyEdges', 'Canny', { highPercentile: 0.9, lowRatio: 0.25 }))
+    expect(filterHistoryLabel('cannyEdges', 'Canny', { highPercentile: 0.9, lowRatio: 0.25 }))
       .toBe('Canny (Edge threshold 90%, Edge linking 25%)');
   });
 
   it('opts units in by name, never by range', () => {
     // 0.05-0.25 looks like a fraction but is a diffusion step, not a share of anything.
-    expect(photoActionParamUnit('anisotropicSmooth', 'lambda')).toBeNull();
+    expect(filterParamUnit('anisotropicSmooth', 'lambda')).toBeNull();
     // Labelled 'Line width' but it is a ratio between two blurs.
-    expect(photoActionParamUnit('inkSketch', 'k')).toBeNull();
-    expect(photoActionParamUnit('dehazeImage', 'omega')).toBe('percent');
-    expect(photoActionParamUnit('medianDenoise', 'radius')).toBe('px');
-    expect(photoActionParamUnit('notAFilter', 'radius')).toBeNull();
+    expect(filterParamUnit('inkSketch', 'k')).toBeNull();
+    expect(filterParamUnit('dehazeImage', 'omega')).toBe('percent');
+    expect(filterParamUnit('medianDenoise', 'radius')).toBe('px');
+    expect(filterParamUnit('notAFilter', 'radius')).toBeNull();
   });
 
   it('declares percent only on parameters that live inside 0-1', () => {
     for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
       for (const spec of table.params) {
-        if (photoActionParamUnit(method, spec.name) !== 'percent') continue;
+        if (filterParamUnit(method, spec.name) !== 'percent') continue;
         expect(spec.kind, `${method}.${spec.name}`).toBe('number');
         if (spec.kind !== 'number') continue;
         expect(spec.min, `${method}.${spec.name}`).toBeGreaterThanOrEqual(0);
@@ -183,37 +183,37 @@ describe('photoActionHistoryLabel', () => {
   });
 
   it('reads booleans and enums as prose, not as a serialization', () => {
-    expect(photoActionHistoryLabel('pixelSortImage', 'Pixel sort', { ascending: false }))
+    expect(filterHistoryLabel('pixelSortImage', 'Pixel sort', { ascending: false }))
       .toBe('Pixel sort (Ascending off)');
-    expect(photoActionHistoryLabel('pixelSortImage', 'Pixel sort', { direction: 'vertical' }))
+    expect(filterHistoryLabel('pixelSortImage', 'Pixel sort', { direction: 'vertical' }))
       .toBe('Pixel sort (Vertical)');
   });
 
   it('caps the suffix so a one-line History row keeps showing the action name', () => {
-    const label = photoActionHistoryLabel('inkSketch', 'Ink sketch', {
+    const label = filterHistoryLabel('inkSketch', 'Ink sketch', {
       sigma: 2, k: 2, sharpen: 20, epsilon: 0.9, phi: 20,
     });
     expect(label).toBe('Ink sketch (Line scale 2, Line width 2, Sharpen 20, +2 more)');
   });
 
   it('names the deciding setting first, as the dialog does', () => {
-    expect(photoActionHistoryLabel('denoiseImage', 'Denoise', { patchRadius: 1, searchRadius: 3, h: 48 }))
+    expect(filterHistoryLabel('denoiseImage', 'Denoise', { patchRadius: 1, searchRadius: 3, h: 48 }))
       .toBe('Denoise (Strength 48, Patch radius 1 px, Search radius 3 px)');
   });
 
   it('orders every declared parameter exactly once', () => {
     for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
-      expect(new Set(photoActionParamsInOrder(method)), method).toEqual(new Set(table.params));
-      expect(photoActionParamsInOrder(method), method).toHaveLength(table.params.length);
+      expect(new Set(filterParamsInOrder(method)), method).toEqual(new Set(table.params));
+      expect(filterParamsInOrder(method), method).toHaveLength(table.params.length);
     }
   });
 
   it('returns the bare label for a filter with no parameters', () => {
-    expect(photoActionHistoryLabel('equalizeImage', 'Equalize', {})).toBe('Equalize');
+    expect(filterHistoryLabel('equalizeImage', 'Equalize', {})).toBe('Equalize');
   });
 
   it('returns the bare label for an unknown method rather than throwing', () => {
-    expect(photoActionHistoryLabel('notAFilter', 'Whatever', { a: 1 })).toBe('Whatever');
+    expect(filterHistoryLabel('notAFilter', 'Whatever', { a: 1 })).toBe('Whatever');
   });
 });
 
@@ -285,7 +285,7 @@ describe('photo action labels', () => {
     let checked = 0;
     for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
       for (const spec of table.params) {
-        expect(photoActionParamLabel(method, spec.name), `${method}.${spec.name}`).not.toBe(spec.name);
+        expect(filterParamLabel(method, spec.name), `${method}.${spec.name}`).not.toBe(spec.name);
         checked += 1;
       }
     }
@@ -294,9 +294,9 @@ describe('photo action labels', () => {
   });
 
   it('capitalises enum options for the dialog and the History row', () => {
-    expect(photoActionOptionLabel('horizontal')).toBe('Horizontal');
-    expect(photoActionOptionLabel('vertical')).toBe('Vertical');
-    expect(photoActionHistoryLabel('pixelSortImage', 'Pixel sort', { ascending: true, direction: 'vertical', low: 10 }))
+    expect(filterOptionLabel('horizontal')).toBe('Horizontal');
+    expect(filterOptionLabel('vertical')).toBe('Vertical');
+    expect(filterHistoryLabel('pixelSortImage', 'Pixel sort', { ascending: true, direction: 'vertical', low: 10 }))
       .toBe('Pixel sort (Vertical, Dark limit 10)');
   });
 });

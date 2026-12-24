@@ -11,7 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
+import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';

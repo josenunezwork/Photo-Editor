@@ -495,7 +495,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['cull-mode', 'src/lib/shell/cullKeys.ts'],
     ['batch-export-review', 'src/lib/library/exportRecord/multiPresetExportRecord.ts'],
     ['batch-export-review', 'src/ui/projects/projectBatchExportRecords.ts'],
-    ['channel-mixer-review', 'src/ui/panels/properties/channelMixerEditorCopy.ts'],
+    ['channel-mixer-review', 'src/ui/panels/adjust/channelMixerEditorCopy.ts'],
     ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskStore.ts'],
     ['automation-memory-maintenance', 'src/lib/automation/spatial/spatialMaskReferences.ts'],
   ] as const).map(([chunk, path]): ManualChunkSourcePin => ({ chunk, match: 'exact', path })),
@@ -807,15 +807,15 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionPreviewHost.tsx' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionPreviewParams.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionLoupe.tsx' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionLoupePlan.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterPreviewHost.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogPreviewParams.ts' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterLoupe.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogLoupePlan.ts' },
   // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
   { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
   ...RENDERER_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'renderer' as const, match: 'exact' as const, path })),
@@ -1067,9 +1067,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/shell/numberMath.ts',
     'src/ui/canvas/SelectionRefinementNumberInput.tsx',
     'src/ui/canvas/overlay/CropGeometryInput.tsx',
-    'src/ui/panels/properties/ParameterSliderControls.tsx',
-    'src/ui/panels/properties/adjustmentControlCopy.ts',
-    'src/ui/panels/properties/custom/RadiusGlyph.tsx',
+    'src/ui/panels/adjust/ParameterSliderControls.tsx',
+    'src/ui/panels/adjust/adjustmentControlCopy.ts',
+    'src/ui/panels/adjust/custom/RadiusGlyph.tsx',
     'src/ui/primitives/ColorChannelInputs.tsx',
     'src/ui/primitives/ColorPickerPopover.tsx',
     'src/ui/primitives/ColorPickerSwatches.tsx',
@@ -1094,9 +1094,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/shell/brushTipImages.ts',
     'src/lib/shell/navigatorPanelView.ts',
     'src/lib/shell/panelDockView.ts',
-    'src/lib/shell/propertiesPanelNotes.ts',
+    'src/lib/shell/adjustPanelNotes.ts',
     'src/lib/shell/savedPaletteCopy.ts',
-    'src/lib/shell/toolHintText.ts',
+    'src/lib/shell/statusHintText.ts',
     'src/lib/shell/toolbarColorLabels.ts',
     'src/lib/text/textStylePicker.ts',
     'src/lib/vector/vectorAnchorEdit.ts',
@@ -1270,7 +1270,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-project', match: 'exact', path: 'src/ui/automation/jobs/start-review/jobStartReviewCopy.ts' },
   // The History recorder is optional editor tooling; retaining its stable root
   // keeps it out of install precache without coupling it to Agent Run.
-  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/SaveStepsDialog.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
@@ -1515,7 +1515,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'catalogue-check', match: 'exact', path: 'src/lib/library/projectConsistencyStore.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
-  { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
+  { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/adjust/lutImport.ts' },
   { chunk: 'lut-picker', match: 'exact', path: 'src/lib/pixelOps/lutCube.ts' },
   { chunk: 'pixel-provenance', match: 'exact', path: 'src/lib/pixelOps/pixelProvenance.ts' },
   { chunk: 'performance-hud', match: 'exact', path: 'src/ui/canvas/overlay/PerfHud.tsx' },
@@ -1652,9 +1652,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
   // Stored at install, so it opens offline from the first visit.
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/OpenDocumentsDialog.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/openDocumentsNavigation.ts' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/OpenDocumentsHost.tsx' },
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpPane.tsx' },
@@ -2019,7 +2019,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // folders may import `agent-run` back.
   { chunk: 'agent-ask-rules', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
-  // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
+  // shared editor/runtime modules. `AskTopBarButton` remains eager: it is
   // rendered for every open document and has no Agent imports, so pinning it
   // would download the entire Agent Run segment on ordinary document opens.
   { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },

@@ -2,7 +2,7 @@ import { countVectorLayerAnchors, type VectorStyleOption } from '@/lib/vector/ve
 import type { VectorContent } from '@/model/VectorContent';
 
 /**
- * The Properties panel's stroke and gradient option lists.
+ * The Adjust panel's stroke and gradient option lists.
  *
  * Every list leads with the field's **default**, so the first entry is what an
  * archive written before DT6b renders as — the panel and the parser agree on

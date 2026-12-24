@@ -5,7 +5,7 @@ import { loadProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import { useLibraryStore } from './libraryStore';
-import { newestProjectChange } from './projectChangeOrder';
+import { newestProjectChange } from './projectUndoStack';
 
 vi.mock('@/lib/library/projectDocuments', () => ({
   deleteProjectDocumentSnapshot: vi.fn(async () => {}),

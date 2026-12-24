@@ -23,7 +23,7 @@ export const TOOLBAR_COPY = {
   next: 'Show more tools',
   /**
    * Why every tool and the More menu are inert with no document. Worded exactly as the
-   * status hint (`toolHintText` in lib/shell/toolHints.ts), so the rail's tooltip, a tool's
+   * status hint (`statusHintText` in lib/shell/statusHints.ts), so the rail's tooltip, a tool's
    * accessible name and the menu all give one reason in one spelling; a test holds them equal.
    */
   noDocument: 'Open, paste, or create a document to start editing.',

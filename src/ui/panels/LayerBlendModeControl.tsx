@@ -11,7 +11,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Select, type SelectOptionGroup } from '@/ui/primitives/Select';
 import { BlendModePicture, blendPictureFrame, blendPictureTile, layerHasBackdrop } from './layerBlendPictures';
 import { LAYER_BLEND_MODE_WORKFLOW_COPY as COPY, MIXED_BLEND_MODE_VALUE } from './layerBlendModeWorkflowCopy';
-import { useSmallPhotoPictures } from './properties/useSmallPhotoPictures';
+import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { useLayerBlendModeWorkflow } from './useLayerBlendModeWorkflow';
 
 interface Props {

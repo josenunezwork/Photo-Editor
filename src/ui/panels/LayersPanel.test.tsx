@@ -33,7 +33,7 @@ import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
 import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_STORAGE_KEY } from './layerFindTools';
+import { LAYER_FIND_COPY as FIND_COPY, LAYER_FIND_STORAGE_KEY } from './layerFind';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
@@ -2049,12 +2049,12 @@ describe('LayersPanel calm by default (UX10)', () => {
     first.focus();
     fireEvent.keyDown(first, { key: 'f', ctrlKey: true });
     await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBe(document.activeElement));
-    expect(localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY)).toBe('true');
+    expect(localStorage.getItem(LAYER_FIND_STORAGE_KEY)).toBe('true');
     view.unmount();
     renderPanel();
     expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: FIND_COPY.hide }));
-    expect(localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY)).toBe('false');
+    expect(localStorage.getItem(LAYER_FIND_STORAGE_KEY)).toBe('false');
   });
 
   it('opens the Move Layer dialog from its toolbar launcher', async () => {

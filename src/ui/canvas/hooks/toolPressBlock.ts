@@ -170,7 +170,7 @@ export interface ToolPressRefusalState {
 }
 
 /**
- * The per-tool form the hint and tool tooltips read (`ToolHintContext.pressRefusal`),
+ * The per-tool form the hint and tool tooltips read (`StatusHintContext.pressRefusal`),
  * so the status bar says the same refusal the cursor shows.
  */
 export function toolPressRefusal(state: ToolPressRefusalState): (tool: ToolId) => string | null {

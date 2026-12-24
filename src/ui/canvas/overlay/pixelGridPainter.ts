@@ -1,5 +1,5 @@
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
-import { PIXEL_GRID_MIN_ZOOM } from '@/ui/canvas/canvasHudText';
+import { PIXEL_GRID_MIN_ZOOM } from '@/ui/canvas/photoReadoutText';
 
 /**
  * One light and one dark line side by side, each a single screen pixel, on every photo pixel edge in view. A light

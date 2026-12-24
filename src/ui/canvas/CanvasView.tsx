@@ -78,7 +78,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
 import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
-import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHud } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushRingState } from './overlay/brushRing';
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
@@ -178,7 +178,7 @@ import {
 import {
   anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
-} from './canvasHudText';
+} from './photoReadoutText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -224,7 +224,7 @@ import {
 } from '@/lib/platform/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import {
   isCurrentRecentCapture,
   retireRecentCapture,
@@ -273,9 +273,9 @@ import {
   CANVAS_GUIDE_INSTRUCTIONS,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHasOutline } from '@/lib/selection/selectionHud';
+import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
-import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
   recoveryStorageFullPolicy,
@@ -286,7 +286,7 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushCursor';
+import { brushRingMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
@@ -304,7 +304,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
-import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
+import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
@@ -446,7 +446,8 @@ import { CanvasViewBar } from './overlay/CanvasViewBar';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
-import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/cropFramePainters';
+import { drawGradientLine } from './overlay/gradientLinePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -454,8 +455,8 @@ import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
-import { PHOTO_BAR_SURFACE_CLASS, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
-import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
+import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
   quadCentroid,
@@ -1144,8 +1145,8 @@ export interface OverlayLiveSignature {
   readonly pressBlocked: boolean;
   /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
   readonly brushRingHidden: boolean;
-  /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
-  readonly brushHud: BrushHud | null;
+  /** `brushRingStateRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
+  readonly brushRingState: BrushRingState | null;
   /** Which way the brush in hand works, as marks on its ring: the mode, reversed by Alt or by a stroke that began with it. */
   readonly ringMark: BrushRingMark;
   /** The ring is answering a new size or hardness. With motion on `motionStep` moves too; under reduce motion only this does. */
@@ -1247,7 +1248,7 @@ export function overlayRepaintIsRedundant(
     && painted.moveSelection === live.moveSelection
     && painted.pressBlocked === live.pressBlocked
     && painted.brushRingHidden === live.brushRingHidden
-    && painted.brushHud === live.brushHud;
+    && painted.brushRingState === live.brushRingState;
 }
 
 /**
@@ -1568,12 +1569,12 @@ export function transformMeasurement(corners: TransformCorners): { w: number; h:
  * Both names are declared in `overlay/canvasCornerSeats.ts`, beside the bar
  * height they are derived from, and re-exported here because this module's
  * exports are the ones other files and a scanner name.
- * `SELECTION_HUD_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
+ * `SELECTION_BAR_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
  * because an inline style cannot carry the coarse-pointer media query the
  * taller view bar needs.
  */
 export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
-const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
+const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_BAR_BOTTOM_INSET_CLASS;
 
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
 const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
@@ -1743,7 +1744,7 @@ export function CanvasView() {
     brushCursorRef,
     pressBlockedRef,
     brushRingHiddenRef,
-    brushHudRef,
+    brushRingStateRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -4240,7 +4241,7 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
-    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushHudRef.current?.adjusting != null || sourceDocumentEditIsActive());
+    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushRingStateRef.current?.adjusting != null || sourceDocumentEditIsActive());
     let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
       canvasInk = readCanvasInk();
@@ -4383,8 +4384,8 @@ export function CanvasView() {
       return claim.drag ? [...claim.zones, ...floatingSeats, pointerZone(claim.drag)] : [...claim.zones, ...floatingSeats];
     };
     /** The angle beside the pointer during a turn, clear of the frame's handles and the floating controls. */
-    const drawAnglePill = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
-      drawHudPill(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
+    const drawAngleReadout = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
+      drawPointReadout(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
     /** The size readout of a frame with handles, given its corners on screen. */
     const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
       drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
@@ -4771,7 +4772,7 @@ export function CanvasView() {
     };
 
     // A one-line readout, offset from a screen point.
-    const drawHudPill = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
+    const drawPointReadout = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
       drawReadout(context, text, (size) => pointerPillPlacement(anchor, size, canvasBox, avoid));
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
@@ -4835,7 +4836,7 @@ export function CanvasView() {
         pressBlocked: pressBlockedRef.current,
         // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
         brushRingHidden: brushRingHiddenRef.current || (preciseCursorOn() && brushAnswerLevel === 0),
-        brushHud: brushHudRef.current,
+        brushRingState: brushRingStateRef.current,
         ringMark: brushRingMark(activeTool, useEditorStore.getState().toolOptions, {
           keys: { altKey: altHeldRef.current, shiftKey: false },
           strokeReversed: liquifyRef.current?.invertMode ?? strokeRef.current?.invertMode
@@ -4985,7 +4986,7 @@ export function CanvasView() {
         if (toolOptions.shapeKind !== 'line') {
           drawRectMeasurement(box);
         } else if (Math.hypot(box.w, box.h) >= 1) {
-          drawHudPill(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
+          drawPointReadout(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
         }
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
@@ -5008,12 +5009,12 @@ export function CanvasView() {
 
         const closeCue = interaction.drag ? null : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom);
         const firstAnchor = interaction.anchors[0];
-        if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
+        if (closeCue && firstAnchor) drawPointReadout(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
         drawGradientLine(context, toScreen(interaction.start), toScreen(interaction.current), canvasInk);
         const dx = interaction.current.x - interaction.start.x;
         const dy = interaction.current.y - interaction.start.y;
-        if (Math.hypot(dx, dy) >= 1) drawHudPill(lineMeasureText(dx, dy), toScreen(interaction.current));
+        if (Math.hypot(dx, dy) >= 1) drawPointReadout(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
         // Until a new box has an area the frame it replaces stays, so the shade never blinks off.
         const redrawn = interaction.drag?.kind === 'draw' && interaction.drag.pointerId >= 0 && !rectHasArea(interaction.rect)
@@ -5038,9 +5039,9 @@ export function CanvasView() {
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
+            avoid.push(drawAngleReadout(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
           }
-          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), zones));
+          if (interaction.turn) avoid.push(drawAngleReadout(interaction.angle ?? 0, toScreen(interaction.current), zones));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
@@ -5054,7 +5055,7 @@ export function CanvasView() {
         const pointer = toScreen(interaction.current);
         claimHandles({ zones, drag: pointer });
         // One readout, by the pointer: beside a large box it would be far from where the eyes are.
-        if (marks) drawHudPill(marks.text, pointer, [...zones, ...floatingSeats]);
+        if (marks) drawPointReadout(marks.text, pointer, [...zones, ...floatingSeats]);
       } else if (activeTool === 'transform' && document) {
         const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
         const setFrame = set && layerSetFrame(set);
@@ -5104,14 +5105,14 @@ export function CanvasView() {
               const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
               drawHandle(context, 'round', at, canvasInk, held ? 'active' : over ? 'hover' : 'rest');
               const radius = held ? roundedRectOf(content.shapes[grip.ref.shapeIndex]!.path)?.radius : undefined;
-              if (rounding && radius !== undefined) drawHudPill(cornerRadiusText(radius), toScreen(rounding.currentDocument));
+              if (rounding && radius !== undefined) drawPointReadout(cornerRadiusText(radius), toScreen(rounding.currentDocument));
             }
           }
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
             : undefined;
-          if (dragged) drawHudPill(anchorPositionText(dragged.point), toScreen(dragged.point));
+          if (dragged) drawPointReadout(anchorPositionText(dragged.point), toScreen(dragged.point));
         }
       }
 
@@ -5123,7 +5124,7 @@ export function CanvasView() {
           drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
-          drawHudPill(marks.text, toScreen(marks.pointer));
+          drawPointReadout(marks.text, toScreen(marks.pointer));
         } else {
           const { selectedLayerIds } = useEditorStore.getState();
           const hovered = liveSignature.moveHover;
@@ -5135,11 +5136,11 @@ export function CanvasView() {
       drawLastPickMark();
 
       if (guideDraft && document) {
-        drawHudPill(guideDragText(guideDraft), toScreen(guideDraft.point));
+        drawPointReadout(guideDragText(guideDraft), toScreen(guideDraft.point));
       } else if (rulerHover && document?.guides.length === 0 && !interaction) {
         // Until the first guide exists, a ruler says what it is for.
         const top = rulerHover.orientation === 'horizontal';
-        drawHudPill(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
+        drawPointReadout(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
@@ -5153,7 +5154,7 @@ export function CanvasView() {
             y: (cursor.y - viewport.panY) / viewport.zoom,
           };
           const destinationIsValid = Boolean(layer && layerContainsDocumentPoint(layer, brushPoint));
-          const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
+          const metrics = brushRingMetrics(activeTool, toolOptions, viewport.zoom);
 
           if (layer && destinationIsValid && metrics) {
             // A stroke in progress samples with its own offset, Fixed or Aligned.
@@ -5230,7 +5231,7 @@ export function CanvasView() {
           activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
           controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
           pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
-          hud: liveSignature.brushHud, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
+          ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawPointReadout,
         });
       }
 
@@ -8128,7 +8129,7 @@ export function CanvasView() {
       const { noLayerMsg, successMsg } = entry;
       // The History entry names the parameters the operator actually chose (IMP32). At defaults
       // this is byte-identical to the catalogue label, so nothing existing changes.
-      const label = photoActionHistoryLabel(method, entry.label, params);
+      const label = filterHistoryLabel(method, entry.label, params);
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
@@ -10120,8 +10121,8 @@ export function CanvasView() {
   const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
   const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
-  const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
-    ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+  const selectionBarClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
+    ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_BAR_JOBS_CLEARANCE_CLASS}
     ${experienceMode === 'essentials'
       ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
       : ''}`;
@@ -10930,7 +10931,7 @@ export function CanvasView() {
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
-        the contextual suggestion strip — and every seat is the one below it plus
+        the next-steps strip — and every seat is the one below it plus
         a control and its air, so a widget added without a seat lands on another
         one. That arithmetic was prose in four files and was wrong once; it is
         now `overlay/canvasCornerSeats.ts`, with a test that each seat clears the
@@ -11005,10 +11006,10 @@ export function CanvasView() {
         </div>
       </div>
       {document && transformingSelection ? (
-        <Suspense fallback={null}><TransformSelection barClassName={selectionHudClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
+        <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
       {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
-        <SelectionBar className={selectionHudClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
+        <SelectionBar className={selectionBarClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
           onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} registry={commandRegistry} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}

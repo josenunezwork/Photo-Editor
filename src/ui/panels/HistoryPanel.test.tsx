@@ -23,26 +23,26 @@ import {
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_RESULT_HINT,
   HISTORY_MEMORY_SHARE_SHOWN_FROM,
-  HISTORY_SNAPSHOT_CREATE_LABEL,
-  HISTORY_SNAPSHOT_EMPTY_BODY,
-  HISTORY_SNAPSHOT_EXPLAINER,
-  HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
-  HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE,
-  HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE,
-  HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE,
-  HISTORY_SNAPSHOT_REFRESH_LABEL,
-  HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE,
-  HISTORY_SNAPSHOT_STATE_LABEL,
+  HISTORY_BOOKMARK_CREATE_LABEL,
+  HISTORY_BOOKMARK_EMPTY_BODY,
+  HISTORY_BOOKMARK_EXPLAINER,
+  HISTORY_BOOKMARK_JUMP_UNCONFIRMED_NOTICE,
+  HISTORY_BOOKMARK_RENAME_UNAVAILABLE_NOTICE,
+  HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE,
+  HISTORY_BOOKMARK_REVIEW_STALE_NOTICE,
+  HISTORY_BOOKMARK_REFRESH_LABEL,
+  HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE,
+  HISTORY_BOOKMARK_STATE_LABEL,
   HISTORY_TIMELINE_RETURN_STALE,
   historyBookmarkDeleteLabel,
   historyBookmarkRenameLabel,
-  historySnapshotRevealLabel,
+  historyBookmarkRevealLabel,
 } from './historyPanelCopy';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { createHistoryBookmark, persistHistoryBookmarks, reconcileHistoryBookmarks, type HistoryBookmark } from '@/lib/history/historyBookmarks';
 import { createHistoryState } from '@/state/history';
 import { HISTORY_MEMORY_RELEASE_WARNING, historyMemoryUsageMeta } from '@/lib/history/historySummary';
-import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
+import { SAVE_STEPS_COPY } from './saveStepsCopy';
 import { TooltipProvider } from '@/ui/primitives';
 import { addLayer, createBlankDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -691,7 +691,7 @@ describe('h1 — the recipe refusal stays reachable', () => {
 
     const item = await openMoreActions(user);
     expect(item.getAttribute('aria-disabled')).toBeNull();
-    expect(item.getAttribute('aria-label')).toBe(HISTORY_RECIPE_WORKFLOW_COPY.title);
+    expect(item.getAttribute('aria-label')).toBe(SAVE_STEPS_COPY.title);
     await user.click(item);
 
     await waitFor(() => expect(screen.getByRole('dialog')).toBeDefined());
@@ -809,7 +809,7 @@ describe('HistoryPanel bookmark toast copy', () => {
       </CanvasActionsProvider>,
     );
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     const nameField = screen.getByLabelText('History bookmark name');
     await user.clear(nameField);
     await user.type(nameField, 'Sky tone');
@@ -833,7 +833,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Paint pass');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
@@ -857,7 +857,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Paint pass');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
@@ -879,7 +879,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Kept name');
@@ -887,14 +887,14 @@ describe('HistoryPanel bookmark and action continuity', () => {
       useEditorStore.getState().commitCompletedResourceCommand('Later edit', () => undefined, () => undefined);
     });
 
-    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe(HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE);
+    expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toBe(HISTORY_BOOKMARK_REVIEW_STALE_NOTICE);
     expect(nameField.value).toBe('Kept name');
     expect((screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }) as HTMLButtonElement).disabled).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: HISTORY_SNAPSHOT_REFRESH_LABEL }));
+    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_REFRESH_LABEL }));
     expect(nameField.value).toBe('Kept name');
     // The chosen step reads once, in the step picker; the dialog no longer repeats it as a sentence.
-    expect((within(screen.getByRole('dialog')).getByLabelText(HISTORY_SNAPSHOT_STATE_LABEL) as HTMLSelectElement | HTMLButtonElement).textContent ?? '')
+    expect((within(screen.getByRole('dialog')).getByLabelText(HISTORY_BOOKMARK_STATE_LABEL) as HTMLSelectElement | HTMLButtonElement).textContent ?? '')
       .toContain('Step 2 · First edit');
     expect(within(screen.getByRole('dialog')).queryByText(/^Reviewed state/)).toBeNull();
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
@@ -910,7 +910,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     // The Bookmarks card waits for the first edit.
     addHistoryCommands(1);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     const nameField = screen.getByLabelText('History bookmark name') as HTMLInputElement;
     await user.clear(nameField);
     await user.type(nameField, 'Departed name');
@@ -936,7 +936,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><ActionsRegistrar actions={actions}><TooltipProvider><HistoryPanel /></TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Current edit');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
@@ -949,7 +949,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     expect(jumpToHistory).toHaveBeenCalledOnce();
     expect(showToast).not.toHaveBeenCalledWith(expect.stringMatching(/Jumped to history snapshot/), 'success');
-    expect(screen.getByText(HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE)).toBeTruthy();
+    expect(screen.getByText(HISTORY_BOOKMARK_JUMP_UNCONFIRMED_NOTICE)).toBeTruthy();
     useEditorStore.setState({ jumpToHistory: nativeJump });
   });
 
@@ -1012,11 +1012,11 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'First bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Second bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
@@ -1040,7 +1040,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
       <CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>
     </>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Original bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
@@ -1058,8 +1058,8 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_RENAME_SUBMIT }));
 
     expect(screen.queryByRole('dialog', { name: HISTORY_BOOKMARK_RENAME_TITLE })).toBeNull();
-    expect(screen.getByText(HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE)).not.toBeNull();
-    await waitFor(() => expect(globalThis.document.activeElement).toBe(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL)));
+    expect(screen.getByText(HISTORY_BOOKMARK_RENAME_UNAVAILABLE_NOTICE)).not.toBeNull();
+    await waitFor(() => expect(globalThis.document.activeElement).toBe(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL)));
   });
 
   it('does not reclaim focus after a stale rename if another live control takes it', async () => {
@@ -1071,7 +1071,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
       <CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>
     </>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
     await user.click(screen.getByRole('button', { name: /More actions for bookmark/ }));
     await user.click(await screen.findByRole('menuitem', { name: /Rename bookmark/ }));
@@ -1108,19 +1108,19 @@ describe('HistoryPanel bookmark and action continuity', () => {
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
 
     const view = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     await user.clear(screen.getByLabelText('History bookmark name'));
     await user.type(screen.getByLabelText('History bookmark name'), 'Runtime bookmark');
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
 
-    expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
+    expect(screen.getByText(HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE)).toBeTruthy();
     view.rerender(<CanvasActionsProvider><TooltipProvider><div /></TooltipProvider></CanvasActionsProvider>);
     view.rerender(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     expect(screen.getByRole('button', {
       name: 'Current bookmark: Runtime bookmark, Step 2 · Paint stroke',
     })).toBeTruthy();
-    expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
+    expect(screen.getByText(HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE)).toBeTruthy();
     getItem.mockRestore();
     setItem.mockRestore();
   });
@@ -1243,11 +1243,11 @@ describe('History bookmark count at the limit', () => {
 describe('History Bookmarks read in two short sentences and one line', () => {
 
   it('keeps every fact of the bookmark explanation in two short sentences', () => {
-    expect(HISTORY_SNAPSHOT_EXPLAINER.match(/[.;!?]/g)).toEqual(['.', '.']);
-    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/step in Undo history/);
-    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/this session/);
-    expect(HISTORY_SNAPSHOT_EXPLAINER).toMatch(/not a copy of the image/);
-    expect(HISTORY_SNAPSHOT_EMPTY_BODY.match(/[.;!?]/g)).toEqual(['.']);
+    expect(HISTORY_BOOKMARK_EXPLAINER.match(/[.;!?]/g)).toEqual(['.', '.']);
+    expect(HISTORY_BOOKMARK_EXPLAINER).toMatch(/step in Undo history/);
+    expect(HISTORY_BOOKMARK_EXPLAINER).toMatch(/this session/);
+    expect(HISTORY_BOOKMARK_EXPLAINER).toMatch(/not a copy of the image/);
+    expect(HISTORY_BOOKMARK_EMPTY_BODY.match(/[.;!?]/g)).toEqual(['.']);
   });
 });
 
@@ -1310,7 +1310,7 @@ describe('History reads short at dock width (P2-14)', () => {
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     const field = screen.getByLabelText('History bookmark name');
     await user.clear(field);
     await user.type(field, 'Sky tone');
@@ -1362,7 +1362,7 @@ describe('History reads short at dock width (P2-14)', () => {
     useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
     render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     const field = screen.getByLabelText('History bookmark name');
     await user.clear(field);
     await user.type(field, 'Sky tone');
@@ -1370,17 +1370,17 @@ describe('History reads short at dock width (P2-14)', () => {
 
     const more = screen.getByRole('button', { name: 'More actions for bookmark Sky tone' });
     await user.click(more);
-    const revealItem = await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') });
+    const revealItem = await screen.findByRole('menuitem', { name: historyBookmarkRevealLabel('Sky tone') });
     hasFocusSpy.mockReturnValue(false);
     await user.click(revealItem);
 
-    expect(screen.getByText(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE)).toBeTruthy();
+    expect(screen.getByText(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE)).toBeTruthy();
     expect(document.activeElement).toBe(more);
 
     // When reveal succeeds, focus still moves to the timeline step row.
     hasFocusSpy.mockReturnValue(true);
     await user.click(more);
-    await user.click(await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') }));
+    await user.click(await screen.findByRole('menuitem', { name: historyBookmarkRevealLabel('Sky tone') }));
     expect(document.activeElement?.getAttribute('role')).toBe('option');
     expect(document.activeElement?.getAttribute('data-history-index')).toBe('0');
     localStorage.clear();
@@ -1419,7 +1419,7 @@ describe('History reads short at dock width (P2-14)', () => {
     act(() => { useEditorStore.getState().redo(); });
 
     switchLayer();
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     expect(screen.getByRole('dialog', { name: HISTORY_BOOKMARK_CREATE_TITLE })).toBeTruthy();
     const field = screen.getByLabelText('History bookmark name');
     await user.clear(field);
@@ -1429,8 +1429,8 @@ describe('History reads short at dock width (P2-14)', () => {
 
     switchLayer();
     await user.click(screen.getByRole('button', { name: 'More actions for bookmark Sky tone' }));
-    await user.click(await screen.findByRole('menuitem', { name: historySnapshotRevealLabel('Sky tone') }));
-    expect(screen.queryByText(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE)).toBeNull();
+    await user.click(await screen.findByRole('menuitem', { name: historyBookmarkRevealLabel('Sky tone') }));
+    expect(screen.queryByText(HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE)).toBeNull();
     expect(document.activeElement?.getAttribute('data-history-index')).toBe('0');
 
     switchLayer();
@@ -1474,7 +1474,7 @@ describe('History reads short at dock width (P2-14)', () => {
     expect(timeline.className).not.toContain('overflow-y-auto');
     expect(timeline.className).not.toContain('max-h-');
 
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
+    await user.click(screen.getByLabelText(HISTORY_BOOKMARK_CREATE_LABEL));
     const field = screen.getByLabelText('History bookmark name');
     await user.clear(field);
     await user.type(field, 'Checkpoint');

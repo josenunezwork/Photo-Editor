@@ -38,7 +38,7 @@ import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
 import { ContinueStrip } from './ContinueStrip';
-import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
+import { OpenDocumentsButton } from '@/ui/layout/OpenDocumentsButton';
 import { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -313,8 +313,8 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [continueTabs, hubProjectId, inProjectDetail, liveDocumentId, projectLinkEpoch, props.activeTabId, tabSessions]);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
-  // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
-  // opSearch/filterOpCategories idiom). `activeIndex` is the roving
+  // corpus on every keystroke (searchLibrary builds no index — the AdjustPanel
+  // adjustmentSearch/filterOpCategories idiom). `activeIndex` is the roving
   // selection over the *display-ordered* flat result list (projects then
   // documents), surfaced via aria-activedescendant.
   const [query, setQuery] = useState('');
@@ -1251,7 +1251,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
         {/* Finding an open document sits beside the search it complements, not in a row of its own. */}
         <div className={clsx('flex shrink-0 items-center', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
-          <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
+          <OpenDocumentsButton activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
             onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} showTrigger={hasOpenDocument || recoverable} tabs={continueTabs} />
         </div>
 
