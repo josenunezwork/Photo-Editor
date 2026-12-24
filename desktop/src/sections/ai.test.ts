@@ -112,7 +112,8 @@ describe('ai.run', () => {
     const env = readFileSync(envFile, 'utf8');
     expect(env).not.toContain(KEY_SENTINEL);
     expect(env).not.toContain('/sentinel-path');
-    expect(env).toMatch(/^PATH=\/opt\/homebrew\/bin:/mu);
+    // The CLI's own folder, then the fixed list.
+    expect(env).toMatch(/^PATH=[^:\n]*\/ai-section-test-[^:/\n]+:\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin:\/usr\/sbin:\/sbin$/mu);
   });
 
   it('answers timeout and kills the whole group: SIGTERM, then SIGKILL after the grace', async () => {
