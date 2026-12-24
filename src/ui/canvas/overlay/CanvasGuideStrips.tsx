@@ -94,7 +94,7 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
     const flipY = at.y + PLATE_ROOM.height > canvasSize.height;
     return (
       <PhotoPlate
-        className="left-0 top-0 z-[9]"
+        className="absolute left-0 top-0 z-[9]"
         data-guide-plate={plateGuide.id}
         hint={nudged ? undefined : rest ? 'Double-click to type' : 'Arrows move it'}
         style={{ transform: `translate(${Math.round(at.x + (flipX ? -PLATE_GAP : PLATE_GAP)).toString()}px, ${Math.round(at.y + (flipY ? -PLATE_GAP : PLATE_GAP)).toString()}px) translate(${flipX ? '-100%' : '0'}, ${flipY ? '-100%' : '0'})` }}

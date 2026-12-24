@@ -35,13 +35,13 @@ export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
       style={{ left, top, width, height }}
     /> : null}
     {rect && preview.zoom !== undefined ? <PhotoPlate
-      className="z-[7]"
+      className="absolute z-[7]"
       data-zoom-region-chip="true"
       style={{ left: left + width, top: top + height + 8, transform: 'translateX(-100%)' }}
       text={zoomRegionPercent(preview.zoom)}
     /> : null}
     {done && instructionsVisible && expired !== preview && preview.zoom !== undefined ? <PhotoPlate
-      className="left-1/2 top-9 z-[7] -translate-x-1/2"
+      className="absolute left-1/2 top-9 z-[7] -translate-x-1/2"
       data-zoom-region-done="true"
       text={zoomRegionPercent(preview.zoom)}
     /> : null}

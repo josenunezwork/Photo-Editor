@@ -1475,7 +1475,7 @@ const CanvasZoomReadout = memo(function CanvasZoomReadout({
   }
 
   return (
-    <PhotoPlate className="left-1/2 top-9 z-[12] -translate-x-1/2" text={Math.round(zoomReadout * 100).toString() + '%'} />
+    <PhotoPlate className="mt-6 shrink-0 self-center" text={Math.round(zoomReadout * 100).toString() + '%'} />
   );
 });
 

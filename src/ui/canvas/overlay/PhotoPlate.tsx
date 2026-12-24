@@ -16,7 +16,7 @@ export function PhotoPlate({ className = '', hint, plateRef, style, text, ...dat
   return (
     <div
       aria-hidden="true"
-      className={'numeric pointer-events-none absolute select-none whitespace-pre ' + className}
+      className={'numeric pointer-events-none select-none whitespace-pre ' + className}
       ref={plateRef}
       style={{
         background: READOUT.fill, borderRadius: READOUT.radius, boxShadow: `inset 0 0 0 1px ${READOUT.edge}`, color: READOUT.text,
