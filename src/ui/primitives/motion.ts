@@ -9,8 +9,6 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
-
 export { usePrefersReducedMotion as useMotionStill } from '@/ui/hooks/usePrefersReducedMotion';
 
 export const MOTION_MS = Object.freeze({
@@ -45,6 +43,9 @@ export const MOTION_EASE = Object.freeze({
 });
 
 export type MotionName = 'reveal' | 'dismiss' | 'confirm' | 'launch' | 'nudge';
+
+/** Spelled out, not imported from the hook: that import makes this chunk and editor-core load each other. */
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 /** True while the person asks for reduced motion; false where `matchMedia` is missing. */
 export function motionStill(): boolean {
