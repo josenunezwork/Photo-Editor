@@ -1,15 +1,24 @@
 {
-  "base": "0cac01e8136077241bb49aa8d9588ff35ac26d729bf54652928cb04f1d6f241f",
-  "result": "fec1be009872f4f060eecd254b07aa8bb6c306de40b1bb832acd56405af1aec5",
+  "base": "fec1be009872f4f060eecd254b07aa8bb6c306de40b1bb832acd56405af1aec5",
+  "result": "a0534be5b177d8bbd4df8ce0dad7801c97909ec94aa4d85f423a6a70f4ef5790",
   "declarations": [
     {
-      "lane": "pq-tight-mask",
+      "lane": "pw-workerroom",
       "files": [
-        "src/lib/automation/generalImage/paidMarkFootprint.ts",
-        "src/lib/automation/generalImage/sources/types.ts"
+        "src/lib/automation/core/methodSampleWitness.ts",
+        "src/lib/automation/generalImage/catalogueLayerRunner.ts",
+        "src/lib/automation/generalImage/methodBrandMarks.ts",
+        "src/lib/automation/generalImage/methodCredentialSafePng.ts",
+        "src/lib/automation/generalImage/methodLocalSubject.ts",
+        "src/lib/automation/generalImage/methodLookPresentation.ts",
+        "src/lib/automation/generalImage/methodRecipeProtocol.ts",
+        "src/lib/automation/generalImage/methodSampleProof.ts",
+        "src/lib/library/projectPhotoPrepStore.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "buildRemovalZone returns one more optional plane, the measured cast shadow it was given; core, zone, protect, follow, roi and bounds are computed as before, and only the paid request reads the new plane. sources/types.ts gains the matching optional field of a type. No local step reads either."
+      "reason": "Functions moved word for word into three new files that the old modules re-export or import; every other change is an import path. projectMethodSampleSubject.worker.test.ts records the worker's exact answers for 30 synthetic requests, taken before the move and unchanged after it. No code that decides pixels, mattes, tones or holds changed."
     }
   ]
 }

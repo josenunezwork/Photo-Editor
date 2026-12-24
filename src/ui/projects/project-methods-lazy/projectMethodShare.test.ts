@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { withLookPresentation } from '@/lib/automation/generalImage/methodBrandMarks';
+import { withLookPresentation } from '@/lib/automation/generalImage/methodLookPresentation';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
