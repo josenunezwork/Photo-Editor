@@ -569,7 +569,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<Selection | null>;
   /** Selects the cached subject/background directly; Sky opens local review. */
   openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
+  /** Keeps the subject of the photo a person sees, whichever layer is selected. */
   openBackgroundReplacement: () => void;
+  /** Masks the photo to the selection when the selected layer shows nothing there; false leaves it to the selected layer. */
+  maskPhotoToSelection: () => Promise<boolean>;
   addContactShadow: () => Promise<void>;
   /** Opens the paired, human-reviewed SAM 3.1 selection workflow. */
   openSamSelection: () => void;
