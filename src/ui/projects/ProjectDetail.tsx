@@ -382,7 +382,7 @@ const ConsistencyDialog = retryableSurface(async () => ({ default: (await import
 
 const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
-const ProjectDeliverables = retryableSurface(async () => ({ default: (await import('@/ui/projects/deliverables-lazy/ProjectDeliverables')).ProjectDeliverables }), 'Destinations', 'inline');
+const ProjectDeliverables = retryableSurface(async () => ({ default: (await import('@/ui/projects/destinations/ProjectDeliverables')).ProjectDeliverables }), 'Destinations', 'inline');
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 const ProjectProductsView = retryableSurface(async () => ({ default: (await import('@/ui/projects/products-lazy/ProjectProductsView')).ProjectProductsView }), PROJECT_GRID_COPY.products, 'inline');
 

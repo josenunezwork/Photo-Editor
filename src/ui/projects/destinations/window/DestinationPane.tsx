@@ -9,7 +9,7 @@ import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
-import { DELIVERABLES_COPY as COPY, recipeSummary } from '@/ui/projects/deliverables-lazy/deliverablesCopy';
+import { DELIVERABLES_COPY as COPY, recipeSummary } from '@/ui/projects/destinations/deliverablesCopy';
 
 const PAGE = 100;
 type Tab = 'waiting' | 'held' | 'current' | 'left-out';

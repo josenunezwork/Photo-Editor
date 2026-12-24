@@ -900,7 +900,7 @@ describe('evaluateBundleBudget', () => {
       'src/ui/projects/batch-export-review-lazy/',
       'src/ui/projects/project-methods-lazy/',
       'src/ui/projects/duplicates-lazy/',
-      'src/ui/projects/deliverables-lazy/',
+      'src/ui/projects/destinations/',
       'src/ui/projects/home-lazy/',
       'src/ui/projects/families-lazy/',
       'src/ui/projects/overview-lazy/',
