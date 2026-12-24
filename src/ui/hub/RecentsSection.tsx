@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { FolderOpen, Image as OriginalIcon, PackageCheck, PackageX, type LucideIcon } from 'lucide-react';
@@ -27,12 +27,12 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
 import { moveHubCardFocus } from './hubCardKeys';
 import { RECENT_FILE_KIND_ICON } from './recentFileKindIcon';
 import type { RecentUnder, RecentWork } from './recentWork';
+import type { StoredPicture as LoadedPicture } from './StoredPicture';
 import { RECENTS_SECTION_COPY as COPY } from './recentsSectionCopy';
 import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -217,6 +217,10 @@ function fitCover(image: HTMLImageElement) {
   image.style.objectFit = Math.min(shape, 1 / shape) < 0.74 ? 'contain' : 'cover';
 }
 
+const COVER_IMAGE = 'block h-full w-full object-cover';
+// Without its picture a card still opens, so a failed load leaves the frame empty.
+const StoredPicture = lazy<typeof LoadedPicture>(() => import('./StoredPicture')
+  .then(module => ({ default: module.StoredPicture }), () => ({ default: () => null })));
 const UNDER_BUTTON = 'absolute right-2 top-2 !bg-panel-raised opacity-0 shadow-floating transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 focus-visible:opacity-100 motion-safe:group-hover:-translate-y-1 [@media(pointer:coarse)]:opacity-100';
 
 /** One piece of work: its picture as it is now, its name, when, and where it lives. */
@@ -231,8 +235,14 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
   tabIndex: number;
 }) {
   const { icon: KindIcon } = face;
-  const stored = useLibraryThumbnailSource(face.thumbnail);
-  const thumbnail = face.live ?? stored;
+  const picture = face.live ?? face.thumbnail;
+  // A stored thumbnail is a reference to be read; every other picture is one an `<img>` can show.
+  const stored = !face.live && picture && !picture.startsWith('data:') ? picture : null;
+  const noPicture = (
+    <span className="grid h-full w-full place-items-center text-muted">
+      <KindIcon aria-hidden="true" className="h-8 w-8" />
+    </span>
+  );
   const exactTime = formatRecentExactTime(work.at);
   const under = work.kind === 'project' ? undefined : work.under;
   const underIsSaved = under?.kind === 'photo' || (under?.kind === 'file' && under.entry.kind === 'project');
@@ -264,13 +274,13 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
           type="button"
         >
           <span className={`${HUB_CARD_COVER} block aspect-[4/3]`} data-recent-card-cover-frame="">
-            {thumbnail ? (
-              <img alt="" className="block h-full w-full object-cover" draggable={false} onLoad={event => fitCover(event.currentTarget)} src={thumbnail} />
-            ) : (
-              <span className="grid h-full w-full place-items-center text-muted">
-                <KindIcon aria-hidden="true" className="h-8 w-8" />
-              </span>
-            )}
+            {stored ? (
+              <Suspense fallback={null}>
+                <StoredPicture className={COVER_IMAGE} none={noPicture} onLoad={event => fitCover(event.currentTarget)} reference={stored} />
+              </Suspense>
+            ) : picture ? (
+              <img alt="" className={COVER_IMAGE} draggable={false} onLoad={event => fitCover(event.currentTarget)} src={picture} />
+            ) : noPicture}
           </span>
           <span className="flex w-full min-w-0 flex-col gap-0.5 px-1 pb-1 pt-2.5">
             <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-primary">
