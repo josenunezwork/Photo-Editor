@@ -23,6 +23,7 @@ import {
   IMAGE_ENGINE_CORE_SOURCE_PATHS,
   IMAGE_ENGINE_PROGRAM_SOURCE_PATHS,
   EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS,
+  PHOTO_ACTION_ON_DEMAND_SOURCE_PATHS,
   DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS,
   AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS,
   RECORDED_RUN_ON_DEMAND_SOURCE_PATHS,
@@ -807,15 +808,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionDialog.tsx' },
+  ...PHOTO_ACTION_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'photo-action-preview' as const, match: 'exact' as const, path })),
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionPreviewHost.tsx' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionPreviewParams.ts' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/PhotoActionLoupe.tsx' },
-  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/photoActionLoupePlan.ts' },
   // Construction waits for a document gesture; stroke, render and Undo keep their synchronous dependencies.
   { chunk: 'renderer', match: 'exact', path: 'src/engine/Compositor.ts' },
   ...RENDERER_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'renderer' as const, match: 'exact' as const, path })),
@@ -1425,8 +1422,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Ask's lazy adapter stays here: it reads Agent copy, which the shared cutout root must not import.
   { chunk: 'marketplace-batch', match: 'exact', path: 'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts' },
-  // The face confidence grid comes from the same local model pass; Ask's face scoping reads it from here.
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
+  // The small pictures of the photo read it too, and must start offline, so it cannot sit in local-segmentation.
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/selection/subjectPhotoKey.ts' },
   { chunk: 'document-close-review', match: 'prefix', path: 'src/ui/canvas/document-close-review-lazy/' },
   // Save Details opens only from the status-bar save control; StatusBar's load boundary offers Retry.
   { chunk: 'document-close-review', match: 'exact', path: 'src/ui/dialogs/ProjectSaveDetailsDialog.tsx' },
