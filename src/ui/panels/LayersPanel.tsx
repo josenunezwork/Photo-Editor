@@ -12,7 +12,7 @@ import {
 } from '@/lib/shell/layersPanelDropCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
-import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -37,8 +37,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
-import { AlignLayers, ClipToBelow, DuplicateLayer, LayerStyle, Locked, NewGroup, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
-import { AddMask, CopyMask, MaskFromSelection } from '@/ui/icons/glyphs/mask';
+import { AlignLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, NewGroup, NewLayer, PhotoMerge, RenameLayer, ReorderLayer, Unlocked } from '@/ui/icons/glyphs/layer';
+import { AddMask, CopyMask, HideAllMask, HideSelectionMask, MaskFromSelection, RevealAllMask } from '@/ui/icons/glyphs/mask';
 import { Shapes } from '@/ui/icons/toolIcons';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -102,9 +102,9 @@ import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
-import { MenuCheck, MenuKeys, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
+import { MenuCheck, MenuIcon, MenuKeys, MenuReason, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
-  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_STACKED_CLASS,
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_ICON_CLASS,
   MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
   REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from '@/ui/primitives/menuStyles';
@@ -113,7 +113,7 @@ import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu, type LayerRowCell } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMenu';
-import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_CHECKER_CLASS, ROW_PICTURE_CLASS, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
+import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
 import { LayerInfoMark } from './LayerInfoMark';
 import { LAYER_TOOL_REFUSABLE_CLASS, LayerToolButton, LayerToolDivider, LayerToolsMenu } from './LayerToolButtons';
 import { layerFindHiddenHeight, layerToolsHeight } from './layerPanelHeights';
@@ -137,7 +137,12 @@ import { useSpringOpenGroups } from './useSpringOpenGroups';
 import { useLayerDragWorkflow, type LayerDropAction } from './useLayerDragWorkflow';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { LAYER_DRAG_COPY, layerClipLineText, layerClipPlateText, layerDropPlateText, layersDeletedText } from './layerDragCopy';
-import { useLayerEyeSwipe } from './useLayerEyeSwipe';
+import type { MaskFill } from '@/model/EditorValueTypes';
+import { LAYER_HIDE_UNDO_PX } from './LayerHideUndoButton';
+import { LayerRowPicture } from './LayerRowPicture';
+import { useLayerColumnSwipe } from './useLayerColumnSwipe';
+import { useLayerHideUndo } from './useLayerHideUndo';
+import { usePointedLayerRow } from './usePointedLayerRow';
 import { LayerSelectionWorkspace } from './LayerSelectionWorkspace';
 import { useMaskReuseWorkflow } from './useMaskReuseWorkflow';
 import { MASK_REUSE_LAUNCH_COPY } from './maskReuseCopy';
@@ -1074,6 +1079,9 @@ const rowIndent = (depth: number): number => Math.min(depth, ROW_INDENT_LEVELS) 
 /** Half the height of the line between two rows, for Alt-click clipping; clears the eye and the 32px thumbnails. */
 const CLIP_LINE_REACH_PX = 4;
 const LAYER_MASK_MENU_LABEL = 'Masks';
+const MASK_FILL_ICONS: Readonly<Record<MaskFill, ReactNode>> = {
+  white: <RevealAllMask />, black: <HideAllMask />, selection: <MaskFromSelection />, 'selection-inverted': <HideSelectionMask />,
+};
 /** How long a finished or canceled drag keeps its sentence on screen; it stays readable to a screen reader. */
 const MOVE_NOTICE_MS = 3500;
 const MASK_HINT_MS = 5000;
@@ -1436,11 +1444,14 @@ export function LayersPanel() {
   // The group the layers would end up in: the one dropped on, or the one the line is inside.
   const dropGroupId = dropIndicator?.position === 'inside' ? dropIndicator.layerId
     : dropIndicator ? findLayerById(document?.layers, dropIndicator.layerId)?.parentId ?? null : null;
-  const { eyeSwipe, startEyeSwipe, eyeSwipeHolding } = useLayerEyeSwipe(layerListRef, ({ ids, visible }) => {
-    setLayerVisibility(ids[0]!, visible, ids);
-    announceVisibilityResult(countNoun(ids.length, 'layer') + (visible ? ' shown.' : ' hidden.'));
+  const { leaveRow, pointAtRow } = usePointedLayerRow();
+  const { dropOffer, hideOffer, holdOffer, offerAfter } = useLayerHideUndo(document);
+  const { columnSwipe, startColumnSwipe, columnSwipeHolding } = useLayerColumnSwipe(layerListRef, ({ column, endId, ids, on }) => {
+    if (column === 'lock') setLayerLocked(ids[0]!, on, ids);
+    else offerAfter(endId, () => setLayerVisibility(ids[0]!, on, ids));
+    announceVisibilityResult(countNoun(ids.length, 'layer') + (column === 'lock' ? (on ? ' locked.' : ' unlocked.') : on ? ' shown.' : ' hidden.'));
   });
-  const eyeSwipeIds = useMemo(() => new Set(eyeSwipe?.ids), [eyeSwipe]);
+  const columnSwipeIds = useMemo(() => new Set(columnSwipe?.ids), [columnSwipe]);
   // Alt on the line between two rows clips the upper layer to the lower one, or releases it.
   const [clipLine, setClipLine] = useState<{ layerId: string; plate: string; text: string } | null>(null);
   const clipLineAt = (event: MouseEvent<HTMLElement>): { baseName: string; layer: Layer } | null => {
@@ -2452,7 +2463,7 @@ export function LayersPanel() {
     }
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);
     if (action === 'visibility') {
-      setLayerVisibility(layer.id, !layer.visible);
+      offerAfter(layer.id, () => setLayerVisibility(layer.id, !layer.visible));
       announceVisibility(layer);
     }
     if (action === 'solo') {
@@ -2591,7 +2602,8 @@ export function LayersPanel() {
       overLayerDrag(event, layer);
     },
     onDragStart: (layer: Layer, event: DragEvent<HTMLElement>) => {
-      if (eyeSwipeHolding()) { event.preventDefault(); return; }
+      leaveRow();
+      if (columnSwipeHolding()) { event.preventDefault(); return; }
       setClipLine(null);
       retireLayerRowActionFocus();
       startLayerDrag(event, layer.id);
@@ -2687,16 +2699,26 @@ export function LayersPanel() {
     onToggleLock: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, layer.locked ? 'unlock' : 'lock', () => setLayerLocked(layer.id, !layer.locked, false)),
     onToggleMaskLinked: (layer: Layer) => { if (admitEdit()) useEditorStore.getState().toggleLayerMaskLinked(layer.id); },
     onToggleCollapse: (layer: Layer, all: boolean) => { if (all) setAllGroupsCollapsed(!layer.collapsed); else toggleGroupCollapsed(layer.id); },
-    onEyePointerDown: (layer: Layer, event: ReactPointerEvent<HTMLButtonElement>) => startEyeSwipe(layer.id, !layer.visible, event),
+    onEyePointerDown: (layer: Layer, event: ReactPointerEvent<HTMLButtonElement>) => startColumnSwipe('eye', layer.id, !layer.visible, event),
+    onLockPointerDown: (layer: Layer, event: ReactPointerEvent<HTMLButtonElement>) => startColumnSwipe('lock', layer.id, !layer.locked, event),
+    onHideUndoHold: holdOffer,
+    onHideUndo: (layer: Layer) => {
+      if (!hideOffer) return;
+      setLayerVisibility(hideOffer.ids[0]!, true, hideOffer.ids);
+      dropOffer();
+      announceVisibilityResult(hideOffer.ids.length > 1 ? countNoun(hideOffer.ids.length, 'layer') + ' shown.' : layer.name + ' shown.');
+      focusLayerRow(layer.id);
+    },
     onToggleVisibility: (layer: Layer, solo: boolean, button: HTMLButtonElement) => {
       if (solo) {
+        dropOffer();
         runLayerRowAction(button, layer.id, 'visibility-solo', () => isolateLayerVisibility(layer.id));
         setSoloPressedId(layer.id);
         announceVisibilityResult(layer.id === soloedLayerId ? 'Other layers shown again.' : layer.name + ' shown alone.');
         return;
       }
 
-      runLayerRowAction(button, layer.id, layer.visible ? 'visibility-hide' : 'visibility-show', () => setLayerVisibility(layer.id, !layer.visible));
+      offerAfter(layer.id, () => runLayerRowAction(button, layer.id, layer.visible ? 'visibility-hide' : 'visibility-show', () => setLayerVisibility(layer.id, !layer.visible)));
       announceVisibility(layer);
     },
   });
@@ -2998,8 +3020,8 @@ export function LayersPanel() {
             aria-rowcount={layers.length}
             className="relative isolate min-h-0"
             onClickCapture={clickClipLine}
-            onPointerLeave={() => setClipLine(null)}
-            onPointerMove={hoverClipLine}
+            onPointerLeave={() => { setClipLine(null); leaveRow(); }}
+            onPointerMove={(event) => { hoverClipLine(event); pointAtRow(event); }}
             ref={layerListRef}
             role="treegrid"
           >
@@ -3028,7 +3050,9 @@ export function LayersPanel() {
                   focusable={layer.id === focusableLayerId}
                   forceExpanded={layerFilterActive}
                   groupChildCount={layer.type === 'group' ? layerRowChildCount(layerTreeIndex, layer.id) : undefined}
-                  eyePreview={eyeSwipe && eyeSwipeIds.has(layer.id) ? eyeSwipe.visible : null}
+                  eyePreview={columnSwipe?.column === 'eye' && columnSwipeIds.has(layer.id) ? columnSwipe.on : null}
+                  lockPreview={columnSwipe?.column === 'lock' && columnSwipeIds.has(layer.id) ? columnSwipe.on : null}
+                  hideUndoCount={hideOffer?.rowId === layer.id ? hideOffer.ids.length : 0}
                   handlers={rowHandlers}
                   key={layer.id}
                   joinsAbove={selected && rowIndex > 0 && selectedLayerIdSet.has(layers[rowIndex - 1]!.id)}
@@ -3345,15 +3369,18 @@ export function LayersPanel() {
                     event.preventDefault(); event.stopPropagation();
                   }
                 }} side="top" sideOffset={4}>
-                <DropdownMenu.Item className={MENU_ROW_CLASS}
-                  onSelect={() => addGroup()}>{LAYER_GROUPING_WORKFLOW_COPY.empty}</DropdownMenu.Item>
+                <DropdownMenu.Item className={MENU_ROW_CLASS + ' ' + MENU_ROW_ICON_CLASS}
+                  onSelect={() => addGroup()}><MenuIcon><NewGroup /></MenuIcon>{LAYER_GROUPING_WORKFLOW_COPY.empty}</DropdownMenu.Item>
                 <DropdownMenu.Item aria-label={layerFilterActive ? LAYER_GROUPING_WORKFLOW_COPY.selection + ' — ' + LAYER_GROUPING_WORKFLOW_COPY.filters : LAYER_GROUPING_WORKFLOW_COPY.selection}
                   aria-describedby={groupSelectionRefusal ? groupSelectionReasonId : undefined}
-                  className={MENU_ROW_CLASS + ' ' + MENU_ROW_STACKED_CLASS}
+                  className={MENU_ROW_CLASS + ' ' + MENU_ROW_ICON_CLASS}
                   onSelect={(event) => { if (groupSelectionRefusal) event.preventDefault(); else groupingWorkflow.requestFromMenu(); }}
                   {...(groupSelectionRefusal ? REFUSED_ROW_PROPS : {})}>
-                  <span className={MENU_ROW_DIM_CLASS}>{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
-                  {groupSelectionRefusal ? <span className="text-[11px] text-secondary" id={groupSelectionReasonId}>{groupSelectionRefusal}</span> : null}
+                  <span className={'self-start pt-0.5 ' + MENU_ROW_DIM_CLASS}><MenuIcon><GroupLayers /></MenuIcon></span>
+                  <span className="flex min-w-0 flex-col items-start">
+                    <span className={MENU_ROW_DIM_CLASS}>{LAYER_GROUPING_WORKFLOW_COPY.selection}</span>
+                    {groupSelectionRefusal ? <span className="text-[11px] text-secondary" id={groupSelectionReasonId}>{groupSelectionRefusal}</span> : null}
+                  </span>
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -3364,6 +3391,7 @@ export function LayersPanel() {
             items={maskCreateOptions.map((option) => ({
               disabled: option.disabled,
               disabledReason: option.disabledReason,
+              icon: MASK_FILL_ICONS[option.fill],
               label: option.label,
               onSelect: () => addLayerMask(option.fill),
             }))}
@@ -3621,6 +3649,10 @@ interface LayerRowProps {
   /** The drop makes a copy (Alt), so the plate carries a plus. */
   dropCopies: boolean;
   dropIndicator: LayerDropPosition | null;
+  /** Layers this row's Undo would show again, else 0. */
+  hideUndoCount: number;
+  /** The lock a lock being dragged across this row will give it, else null. */
+  lockPreview: boolean | null;
   /** The visibility an eye being dragged across this row will give it, else null. */
   eyePreview: boolean | null;
   focusable: boolean;
@@ -3701,10 +3733,12 @@ const LayerRow = memo(function LayerRow({
   forceExpanded,
   groupChildCount,
   handlers,
+  hideUndoCount,
   joinsAbove,
   joinsBelow,
   landed,
   layer: settledLayer,
+  lockPreview,
   matchedSearch,
   renaming,
   selected,
@@ -3720,7 +3754,7 @@ const LayerRow = memo(function LayerRow({
   const shownVisible = eyePreview ?? layer.visible;
   const VisibilityIcon = shownVisible ? Eye : EyeOff;
   // The width the name gives up for a lock or solo that is on; the rest of the actions only show on hover.
-  const pinnedActionsPx = soloed ? 2 * ROW_ACTION_PX : layer.locked ? ROW_ACTION_PX : 0;
+  const pinnedActionsPx = (soloed ? 2 * ROW_ACTION_PX : lockPreview ?? layer.locked ? ROW_ACTION_PX : 0) + (hideUndoCount > 0 ? LAYER_HIDE_UNDO_PX : 0);
   const deleteLabel = batchVisibilityCount > 1 ? 'Delete ' + batchVisibilityCount.toString() + ' selected layers' : 'Delete ' + layer.name;
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || springOpen || !layer.collapsed);
@@ -3920,7 +3954,7 @@ const LayerRow = memo(function LayerRow({
                   <Type aria-hidden="true" className="h-4 w-4 text-primary" />
                 ) : thumbnailLayer ? (
                   <>
-                    <img alt="" className={ROW_PICTURE_CLASS + ' ' + ROW_CHECKER_CLASS} draggable={false} src={thumbnailLayer} />
+                    <LayerRowPicture src={thumbnailLayer} />
                     {layer.vector ? (
                       <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 z-10 grid h-3.5 w-3.5 place-items-center rounded-tl bg-elevated text-primary">
                         <Shapes className="h-2.5 w-2.5" />
@@ -3938,9 +3972,9 @@ const LayerRow = memo(function LayerRow({
           <div
             className={clsx('min-w-0 pl-1.5', !shownVisible && 'opacity-50',
               // The actions lie over the name's end; the name fades out under them instead of moving.
-              !renaming && !dragging && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
+              !renaming && !dragging && hideUndoCount === 0 && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
             role="gridcell"
-            style={{ '--row-fade': `${String(ROW_ACTION_PX * 3 - pinnedActionsPx)}px` } as CSSProperties}
+            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : ROW_ACTION_PX * 3 - pinnedActionsPx)}px` } as CSSProperties}
           >
             {renaming ? (
               <LayerRenameField handlers={handlers} layer={layer} />
@@ -4050,7 +4084,7 @@ const LayerRow = memo(function LayerRow({
           <span className="block" role="gridcell" style={{ width: pinnedActionsPx }}>
             {/* Laid over the row's end, never in it: a lock or solo that is on stays in the place it is pressed. */}
             {renaming ? null : (
-              <LayerRowActions deleteLabel={deleteLabel} dragging={dragging} handlers={handlers} layer={layer} soloed={soloed} />
+              <LayerRowActions deleteLabel={deleteLabel} dragging={dragging} handlers={handlers} hideUndoCount={hideUndoCount} layer={layer} lockPreview={lockPreview} soloed={soloed} />
             )}
           </span>
         </div>
