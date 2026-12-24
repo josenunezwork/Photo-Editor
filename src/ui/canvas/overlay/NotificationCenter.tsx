@@ -128,6 +128,8 @@ function toneIcon(tone: EditorNotification['tone'], arriving = false) {
   }
 }
 
+const cardOf = ({ card, id }: EditorNotification) => card ?? id;
+
 interface ToastTimer {
   handle: number | null;
   remaining: number;
@@ -140,9 +142,10 @@ interface ToastTimer {
  * the pointer or keyboard focus is in the toast stack (WCAG 2.2.1) or the page is hidden. A held toast
  * resumes with the time it had left. Every timed toast in `active` runs, including
  * ones hidden beyond the live slice; condition-ended toasts never expire. Timers key
- * on id: a merged repeat carries a new id and so gets a fresh delay.
+ * on id: a merged repeat carries a new id and so gets a fresh delay. A failure that is over runs only while its card
+ * is on screen, so none leaves unread.
  */
-function useToastAutoDismiss(active: readonly EditorNotification[], paused: boolean, onExpire: (id: number) => void) {
+function useToastAutoDismiss(active: readonly EditorNotification[], shown: readonly EditorNotification[], paused: boolean, onExpire: (id: number) => void) {
   const timers = useRef(new Map<number, ToastTimer>());
   const onExpireRef = useRef(onExpire);
   useEffect(() => { onExpireRef.current = onExpire; }, [onExpire]);
@@ -153,7 +156,7 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
     const live = new Set<number>();
     for (const notification of active) {
       const delay = notificationAutoDismissDelay(notification);
-      if (delay === null) continue;
+      if (delay === null || (notification.ending.kind === 'over' && !shown.includes(notification))) continue;
       live.add(notification.id);
       if (!map.has(notification.id)) map.set(notification.id, { handle: null, remaining: delay, startedAt: now });
     }
@@ -173,7 +176,7 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
         }, timer.remaining);
       }
     }
-  }, [active, paused]);
+  }, [active, paused, shown]);
 
   useEffect(() => () => {
     // Unmount (or a StrictMode remount): stop the clocks but keep what each toast has left.
@@ -216,16 +219,17 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const clearable = history.some((item) => !isStandingNotification(item, activeIds));
   const current = notificationsForDocument(active, activeDocumentId);
   const live = liveNotificationSlice(current);
+  const showOverflow = live.hidden > 0 && panelAvailable && !open;
   // The badge counts what waits behind the bell, not the error already on its card.
   const unseenErrorCount = rows.filter(({ notification }) => notification.tone === 'error' && notification.id > seenId
     && !live.shown.some((shown) => shown.id === notification.id)).length;
   const hiddenError = current.some((item) => item.tone === 'error' && !live.shown.includes(item));
   // Notices whose time ran out, as opposed to those a person closed or answered.
   const [expired, setExpired] = useState<ReadonlySet<number>>(() => new Set());
-  const expire = useCallback((id: number) => {
-    setExpired((ids) => new Set(ids).add(id));
+  const expire = (id: number) => {
+    if (active.find((item) => item.id === id)?.ending.kind !== 'over') setExpired((ids) => new Set(ids).add(id));
     onDismiss(id);
-  }, [onDismiss]);
+  };
   // The bell stands only while something waits behind it: a notice no card has room for, one that left unanswered, or
   // a warning that may still hold. F8 opens the panel with or without it.
   const bellShown = panelAvailable && (open || history.some((item) => item.id > readId && item.tone !== 'success' && !item.quiet
@@ -257,7 +261,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       setFocusInStack(false);
     }
   }, [active, stackShown]);
-  useToastAutoDismiss(active, pointerInStack || focusInStack || pageHidden, expire);
+  useToastAutoDismiss(active, live.shown, pointerInStack || focusInStack || pageHidden, expire);
   // The last control focused inside the stack. A toast removed under focus (dismissed,
   // its action run, re-keyed by a merged repeat or pushed out of the slice) drops focus
   // on body, so after that commit focus goes to the first remaining toast's action or
@@ -426,7 +430,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   return (
     <>
       <EditorNotice><NotificationAnnouncer active={[...current, ...notificationsForDocument(history.filter((item) => item.quiet), activeDocumentId)]} /></EditorNotice>
-      <ListMotion notices of={stackRef} order={live.shown.map((notification) => notification.id.toString())} />
+      <ListMotion notices={historyVisible ? 'top' : 'bottom'} of={stackRef} order={[...live.shown.map((notification) => cardOf(notification).toString()), ...(showOverflow ? ['more'] : [])]} />
       {live.shown.length > 0 ? (
         <EditorNotice>
           <div
@@ -450,7 +454,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
           >
             {live.shown.map((notification) => (
               // Not a live region: a card remounts when it returns to the slice or repeats, and would be read again.
-              <div aria-labelledby={panelId + '-toast-' + notification.id.toString()} className="min-w-0 max-w-[min(100%,29rem)]" data-notification-tone={notification.tone} key={notification.id} role="group">
+              <div aria-labelledby={panelId + '-toast-' + notification.id.toString()} className="min-w-0 max-w-[min(100%,29rem)]" data-notification-tone={notification.tone} key={cardOf(notification)} role="group">
                 <NotificationToast
                   arrives={historyVisible ? 'down' : 'up'}
                   messageId={panelId + '-toast-' + notification.id.toString()}
@@ -460,21 +464,20 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 />
               </div>
             ))}
+            {showOverflow ? (
+              <button
+                aria-label={NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}
+                className="btn focus-ring mo-press mo-reveal floating-material flex items-center gap-1.5 rounded-full border border-border px-2.5 text-[11px] text-secondary hover:text-primary"
+                data-notice-overflow="true"
+                onClick={() => setOpen(true)}
+                style={{ ...ARRIVES.down, height: '1.5rem', marginTop: '-0.25rem' }}
+                type="button"
+              >
+                {hiddenError ? <CircleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-danger" /> : null}
+                <span className="numeric">{NOTIFICATION_CENTER_COPY.more(live.hidden)}</span>
+              </button>
+            ) : null}
           </div>
-          {live.hidden > 0 && panelAvailable && !open ? (
-            <button
-              aria-label={NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}
-              className="btn focus-ring mo-press mo-reveal floating-material flex items-center gap-1.5 border border-border px-2.5 text-[12px] text-secondary hover:text-primary"
-              data-notice-overflow="true"
-              onClick={() => setOpen(true)}
-              // The seat gives every guest a card's height; a count is less than a card.
-              style={{ ...ARRIVES.down, height: '1.75rem' }}
-              type="button"
-            >
-              {hiddenError ? <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" /> : null}
-              <span className="numeric">{NOTIFICATION_CENTER_COPY.more(live.hidden)}</span>
-            </button>
-          ) : null}
         </EditorNotice>
       ) : null}
 
@@ -637,6 +640,17 @@ function NotificationToast({
   onDismiss: (id: number) => void;
   onShowDetails?: (id: number) => void;
 }) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const answered = useRef(notification.id);
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || answered.current === notification.id) return;
+    answered.current = notification.id;
+    card.classList.remove('mo-glow');
+    // Reading the layout between the two makes every repeat light the card again.
+    void card.offsetWidth;
+    card.classList.add('mo-glow');
+  }, [notification.id]);
   const detailCount = notification.details?.length ?? 0;
   const second = notification.action?.second;
   const actions = (
@@ -668,7 +682,7 @@ function NotificationToast({
     </>
   );
   return (
-    <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} style={ARRIVES[arrives]}>
+    <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} ref={cardRef} style={ARRIVES[arrives]}>
       {toneIcon(notification.tone, true)}
       {second ? (
         // Two buttons beside the sentence would squeeze it into a scrolling column, so they sit under it.

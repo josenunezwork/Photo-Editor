@@ -4,6 +4,8 @@ import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
+import { SystemMenuSeat } from './SystemMenuSeat';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { usePhotoPressFocus } from './usePhotoPressFocus';
@@ -1306,6 +1308,7 @@ export function AppShell() {
             </Suspense>
           ) : null}
           <ScheduledRunsSeat />
+          {getPlatformHost().window.systemMenu ? <SystemMenuSeat /> : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}

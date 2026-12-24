@@ -109,6 +109,40 @@ export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** Most items one `photos.pick` may ask for or answer. */
 export const DESKTOP_MAX_PHOTOS = 100;
 
+/** The menus the system menu bar may carry, as the editor names and orders them. */
+export const DESKTOP_MENUS = Object.freeze(['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help'] as const);
+export type DesktopMenu = (typeof DESKTOP_MENUS)[number];
+/** Most rows and submenus one `window.menu` request may carry, most rows all menus may hold together, and the longest label. */
+export const DESKTOP_MAX_MENU_ROWS = 250;
+export const DESKTOP_MAX_MENU_FOLDERS = 40;
+export const DESKTOP_MAX_MENU_ROWS_TOGETHER = 600;
+export const DESKTOP_MAX_MENU_LABEL_LENGTH = 80;
+/** One command in the system menu. Main shows it and sends its id back; it never learns what the command does. */
+export interface DesktopMenuCommand {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+  /** The editor's own spelling, always with Cmd: `Shift+Cmd+E`. */
+  readonly shortcut?: string;
+  /** The submenus it sits in, outermost first, joined by ` › `. */
+  readonly folder?: string;
+}
+/**
+ * What Undo to Select All in the Edit menu do on the photo. Main draws those rows itself, with its own words and keys, so
+ * no row of the page may use these ids but Select's own "All"; the page says only which are on (`window.editing`).
+ */
+export const DESKTOP_EDIT_COMMANDS = Object.freeze([
+  'editor.edit.undo', 'editor.edit.redo', 'editor.edit.cut-pixels', 'editor.edit.copy-composite', 'editor.edit.paste-place-image', 'editor.select.all',
+] as const);
+export type DesktopEditCommand = (typeof DESKTOP_EDIT_COMMANDS)[number];
+/**
+ * `typing`: a text field has the keyboard, so those rows edit its text. `marked`: no field has it but words in the page are
+ * highlighted, which Copy alone takes. `on`: which rows would act on the photo.
+ */
+export interface DesktopEditing { readonly typing: boolean; readonly marked: boolean; readonly on: readonly DesktopEditCommand[] }
+/** All rows of one menu, in order; `null` is a dividing line. */
+export interface DesktopMenuRequest { readonly menu: DesktopMenu; readonly rows: readonly (DesktopMenuCommand | null)[] }
+
 export interface DesktopProgress { readonly done: number; readonly total: number; readonly held: number }
 export interface DesktopNamedFile { readonly name: string; readonly bytes: Uint8Array }
 export interface DesktopSegmentPoint { readonly x: number; readonly y: number; readonly positive: boolean }
@@ -539,6 +573,102 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   };
 };
 
+// --- System menu checks -------------------------------------------------------------------------
+
+const MENU_COMMAND_ID = /^editor\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/u;
+const MENU_SHORTCUT = /^((?:Alt\+|Cmd\+|Shift\+){1,3})([A-Z0-9+\-;'/[\],.])$/u;
+const MENU_FOLDER_SEPARATOR = ' › ';
+/** Keys of macOS and of the rows main draws itself. Control is no modifier here, so Control+Cmd+F cannot be written at all. */
+const SYSTEM_KEYS = new Set([
+  'Cmd+Q', 'Alt+Cmd+Q', 'Cmd+Shift+Q', 'Alt+Cmd+Shift+Q', 'Cmd+W', 'Alt+Cmd+W', 'Cmd+Shift+W', 'Cmd+H', 'Alt+Cmd+H', 'Cmd+M', 'Alt+Cmd+M', 'Cmd+,',
+  'Alt+Cmd+D', 'Cmd+Shift+/', 'Cmd+Shift+3', 'Cmd+Shift+4', 'Cmd+Shift+5',
+  'Cmd+Z', 'Cmd+Shift+Z', 'Cmd+X', 'Cmd+C', 'Cmd+V', 'Alt+Cmd+Shift+V', 'Cmd+A',
+]);
+/** The words of the rows macOS and main draw. A row or submenu of the page may not pass for one. */
+const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
+
+/** As in Photoshop for the Mac: Cmd+M is Curves, and main's own Minimize takes Control+Cmd+M. */
+const CURVES = { id: 'editor.image.curves', key: 'Cmd+M' };
+
+/** A key the page's row `id` may show: Cmd, each modifier once, and not one the system uses. */
+export function isMenuShortcut(id: string, value: unknown): value is string {
+  const parts = typeof value === 'string' ? MENU_SHORTCUT.exec(value) : null;
+  if (parts === null) return false;
+  const modifiers = parts[1]!.split('+').filter(name => name !== '').sort();
+  const key = `${modifiers.join('+')}+${parts[2]!}`;
+  return modifiers.includes('Cmd') && new Set(modifiers).size === modifiers.length && (!SYSTEM_KEYS.has(key) || (id === CURVES.id && key === CURVES.key));
+}
+
+/** Words only: a slash or backslash must stand between spaces ("Pinch / Bulge"), so no label can hold a path or an address. */
+function isMenuLabel(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= DESKTOP_MAX_MENU_LABEL_LENGTH
+    && !CONTROL_OR_FORMAT.test(value) && !/[^ ][\\/]|[\\/][^ ]/u.test(value)
+    && !SYSTEM_WORDS.test(value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').replace(/ (?:gimpshop|web)\b/gu, '').replace(/[ .]+$/u, '').trimStart());
+}
+
+function isMenuFolder(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const names = value.split(MENU_FOLDER_SEPARATOR);
+  return names.length <= 3 && names.every(isMenuLabel);
+}
+
+/** Each named field read once, as data: a getter, an inherited field or an unknown one is no answer. */
+function ownFields(value: unknown, required: readonly string[], optional: readonly string[] = []): Rec | undefined {
+  if (!hasExactKeys(value, required, optional)) return undefined;
+  const fields = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(value)) {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    if (field === undefined || !('value' in field)) return undefined;
+    fields[key] = field.value;
+  }
+  return fields;
+}
+
+/** A list's entries by index, each read once as data; undefined for a hole, a getter or too many. */
+function ownEntries(value: unknown, max: number): unknown[] | undefined {
+  if (!Array.isArray(value) || value.length > max) return undefined;
+  const entries: unknown[] = [];
+  for (let index = 0, count = value.length; index < count; index += 1) {
+    const entry = Object.getOwnPropertyDescriptor(value, index);
+    if (entry === undefined || !('value' in entry)) return undefined;
+    entries.push(entry.value);
+  }
+  return entries;
+}
+
+function menuRow(value: unknown): DesktopMenuCommand | undefined {
+  const { id, label, enabled, shortcut, folder } = ownFields(value, ['id', 'label', 'enabled'], ['shortcut', 'folder']) ?? {};
+  if (typeof id !== 'string' || id.length > 128 || !MENU_COMMAND_ID.test(id) || !isMenuLabel(label) || typeof enabled !== 'boolean') return undefined;
+  if ((shortcut !== undefined && !isMenuShortcut(id, shortcut)) || (folder !== undefined && !isMenuFolder(folder))) return undefined;
+  return { id, label, enabled, ...(shortcut === undefined ? {} : { shortcut }), ...(folder === undefined ? {} : { folder }) };
+}
+
+const menuRequest: Parse<DesktopMenuRequest> = input => {
+  const { menu, rows: list } = ownFields(input, ['menu', 'rows']) ?? {};
+  const entries = ownEntries(list, DESKTOP_MAX_MENU_ROWS);
+  if (!isOneOf(DESKTOP_MENUS, menu) || entries === undefined) return undefined;
+  const rows: (DesktopMenuCommand | null)[] = [];
+  const ids = new Set<string>();
+  const folders = new Set<string>();
+  for (const entry of entries) {
+    if (entry === null) { rows.push(null); continue; }
+    const row = menuRow(entry);
+    if (row === undefined || ids.has(row.id)) return undefined;
+    if (isOneOf(DESKTOP_EDIT_COMMANDS, row.id) && !(menu === 'Select' && row.id === 'editor.select.all')) return undefined;
+    ids.add(row.id);
+    if (row.folder !== undefined) folders.add(row.folder);
+    rows.push(row);
+  }
+  return folders.size > DESKTOP_MAX_MENU_FOLDERS ? undefined : { menu, rows };
+};
+
+const editing: Parse<DesktopEditing> = input => {
+  const { typing, marked, on: list } = ownFields(input, ['typing', 'marked', 'on']) ?? {};
+  const on = ownEntries(list, DESKTOP_EDIT_COMMANDS.length);
+  if (typeof typing !== 'boolean' || typeof marked !== 'boolean' || on === undefined || !on.every(id => isOneOf(DESKTOP_EDIT_COMMANDS, id)) || new Set(on).size !== on.length) return undefined;
+  return { typing, marked, on: on as DesktopEditCommand[] };
+};
+
 // --- Request and response parsers ------------------------------------------------------------
 
 type Parse<T> = (input: unknown) => T | undefined;
@@ -573,6 +703,9 @@ export const DESKTOP_CHANNELS = Object.freeze({
     },
   },
   'window.focus': { section: 'window', request: empty, response: nothing },
+  // The rows of one system menu. Display only: a row can hold an id, words, a key and on or off, nothing that runs.
+  'window.menu': { section: 'window', request: menuRequest, response: nothing },
+  'window.editing': { section: 'window', request: editing, response: nothing },
   'folders.pick': {
     section: 'folders',
     request: empty,
@@ -989,6 +1122,8 @@ export function parseResponse<C extends DesktopChannel>(channel: C, input: unkno
 // --- Events ----------------------------------------------------------------------------------
 
 export interface DesktopEventTable {
+  /** A person chose a row of the system menu. The page runs it only if its own command list has that id, switched on. */
+  readonly 'window.menuCommand': { readonly id: string };
   readonly 'folders.changed': { readonly grantId: string; readonly paths: readonly string[] };
   readonly 'engine.changed': DesktopEngineStatus;
   readonly 'notify.clicked': { readonly tag: string };
@@ -998,6 +1133,12 @@ export interface DesktopEventTable {
 export type DesktopEvent = keyof DesktopEventTable;
 
 export const DESKTOP_EVENTS = Object.freeze({
+  'window.menuCommand': {
+    section: 'window',
+    parse: (input: unknown): DesktopEventTable['window.menuCommand'] | undefined => (
+      hasExactKeys(input, ['id']) && typeof input.id === 'string' && input.id.length <= 128 && MENU_COMMAND_ID.test(input.id) ? { id: input.id } : undefined
+    ),
+  },
   'folders.changed': {
     section: 'folders',
     parse: (input: unknown): DesktopEventTable['folders.changed'] | undefined => (

@@ -21,7 +21,7 @@ describe('Quick Export', () => {
     saveLastExportPreset(QUICK_EXPORT_PRESETS[1]!);
     const actions = actionsFor(vi.fn().mockRejectedValue(new Error('GPU texture failed at /private/cache')));
     await runQuickExport(actions, vi.fn());
-    expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.failed, 'error');
+    expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.failed, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
   });
   it('opens settings when no successful export has been saved', async () => {
     const actions = actionsFor(), open = vi.fn();
@@ -109,7 +109,7 @@ describe('Quick Export', () => {
     call[2]!.run();
     await running;
     expect(exporter.mock.calls[0]![0].signal?.aborted).toBe(true);
-    expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.canceled, 'error');
+    expect(actions.showToast).toHaveBeenLastCalledWith(QUICK_EXPORT_COPY.canceled, 'error', undefined, undefined, expect.objectContaining({ operation: expect.any(String) }));
   });
   it('opens settings instead of erroring when remembered scope is selection and no selection exists', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(40, 30, 'Photo'));

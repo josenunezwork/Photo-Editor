@@ -189,8 +189,8 @@ interface ListMotionProps {
   readonly of: RefObject<HTMLElement | null>;
   /** The rows' keys, in order, one per child of `of`. Nothing is measured until they change. */
   readonly order: readonly string[];
-  /** For a notice stack: its cards bring their own entrance, and it hangs from an edge, so places are read on screen. */
-  readonly notices?: boolean;
+  /** For a notice stack, the edge it hangs from: cards leave toward it, bring their own entrance, and places are read on screen. */
+  readonly notices?: 'top' | 'bottom';
 }
 
 const sameOrder = (a: readonly string[], b: readonly string[]): boolean => a === b || (a.length === b.length && a.every((key, index) => key === b[index]));
@@ -230,9 +230,12 @@ export class ListMotion extends Component<ListMotionProps> {
       const key = previous.order[index];
       return key !== undefined && !staying.has(key) && row instanceof HTMLElement;
     });
-    const before = places(list, notices === true);
+    const before = places(list, notices !== undefined);
     // The stack goes with its last card, so its copies live in the seat around it.
-    if (notices) for (const row of leaving) leaveGhost(row, { motion: 'dismiss', inBox: true });
+    if (notices) for (const row of leaving) {
+      // The hook the cards' own surface hangs on: without it a leaving card would turn solid and square.
+      leaveGhost(row, { motion: 'dismiss', inBox: true, up: notices === 'top' })?.setAttribute('data-canvas-toast-stack', 'true');
+    }
     // No key stayed: another document or project, not rows leaving this list.
     else if (previous.order.some(key => staying.has(key))) leaving.slice(0, LEAVING_LIMIT).forEach(leaveCopy);
     return before;
@@ -250,7 +253,7 @@ export class ListMotion extends Component<ListMotionProps> {
     const carried = new Set(stayed.filter((row, index) => Math.abs(index - (rank.get(row) ?? index)) > 1));
     for (const row of rows) running.get(row)?.cancel();
     const backing = solidBehind(list);
-    for (const [row, now] of places(list, this.props.notices === true)) {
+    for (const [row, now] of places(list, this.props.notices !== undefined)) {
       const was = before.get(row);
       if (!was) {
         if (!this.props.notices) fadeIn(row);
@@ -260,7 +263,8 @@ export class ListMotion extends Component<ListMotionProps> {
       const y = was.top - now.top;
       if (Math.abs(x) < 1 && Math.abs(y) < 1) continue;
       if (carried.has(row)) { fadeIn(row); continue; }
-      const cover = coverFrame(row, backing);
+      // Cards never cross, and a backing would square off their round corners.
+      const cover = this.props.notices ? {} : coverFrame(row, backing);
       play(row, [{ ...cover, transform: `translate(${String(x)}px, ${String(y)}px)` }, { ...cover, transform: 'none' }], MOTION_MS.move, MOTION_EASE.out);
     }
   }
