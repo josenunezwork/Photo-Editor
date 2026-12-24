@@ -527,6 +527,10 @@
       "reason": "Lists only the temporary spend-record folder created for each test."
     },
     {
+      "test": "scripts/ready.test.ts",
+      "reason": "Lists nothing itself: its cases write sample tests that list folders into temporary repositories."
+    },
+    {
       "test": "scripts/studioAssets/main.test.ts",
       "reason": "Reads temporary studio-assets output directories created inside each test."
     },
