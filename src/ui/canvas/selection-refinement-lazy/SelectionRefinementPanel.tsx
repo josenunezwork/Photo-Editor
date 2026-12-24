@@ -4,6 +4,7 @@ import { Select } from '@/ui/primitives/Select';
 import { Slider } from '@/ui/primitives/Slider';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { REFINEMENT_START_RADII } from '@/lib/selection/refinementStartRadii';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
@@ -69,7 +70,7 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
               event.preventDefault();
               submit();
             }}>
-            <Slider fineDrag label={COPY.radius} min={0} max={1024} trackSpan={RADIUS_TRACK_SPAN} step={1} valueText={`${currentRadius} px`}
+            <Slider defaultValue={REFINEMENT_START_RADII[view.kind]} fineDrag label={COPY.radius} min={0} max={1024} trackSpan={RADIUS_TRACK_SPAN} step={1} valueText={`${currentRadius} px`}
               onChange={(radius) => workflow.change(view.token, view.kind, radius)}
               value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0} />
           </div>

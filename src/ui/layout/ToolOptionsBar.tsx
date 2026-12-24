@@ -1295,7 +1295,7 @@ export function ToolOptionsBar() {
           ) : null}
           {framedRect ? (
             <SliderField
-              ariaLabel="Rectangle corner radius"
+              ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
               key="framed-radius"
@@ -1313,7 +1313,7 @@ export function ToolOptionsBar() {
             />
           ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
             <SliderField
-              ariaLabel="Rectangle corner radius"
+              ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
               label="Radius"

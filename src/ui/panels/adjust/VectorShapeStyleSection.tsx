@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
 
 import { clsx } from 'clsx';
 import { InspectorMetricCell } from './InspectorMetricCell';
@@ -38,6 +38,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const layerId = layer.id;
   const target = useVectorStyleTarget(layer);
   const headingRef = useRef<HTMLParagraphElement>(null);
+  const lostControlRef = useRef<LostControl | null>(null);
   const ordinalRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   // Why a typed shape number, stroke width or dash became its min or max: shown under that
@@ -132,7 +133,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
         ) : null}
       </div>
       <p aria-live="polite" className="text-[11px] leading-4 text-secondary empty:sr-only" role="status">{target.refusal}</p>
-      {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit}>
+      {shape ? <StyleDraftRegion focusTarget={headingRef} key={target.visit} lostControl={lostControlRef}>
           <div className="grid grid-cols-2 gap-2">
             <VectorStyleToggle
               checked={shape?.fill.enabled ?? false}
@@ -435,19 +436,43 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   );
 }
 
-function StyleDraftRegion({ children, focusTarget }: {
+interface LostControl { readonly name: string; readonly index: number; readonly count: number }
+const CONTROLS = 'button, input, [role="slider"]';
+const controlName = (control: Element): string => {
+  const label = control.getAttribute('aria-label') ?? (control instanceof HTMLInputElement ? control.labels?.[0]?.textContent : null);
+  return control.tagName + ' ' + (label ?? control.textContent ?? '');
+};
+
+function StyleDraftRegion({ children, focusTarget, lostControl }: {
   children: ReactNode;
   focusTarget: RefObject<HTMLParagraphElement>;
+  /** Outlives the region: the control that had focus when the last one went away. */
+  lostControl: MutableRefObject<LostControl | null>;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = rootRef.current;
     const heading = focusTarget.current;
+    // Undo and Redo draw the fields anew. The key was pressed on one of them, and the next key is meant for it too.
+    const lost = lostControl.current;
+    lostControl.current = null;
+    if (lost && root && heading && root.ownerDocument.activeElement === heading) {
+      const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)];
+      // A switch is named for what a press does next, so Undo renames it; it still stands where it stood.
+      const control = controls.find((candidate) => controlName(candidate) === lost.name)
+        ?? (controls.length === lost.count ? controls[lost.index] : undefined);
+      control?.focus({ preventScroll: true });
+    }
     return () => {
-      if (root?.contains(root.ownerDocument.activeElement) && heading?.isConnected
-        && heading.getClientRects().length > 0) heading.focus();
+      const focused = root?.ownerDocument.activeElement;
+      if (root && focused && root.contains(focused) && heading?.isConnected
+        && heading.getClientRects().length > 0) {
+        const controls = [...root.querySelectorAll(CONTROLS)];
+        lostControl.current = { name: controlName(focused), index: controls.indexOf(focused), count: controls.length };
+        heading.focus();
+      }
     };
-  }, [focusTarget]);
+  }, [focusTarget, lostControl]);
   return (
     <div className="space-y-2" ref={rootRef} onKeyDownCapture={event => {
       if (event.nativeEvent.isComposing && (event.key === 'Enter' || event.key === 'Escape')) event.stopPropagation();

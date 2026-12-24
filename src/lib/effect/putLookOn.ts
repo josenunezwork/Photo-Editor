@@ -2,8 +2,9 @@ import type { OpPreset } from '@/engine/ops/presets';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { gestureUndoDocuments } from '@/state/gestureUndoTarget';
 
 import { findLookAgain } from './findLookAgain';
 import { lookNodes, lookOnLayer, rememberLook, replaceLook } from './lookOnLayer';
@@ -28,4 +29,17 @@ export function putLookOn(
   state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision },
     coalesceKey === undefined ? undefined : { coalesceKey, undoDocument: before });
   return '';
+}
+
+/** Taps on Strength that are back at `strength`, where their run began, leave no step. True when the run's step was taken back. */
+export function undoLookStrengthRun(presetId: string, strength: number): boolean {
+  const { document, history, undo } = useEditorStore.getState();
+  const top = history.undoStack.at(-1);
+  const layer = activeLayerOf(document);
+  if (!layer || top?.coalesceKey === undefined || top.coalesceKey !== heldStepKeyRun()) return false;
+  const began = findLayerById(gestureUndoDocuments.get(top)?.layers ?? [], layer.id);
+  const look = began && lookOnLayer(began.effects);
+  if (look?.preset.id !== presetId || Math.abs(look.strength - strength) > 1e-3) return false;
+  undo();
+  return true;
 }
