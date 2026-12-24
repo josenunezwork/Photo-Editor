@@ -2665,11 +2665,14 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
   }, []);
 
   return (
-    <EditorNotice>
-      <span className="sr-only" role="status">
-        {showHint ? 'Zen mode. Press F or Esc to exit.' : ''}
-      </span>
-      <div className="ml-auto">
+    <>
+      <EditorNotice>
+        <span className="sr-only" role="status">
+          {showHint ? 'Zen mode. Press F or Esc to exit.' : ''}
+        </span>
+      </EditorNotice>
+      {/* In the window's own corner: the notice seat is a centred column, so a button in it lands on the photo. */}
+      <div className="absolute right-3 top-3 z-page">
         <Tooltip content="Exit Zen Mode (F or Esc)" letterKeys side="left">
           <IconButton
             className="border-border bg-panel opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
@@ -2681,6 +2684,6 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
           </IconButton>
         </Tooltip>
       </div>
-    </EditorNotice>
+    </>
   );
 }
