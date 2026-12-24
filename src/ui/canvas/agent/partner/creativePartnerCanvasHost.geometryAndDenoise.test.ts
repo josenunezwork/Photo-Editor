@@ -22,6 +22,7 @@ import { markAskPhotoKeepTakenOff, recordAskPhotoKeep } from '@/lib/library/askP
 import { askEarlierKeepUndoTarget, askPhotoKeepMemory, replayAskPhotoRequests } from '@/ui/automation/agentRun/creative/partner/host/askDocumentConversations';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
+import { peekAskVagueReadings } from '@/ui/automation/agentRun/creative/partner/askNextWordsChoiceReadings';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { buildGeometryKeepOperationV1, cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
 import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
@@ -781,6 +782,18 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().reply?.text).toBe('Undid the straightening.');
     await ask.strength(100);
     expect(exposure(ask.operation('exposure'))).toBe(asked);
+  });
+
+  it('offers to straighten after "fix this" on a photo that leans, and not after words about the light', async () => {
+    const readings = async (words: string, tilt: number) => {
+      const { h, view } = await conversing(createTiltedHorizonPixels(400, 300, tilt));
+      h.session.client.dispatch({ type: 'submit', text: words, context: view().inputContext });
+      await waitForState(() => expect(view()).toMatchObject({ execution: 'idle', reply: expect.anything() }));
+      return peekAskVagueReadings(useEditorStore.getState().document!.id, words);
+    };
+    expect(await readings('fix this', 2)).toContain('straighten');
+    expect(await readings('fix this', 0)).not.toContain('straighten');
+    expect(await readings('the lighting is bad', 2)).not.toContain('straighten');
   });
 
   it('offers no strength for a straighten alone, which has no look to scale', async () => {

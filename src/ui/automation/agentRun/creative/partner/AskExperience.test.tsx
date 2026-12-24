@@ -30,6 +30,7 @@ import { rememberAskKeepReceipt, type AskKeptUndoReceipt } from './host/askDocum
 import type { Command } from '@/state/history';
 import { formatAskReplySentence } from './askTurnSummary';
 import { AskOptionAction } from './askOptionsClose';
+import { noteAskVagueReadings } from './askNextWordsChoiceReadings';
 import { cancelAskAreaPendingRequest, getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
 
 const canvasExtension = vi.hoisted(() => ({ extendAskCanvas: vi.fn((): 'extended' | 'unavailable' => 'extended') }));
@@ -245,6 +246,27 @@ describe('Ask controlled continuity and admission', () => {
     expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'make it warmer', context: base.inputContext }));
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.editWords }));
     expect(onDraftChange).toHaveBeenLastCalledWith({ text: 'make it warmer', context: base.inputContext });
+  });
+
+  it('offers what else a vague request may have meant, under its open draft and under an answer that changed nothing', async () => {
+    const base = await creativeAssignmentCheckedViewFixtureV1();
+    const doc = createDocument({ name: 'Photo', width: 8, height: 4 });
+    useEditorStore.setState({ document: doc });
+    onTestFinished(() => { noteAskVagueReadings(null); act(() => useEditorStore.setState({ document: null })); });
+    noteAskVagueReadings({ documentId: doc.id, text: 'fix this', readings: ['brighter', 'straighten'] });
+    const messages = [{ id: 'turn-1', role: 'user' as const, text: 'fix this', unkept: true, replyDrafted: true }];
+    const onInput = vi.fn();
+    const offered = () => [...document.querySelectorAll<HTMLElement>('[data-ask-next-words="answered"] [data-ask-next-word]')].map(chip => chip.dataset.askNextWord);
+    const mounted = render(<AskExperience {...props({ view: base, messages, onInput })} />);
+    expect(offered()).toEqual(['brighter', 'straighten']);
+    fireEvent.click(document.querySelector('[data-ask-next-word="straighten"]')!);
+    expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Straighten it', context: base.inputContext }));
+    const unchanged = { ...base, viewRevision: base.viewRevision + 1, currentDraft: null, presentation: 'live-document' as const };
+    mounted.rerender(<AskExperience {...props({ view: unchanged, messages: [{ ...messages[0]!, unkept: false, replyDrafted: false }], onInput })} />);
+    expect(offered()).toEqual(['brighter', 'straighten']);
+    // They belong to that one request: other words on the same photo get none.
+    mounted.rerender(<AskExperience {...props({ view: base, messages: [{ ...messages[0]!, id: 'turn-2', text: 'make it warmer' }], onInput })} />);
+    expect(offered()).toEqual([]);
   });
 
   it('keeps the first screen to the header, starters, the box and its send, with everything else in one disclosure below', () => {

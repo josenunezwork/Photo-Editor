@@ -1,4 +1,5 @@
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
@@ -86,6 +87,7 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
   if (readNamedObjectRequestV1(text) !== null) return true;
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
+  if (compound.steps.some(step => vagueBackdropWordsV1(step, photoStatistics) !== null)) return true;
   // The part left out is a question for Ask, never a reason to send the photo: only the edits are read here.
   const result = interpretOnDevice(compound.exclusion || compound.unboundProtection ? compound.steps.join(', ') : text, photo, photoStatistics, earlierKeep);
   const clauses = result?.code === 'interpreted' ? result.brief.clauses : [];

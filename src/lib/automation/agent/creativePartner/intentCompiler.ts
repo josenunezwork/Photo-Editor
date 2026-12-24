@@ -17,7 +17,8 @@ import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointi
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { SUBJECT_NOUN_RE } from './regions/subjectNouns';
-import { autoCorrectionKind } from './autoCorrectionRequest';
+import { autoCorrectionKind, measuredCorrectionKind } from './autoCorrectionRequest';
+import { asksWhatToWhitenV1, readVagueAsk } from './vagueAskReading';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { isSizedProductFrameV1, productCropRectV1, readProductCropIntentV1, readProductFramingIntentV1, stepProductFramingV1 } from './productFramingIntent';
 import { asksToRemoveShadowV1, isContactShadowV1, readContactShadowIntentV1, SHADOW_SOFTNESS_STEP_V1, stepContactShadowV1 } from './regions/contactShadowIntent';
@@ -1835,8 +1836,8 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   // Problem statements and everyday wishes use the same measured, additive native slots as other drafts.
   if (request.attempt.origin === 'local') {
     const cast = readColourCastRequest(wording);
-    const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
+    const wish = readMeasuredWish(wording, statistics);
     if (statistics && (cast || wish)) {
       const existingTemp = findOperation(request.program, 'temperature', scope);
       const existingWb = existingTemp?.kind === 'temperature'
@@ -1868,7 +1869,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
     return one({ operation, scope, support: absent ? 'unsupported' : supportAt(request, operation, scope) });
   }
-  const correctionKind = autoCorrectionKind(wording);
+  const correctionKind = measuredCorrectionKind(wording, scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics);
   if (correctionKind) {
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics ?? request.photoStatistics : request.photoStatistics;
     if (request.attempt.origin !== 'local') return failure('unsupported');
@@ -1895,8 +1896,14 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
       if (!request.photoStatistics) return one({ operation: null, scope: target, support: 'unsupported' });
       corrections = autoCorrection(request.photoStatistics, correctionKind);
     }
-    if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
-    return corrections.map(correction => {
+    // Measured from the photo under the draft, so an amount the draft already holds is not added a second time.
+    const wanted = corrections.filter(correction => {
+      const current = valuesOf(findOperation(request.program, correction.kind, target));
+      return !current || CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind].some(field =>
+        (current[field] ?? 0) !== ((correction as unknown as Readonly<Record<string, number>>)[field] ?? 0));
+    });
+    if (wanted.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
+    return wanted.map(correction => {
       const current = valuesOf(findOperation(request.program, correction.kind, target)) ?? NEUTRAL[correction.kind];
       const values = { ...current };
       for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
@@ -1966,7 +1973,7 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
   const hasTarget = scope.kind === 'region' || request.hasMarkedTarget === true;
-  if (!hasTarget && /\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text)) return failure('needs-target');
+  if (!hasTarget && (/\b(?:sky|face|skin|background|foreground|subject|eyes|hair)\b/u.test(text) || asksWhatToWhitenV1(wording, request.photoStatistics))) return failure('needs-target');
   const straightenIntent = readStraightenIntentV1(wording);
   if (straightenIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
@@ -2232,7 +2239,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
-    || readCropIntentV1(text)
+    || readCropIntentV1(text) || hasDraftContext && readVagueAsk(text)
     || readMarkRemovalRequest(text)?.supported) return [text.trim()];
   // “With marble” belongs to the replacement, so the engine receives the complete edit.
   const replacementsHeld = text.replace(/(\breplace\b[^,;\n]+?)(\s+with\s+)/giu,

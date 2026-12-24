@@ -1,5 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { type PhotoStatistics, type WhiteBalanceEstimate, safeTintPermille, safeTemperaturePermille, type AutoCorrectionKind, linear, analysePhotoStatistics, type SafeContrastBounds, LINEAR } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { type ExposureEvidence, type PhotoStatistics, type WhiteBalanceEstimate, safeTintPermille, safeTemperaturePermille, type AutoCorrectionKind, linear, analysePhotoStatistics, type SafeContrastBounds, LINEAR } from '@/lib/automation/agent/creativePartner/photoStatistics';
 
 export const srgb = (value: number): number => value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
 export const SAFE_CEIL_LIN = linear(254.2 / 255);
@@ -105,6 +105,31 @@ export function estimateWhiteBalance(stats: PhotoStatistics, kind: 'all' | 'colo
   return { status: 'correction', operation: { kind: 'temperature', temperaturePermille, tintPermille } };
 }
 
+const DARK = 0.12, BRIGHT = 0.32, BLOWN_AREA = 0.05;
+/** A backdrop above this (sRGB 205) already reads as light, and Ask keeps its edits on the product. */
+const LIGHT_BACKDROP = LINEAR[205]!;
+
+/** The product measures dark on a backdrop that may be dim white paper. Paper is never darker than what stands on it. */
+function standsDarkOnDimBackdrop({ backdropLuminance, product }: ExposureEvidence): boolean {
+  return backdropLuminance !== null && backdropLuminance < LIGHT_BACKDROP && product !== null
+    && product.medianLuminance > 0 && product.medianLuminance < DARK && product.highLuminance <= backdropLuminance * 1.1;
+}
+
+/**
+ * The stops a vague request may move the photo open in Ask. A dim white backdrop and a grey one measure the same, so an
+ * even backdrop never decides: the product standing on it does. Only a blown-out area lets a vague request darken: at
+ * least a third of a stop, but no further than keeps a light backdrop light.
+ */
+function vagueExposureStops(stats: PhotoStatistics, evidence: ExposureEvidence, studioHighKey: boolean): number {
+  const { backdropLuminance, product, blownFraction } = evidence, mid = stats.medianLuminance;
+  const tone = product?.medianLuminance ?? mid;
+  if (tone > 0 && tone < DARK) return mid < DARK || standsDarkOnDimBackdrop(evidence) ? Math.log2(0.18 / tone) : 0;
+  const bright = Math.min(tone, mid);
+  if (studioHighKey || bright <= BRIGHT || blownFraction < BLOWN_AREA || backdropLuminance !== null && !product) return 0;
+  const lowest = backdropLuminance !== null && backdropLuminance >= LIGHT_BACKDROP ? Math.min(-0.3, Math.log2(LIGHT_BACKDROP / backdropLuminance)) : -1;
+  return Math.max(lowest, Math.log2(0.25 / bright));
+}
+
 /** Conservative native values; estimates choose amounts, never new execution authority. */
 export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind = 'all'): readonly CreativeAssignmentOperationValueV1[] {
   const operations: CreativeAssignmentOperationValueV1[] = [];
@@ -116,10 +141,12 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
   const vibOp = (vibrancePermille: number): CreativeAssignmentOperationValueV1 => ({ kind: 'vibrance', vibrancePermille, saturationPermille: 0 });
 
   if (kind !== 'colour') {
-    const mid = stats.medianLuminance;
+    const mid = stats.medianLuminance, evidence = stats.exposureEvidence;
     // High-key studio backgrounds have a high median because the backdrop is white, not because the
     // subject is overexposed; pulling exposure down turns clean paper-white grey.
-    const wanted = mid > 0 && mid < 0.12 ? Math.log2(0.18 / mid) : !studioHighKey && mid > 0.32 ? Math.log2(0.25 / mid) : 0;
+    // Without exposure evidence (batches, sets) a bright middle is still pulled down, dim white backdrops included.
+    const wanted = evidence ? vagueExposureStops(stats, evidence, studioHighKey)
+      : mid > 0 && mid < DARK ? Math.log2(0.18 / mid) : !studioHighKey && mid > BRIGHT ? Math.log2(0.25 / mid) : 0;
     const ceiling = stats.highlightChannel > 0 ? -Math.log2(linear(stats.highlightChannel)) : 1;
     // Round toward safety so quantisation cannot exceed the sampled highlight ceiling.
     let exposure = Math.floor(clamp(Math.min(wanted, ceiling), -1, 1) * 1000);
@@ -130,7 +157,9 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     // Studio shadow lift needs a substantial dark subject rather than tiny shadow specks on a white tabletop.
     const studioShadowLift = studioHighKey && kind === 'all'
       && (stats.darkFraction ?? 0) >= 0.14 && (1 - (stats.nearWhiteNeutralFraction ?? 0)) >= 0.15;
-    const toneCorrection = liftShadows || recoverHighlights || studioShadowLift;
+    // Lifting the whole photo brings a dim backdrop back too, so it goes before a lift of the shadows alone.
+    const liftsProduct = !!evidence && standsDarkOnDimBackdrop(evidence) && exposure >= 130;
+    const toneCorrection = !liftsProduct && (liftShadows || recoverHighlights || studioShadowLift);
     if (toneCorrection) {
       const gamutShadow = stats.gamutEdgeShadowFraction ?? 0;
       if (gamutShadow >= 0.02 && !recoverHighlights) {
@@ -151,7 +180,12 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
     const range = high - low;
     // A contrast stretch around grey would swallow a lift while the midtones remain dark.
     const correctedMidtone = srgb(mid * gain);
-    if (!studioHighKey && !toneCorrection && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
+    // A contrast stretch turns around mid-grey, so it darkens what lies below. On an even backdrop the narrow range is
+    // the backdrop itself, not haze.
+    const belowGrey = (luminance: number) => srgb(luminance * gain) < 0.46;
+    const stretchDarkens = !!evidence && (evidence.backdropLuminance === null || studioHighKey
+      ? belowGrey(evidence.product?.medianLuminance ?? stats.subjectMedianLuminance ?? mid) : true);
+    if (!studioHighKey && !toneCorrection && !stretchDarkens && range > 0.04 && range < 0.6 && correctedMidtone >= 0.4 && correctedMidtone <= 0.7) {
       const head = srgb(linear(stats.highlightChannel) * gain);
       const safeSlope = head > 0.5 ? 0.5 / Math.max(0.001, head - 0.5) : 2;
       const slope = Math.min(0.7 / range, safeSlope);
@@ -161,7 +195,7 @@ export function autoCorrection(stats: PhotoStatistics, kind: AutoCorrectionKind 
         : { brightnessPermille: 0, contrastPermille: rawContrast };
       const contrast = safe.brightnessPermille === 0 ? Math.min(rawContrast, safe.contrastPermille) : 0;
       if (contrast >= 30) operations.push(bcOp(0, contrast));
-    } else if (studioHighKey && kind === 'all' && !toneCorrection && stats.lowLuminance < 0.12 && (1 - (stats.nearWhiteNeutralFraction ?? 0)) >= 0.2) {
+    } else if (studioHighKey && kind === 'all' && !toneCorrection && !stretchDarkens && stats.lowLuminance < 0.12 && (1 - (stats.nearWhiteNeutralFraction ?? 0)) >= 0.2) {
       const safe = solveSafeContrast(stats, 95);
       if (safe.contrastPermille >= 45 && safe.gain >= 1.04) {
         operations.push(bcOp(safe.brightnessPermille, safe.contrastPermille));

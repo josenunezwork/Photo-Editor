@@ -15,4 +15,5 @@ export const ASK_NEXT_WORDS_COPY = Object.freeze({
   clarity: 'Add Clarity',
   denoise: 'Reduce Noise',
   vignette: 'Vignette',
+  straighten: 'Straighten',
 });

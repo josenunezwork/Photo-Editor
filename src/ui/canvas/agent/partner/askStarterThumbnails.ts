@@ -15,6 +15,7 @@ import {
   analysePhotoStatistics,
   type PhotoStatistics,
 } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { autoCorrection } from '@/lib/automation/agent/creativePartner/photoCorrection';
 import type {
   CreativeAssignmentAttemptV1,
@@ -360,7 +361,7 @@ export function computeAskStarterFallbackStatistics(document: Document, sample: 
 
   const selection = document.selection;
   if (!selection) {
-    return analyseLookPhoto({ width, height, data: rgba }, analysePhotoStatistics(rgba, undefined, { width, height }));
+    return analyseLookPhoto({ width, height, data: rgba }, withExposureEvidence(analysePhotoStatistics(rgba, undefined, { width, height }), rgba, undefined, { width, height }));
   }
   const coverage = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
@@ -370,7 +371,7 @@ export function computeAskStarterFallbackStatistics(document: Document, sample: 
       coverage[y * width + x] = Math.round((selection.data[sy * selection.width + sx] ?? 0) * 255);
     }
   }
-  return analysePhotoStatistics(rgba, coverage);
+  return withExposureEvidence(analysePhotoStatistics(rgba, coverage), rgba, coverage);
 }
 
 export interface AskStarterCrop {
@@ -980,7 +981,9 @@ export async function renderAskStarterThumbnailsBatchV1(
       if (!stillCurrent()) return;
       if (workerStats) {
         if (!statisticsComputed) {
-          statistics = sel ? workerStats.selection : workerStats.whole;
+          // The same evidence the photo's own statistics carry, so the preview is the edit the press makes.
+          statistics = sel ? withExposureEvidence(workerStats.selection, plainPixels.data, selectionCoverage ?? undefined)
+            : withExposureEvidence(workerStats.whole, plainPixels.data, undefined, plainPixels);
           statisticsComputed = true;
         }
         lightMask = workerStats.lightMask;

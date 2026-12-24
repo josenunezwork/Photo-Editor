@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { Compositor } from '@/engine/Compositor';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { analysePhotoStatistics, type PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
+import { withExposureEvidence } from '@/lib/automation/agent/creativePartner/photoStatisticsExposure';
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import { askStarterModelKey } from './askStarterThumbnails';
 
@@ -153,6 +154,8 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
                   whole = analysePhotoStatistics(sample.data, undefined, { width: sample.width, height: sample.height });
                   selected = coverage ? analysePhotoStatistics(sample.data, coverage) : null;
                 }
+                whole = withExposureEvidence(whole, sample.data, undefined, { width: sample.width, height: sample.height });
+                selected = withExposureEvidence(selected, sample.data, coverage);
                 const after = read();
                 if (token === generation && after && after.renderer === live.renderer
                   && photoStatisticsDocumentVersionKey(after.document, after.renderer) === key) {
@@ -203,7 +206,7 @@ export function createCreativePartnerPhotoStatistics(read: () => Source | null) 
           const my = Math.min(mask.height - 1, Math.floor((y + 0.5) * mask.height / sample.sample.height));
           coverage[y * sample.sample.width + x] = mask.alpha8[my * mask.width + mx]!;
         }
-        result = analysePhotoStatistics(sample.sample.data, coverage);
+        result = withExposureEvidence(analysePhotoStatistics(sample.sample.data, coverage), sample.sample.data, coverage);
       }
       cached.set(key, result); regions.set(sample, cached);
       return result;

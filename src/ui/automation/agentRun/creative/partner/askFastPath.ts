@@ -2,6 +2,7 @@ import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/cr
 import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
+import { isVagueBackdropAskV1, vagueBackdropWordsV1 } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import {
@@ -87,6 +88,10 @@ export function inspectInitialLocalSubmissionV1(input: Readonly<{
   if (readSubjectCorrectionV1(words)?.replacement) return { kind: 'admit-first' };
   const compound = readCreativeAssignmentCompoundStepsV1(words, document);
   if (compound.unboundProtection || compound.exclusion) return { kind: 'admit-first' };
+  // “Tidy the background”, or “whiten it” on a light backdrop, is a background edit. Until the photo is measured only the session can tell.
+  if (compound.steps.some(step => photoStatistics ? vagueBackdropWordsV1(step, photoStatistics) !== null : isVagueBackdropAskV1(step))) {
+    return { kind: photoStatistics && compound.steps.length === 1 ? 'subject-background' : 'admit-first' };
+  }
   if (compound.steps.length > 1 && compound.steps.some(step => readSubjectBackgroundRequest(step, 'local', document) !== null)) {
     return { kind: 'admit-first' };
   }

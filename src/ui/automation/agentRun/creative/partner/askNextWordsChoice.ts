@@ -1,7 +1,8 @@
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { VagueReading } from '@/lib/automation/agent/creativePartner/vagueAskReading';
 import { ASK_COPY } from './askCopy';
 import { ASK_NEXT_WORDS_COPY } from './askNextWordsCopy';
-import { ASK_SUGGESTION_LIMIT, filterAskSuggestions, type AskSuggestionStack } from './askSuggestionFilter';
+import { ASK_SUGGESTION_LIMIT, filterAskSuggestions, normalizeAskSuggestionWords, type AskSuggestionStack } from './askSuggestionFilter';
 
 /** The family's kind names; a later lane draws one glyph per name, this module only carries it. */
 export type AskNextGlyph = 'remove' | 'add' | 'relight' | 'recolour' | 'background' | 'cleanUp' | 'reframe' | 'tone' | 'retry';
@@ -59,12 +60,20 @@ const NEXT_BY_KIND: Readonly<Partial<Record<OperationKind, readonly SuggestionId
   'mark-removal': ['brighter', 'sharper', 'contrast'],
 });
 
+/** The other readings of a vague request, as steps. Straightening needs the level check, so it is no suggestion of its own. */
+const READING_STEPS: Readonly<Record<VagueReading, Suggestion>> = Object.freeze({
+  brighter: ASK_NEXT_SUGGESTIONS.brighter,
+  straighten: suggestion('straighten', 'Straighten it', ['straighten'], 'reframe'),
+});
+
 export const ASK_NEXT_WORDS_LIMIT = ASK_SUGGESTION_LIMIT;
 
 /**
  * Next steps after Keep or Discard, filtered against the photo's stack. An unkept draft gets no new-edit chips
  * (corrections live on the photo's refine row). A discarded turn with its own words offers Try Again and Edit Words;
- * otherwise after Keep or Discard the candidate steps pass through `filterAskSuggestions`.
+ * otherwise after Keep or Discard the candidate steps pass through `filterAskSuggestions`. After a vague request
+ * ("fix this") the other things it may have meant lead, and they alone stand under its open draft or an answer that found
+ * nothing to change. Trying the same words again would measure the same photo, so they take Try Again's place.
  */
 export function askNextWords({
   graph,
@@ -72,6 +81,7 @@ export function askNextWords({
   discardedWords = null,
   discarded = false,
   stack = null,
+  readings = [],
   limit = ASK_NEXT_WORDS_LIMIT,
 }: Readonly<{
   graph: Pick<CreativeAssignmentGraphV1, 'operations'> | null;
@@ -81,22 +91,28 @@ export function askNextWords({
   discarded?: boolean;
   /** Thread history (kept, draft, discarded, refused) used to drop repeated or turned-down steps. */
   stack?: AskSuggestionStack | null;
+  /** What else a vague request may have meant on this photo (`peekAskVagueReadings`). */
+  readings?: readonly VagueReading[];
   limit?: number;
 }>): readonly AskNextWord[] {
+  // Only a reading turned down in its own words is dropped: "fix the exposure" is no refusal of a brighter photo.
+  const turnedDown = new Set([...stack?.discarded ?? [], ...stack?.refused ?? []].map(normalizeAskSuggestionWords));
+  const others = readings.map(reading => READING_STEPS[reading]).filter(({ text }) => !turnedDown.has(normalizeAskSuggestionWords(text)));
   if (!kept) {
     const words = discardedWords?.trim();
+    const offered = others.slice(0, Math.max(0, limit)).map(({ id, label, text, glyph }) => ({ id, label, text, glyph }));
     if (words) {
       const retry: readonly AskNextWord[] = [
-        { id: 'try-again', label: ASK_COPY.tryAgain, text: words, glyph: 'retry' },
+        ...(offered.length > 0 ? offered : [{ id: 'try-again', label: ASK_COPY.tryAgain, text: words, glyph: 'retry' as const }]),
         { id: 'edit-words', label: ASK_COPY.editWords, text: words, glyph: null },
       ];
       return retry.slice(0, Math.max(0, limit));
     }
-    if (!discarded) return [];
+    if (!discarded) return offered;
   }
   if (!graph) return [];
   const present = new Set<OperationKind>(graph.operations.map(operation => operation.kind));
-  const candidates: Suggestion[] = [];
+  const candidates: Suggestion[] = [...others];
   for (const kind of present) {
     for (const id of NEXT_BY_KIND[kind] ?? []) {
       const next = ASK_NEXT_SUGGESTIONS[id];

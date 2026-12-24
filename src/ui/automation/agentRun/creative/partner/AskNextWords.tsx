@@ -41,10 +41,15 @@ export type AskNextWordsProps = Readonly<{
   stack?: AskSuggestionStack | null;
   /** A discarded turn's words: the row offers Try Again and Edit Words instead. */
   discardedWords?: string | null;
+  /** What else a vague request ("fix this") may have meant on this photo; these lead the row. */
+  readings?: Parameters<typeof askNextWords>[0]['readings'];
   /** At most this many edit chips (after Keep, capped at `ASK_KEPT_NEXT_EDIT_LIMIT`). */
   limit?: number;
-  /** "kept" renders the single Next row; "discarded" offers retry or filtered alternatives; "draft" renders nothing. */
-  moment: 'draft' | 'kept' | 'discarded';
+  /**
+   * "kept" renders the single Next row; "discarded" offers retry or filtered alternatives; "answered" offers only
+   * `readings`, under the answer to a vague request, its open draft included; "draft" renders nothing.
+   */
+  moment: 'draft' | 'kept' | 'discarded' | 'answered';
   disabled: boolean;
   describedBy?: string;
   onSend: (text: string) => void;
@@ -67,13 +72,15 @@ export type AskNextWordsProps = Readonly<{
 
 /**
  * Next steps after Keep or Discard: after Keep one row holds `Export…` (filled unless `exportQuiet`), then either
- * `Apply to Other Photos…` or at most one filtered edit chip, so the row fits one line at 360 px. Unkept drafts render nothing here because corrections live on the photo.
+ * `Apply to Other Photos…` or at most one filtered edit chip, so the row fits one line at 360 px. An unkept draft gets only
+ * a vague request's other readings, because corrections live on the photo.
  */
 export function AskNextWords({
   turnId,
   graph,
   stack = null,
   discardedWords = null,
+  readings,
   limit,
   moment,
   disabled,
@@ -107,6 +114,7 @@ export function AskNextWords({
       kept,
       discarded,
       discardedWords: discarded ? discardedWords : null,
+      readings,
       stack,
       limit: editLimit,
     });

@@ -61,6 +61,7 @@ import { AskThreadScrollCues } from './AskThreadScrollCues';
 import { ASK_CHIP_CLASS } from './askConversationStyle';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { AskNextWords } from './AskNextWords';
+import { peekAskVagueReadings } from './askNextWordsChoiceReadings';
 import { AskKeptSeatContext, type AskKeptOffers, type AskKeptSeat } from './askKeptStep';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, readCreativeAssignmentLayerFromAreaV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { layerFromAreaRefusalForV1 } from '@/ui/canvas/agent/layerFromAreaRefusal';
@@ -1417,15 +1418,19 @@ export function AskExperience(props: AskExperienceProps) {
     && !(props.canReviewProject && parsePhotoTriageRequest(latestWords) !== null);
   // An unkept draft gets no new-edit chips in the thread: its corrections are the refine row on the photo, and new ideas
   // wait for Keep or Discard (result:2). After Keep the one Next row holds the edits, Same on Other Photos and Export.
-  const nextMoment = unkeptDraft ? null : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
+  // "Fix this" also offers what else it may have meant on this photo, with a draft or without: that is no new idea.
+  const nextReadings = engineRouted || !replySettled ? [] : peekAskVagueReadings(openDocument?.id, latestWords);
+  const nextMoment = unkeptDraft ? nextReadings.length > 0 && !showProgressive ? 'answered' as const : null
+    : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const
+      : nextReadings.length > 0 && view.currentDraft === null && !undone && !setReviewOpen && !taskWorkspaceActive ? 'answered' as const : null;
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
   // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
   // Only the turn that was just kept: after a Redo the Keep may be another turn's, the engine's included.
   const keptRouteLine = nextMoment === 'kept' && keptUndo?.redone !== true && latestMessage?.replyDrafted !== false && latestMessage?.discarded !== true && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
-    graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
-    disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
+    graph={nextGraph.current} discardedWords={latestWords} readings={nextReadings} stack={suggestionStack}
+    disabled={nextWrites ? wordsUnsafe : !wordsSendable || unkeptDraft && !photoQuiet} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
     exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} routeLine={keptRouteLine} /> : null;
@@ -1435,8 +1440,8 @@ export function AskExperience(props: AskExperienceProps) {
   const keptSeated = keptNoteFirst && nextMoment === 'kept';
   const keptSeat = useMemo<AskKeptSeat>(() => ({ seated: keptSeated, report: reportKeptOffer }), [keptSeated, reportKeptOffer]);
   const squareChoice = unkeptDraft && !showProgressive && !holding ? photo?.peekSquareCropChoice?.() : null;
-  const followUps = unkeptDraft
-    ? squareChoice ? <Suspense fallback={null}><AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /></Suspense> : null
+  const followUps = squareChoice
+    ? <Suspense fallback={null}><AskSquareCropChoice choice={squareChoice} disabled={!wordsSendable || !photoQuiet} onChoose={text => sendWords(text)} /></Suspense>
     : nextWordsRow;
   // The discarded turn keeps a quiet Bring Back until the next request, a photo change or End Ask (the host holds the
   // draft in memory and releases it then); it restores the same draft, unkept, and writes nothing to History.
