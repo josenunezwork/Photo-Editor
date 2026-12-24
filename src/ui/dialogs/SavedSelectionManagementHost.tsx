@@ -16,6 +16,7 @@ import type { SavedSelectionManagementReviewProps } from './saved-selection-mana
 interface Session {
   request: SavedSelectionDialogRequest;
   body: ComponentType<SavedSelectionManagementReviewProps> | null;
+  /** 'retired': something moved on while the body loads. It still opens, and reads the list again itself. */
   phase: 'loading' | 'failed' | 'ready' | 'retired';
   stop: () => void;
   drain: () => boolean;
@@ -115,12 +116,14 @@ export function SavedSelectionManagementHost({ fallback }: { fallback: ReactNode
       return true;
     };
     void import('./saved-selection-management-lazy/SavedSelectionManagementReview').then((module) => {
-      if (!next.drain()) return;
+      if (lifetime.session !== next) return;
+      const current = next.drain();
+      next.stop(); next.drain = () => current && lifetime.session === next;
       next.body = module.SavedSelectionManagementReview; next.phase = 'ready';
       setSession({ request: next.request, body: next.body, phase: next.phase });
     }, () => {
-      if (!next.drain()) return;
-      next.phase = 'failed'; setSession({ request: next.request, body: next.body, phase: next.phase });
+      if (lifetime.session !== next) return;
+      next.stop(); next.phase = 'failed'; setSession({ request: next.request, body: next.body, phase: next.phase });
     });
   }, [request, hasSession]);
 
@@ -145,7 +148,7 @@ export function SavedSelectionManagementHost({ fallback }: { fallback: ReactNode
           return current;
         }} renewed={(fresh) => { const owned = lifetimeRef.current.session; if (owned) owned.request = fresh; }} />
         : <p className="text-[12px] leading-5 text-secondary" role="status" aria-atomic="true">
-          {session.phase === 'retired' ? COPY.loadingRetired : session.phase === 'failed' ? COPY.failed : COPY.loading}
+          {session.phase === 'failed' ? COPY.failed : COPY.loading}
         </p>}
       <div className={DIALOG_FOOTER_CLASS}>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} type="button" onClick={close} ref={doneRef} data-management-done>

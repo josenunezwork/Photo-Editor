@@ -1,4 +1,5 @@
 export const recentFileReopenCopy = {
+  subtitle: 'What you worked on, newest first',
   reopen: 'Reopen',
   retry: 'Try Again',
   pickAgain: 'Choose Again…',

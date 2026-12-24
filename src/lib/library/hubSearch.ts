@@ -1,5 +1,5 @@
 import { fuzzyMatch, type FuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
-import type { RecentFileEntry } from '@/lib/recent/recentFiles';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import { foldSearchCharacter } from './searchFold';
 import type { LibraryProject } from './types';
 
@@ -45,12 +45,20 @@ export interface HubSearchDocumentResult extends HubSearchResultBase {
 
 export interface HubSearchRecentResult extends HubSearchResultBase {
   kind: 'recent';
-  /** Original recent entry; activation stays on the existing reopen path. */
-  recentEntry: RecentFileEntry;
-  /** Recent file kind, rendered as context for same-name entries. */
-  recentKind: RecentFileEntry['kind'];
-  /** Listed only because the query is a word for its kind ("export", "photo"), so the kind word is the highlight. */
-  kindOnly?: true;
+  /** The piece of work this row opens, by its `HubSearchRecent` id. */
+  recentId: string;
+  /** Opens the state the work was made from, not the work. */
+  under?: true;
+}
+
+/** A piece of recent work as the search reads it; the hub knows how each opens. */
+export interface HubSearchRecent {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: RecentFileKind;
+  readonly at: number;
+  /** What the state it was made from is called ("harbor.png" under the saved "harbor"). */
+  readonly underName?: string;
 }
 
 export type HubSearchResult = HubSearchProjectResult | HubSearchDocumentResult | HubSearchRecentResult;
@@ -66,7 +74,7 @@ export function hubSearchResultGroup(result: HubSearchResult): HubSearchKind {
 /** Stable row identity, including distinct same-named file contexts in Recents. */
 export function hubSearchResultId(result: HubSearchResult): string {
   if (result.kind === 'recent') {
-    return `recent-${result.recentEntry.id}`;
+    return `recent-${result.recentId}${result.under ? '-under' : ''}`;
   }
   return result.kind === 'document'
     ? `document-${result.projectId}-${result.refId}`
@@ -84,13 +92,15 @@ const TIER_PROJECT_NOTES = 1_000_000;
 
 /** Added to a row found with a kind word set aside ("harbor photo"), below every row matching all the words. */
 const KIND_WORD_PENALTY = -10_000;
+/** The work comes before the state it was made from, also when only that state's name was typed. */
+const UNDER_PENALTY = -5_000;
 /** Larger than the matcher's length bonus: of two equal matches, the project still in use comes first. */
 const ARCHIVED_PENALTY = -1.5;
 
 /** What people call each kind. Only whole words count: a prefix ("e", "exp") would list every export. */
 const PHOTO_WORDS = ['photo', 'photos', 'image', 'images'];
 const PROJECT_WORDS = ['project', 'projects'];
-const RECENT_WORDS: Readonly<Record<RecentFileEntry['kind'], readonly string[]>> = {
+const RECENT_WORDS: Readonly<Record<RecentFileKind, readonly string[]>> = {
   image: PHOTO_WORDS,
   project: PROJECT_WORDS,
   export: ['export', 'exports'],
@@ -258,11 +268,11 @@ export interface HubSearchPage {
 export function searchLibraryPage(
   projects: readonly LibraryProject[],
   query: string,
-  recentEntries: readonly RecentFileEntry[] = [],
+  recents: readonly HubSearchRecent[] = [],
   kind: HubSearchKind | 'all' = 'all',
   limit = HUB_SEARCH_PAGE_SIZE,
 ): HubSearchPage {
-  const scored = scoreLibrary(projects, query, recentEntries);
+  const scored = scoreLibrary(projects, query, recents);
   const kindTotals: Record<HubSearchKind, number> = { project: 0, document: 0, recent: 0, notes: 0 };
   for (const { result } of scored) {
     kindTotals[hubSearchResultGroup(result)] += 1;
@@ -284,10 +294,10 @@ export function searchLibraryPage(
 export function searchLibrary(
   projects: readonly LibraryProject[],
   query: string,
-  recentEntries: readonly RecentFileEntry[] = [],
+  recents: readonly HubSearchRecent[] = [],
   kind: HubSearchKind | 'all' = 'all',
 ): HubSearchResult[] {
-  return searchLibraryPage(projects, query, recentEntries, kind).results;
+  return searchLibraryPage(projects, query, recents, kind).results;
 }
 
 /**
@@ -298,7 +308,7 @@ export function searchLibrary(
 function scoreLibrary(
   projects: readonly LibraryProject[],
   query: string,
-  recentEntries: readonly RecentFileEntry[],
+  recents: readonly HubSearchRecent[],
 ): ScoredResult[] {
   const words = fold(query).text.split(' ').filter(Boolean);
 
@@ -408,27 +418,31 @@ function scoreLibrary(
     }
   }
 
-  // Recent names and their explicit file types are both searchable. Entries are
-  // intentionally not deduped against project/document rows: a local recent and
-  // a Library document with the same name have different opening destinations.
-  for (const entry of recentEntries) {
-    const kindWords = RECENT_WORDS[entry.kind];
-    const nameMatch = matchNamed(words, entry.name, kindWords);
-    const kindOnly = !nameMatch && onlyKindWord !== null && kindWords.includes(onlyKindWord);
-    if (nameMatch) named = true;
-
-    if (nameMatch || kindOnly) {
+  // Recent work and its kind are both searchable. It is not deduped against the photo rows: those go to the photo's
+  // place in its project, and a recent row opens the photo itself.
+  for (const work of recents) {
+    const kindWords = RECENT_WORDS[work.kind];
+    const nameMatch = matchNamed(words, work.name, kindWords);
+    const underMatch = work.underName === undefined ? null : matchNamed(words, work.underName, kindWords);
+    const kindOnly = !nameMatch && !underMatch && onlyKindWord !== null && kindWords.includes(onlyKindWord);
+    if (nameMatch || underMatch) named = true;
+    if (!nameMatch && !underMatch && !kindOnly) continue;
+    scored.push({
+      result: {
+        kind: 'recent',
+        title: work.name,
+        titleRanges: nameMatch?.ranges ?? [],
+        recentId: work.id,
+        score: TIER_RECENT + Math.max(nameMatch?.score ?? KIND_WORD_PENALTY, underMatch?.score ?? KIND_WORD_PENALTY),
+      },
+      updatedAt: work.at,
+      index: index++,
+    });
+    if (work.underName !== undefined && underMatch) {
       scored.push({
-        result: {
-          kind: 'recent',
-          title: entry.name,
-          titleRanges: nameMatch ? nameMatch.ranges : [],
-          recentEntry: entry,
-          recentKind: entry.kind,
-          score: TIER_RECENT + (nameMatch ? nameMatch.score : KIND_WORD_PENALTY),
-          ...(kindOnly ? { kindOnly: true as const } : {}),
-        },
-        updatedAt: entry.timestamp,
+        result: { kind: 'recent', title: work.underName, titleRanges: underMatch.ranges, recentId: work.id, under: true,
+          score: TIER_RECENT + underMatch.score + UNDER_PENALTY },
+        updatedAt: work.at,
         index: index++,
       });
     }

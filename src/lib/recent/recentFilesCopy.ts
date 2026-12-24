@@ -1,41 +1,4 @@
-import {
-  formatList,
-  type RecentFileActionMeta,
-  type RecentFileEntry,
-  recentFileKindCounts,
-  type RecentFilesEmptyState,
-  type RecentFilesOverviewMeta,
-} from '@/lib/recent/recentFiles';
-import { countNoun } from '@/lib/shell/copyFormat';
-
-export function recentFilePickAgainMeta(entry: RecentFileEntry): RecentFileActionMeta {
-  return {
-    ariaLabel: 'Choose “' + entry.name + '” again',
-    label: 'Choose…',
-    tooltip: 'Find “' + entry.name + '” in your files again',
-  };
-}
-
-export function recentFilesOverviewMeta(entries: RecentFileEntry[]): RecentFilesOverviewMeta | null {
-  if (entries.length === 0) {
-    return null;
-  }
-
-  const { kindParts } = recentFileKindCounts(entries);
-  const newest = entries.reduce((latest, entry) => (entry.timestamp > latest.timestamp ? entry : latest), entries[0]);
-  const countText = countNoun(entries.length, 'recent item');
-  const kindBreakdown = formatList(kindParts);
-  const newestText = 'Newest: ' + newest.name;
-  const tooltip = countText + ' remembered' + (kindBreakdown ? ' (' + kindBreakdown + ')' : '') + '. ' + newestText + '.';
-
-  return {
-    ariaLabel: tooltip,
-    countLabel: countText,
-    kindBreakdown,
-    newestLabel: newestText,
-    tooltip,
-  };
-}
+import type { RecentFilesEmptyState } from '@/lib/recent/recentFiles';
 
 export function recentFilesEmptyState({
   hasEntries, query,
@@ -64,16 +27,4 @@ export function recentFilesEmptyState({
   }
 
   return null;
-}
-
-export function filterRecentFiles(entries: RecentFileEntry[], query: string): RecentFileEntry[] {
-  const normalizedQuery = query.trim().toLowerCase();
-
-  if (!normalizedQuery) {
-    return [...entries];
-  }
-
-  return entries.filter((entry) => entry.name.toLowerCase().includes(normalizedQuery) ||
-    entry.kind.toLowerCase().startsWith(normalizedQuery)
-  );
 }
