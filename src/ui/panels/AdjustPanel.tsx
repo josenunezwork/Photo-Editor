@@ -90,7 +90,6 @@ import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { countOps, filterOpCategories, firstOp, flattenOps, opDescription, adjustmentSearchEmptyState } from '@/lib/shell/adjustmentSearch';
-import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
 import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
@@ -165,6 +164,7 @@ import { useSaveLookWorkflow } from './adjust/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
 import { STEP_KEY_RUN_HANDLERS } from '@/lib/history/stepKeyRun';
 import { LookStrengthRow } from './adjust/LookStrengthRow';
+import { RasterSourceDetails } from './adjust/RasterSourceDetails';
 import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './adjust/LookCell';
 import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
@@ -232,7 +232,6 @@ import {
 } from './adjust/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
-import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_CHIP_GHOST, BUTTON_ICON, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -1859,60 +1858,6 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 }
 
 // ── 3. Source provenance and preset dialogs ──────────────────────────────────
-
-function RasterSourceDetails({ layer }: { layer: Layer }) {
-  const provenance = layer.sourceProvenance;
-
-  if (!provenance) {
-    return (
-      <div aria-label="Raster source provenance" data-source-link-state="not-linked" role="group">
-        <p className="px-3 py-2 text-[11px] leading-4 text-muted">
-          This layer was not opened from a file.
-        </p>
-      </div>
-    );
-  }
-
-  const modified = provenance.original.lastModified === null
-    ? 'Unavailable'
-    : exactTimeText(provenance.original.lastModified);
-  const exactByteSize = provenance.original.byteSize.toLocaleString() + ' bytes';
-
-  return (
-    <div
-      aria-label="Raster source provenance"
-      data-source-link-state={provenance.capabilities.linkedFile}
-      role="group"
-    >
-      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[11px] leading-4">
-        <dt className="text-muted">Imported</dt>
-        <dd className="text-secondary">{provenance.importMode === 'open' ? 'Opened as document' : 'Placed as layer'}</dd>
-        <dt className="text-muted">File</dt>
-        <dd className="break-all text-secondary">{provenance.original.name}</dd>
-        <dt className="text-muted">Type</dt>
-        <dd className="break-all font-mono text-secondary">{provenance.original.type}</dd>
-        <dt className="text-muted">File size</dt>
-        <dd className="text-secondary" title={exactByteSize}>
-          {sourceByteSizeLabel(provenance.original.byteSize)}
-        </dd>
-        <dt className="text-muted">Modified</dt>
-        <dd className="text-secondary">{modified}</dd>
-        <dt className="text-muted">File check</dt>
-        <dd>
-          <div className="text-secondary">{sourceFingerprintLabel(provenance)}</div>
-          {provenance.original.fingerprint ? (
-            <code className="block break-all font-mono text-[11px] leading-3 text-muted">
-              {provenance.original.fingerprint.value}
-            </code>
-          ) : null}
-        </dd>
-      </dl>
-      <p className="border-t border-border bg-panel px-3 py-2 text-[11px] leading-4 text-muted">
-        The picture is saved inside this document. To pick up changes to the file, open it again.
-      </p>
-    </div>
-  );
-}
 
 // ── 4. Geometry and layout frames ────────────────────────────────────────────
 
