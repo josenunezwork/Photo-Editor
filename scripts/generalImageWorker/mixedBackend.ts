@@ -6,7 +6,8 @@ import type { OriginalReferenceCall } from './originalReferenceBinding';
 import type { GeneralImageProviderRefusal } from '@/lib/automation/generalImage/imageProviderRefusal';
 
 export interface GeneralImageImageService {
-  status(signal: AbortSignal): Promise<NonNullable<GeneralImageWorkerStatus['imageService']>>;
+  /** With the service a running task was approved for, says that one while it can still take the task. */
+  status(signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<NonNullable<GeneralImageWorkerStatus['imageService']>>;
   imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   originalReferenceCapability?():GeneralImageOriginalReferenceCapability;
@@ -23,11 +24,11 @@ export function createGeneralImageMixedBackend(options: Readonly<{
 }>): GeneralImageWorkerBackend {
   return {
     ...(options.providerRefusal ? { orderedImageProviders: true } : {}),
-    async status(signal) {
+    async status(signal, approvedService) {
       const status = await options.planner.status(signal);
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       let imageService: GeneralImageWorkerStatus['imageService'] = null;
-      try { imageService = await options.imageService.status(signal); }
+      try { imageService = await (approvedService ? options.imageService.status(signal, approvedService) : options.imageService.status(signal)); }
       catch (error) { if (signal.aborted) throw error; }
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       const {originalReference:_plannerReference,...plannerStatus}=status;
