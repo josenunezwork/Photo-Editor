@@ -166,15 +166,19 @@ export class DockFoldMotion extends Component<DockFoldMotionProps> {
       play(section, [{ ...held, height: `${String(from.heights.get(section) ?? end)}px` }, { ...held, height: `${String(end)}px` }], MOTION_MS.move, MOTION_EASE.out);
     }
     // A group still short of its final length would clamp the place it was scrolled to, and a list that follows its
-    // newest row would chase it through heights it only passes. A panel's own list stands where it will end.
+    // newest row (History) would chase it through heights it only passes: the lists of the upper group stand where they will end.
     const scrolls = [...to.scrolls];
+    const drawn = new Map<HTMLElement, number>();
     const clock = running.get([...to.heights.keys()][0] ?? dock);
     if (!clock) return;
     const follow = () => {
       const progress = clock.playState === 'running' ? clock.effect?.getComputedTiming().progress ?? 1 : 1;
       for (const [box, end] of scrolls) {
-        const start = box.hasAttribute('data-pro-dock-group') ? from.scrolls.get(box) ?? end : end;
+        // A hand on the wheel has taken this one over.
+        if (Math.abs((drawn.get(box) ?? box.scrollTop) - box.scrollTop) > 1) continue;
+        const start = box.matches('[data-pro-dock-group], [data-pro-dock-scroll="inspector"]') ? from.scrolls.get(box) ?? end : end;
         box.scrollTop = start + (end - start) * progress;
+        drawn.set(box, box.scrollTop);
       }
       if (progress < 1) this.frame = requestAnimationFrame(follow);
     };
