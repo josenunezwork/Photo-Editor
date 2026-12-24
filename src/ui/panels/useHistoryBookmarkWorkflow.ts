@@ -15,30 +15,30 @@ import { currentHistoryIndex, type HistoryState } from '@/state/history';
 
 import {
   HISTORY_JUMP_WOULD_CLEAR_REDO,
-  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
-  HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
-  historySnapshotStateChoice,
+  HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE,
+  HISTORY_BOOKMARK_JUMP_UNCONFIRMED_NOTICE,
+  historyBookmarkStateChoice,
 } from './historyPanelCopy';
 import { draftHeldBackJump } from './useHistoryTimelineReturn';
 
-interface HistorySnapshotStateOption {
+interface HistoryBookmarkStateOption {
   readonly value: string;
   readonly label: string;
 }
 
-export interface HistorySnapshotReview {
+export interface HistoryBookmarkReview {
   readonly visit: object;
   readonly documentId: string;
   readonly replacementEpoch: number;
   readonly index: number;
   readonly label: string;
   readonly value: string;
-  readonly options: HistorySnapshotStateOption[];
+  readonly options: HistoryBookmarkStateOption[];
   readonly phase: 'reviewed' | 'stale' | 'missing' | 'retired';
 }
 
 interface CreationWitness {
-  review: HistorySnapshotReview;
+  review: HistoryBookmarkReview;
   document: WeakRef<Document>;
   history: WeakRef<HistoryState>;
   target: HistoryBookmarkCreationTarget | null;
@@ -46,7 +46,7 @@ interface CreationWitness {
 
 type LiveState = ReturnType<typeof useEditorStore.getState>;
 
-function reviewPhase(witness: CreationWitness, state: LiveState): HistorySnapshotReview['phase'] {
+function reviewPhase(witness: CreationWitness, state: LiveState): HistoryBookmarkReview['phase'] {
   const review = witness.review;
   if (review.phase === 'retired' || state.document?.id !== review.documentId
     || state.documentReplacementEpoch !== review.replacementEpoch) return 'retired';
@@ -62,21 +62,21 @@ function stateLabel(history: HistoryState, index: number): string {
     .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
-function stateOptions(history: HistoryState): HistorySnapshotStateOption[] {
-  const options: HistorySnapshotStateOption[] = [];
+function stateOptions(history: HistoryState): HistoryBookmarkStateOption[] {
+  const options: HistoryBookmarkStateOption[] = [];
   const currentIndex = currentHistoryIndex(history);
   const count = history.undoStack.length + history.redoStack.length;
   for (let index = -1; index < count; index += 1) {
-    options.push({ value: index.toString(), label: historySnapshotStateChoice(index, stateLabel(history, index), currentIndex) });
+    options.push({ value: index.toString(), label: historyBookmarkStateChoice(index, stateLabel(history, index), currentIndex) });
   }
   return options;
 }
 
 /** Weak witnesses keep an open name review from retaining retired History resources. */
-export function useHistorySnapshotWorkflow() {
+export function useHistoryBookmarkWorkflow() {
   const witnessRef = useRef<CreationWitness | null>(null);
   const mountedRef = useRef(false);
-  const [review, setReview] = useState<HistorySnapshotReview | null>(null);
+  const [review, setReview] = useState<HistoryBookmarkReview | null>(null);
 
   useLayoutEffect(() => {
     mountedRef.current = true;
@@ -105,12 +105,12 @@ export function useHistorySnapshotWorkflow() {
     };
   }, []);
 
-  const capture = (visit: object, index: number | null): HistorySnapshotReview | null => {
+  const capture = (visit: object, index: number | null): HistoryBookmarkReview | null => {
     const state = useEditorStore.getState();
     if (!mountedRef.current || !state.document) return null;
     const target = index === null ? null : captureHistoryBookmarkTarget(state.history, index);
     if (index !== null && !target) return null;
-    const next: HistorySnapshotReview = {
+    const next: HistoryBookmarkReview = {
       visit, documentId: state.document.id, replacementEpoch: state.documentReplacementEpoch,
       index: index ?? -1, label: index === null ? '' : stateLabel(state.history, index),
       value: index === null ? '' : index.toString(), options: stateOptions(state.history),
@@ -139,7 +139,7 @@ export function useHistorySnapshotWorkflow() {
     const index = witness.target ? resolveHistoryBookmarkTarget(witness.target, state.history) : null;
     return capture({}, index);
   };
-  const choose = (visit: object, value: string): HistorySnapshotReview | null => {
+  const choose = (visit: object, value: string): HistoryBookmarkReview | null => {
     const witness = witnessRef.current;
     if (!mountedRef.current || !witness || witness.review.visit !== visit) return null;
     const state = useEditorStore.getState();
@@ -199,7 +199,7 @@ export function useHistorySnapshotWorkflow() {
     JumpNow | { status: 'loading' } {
     const before = useEditorStore.getState();
     if (!mountedRef.current || !before.document || before.document.id !== documentId) {
-      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+      return { status: 'refused', notice: HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE };
     }
     const resolved = resolveHistoryBookmark(bookmark, before.history);
     if (!resolved) return { status: 'missing', history: before.history };
@@ -211,7 +211,7 @@ export function useHistorySnapshotWorkflow() {
         || after.documentReplacementEpoch !== before.documentReplacementEpoch
         || !final || final.entryIndex !== currentHistoryIndex(after.history)) {
         return { status: 'refused', notice: final && draftHeldBackJump(after, final.entryIndex)
-          ? HISTORY_JUMP_WOULD_CLEAR_REDO : HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+          ? HISTORY_JUMP_WOULD_CLEAR_REDO : HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE };
       }
       return { status: 'confirmed', name: final.name };
     };
@@ -221,7 +221,7 @@ export function useHistorySnapshotWorkflow() {
         : before.jumpToHistory(resolved.entryIndex);
       if (outcome === 'loading' && whenLoaded) return { status: 'loading' };
     } catch {
-      return { status: 'unconfirmed', notice: HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE };
+      return { status: 'unconfirmed', notice: HISTORY_BOOKMARK_JUMP_UNCONFIRMED_NOTICE };
     }
     return settle();
   }

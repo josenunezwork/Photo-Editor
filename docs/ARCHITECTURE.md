@@ -442,9 +442,9 @@ history prunes anchors that can no longer be reached. Pinned picker readouts fol
 `src/lib/color/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
 never claims to re-sample changed pixels.
 
-`src/ui/panels/useHistorySnapshotWorkflow.ts` captures weak exact Document/History identity before
+`src/ui/panels/useHistoryBookmarkWorkflow.ts` captures weak exact Document/History identity before
 the naming dialog opens. Drift stays stale until explicit refresh, which renews the visit while
-preserving the name. Departure retires it. Snapshot return resolves the live anchor and confirms
+preserving the name. Departure retires it. Bookmark return resolves the live anchor and confirms
 only a normal native return at that state in the same document epoch. It neither retains Commands
 nor replaces the native History transaction or resource accounting.
 

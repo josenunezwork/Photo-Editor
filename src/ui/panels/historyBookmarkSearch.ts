@@ -1,5 +1,5 @@
 /**
- * Joins resolved snapshot names with the native History label and kind search.
+ * Joins resolved bookmark names with the native History label and kind search.
  * A name can include only its retained, kind-admitted target; visiting each timeline entry
  * once keeps several names for one state from duplicating that state. Anchor resolution belongs
  * to historyBookmarks.ts, and this projection grants no authority to a stored index hint.
@@ -8,7 +8,7 @@ import type { ResolvedHistoryBookmark } from '@/lib/history/historyBookmarks';
 import type { HistoryIcon, HistoryTimelineEntry } from '@/state/history';
 import { filterHistoryTimelineEntries } from '@/lib/history/historyPanelView';
 
-export function historySnapshotDiscovery(
+export function historyBookmarkSearch(
   entries: readonly HistoryTimelineEntry[],
   bookmarks: readonly ResolvedHistoryBookmark[],
   query: string,
