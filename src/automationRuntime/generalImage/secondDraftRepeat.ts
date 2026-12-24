@@ -1,5 +1,7 @@
 import { geminiRegionalMaskImageNeeded } from '@/lib/automation/generalImage/geminiMaskGate';
 import type { PixelRect, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { paidPatchPrompt, type PaidSecondTryReason } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { secondTryLostNote, secondTryReasonOfRefusal } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { paidRemovalZone, paidRequestMask } from '@/lib/automation/generalImage/paidMarkFootprint';
 import {
   markNearMissSecondPaidSource, resolveNearMissSecondPaidSetting, type NearMissSecondPaidSetting,
@@ -52,6 +54,14 @@ export function repeatsPaidRemovalRequest(first: PaidRemovalRequestMade, second:
   return style === 'words' && namedInWords(first) && namedInWords(second);
 }
 
+/**
+ * The prompt of a removal's paid draft. A second draft with a known `reason` is written out here, because the plug-in and
+ * the worker rebuild the wording from a brief and keep only what paidPatchPrompt reads back; every other one is the brief.
+ */
+export function secondTryPrompt(brief: string, reason: PaidSecondTryReason | null): string {
+  return reason ? paidPatchPrompt(brief, { kind: 'remove', secondTry: reason }) : brief;
+}
+
 type PaidSource = Extract<Source, { generative: unknown }>;
 
 /** What the host says about a second paid try of a removal; part of the flow's input. */
@@ -81,17 +91,24 @@ export interface SecondDraftBook {
   recordRequest(source: PaidSource, roi: PixelRect, alpha: Uint8Array): void;
   /** Runs the paid call of `source` and notes whether a picture came back for it. */
   notePicture<T>(source: PaidSource, call: () => Promise<T> | T): Promise<T>;
+  /** What the service's own check found wrong with the picture that came back for `source`, when it names one cause. */
+  refusalReason(source: PaidSource): PaidSecondTryReason | null;
+  /** Tells the person that `source` was not used, when it is a second draft whose picture came back: nothing follows it. */
+  noteLost(source: PaidSource, reason: PaidSecondTryReason | null): void;
 }
 
 /** One run's record of its paid removal requests and their second drafts. */
 export function createSecondDraftBook(
-  host: SecondDraftHost & { readonly nearMissSecondPaid?: NearMissSecondPaidSetting }, areaMarkedByPerson: boolean,
+  host: SecondDraftHost & { readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
+    readonly onJournal?: (stage: 'experiment', text: string, event: 'refused') => void }, areaMarkedByPerson: boolean,
 ): SecondDraftBook {
   /**
    * Paid Sources a picture came back for: delivered, or charged and refused by the service (`replyCharged`). The flow's
    * own `paidSourcesSent` is set before the port may refuse the call, so it does not show that a call really went out.
    */
   const pictureBack = new WeakSet<PaidSource>();
+  /** Pictures that came back and may be judged: null when delivered, the service's fixed reason when its check refused one. */
+  const replies = new WeakMap<PaidSource, string | null>();
   /** What each paid Source asked for. */
   const requests = new WeakMap<PaidSource, PaidRemovalRequestMade>();
   /** A second draft's Source, and the first draft's it follows. */
@@ -129,11 +146,21 @@ export function createSecondDraftBook(
       try {
         const reply = await call();
         pictureBack.add(source);
+        replies.set(source, null);
         return reply;
       } catch (error) {
-        if (error instanceof SourceUnavailableError && error.replyCharged === true) pictureBack.add(source);
+        if (error instanceof SourceUnavailableError && error.replyCharged === true) {
+          pictureBack.add(source);
+          if (error.replyRefusal) replies.set(source, error.replyRefusal);
+        }
         throw error;
       }
+    },
+    refusalReason(source) {
+      return secondTryReasonOfRefusal(replies.get(source), (host.paidRemovalMaskStyle ?? 'zone') !== 'zone');
+    },
+    noteLost(source, reason) {
+      if (follows.has(source) && replies.has(source)) host.onJournal?.('experiment', secondTryLostNote(reason), 'refused');
     },
   };
 }
