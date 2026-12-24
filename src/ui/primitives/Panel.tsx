@@ -108,7 +108,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onShowOnly, on
             </span>
           ) : null}
           {/* Down is open, as in the sections inside a panel; folded points right. */}
-          <FoldMark className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted group-hover/header:opacity-100', collapsed ? 'opacity-70' : 'opacity-50')} open={!collapsed} />
+          <FoldMark className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted opacity-dim group-hover/header:opacity-100')} open={!collapsed} />
         </button>
       </Tooltip>
       {onShowOnly ? (

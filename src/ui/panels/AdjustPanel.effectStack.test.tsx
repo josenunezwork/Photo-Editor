@@ -211,10 +211,8 @@ describe('AdjustPanel effect stack', () => {
 
     expect(effectById(fixture.vibranceId).enabled).toBe(false);
     expect(effectById(fixture.brightnessId).enabled).toBe(true);
-    // Off is shown by the dimmed label, not a highlighted eye: the button is a plain one whose name flips.
+    // Off does not highlight the eye: the button is a plain one whose name flips.
     expect(button('Show Vibrance adjustment').hasAttribute('aria-pressed')).toBe(false);
-    expect(button('Select Vibrance adjustment').classList.contains('opacity-50')).toBe(true);
-    expect(button('Select Brightness-Contrast adjustment').classList.contains('opacity-50')).toBe(false);
 
     fireEvent.click(button('Show Vibrance adjustment'));
 

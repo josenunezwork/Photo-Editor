@@ -192,7 +192,7 @@ function ChannelRowItem({ eyeStop, onEyeDown, onEyeEnter, onSelect, onToggleVisi
         {...rowStop}
       >
         <ChannelPicture channel={row.id} dimmed={!row.visible} source={source} />
-        <span className={clsx('min-w-0 flex-1 truncate', !row.visible && 'opacity-50')}>{row.label}</span>
+        <span className={clsx('min-w-0 flex-1 truncate', !row.visible && 'opacity-dim')}>{row.label}</span>
       </button>
       {restricted && row.targeted ? (
         <Tooltip content={<p className="max-w-[260px]">{CHANNEL_RESTRICTION_INFO}</p>} side="left">
@@ -238,7 +238,7 @@ function ChannelPicture({ channel, dimmed, source }: { channel: ChannelRowId; di
       className={clsx(
         'relative block h-7 w-7 shrink-0 overflow-hidden rounded-inner after:pointer-events-none after:absolute after:inset-0 after:rounded-inner after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-[\'\']',
         channel === 'composite' && source ? 'checkerboard' : 'bg-control-fill',
-        dimmed && 'opacity-50',
+        dimmed && 'opacity-dim',
       )}
       data-channel-thumb={channel}
     >

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { registerPaidMarkSource, registerPaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import {
   PAID_PATCH_KINDS,
   PAID_PATCH_PROMPT_LIMIT,
@@ -186,4 +186,17 @@ describe('generativeSourcePlugin task-typed positive prompts', () => {
     expect(adversarialRejected).toBe(4);
     console.info(`generativeSourcePlugin guard: reached=5 triggered=1 adversarialRejected=${adversarialRejected}`);
   });
+});
+
+it("hands a removal zone's measured shadow to the port, and no field when none was measured", async () => {
+  const crop = makeCrop(8, 8), count = 64, core = new Uint8Array(count), shadow = new Uint8Array(count);
+  core[9] = 255; shadow[17] = 255;
+  for (const measured of [shadow, null]) {
+    const source: Source = { generative: { prompt: 'Remove the red mark.', refs: [], kind: 'remove' } }, seen: GenerativeSourceRequest[] = [];
+    registerPaidRemovalZone(source, Object.freeze({ roi: crop.roi, frameSize: { width: 64, height: 64 }, core, zone: new Uint8Array(count).fill(255), protect: new Uint8Array(count),
+      bounds: crop.roi, haloPx: 0, ...(measured ? { shadow: measured } : {}) }));
+    await generativeSourcePlugin.execute(source, crop, new Uint8Array(count).fill(255), new Uint8Array(count), { runGenerative: async req => { seen.push(req); return crop; } });
+    expect(seen[0]!.softZone).toBeDefined();
+    expect(seen[0]!.softZone!.shadow).toEqual(measured ?? undefined);
+  }
 });
