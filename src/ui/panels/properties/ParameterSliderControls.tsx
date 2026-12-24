@@ -283,7 +283,10 @@ export function sliderOrigin(spec: { min: number; max: number }): number | undef
 export function readUnitEntry(unit: string | undefined): (text: string, current: number) => number | null {
   return (text, current) => {
     const trimmed = text.trim();
-    const bare = unit && trimmed.toLowerCase().endsWith(unit.toLowerCase()) ? trimmed.slice(0, -unit.length) : trimmed;
+    // The field prints "1 stop" and "2 stops"; either word may be typed at any value.
+    const typed = [unit, unitFor('1', unit), 'stops'.startsWith(unit ?? '-') ? 'stops' : unit]
+      .find((word) => word && trimmed.toLowerCase().endsWith(word.toLowerCase()));
+    const bare = typed ? trimmed.slice(0, -typed.length) : trimmed;
     return evaluateNumberExpression(bare, current);
   };
 }
@@ -403,7 +406,7 @@ export function ScalarSliderControl({ bands = false, createGesture, mark, spec, 
         </span>
         <EffectNumberInput createGesture={gesture} flush inline label={spec.label + ' value'} max={max} min={min}
           onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, unit))}
-          onSet={(next) => { setClampNotice(null); onSet(stored(next)); }} step={step} unit={unit} value={shown} />
+          onSet={(next) => { setClampNotice(null); onSet(stored(next)); }} step={step} unit={unitFor(formatNumber(shown, step), unit)} value={shown} />
       </div>
       {bands ? <div className="pb-1.5"><ToneBands count={value} /></div> : null}
       <div className={tint ? 'tinted-track' : undefined} style={tint ? { '--track-tint': tint } as CSSProperties : undefined}>
@@ -419,7 +422,12 @@ export function ScalarSliderControl({ bands = false, createGesture, mark, spec, 
 
 /** "50%", "45°", "8 px": a word is set off by a space, a sign is not. */
 export function withUnit(figure: string, unit: string | undefined): string {
-  return unit ? figure + (/^[A-Za-z]/.test(unit) ? ' ' : '') + unit : figure;
+  return unit ? figure + (/^[A-Za-z]/.test(unit) ? ' ' : '') + unitFor(figure, unit) : figure;
+}
+
+/** "1 stop", "2 stops". */
+function unitFor(figure: string, unit: string | undefined): string | undefined {
+  return unit === 'stops' && /^[-\u2212]?1$/.test(figure) ? 'stop' : unit;
 }
 
 const MAX_BANDS = 64;

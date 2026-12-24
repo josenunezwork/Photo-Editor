@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
- * What a slider's value means, drawn as its track. `amount` is a plain bar. `size` a wedge, `opacity` a checker that
- * fills in, `hardness` a soft edge becoming crisp and `feather` its mirror; those four keep the fill up to the value. The
+ * What a slider's value means, drawn as its track. `amount` is a plain bar. `size` a wedge, `opacity` a checker
+ * turning solid, `hardness` a soft end becoming a crisp one and `feather` its mirror; those four keep the fill up to the value. The
  * colour kinds are ramps with no fill. A value that goes both ways is any kind with an `origin`.
  */
 export type SliderKind = 'amount' | 'size' | 'opacity' | 'hardness' | 'feather' | 'temperature' | 'tint' | 'hue' | 'saturation' | 'exposure';
@@ -20,14 +20,14 @@ export function sliderKindOfParam(name: string): SliderKind {
   return Object.hasOwn(KIND_BY_PARAM, name) ? KIND_BY_PARAM[name]! : 'amount';
 }
 
-/** `clip` is the filled part, as a CSS inset. */
-export function SliderTrackArt({ clip, gradient, kind }: { clip: string; gradient?: string; kind: SliderKind }) {
+/** `clip` is the filled part, as a CSS inset; `at` is where the value sits, 0-100. */
+export function SliderTrackArt({ at, clip, gradient, kind }: { at: number; clip: string; gradient?: string; kind: SliderKind }) {
   const ramp = gradient !== undefined || RAMPS.has(kind);
   return (
     <span aria-hidden="true" className="slider-art" data-kind={gradient ? undefined : kind} data-ramp={ramp ? '' : undefined}
       style={gradient ? { ['--slider-ramp' as string]: gradient } : undefined}>
       <span className="slider-ink" data-slider-base="" />
-      {ramp ? null : <span className="slider-fill" data-slider-range="" style={{ clipPath: clip }} />}
+      {ramp ? null : <span className="slider-fill" data-slider-range="" style={{ clipPath: clip, ['--slider-at' as string]: `${at}%` }} />}
     </span>
   );
 }

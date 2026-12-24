@@ -15,12 +15,12 @@
 
 /* Size: a wedge. The points round its blunt end; the thin end is 2px. */
 .slider-art[data-kind=size]{height:8px;border-radius:0;clip-path:polygon(0 3.4px,.6px 3px,calc(100% - 3px) 0,calc(100% - 1.5px) .4px,calc(100% - .4px) 1.5px,100% 3px,100% 5px,calc(100% - .4px) 6.5px,calc(100% - 1.5px) 7.6px,calc(100% - 3px) 8px,.6px 5px,0 4.6px)}
-/* Opacity: the transparency checker, filling in until it is solid. */
-.slider-art[data-kind=opacity]{height:6px;border-radius:1px;-webkit-mask:linear-gradient(90deg,transparent 4%,#000 78%),repeating-conic-gradient(#000 0 25%,transparent 0 50%) 0 0/6px 6px;mask:linear-gradient(90deg,transparent 4%,#000 78%),repeating-conic-gradient(#000 0 25%,transparent 0 50%) 0 0/6px 6px}
-/* Hardness: a light spreading above and below the bar is cut away until the edge is crisp. Feather is the same drawing turned round. */
-.slider-art:is([data-kind=hardness],[data-kind=feather]){height:12px;border-radius:0;--slider-edge:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 12' preserveAspectRatio='none'%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x2='0' y2='12'%3E%3Cstop stop-opacity='0'/%3E%3Cstop offset='.2' stop-opacity='.3'/%3E%3Cstop offset='.36'/%3E%3Cstop offset='.64'/%3E%3Cstop offset='.8' stop-opacity='.3'/%3E%3Cstop offset='1' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cpath d='M0 3 1.2 0 98.5 4 100 5V7L98.5 8 1.2 12 0 9z' fill='url(%23g)'/%3E%3C/svg%3E");-webkit-mask:var(--slider-edge) 0 0/100% 100% no-repeat;mask:var(--slider-edge) 0 0/100% 100% no-repeat}
-.slider-art[data-kind=feather]{scale:-1 1}
-.slider-art[data-kind=feather] .slider-fill{scale:-1 1}
+/* Opacity: only the fill is drawn, a faint transparency checker that is solid well before it reaches the value. */
+.slider-art[data-kind=opacity]{height:6px;border-radius:3px}
+.slider-art[data-kind=opacity] .slider-fill{--slider-see-through:linear-gradient(90deg,rgb(0 0 0/.3),#000 calc(var(--slider-at)*.6)),repeating-conic-gradient(rgb(0 0 0/.32) 0 25%,transparent 0 50%) 0 0/6px 6px;-webkit-mask:var(--slider-see-through);mask:var(--slider-see-through)}
+/* Hardness: a bar that comes out of nothing and ends in a square cut. Feather is the reverse. The long edges stay crisp. */
+.slider-art[data-kind=hardness]{border-radius:0;-webkit-mask:linear-gradient(90deg,transparent,#000 75%);mask:linear-gradient(90deg,transparent,#000 75%)}
+.slider-art[data-kind=feather]{border-radius:0;-webkit-mask:linear-gradient(270deg,transparent,#000 75%);mask:linear-gradient(270deg,transparent,#000 75%)}
 
 /* Colour ramps carry no fill: the colours are the scale. Data colours, held to one lightness so none shouts. */
 .slider-art[data-ramp]{height:6px;border-radius:3px}

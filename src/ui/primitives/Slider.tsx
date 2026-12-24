@@ -398,7 +398,7 @@ export function Slider({
       value={[shownValue]}
     >
       <SliderPrimitive.Track data-slider-track="" className="relative h-1 grow">
-        <SliderTrackArt clip={clip} gradient={trackGradient} kind={kind} />
+        <SliderTrackArt at={fill.left + fill.width} clip={clip} gradient={trackGradient} kind={kind} />
       </SliderPrimitive.Track>
       {ticks}
       <SliderPrimitive.Thumb
