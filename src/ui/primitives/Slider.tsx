@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
 import './slider.css';
+import { endStepKeyRun, pressStepKey, releaseStepKey } from '@/lib/history/stepKeyRun';
+
 import { MOTION_EASE, MOTION_MS, motionStill } from './motion';
 import { SliderPlate, SliderThumbArt, SliderTrackArt, type SliderKind } from './sliderArt';
 import { SLIDER_EASED_TRACK, sliderCatch, sliderCatchReach, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderGrabValue, sliderOriginFill, sliderPressPosition, sliderValueText, type SliderGrab } from './sliderMeta';
@@ -140,7 +142,7 @@ export function Slider({
     setPlate((shown) => (shown === null ? null : 'leaving'));
     lingerTimer.current = setTimeout(() => { setPlate(null); }, MOTION_MS.exit);
   };
-  useEffect(() => clearLinger, []);
+  useEffect(() => () => { clearLinger(); endStepKeyRun(root); }, []);
   // A reset applies at once; only the thumb and the fill travel to where the value already is.
   useLayoutEffect(() => {
     const from = travelFrom.current;
@@ -269,6 +271,7 @@ export function Slider({
         if (event.button !== 0) return;
         // macOS sends no keyup for a key released under Cmd; a stale one must not swallow this drag's commit.
         heldKeys.current.clear();
+        endStepKeyRun(root);
         clearLinger();
         setHeld(true);
         // A press on the thumb keeps the value; a press on the track brings the thumb's centre under the pointer (Radix's own
@@ -350,10 +353,12 @@ export function Slider({
         heldKeys.current.clear();
         // Focus left with a step key still down: its release lands elsewhere, so the gesture ends here.
         if (keyGesture && !disabled && !deferKeyboardCommit) onCommit?.(value);
+        endStepKeyRun(root);
         setHeld(false);
         hidePlate();
       }}
       onKeyDown={(event) => {
+        pressStepKey(root, event.key);
         if (keyboardSteps.includes(event.key)) {
           heldKeys.current.add(event.key);
           if (!disabled) {
@@ -393,6 +398,7 @@ export function Slider({
           // their host transaction even when that rerender detaches the thumb.
           onCommit?.(value);
         }
+        releaseStepKey(root, event.key);
       }}
       step={trackStep}
       value={[shownValue]}
