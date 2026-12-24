@@ -3,7 +3,6 @@ import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import type { Command } from '@/state/history';
 import { paintBackgroundColor, paintForegroundColor } from '@/state/slices/workspaceSlice';
 import {
   useCallback,
@@ -179,7 +178,6 @@ import { SelectionSourceCache } from '@/tools/select/selectionSourceCache';
 import { clipFillPreview } from '@/tools/select/fillPreview';
 import { createWandPreviewScheduler, wandSamplePoint, type WandPreviewRequest, type WandPreviewScheduler } from '@/tools/select/wandPreviewScheduler';
 import { loadWandSelectionMath, wandSelectionMathIfLoaded } from '@/tools/select/wandSelectionMathLoader';
-import type { WandSelectWorkerHost } from '@/tools/select/wandSelectWorkerHost';
 import {
   DEFAULT_DECIMATION_TOLERANCE,
   LivewireWorkerHost,
@@ -203,10 +201,9 @@ import {
 import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { redrawScaledShape } from '@/state/sharpLayerScale';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
-import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
+import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
-import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, withCornerRadius } from '@/lib/vector/rectCorners';
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
@@ -311,11 +308,9 @@ import { madeTextAt } from '@/ui/canvas/madeFrame';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
-import type { ZoomRegionGesturePort } from './useZoomRegionGesture';
-import { trackLineStart, CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraightPaintGesture';
+import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
-import type { GradientLine } from '@/tools/paint/gradient';
-import { useGradientEdit, type GradientEditControls } from './useGradientEdit';
+import { useGradientEdit } from './useGradientEdit';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
@@ -328,15 +323,13 @@ import { alignMoveDrag } from './moveAlignment';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, PICKER_PATCH_SIZE, pickerPatch, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
-import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
+import { moveRefusedByLock, toolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
   CanvasInteraction,
   CloneSession,
   ConvolveSession,
   GuideDragSession,
-  InlineTextEditState,
-  InlineTextPress,
   LiquifySession,
   MagneticLassoInteraction,
   PanState,
@@ -392,14 +385,22 @@ import {
   DRAG_PREVIEW_REST_PUBLISH_MS,
   edgeSnapGuides,
 } from './gesturePolicies';
+import {
+  type CanvasInteractionPorts,
+  inlineTextSettlementRequiresRetry,
+  type CircleItRingPortV1,
+  circleItRingGestureFinishedV1,
+  type LassoTraceMode,
+  type CanvasInteractionResult,
+} from './canvasInteractionPorts';
+export { type CanvasInteractionPorts, type InlineTextEditSettlement, circleItRingGestureFinishedV1 } from './canvasInteractionPorts';
 export { pickerSampleLayer, isProtectedLayerRasterMutationTool, documentOnlyAdvancedByStrokeSave } from './gesturePolicies';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
 //   2. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
-//   3. Interaction contracts            — Ports, the ring seam, the result surface, and the re-export of the three input sub-hooks.
-//   4. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
-//   5. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
+//   3. Tool session types               — The magnetic livewire cache, its path request and result, and the brush flush fingerprint state.
+//   4. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
 // Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, transformCommitPredecessor.test.ts, nudgeListenerPhase.test.ts, ../manualDocumentGeometryHistory.test.ts, ../segmentation-lazy/circleItConsent.contract.test.ts.
 // 2026-09-16 (ADR 0068 §2 addendum): §4's three input sub-hooks are now
 // useCanvasKeyboardInteraction.ts, useCanvasPointerCoordinates.ts and
@@ -1889,153 +1890,6 @@ const liquifySessionMachine = createLayerSessionMachine<
   },
 });
 
-// ── 3. Interaction contracts ─────────────────────────────────────────────────
-
-export interface CanvasInteractionPorts {
-  readonly askSpotPointActive?: () => boolean;
-  readonly markAskSpot?: (point: LocalPoint) => boolean;
-  readonly straightPaintGesture?: StraightPaintGesturePort;
-  readonly zoomRegionGesture?: ZoomRegionGesturePort;
-  readonly state: CanvasInteractionState;
-  readonly containerRef: MutableRefObject<HTMLElement | null>;
-  readonly cropPreviewCompletionRef?: MutableRefObject<CropPreviewCompletion | null>;
-  readonly compositorRef: MutableRefObject<Compositor | null>;
-  readonly dirtyRef: MutableRefObject<boolean>;
-  readonly tabOperationBusyRef: { readonly current: boolean };
-  readonly document: EditorDocument | null;
-  readonly viewport: Viewport;
-  readonly activeTool: EditorState['activeTool'];
-  readonly activeEditTarget: EditorState['activeEditTarget'];
-  readonly toolOptions: EditorState['toolOptions'];
-  readonly foregroundColor: string;
-  readonly backgroundColor: string;
-  readonly showRulers: boolean;
-  readonly showGuides: boolean;
-  readonly snapToGuides: boolean;
-  readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<boolean | void>;
-  readonly showToast: ShowNotification;
-  readonly setCursor: EditorState['setCursor'];
-  readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
-  /** `press` puts the caret where it landed; without it the whole text starts selected. */
-  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command, press?: InlineTextPress) => boolean;
-  readonly commitInlineTextEdit: () => InlineTextEditSettlement;
-  readonly inlineTextEdit: InlineTextEditState | null;
-  readonly showZoomReadout: (zoom: number) => void;
-  readonly setViewport: EditorState['setViewport'];
-  readonly zoomAtPoint: EditorState['zoomAtPoint'];
-  readonly addGuide: EditorState['addGuide'];
-  readonly moveGuide: EditorState['moveGuide'];
-  readonly deleteGuide: EditorState['deleteGuide'];
-  readonly applySelection: EditorState['applySelection'];
-  readonly previewDocument: EditorState['previewDocument'];
-  readonly commitDocumentChange: EditorState['commitDocumentChange'];
-  readonly executeManualDocumentGeometry: (operation: DocumentGeometryOperation) => void | Promise<unknown>;
-  readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
-  readonly setForegroundColor: EditorState['setForegroundColor'];
-  readonly setBackgroundColor: EditorState['setBackgroundColor'];
-  readonly recordPickedColor: EditorState['recordPickedColor'];
-  readonly activeRasterLayer: (document: EditorDocument | null) => Layer | null;
-  /**
-   * CR7 Cut 2 — Circle It's ring assist. Absent, or `armed: false`, and the
-   * Lasso behaves exactly as it always has; nothing about this port can change
-   * a selection, and the hook never calls `applySelection` for a ring.
-   */
-  readonly circleItRing?: CircleItRingPortV1;
-  readonly selectionSourceCacheRef?: MutableRefObject<SelectionSourceCache>;
-  readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
-  readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
-  /** `alone` hides the committed outline, for a preview that already includes it. */
-  readonly previewSelectionOverlay?: (selection: Selection | null, alone?: boolean) => void;
-  readonly presentPaintFrameNow?: () => void;
-  readonly schedulePaintFrameFlush?: (flush: () => void) => void;
-}
-
-/**
- * A canvas departure consumes the inline draft only after this result says the
- * editor settled. Refused and composing drafts retain their exact session.
- */
-export type InlineTextEditSettlement =
-  | Readonly<{ kind: 'settled'; status: 'committed' | 'unchanged' | 'inactive' }>
-  | Readonly<{ kind: 'retained'; status: string }>
-  | Readonly<{ kind: 'queued-for-composition' }>;
-
-function inlineTextSettlementRequiresRetry(settlement: InlineTextEditSettlement): boolean {
-  return settlement.kind !== 'settled' || settlement.status === 'committed';
-}
-
-/**
- * The ring assist's one seam into the interaction hook.
- *
- * `onRingStaged` receives the finished pointer path in document space. It is
- * the ONLY thing pointer-up does for a ring: staging is not accepting, so this
- * callback may open a review surface and may not publish a selection, mint a
- * capability, or push History. `onRingCleared` fires on Escape, on a second
- * press, and on any abandoned gesture, so a staged ring can never outlive the
- * gesture that drew it.
- */
-export interface CircleItRingPortV1 {
-  readonly armed: boolean;
-  readonly onRingStaged: (points: readonly PointShape[]) => void;
-  readonly onRingCleared: () => void;
-  /** A cancelled or empty gesture; unlike clearing, never fires on pointer-down. */
-  readonly onRingCancelled?: () => void;
-}
-
-/**
- * CR7 Cut 2 — the consent boundary of the whole ring assist, as a predicate.
- *
- * True means "this pointer-up finished a Circle It ring", and the pointer-up
- * handler must then STAGE it for review. False means the gesture is an ordinary
- * Lasso, whose pointer-up publishes a selection. Getting this wrong in the
- * permissive direction is precisely the shortcut ADR 0073 refuses in words:
- * pointer-up stages, a labelled press accepts.
- *
- * It is a named export, and named exactly, so the guard can be neutralised
- * mechanically and a test can prove the neutralisation is not equivalent
- * (`circleItConsent.contract.test.ts`).
- */
-export function circleItRingGestureFinishedV1(
-  document: EditorDocument | null,
-  interaction: CanvasInteraction,
-): boolean {
-  // CR7C_MUTATION_GUARD_RING_STAGES
-  return document !== null && interaction?.type === 'lasso' && interaction.mode === 'ring-assist';
-}
-
-type LassoTraceMode = 'polygon' | 'magneticLasso';
-
-export interface CanvasInteractionResult {
-  readonly cancelPaintGesture: (pointerId?: number) => boolean;
-  readonly cursorClass: string;
-  readonly onCanvasClick: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onCanvasContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onCanvasDoubleClick: (event: ReactMouseEvent<HTMLElement>) => void;
-  readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
-  readonly onPointerMove: (event: PointerEvent<HTMLElement>) => void;
-  readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
-  readonly clearHealEdgeReadout: () => void;
-  readonly healEdgeReadoutRef: MutableRefObject<HTMLDivElement | null>;
-  /** Set while a press with the active tool would be refused; its reason fills the readout. */
-  readonly pressBlock: ToolPressBlock | null;
-  readonly pressBlockReadoutRef: MutableRefObject<HTMLDivElement | null>;
-  /** The gradient still on the canvas to edit, and how its handles change it. Null while a new one is drawn. */
-  readonly gradientLine: GradientLine | null;
-  readonly gradientControls: GradientEditControls;
-  /** The Color Picker's live swatch beside the pointer; filled and placed by the hook. */
-  readonly pickerLoupeRef: MutableRefObject<HTMLDivElement | null>;
-  readonly clearPointerCursor: () => void;
-  readonly commitCrop: (rect: RectShape, options?: { angle?: number; constrain?: boolean }) => void;
-  /**
-   * Finish or abandon a Free Transform without a keyboard. Enter and Escape
-   * were the only routes, and the three commits and the cancel restore are all
-   * private to this hook, so the on-canvas touch strip has to be handed the
-   * same two functions the key handler calls rather than a reconstruction.
-   */
-  readonly commitActiveTransform: (draft: TransformInteraction) => void;
-  readonly cancelActiveTransform: (draft: TransformInteraction) => void;
-  readonly updateCropPreviewRect: (rect: RectShape, changedDimension?: 'width' | 'height') => void;
-}
-
 type CanvasWandPreviewRequest = WandPreviewRequest;
 
 interface CachedWandPreview {
@@ -2116,7 +1970,7 @@ function liquifySelectionWeight(
  */
 export { useCanvasInteractionState, type CanvasInteractionState };
 
-// ── 4. Tool session types ────────────────────────────────────────────────────
+// ── 3. Tool session types ────────────────────────────────────────────────────
 
 /**
  * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
@@ -2157,7 +2011,7 @@ interface BrushFlushState {
   readonly document: EditorDocument | null;
   readonly bridge: LayerResourceBridge | null;
 }
-// ── 5. Gesture transaction coordinator ───────────────────────────────────────
+// ── 4. Gesture transaction coordinator ───────────────────────────────────────
 
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
