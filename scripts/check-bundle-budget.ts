@@ -2720,7 +2720,7 @@ const PLACEHOLDER_REASON_WORDS = new Set([
  */
 export function isPlaceholderAllowanceReason(reason: string): boolean {
   const trimmed = reason.trim();
-  if (trimmed.length < 12 || trimmed.length > 200) return true;
+  if (trimmed.length < 12) return true;
   if (/[\r\n]/u.test(trimmed)) return true;
   if (/^(?:todo|wip|tbd|fixme|n\/a|na|placeholder)\b(?:\s*[:\-–—]|\s|$)/iu.test(trimmed)) {
     return true;
@@ -2815,7 +2815,7 @@ export function parseBundleGrowthAllowances(
     }
     if (typeof entry.reason !== 'string' || isPlaceholderAllowanceReason(entry.reason)) {
       throw new Error(
-        `${prefix}.reason must be a single-line explanatory sentence (12-200 chars, not a placeholder like "n/a", "todo", or "wip").`,
+        `${prefix}.reason must be a single-line explanatory sentence (at least 12 chars, not a placeholder like "n/a", "todo", or "wip").`,
       );
     }
     const pairKey = `${entry.baseCommit}:${group}`;
