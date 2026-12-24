@@ -3,7 +3,7 @@ import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayerSetTransformFields } from './LayerSetTransformFields';
 import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
-import { geometryControlMeta } from '@/lib/shell/toolStatus';
+import { geometryControlMeta } from '@/lib/shell/geometryControlMeta';
 import { layerContentPosition } from '@/lib/layer/layerContentGeometry';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
