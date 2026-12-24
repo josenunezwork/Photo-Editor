@@ -1,9 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import type { GeneralImageCapture, GeneralImageTaskController } from '@/lib/automation/generalImage/types';
+import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { stripAskPointerNoteV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
+import { readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
 import { resolveActiveAskArea, type ActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+
+/** Which part of the mark a request takes, as chosen on the full form. */
+type MarkChoice = 'ignore' | 'editable' | 'protected';
+
+/** Where the mark points when the request is to remove one thing: the photo is then captured whole and the mark is no area. */
+export function markPointer(choice: MarkChoice, goal: string, document: Document | null): AskAreaPointerV1 | null {
+  return choice === 'editable' && document ? readAskPointedRemovalV1(goal, resolveActiveAskArea(document), document.width, document.height) : null;
+}
+
+/** What Send would limit the request to. It must say what the capture and `taskAssetsForCapture` will do: a card's words rest on it. */
+export type MarkScope = 'area' | 'outside' | 'mask' | 'points' | 'unused' | 'none';
+export function markScope(choice: MarkChoice, goal: string, document: Document | null, addedMask: boolean): MarkScope {
+  // An added mask image limits the request whatever is marked.
+  if (addedMask) return 'mask';
+  if (!resolveActiveAskArea(document).hasArea) return 'none';
+  if (choice === 'ignore') return 'unused';
+  if (choice === 'protected') return 'outside';
+  return markPointer(choice, goal, document) ? 'points' : 'area';
+}
 
 /** What was marked on the photo when a request captured it, whatever the request then did with it. */
 export interface MarkAtCapture {

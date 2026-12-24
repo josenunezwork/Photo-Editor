@@ -16,8 +16,10 @@ import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { taskAssetsForCapture } from './generalImageTaskAssets';
+import { markScope } from './useKeptMark';
 
-const SIZE = 8;
+const SIZE = 16;
 const pixels = (value: number, alpha: (index: number) => number = () => 255) => {
   const bytes = new Uint8Array(SIZE * SIZE * 4);
   for (let i = 0; i < SIZE * SIZE; i += 1) bytes.set([value, value, value, alpha(i)], i * 4);
@@ -30,7 +32,8 @@ const candidate: GeneralImageCandidate = { id: 'candidate-1', pixels: pixels(90)
 
 /** A mark over these squares of the photo. */
 const mark = (...cells: readonly number[]) => { const mask = new Float32Array(SIZE * SIZE); for (const cell of cells) mask[cell] = 1; return mask; };
-const LEFT = [9, 10, 17, 18], TWO = [9, 10, 45, 46];
+const at = (x: number, y: number) => y * SIZE + x;
+const LEFT = [at(1, 1), at(2, 1), at(1, 2), at(2, 2)], TWO = [at(1, 1), at(2, 1), at(5, 5), at(6, 5)], DAB = [at(9, 9)];
 const editor = () => useEditorStore.getState();
 const setMark = (cells: readonly number[]) => act(() => {
   const { id, revision, width, height } = editor().document!;
@@ -46,7 +49,7 @@ const captureNow = async (selection: 'ignore' | 'editable' | 'protected'): Promi
   const document = editor().document!, area = resolveActiveAskArea(document);
   const mask = selection === 'ignore' || area.ignoredDocumentSelection ? null : area.featheredMask;
   return { binding: { documentId: document.id, revision: document.revision, generation: 1 }, sourceKey: `key-${String(document.revision)}`, asset: source,
-    ...(mask ? { selectionMask: { id: 'selection', name: 'Marked area', role: 'mask' as const, ...pixels(255, index => Math.round(mask[index]! * 255)) }, areaOrigin: 'person' as const } : {}) };
+    ...(mask ? { selectionMask: { id: 'selection', name: 'Marked area', role: 'mask' as const, ...pixels(255, index => Math.round((selection === 'protected' ? 1 - mask[index]! : mask[index]!) * 255)) }, areaOrigin: 'person' as const } : {}) };
 };
 /** The squares a request may change, or null for the whole photo. */
 const areaOf = (input: GeneralImageTaskInput) => {
@@ -149,7 +152,7 @@ describe('a request after a Keep, when the mark changed', () => {
     expect(card.textContent).toContain('Make it warmer');
     expect(cardAreas(card)).toBe(area === null ? null : '2');
     // Why Ask stopped, and what Send does now; never a step to take while Send is ready.
-    expect(cardNote(card)).toBe(`${CARD.keptMarkChanged} ${area === null ? CARD.markNoteWholePhoto : CARD.markNoteArea}`);
+    expect(cardNote(card)).toBe(CARD.markNote('changed', area === null ? 'none' : 'area'));
     expect(card.textContent).not.toContain(CARD.markAreaHint);
     fireEvent.click(send);
     await waitFor(() => expect(x.sent).toHaveLength(already + 1));
@@ -185,11 +188,64 @@ describe('a request after a Keep, when the mark changed', () => {
     expect(x.sent).toHaveLength(1);
     const { card, send } = await sendCard();
     expect(cardAreas(card)).toBe('1');
-    expect(cardNote(card)).toBe(`${CARD.keptMarkPointed} ${CARD.markNoteArea}`);
+    expect(cardNote(card)).toBe(CARD.markNote('pointed', 'area'));
     fireEvent.click(send);
     await waitFor(() => expect(x.sent).toHaveLength(2));
     expect(areaOf(x.sent[1]!)).toEqual(LEFT);
   });
+
+  // What the card says is checked against the request its Send then makes: its area, and whether the mark points at a thing.
+  const markStates: readonly (readonly [string, () => void])[] = [
+    ['the mark moved', () => setMark(TWO)], ['a small dab', () => setMark(DAB)], ['an editor selection', () => { clearMark(); setSelection(TWO); }], ['the mark removed', clearMark],
+  ];
+  it.each(['Make it warmer', 'Remove this screw', 'Remove this', 'Remove this area', 'Remove the logo'].flatMap(words => markStates.map(([state, change]) => [words, state, change] as const)))(
+    '%s, %s: the card\'s sentence is what is sent', async (words, _state, change) => {
+      setMark(LEFT);
+      const x = open();
+      await x.kept();
+      change();
+      // A selection's soft edge is part of the mark, so the mark is read as the app reads it.
+      const marked = resolveActiveAskArea(editor().document).featheredMask;
+      const area = marked && Array.from(marked.keys()).filter(index => marked[index]! > 0.5);
+      await x.ask(words);
+      const { card, send } = await sendCard();
+      const note = cardNote(card)!;
+      fireEvent.click(send);
+      await waitFor(() => expect(x.sent).toHaveLength(2));
+      const request = x.sent[1]!, points = request.goal.includes('(Where: the person drew a rough mark');
+      const kind = areaOf(request) !== null ? 'area' : points ? 'points' : 'none';
+      expect(note).toBe(CARD.markNote('changed', kind));
+      expect(areaOf(request)).toEqual(kind === 'area' ? area : null);
+      if (kind === 'none') expect(marked).toBeNull();
+    });
+
+  it('a second removal with the same mark: the card says the mark points, and no area is sent', async () => {
+    setMark(LEFT);
+    const x = open({ goal: 'Remove this cable' });
+    await x.kept();
+    await x.ask('Remove this screw');
+    const { card, send } = await sendCard();
+    expect(cardNote(card)).toBe(CARD.markNote('pointed', 'points'));
+    fireEvent.click(send);
+    await waitFor(() => expect(x.sent).toHaveLength(2));
+    expect(areaOf(x.sent[1]!)).toBeNull();
+  });
+
+  // The choices made on the full form, which a card may come back with.
+  it.each((['ignore', 'editable', 'protected'] as const).flatMap(choice => [true, false].flatMap(marked => [true, false].map(imported => [choice, marked, imported] as const))))(
+    'choice %s, marked %s, added mask %s: the sentence\'s kind is the kind of the request', async (choice, marked, imported) => {
+      if (marked) setMark(TWO);
+      const added: GeneralImageAsset = { id: 'added', name: 'Mask', role: 'mask', ...pixels(255, index => TWO.includes(index) || index === at(9, 9) ? 255 : 0) };
+      const capture = await captureNow(choice);
+      const assets = taskAssetsForCapture([source, ...(imported ? [added] : [])], capture)!;
+      const area = areaOf({ assets } as GeneralImageTaskInput);
+      const outside = Array.from({ length: SIZE * SIZE }, (_, index) => index).filter(index => !TWO.includes(index));
+      const kind = markScope(choice, 'Make it warmer', editor().document, imported);
+      if (kind === 'mask') expect(area!.every(index => TWO.includes(index) || index === at(9, 9))).toBe(true);
+      else expect(area).toEqual(kind === 'area' ? TWO : kind === 'outside' ? outside : null);
+      expect(kind === 'unused' || kind === 'none').toBe(area === null);
+      if (area === null) expect(kind).toBe(marked ? 'unused' : 'none');
+    });
 
   it('the card\'s note follows the mark while the card is open', async () => {
     setMark(LEFT);
@@ -199,7 +255,7 @@ describe('a request after a Keep, when the mark changed', () => {
     await x.ask('Make it warmer');
     const { card } = await sendCard();
     clearMark();
-    expect(cardNote(card)).toBe(`${CARD.keptMarkChanged} ${CARD.markNoteWholePhoto}`);
+    expect(cardNote(card)).toBe(CARD.markNote('changed', 'none'));
   });
 
   it('"try again" asks for the words the person typed last', async () => {

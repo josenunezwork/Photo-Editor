@@ -63,9 +63,9 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
+import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
 import { approvedReferencesForStart, taskAssetsForCapture } from './generalImageTaskAssets';
-import { markAtCapture, useKeptMark, useMarkReviewReason } from './useKeptMark';
+import { markAtCapture, markPointer, markScope, useKeptMark, useMarkReviewReason } from './useKeptMark';
 import { useLimitOverAnnouncement } from './useLimitOverAnnouncement';
 import { GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -1143,8 +1143,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setLoadingAsset(true);
     try {
       const liveDocument = useEditorStore.getState().document;
-      const pointer = selection === 'editable' && liveDocument
-        ? readAskPointedRemovalV1(goal, resolveActiveAskArea(liveDocument), liveDocument.width, liveDocument.height) : null;
+      const pointer = markPointer(selection, goal, liveDocument);
       // The mark points at the object; the engine outlines it on the whole photo, so the mark is not the edit area.
       const captureSelection = pointer ? 'ignore' : selection;
       // The device's outline of that object goes with the request as the engine's removal target (never a fence).
@@ -2330,6 +2329,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!cardActive || !activeAskArea.hasArea || !activeAskArea.featheredMask || !editorDocument) return null;
     return renderMarkedAreaThumbnailOverlayUrl(activeAskArea.featheredMask, editorDocument.width, editorDocument.height, 240);
   }, [cardActive, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument]);
+  // Send captures the photo afresh by the same rules, so this is about the request it will make.
+  const addedMask = assets.some(asset => asset.role === 'mask');
+  const markNote = useMemo(() => markReview && SEND_COPY.markNote(markReview, markScope(selectionChoice, goal, editorDocument, addedMask)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `markScope` reads the live mark; these two follow it.
+    [markReview, selectionChoice, goal, editorDocument, addedMask, activeAskArea.hasArea, activeAskArea.featheredMask]);
   const sendRegionData = useMemo(
     () => buildGeneralImageSendCardRegionData({
       region: view?.regions?.[0] ?? null,
@@ -2748,7 +2752,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
             areaOverlayUrl={cardAreaOverlayUrl}
-            markReview={markReview}
+            markNote={markNote}
             hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)} engineArea={sourceCapture?.areaOrigin === 'engine'}
             areaToolMode={activeAskArea.toolMode}
             areaFinding={activeAskArea.finding}
