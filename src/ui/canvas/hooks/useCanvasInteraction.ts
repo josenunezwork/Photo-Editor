@@ -6648,7 +6648,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           uniformTextScale.scale,
           uniformTextScale.nextOffset,
           draft.before,
-        )) || (draft.mode === 'corner' && !draft.distort && redrawScaledShape(beforeLayer, afterLayer, label));
+        )) || ((draft.mode === 'corner' || draft.mode === 'edge') && !draft.distort && redrawScaledShape(beforeLayer, afterLayer, label));
         if (!redrawn) {
           commitDocumentChange(label, draft.before, after);
         }

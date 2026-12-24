@@ -18,6 +18,7 @@ import { ignoreHeldKeyUntilRelease } from '@/ui/automation/agentRun/generalImage
 import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, engineProviderNames, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetEngineBlocked } from './AskSetEngineBlocked';
+import { AskSetTileCorrection } from './group-engine/GroupEngineCard';
 import { askSetEngineBlock, type AskSetEngineContinue } from './askSetEngineAllowance';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
@@ -727,7 +728,8 @@ const SetTileCard = memo(function SetTileCard({
   const originalOnly = tile.noChange || needsSetProductChoice(tile) || (tile.matteConfidence === 'low' && !tile.afterUrl);
   const keepLabel = tile.smallerVersionAvailable ? COPY.keepSmallerVersion : COPY.keepOne;
   // Ready and kept tiles show After alone at full width; Before covers it only while pointed at or while the tile
-  // holds keyboard focus (not focus-within: a mouse tick would leave Before covering After). Check Edges and Choose the Product stay side by side: the person clicks their Before picture.
+  // holds keyboard focus (not focus-within: a mouse tick would leave Before covering After; and not from the words a
+  // person writes about After). Check Edges and Choose the Product stay side by side: the person clicks their Before picture.
   const onePicture = (tile.status === 'ready' || tile.status === 'kept') && !needsEngine && !originalOnly
     && reviewLabel !== COPY.needsCheckBadge && reviewLabel !== COPY.chooseProductBadge;
   const inspectButton = tile.status === 'ready' || tile.status === 'kept' ? (
@@ -928,7 +930,7 @@ const SetTileCard = memo(function SetTileCard({
             />
           ) : tile.engineTaskOpen ? <SkeletonSheen /> : null}
           {tile.beforeUrl ? (
-            <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-has-[:focus-visible]/tile:opacity-100">
+            <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-has-[:focus-visible:not([data-ask-set-correction]_*)]/tile:opacity-100">
               <img
                 ref={beforeImageRef}
                 src={tile.beforeUrl}
@@ -1121,6 +1123,7 @@ const SetTileCard = memo(function SetTileCard({
               {COPY.includeOne}
             </button> : null}
             {tile.skipped && groupSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{groupSkipReason}</span> : null}
+            <AskSetTileCorrection tile={tile} />
           </>
         ) : null}
       </div> : queuedSkippable ? <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -1136,6 +1139,7 @@ const SetTileCard = memo(function SetTileCard({
           {tile.skipped ? COPY.includeOne : COPY.skipOne}
         </button>
         {queuedSkipReason ? <span id={skipLockReasonId} className="whitespace-normal text-[11px] leading-4 text-secondary">{queuedSkipReason}</span> : null}
+        <AskSetTileCorrection tile={tile} />
       </div> : null}
     </article>
   );
@@ -2127,8 +2131,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       </div> : null}
 
       {/* The group card draws no frame of its own; this strip gives it the fill, rule and inset the other strips have,
-          over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. */}
-      {groupCard ? <div data-ask-set-group-strip="true" className={`shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden${inline ? ' max-h-[45%] overflow-y-auto' : ''}`}>{groupCard}</div> : null}
+          over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. The first result is
+          judged on the card itself, so it may take all the room above the grid, and scrolls in it. */}
+      {groupCard ? <div data-ask-set-group-strip="true" className={`shrink-0 border-b border-border bg-panel-raised px-3 py-2 empty:hidden${inline ? ' max-h-[45%] overflow-y-auto' : ''} has-[[data-group-engine-card=first-shown]]:max-h-none has-[[data-group-engine-card=first-shown]]:shrink has-[[data-group-engine-card=first-shown]]:overflow-y-auto`}>{groupCard}</div> : null}
       {/* The live spend line shows whenever there is spend; only the pre-run notice, estimate and Run need engineWords. */}
       {(!groupCard && engineWords && !view.engineStarted) || view.engineSpend || view.engineSpendUnavailable ? (
         <div
