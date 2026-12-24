@@ -57,14 +57,67 @@ const SPELLINGS: Readonly<Record<string, string>> = {
 const SHORTEST_CORRECTED_WORD = 4;
 
 /**
+ * What a person says of the photo ("too dark", "less yellow"), under the commands that answer it, likeliest first.
+ * `plainWordKeys` also reads each with "make" or "turn" before it and "photo" after it, so list the bare words.
+ */
+const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: readonly string[]]> = [
+  [['Image > Brightness-Contrast', 'Image > Exposure', 'Image > Levels', 'Image > Curves'], [
+    'brighten', 'lighten', 'darken', 'brighter', 'lighter', 'darker', 'too dark', 'too bright', 'too light', 'more light', 'less light',
+    'less bright', 'less dark', 'more brightness', 'increase brightness', 'brighten up', 'underexposed', 'overexposed']],
+  [['Image > Brightness-Contrast', 'Image > Levels', 'Image > Curves'], [
+    'more contrast', 'less contrast', 'increase contrast', 'add contrast', 'reduce contrast', 'washed out', 'looks flat']],
+  [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
+    'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
+  [['Image > Hue-Saturation', 'Image > Vibrance'], [
+    'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
+  [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
+  [['Image > Black & White', 'Image > Desaturate'], ['black and white', 'into black and white', 'to black and white', 'remove color', 'remove colors', 'no color', 'without color', 'colorless']],
+  [['Image > Color Temperature', 'Image > Color Balance', 'Image > Auto White Balance'], [
+    'less yellow', 'too yellow', 'more yellow', 'less orange', 'too orange', 'less blue', 'too blue', 'more blue', 'warmer', 'cooler', 'colder', 'too warm', 'too cold', 'too cool']],
+  [['Image > Color Balance', 'Image > Selective Color', 'Image > Auto White Balance'], [
+    'less green', 'too green', 'more green', 'less red', 'too red', 'more red', 'less pink', 'too pink', 'less purple', 'less magenta']],
+  [['Image > Auto Color', 'Image > Auto White Balance'], ['fix color', 'fix colors', 'wrong colors', 'colors look wrong']],
+  [['Image > Auto Contrast', 'Image > Auto Levels', 'Image > Auto Color'], ['better', 'look better', 'improve', 'improve photo', 'enhance', 'fix photo', 'fix image', 'fix picture']],
+  [['Filter > Sharpen', 'Filter > Unsharp Mask', 'Tools > Blur / Sharpen Brush'], [
+    'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus']],
+  // "Blurry" alone complains; "make it blurry" asks.
+  [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
+  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'blur faces', 'hide face', 'blur part']],
+  [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
+  [['Filter > Film Grain'], ['add grain', 'more grain', 'grainier']],
+  [['Image > Canvas Size'], [
+    'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',
+    'resize canvas', 'reduce canvas', 'shrink canvas', 'grow canvas', 'canvas bigger', 'canvas larger', 'canvas smaller', 'canvas wider', 'canvas taller', 'more canvas',
+    'more space', 'more room', 'add space', 'add margin', 'add border', 'more space around', 'add space around', 'extend background', 'extend edges']],
+  [['Image > Image Size'], ['smaller', 'bigger', 'larger', 'enlarge', 'reduce', 'too big', 'too small', 'increase size', 'image larger', 'change resolution', 'increase resolution', 'higher resolution', 'fewer pixels']],
+  [['Tools > Crop'], ['cut edges', 'cut off edges', 'cut off', 'trim edges', 'remove edges', 'crop edges', 'cut down']],
+  [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['tilted', 'crooked', 'fix crooked', 'less crooked', 'straight', 'not straight', 'slanted', 'level horizon', 'crooked horizon']],
+  [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['sideways', 'on its side']],
+  [['Select > Subject', 'Select > Replace Background'], ['cut out person', 'cut out subject', 'cut out object', 'extract person', 'extract subject', 'isolate person', 'isolate subject']],
+  [['Select > Replace Background'], ['background white', 'background transparent', 'new background', 'different background', 'clear background', 'no background', 'white backdrop']],
+  [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
+    'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove spots', 'remove dust', 'remove scratch', 'remove scratches', 'remove pimple', 'remove pimples', 'remove acne',
+    'remove blemish', 'remove blemishes', 'remove wrinkles', 'remove mole', 'remove wires', 'remove stain', 'remove watermark', 'remove text', 'remove shadow', 'fix skin', 'clean up', 'retouch']],
+  [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date']],
+  [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble']],
+  [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
+  [['File > Place as Layer'], [
+    'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+  [['File > Export for Web'], [
+    'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
+  [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
+  [['File > Revert to Saved', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original']],
+  [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
+  [['Looks > Browse Looks'], ['old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
+  [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
+];
+
+/**
  * Whole searches for one command that `COMMAND_PHRASES` cannot hold, because Ask reads that table and either answers
  * these words with other tools or leaves them to the engine. Each value is the menu and the registered title.
  */
 export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly string[]>> = {
-  brighten: 'Image > Brightness-Contrast',
-  lighten: 'Image > Brightness-Contrast',
-  darken: 'Image > Brightness-Contrast',
-  saturate: 'Image > Hue-Saturation',
+  ...Object.fromEntries(PLAIN_WORDS.flatMap(([targets, phrases]) => phrases.map((phrase) => [phrase, targets]))),
   download: 'File > Export for Web',
   'zoom to fit': 'View > Fit on Screen',
   ai: 'Window > Ask',
@@ -130,6 +183,18 @@ const SEARCH_PHRASE_KEYS = new Map(Object.entries(SEARCH_ONLY_PHRASES).map(([phr
     return searchPhraseKey(target.slice(0, at), target.slice(at + 3));
   }),
 ]));
+
+/**
+ * The commands a whole search names: as typed first, then without the words that only say it is about this photo, unless
+ * the shared table already answers the whole phrase ("make it square" is a crop).
+ */
+function plainWordKeys(phrase: string): readonly string[] {
+  const exact = SEARCH_PHRASE_KEYS.get(phrase);
+  if (exact || commandPhraseTitles(phrase).length > 0) return exact ?? [];
+  const bare = phrase.replace(/^(?:make|turn|get|look) /u, '');
+  return [bare, bare.replace(SUBJECT, ''), bare.replace(/^(?:photo|image|picture) /u, '')]
+    .map((words) => SEARCH_PHRASE_KEYS.get(words)).find((keys) => keys !== undefined) ?? [];
+}
 
 /** A row that turns something on or off is found by either word, whichever its label says now. */
 const ON_OFF_LABEL = /^(?:Show|Hide) |^(?:Open|Go to) .+ Panel/u;
@@ -277,7 +342,7 @@ function typedQuery(query: string): TypedQuery {
     chord: shortcutChord(query, true),
     phraseTitles: commandPhraseTitles(query),
     phraseTitlesInMenu: new Map(),
-    searchPhraseKeys: SEARCH_PHRASE_KEYS.get(phrase) ?? [],
+    searchPhraseKeys: plainWordKeys(phrase),
   };
 }
 

@@ -2165,7 +2165,7 @@ export function ExportDialog({
                           valueText={losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : undefined}
                         />
                       </div>
-                    ) : <p className="min-w-0 flex-1 self-center text-[12px] leading-4 text-secondary">{EXPORT_FLOW_COPY.lossless}</p>}
+                    ) : <p className="min-w-0 flex-1 self-center text-[12px] leading-4 text-secondary">{EXPORT_FLOW_COPY.lossless(effectiveSizeTargets.some((target) => target.scale !== 1))}</p>}
                     <div
                       className="w-[88px] shrink-0 text-right"
                       aria-busy={displayedPreview.status === 'loading' || undefined}

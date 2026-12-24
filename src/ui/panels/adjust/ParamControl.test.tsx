@@ -6,6 +6,7 @@ import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import type { AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
 import { ParamControl } from './ParamControl';
 import { useEffectDraftGesture } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY } from './adjustmentControlCopy';
@@ -346,8 +347,13 @@ describe('effect colour picker history', () => {
     const control = fixture('photo-filter');
     const before = control.value() as string;
     const input = screen.getByLabelText(control.spec.label);
-    pick(input, ['#110000', '#220000']);
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' });
+    // Tried on the square, not typed and entered: Enter would confirm it.
+    fireEvent.click(input);
+    const square = screen.getByRole('slider', { name: colorPickerCopy.square });
+    fireEvent.keyDown(square, { key: 'PageDown' });
+    fireEvent.keyDown(square, { key: 'PageDown' });
+    expect(control.value()).not.toBe(before);
+    fireEvent.keyDown(square, { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
     expect(control.value()).toBe(before);
     pick(input, ['#110000', before]); closePicker(input);
