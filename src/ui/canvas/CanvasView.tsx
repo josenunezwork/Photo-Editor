@@ -417,7 +417,7 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
@@ -506,6 +506,7 @@ import {
 import { AskMark } from '@/ui/primitives/AskMark';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, type CircleItRegionSourceV1 } from './LocalSelectionFirstUse';
+import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -524,7 +525,7 @@ import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, t
 // hooks/useLayerMergeActions.ts; both take ports and neither may import this file back. A
 // second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it.
 // 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
-// LocalSelectionFirstUse.tsx.
+// LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -681,45 +682,6 @@ interface LoadedProjectLayer {
   layer: Layer;
   bitmap: ImageBitmap | null;
   mask: LoadedProjectMask | null;
-}
-
-function canvasActionNoOp(reason: string, revision: number | null, sideEffect: CanvasActionOutcome['sideEffect'] = 'document'): CanvasActionOutcome {
-  return createCanvasActionOutcome({
-    documentRevisionAfter: revision,
-    documentRevisionBefore: revision,
-    reason,
-    sideEffect,
-    status: 'no-op',
-  });
-}
-
-function canvasActionAppliedAtRevision(
-  historyLabel: string,
-  revisionBefore: number | null,
-  revisionAfter: number,
-  sideEffect: CanvasActionOutcome['sideEffect'] = 'document',
-): CanvasActionOutcome {
-  return createCanvasActionOutcome({
-    documentRevisionAfter: revisionAfter,
-    documentRevisionBefore: revisionBefore,
-    historyLabel,
-    sideEffect,
-    status: 'applied',
-  });
-}
-
-function canvasActionApplied(
-  historyLabel: string,
-  revisionBefore: number | null,
-  sideEffect: CanvasActionOutcome['sideEffect'] = 'document',
-): CanvasActionOutcome {
-  return createCanvasActionOutcome({
-    documentRevisionAfter: useEditorStore.getState().document?.revision ?? null,
-    documentRevisionBefore: revisionBefore,
-    historyLabel,
-    sideEffect,
-    status: 'applied',
-  });
 }
 
 /** A reviewed export is valid only while the exact document object and revision survive encoding. */
