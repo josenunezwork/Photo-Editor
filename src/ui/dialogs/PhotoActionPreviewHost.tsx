@@ -690,18 +690,19 @@ export function PhotoActionPreviewHost({
 
   const presets = port ? photoActionPresets(method) : [];
   // One row whatever the filter, so Before stands in the same place in every dialog.
+  const canCompare = previewState.ready && previewError === null;
   const heading = (
     <div className="flex h-7 items-center justify-between">
       <span className="text-[12px] leading-4 text-secondary">{presets.length > 0 ? 'Presets' : ''}</span>
       <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : onPhoto ? 'Click to compare. Or hold the photo' : BEFORE_COPY.tip} side="top"><button
         aria-pressed={comparingOriginal}
         className={
-          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium disabled:opacity-50 '
+          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-50 '
           + (comparingOriginal ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
         }
         data-photo-action-preview-compare={comparingOriginal ? 'before' : 'after'}
-        disabled={!previewState.ready || previewError !== null}
-        {...beforePress}
+        aria-disabled={!canCompare}
+        {...(canCompare ? beforePress : {})}
         type="button"
       >
         <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />

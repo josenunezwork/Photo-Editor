@@ -1,4 +1,5 @@
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 /** What a right-click on the photo is about. Its rows act on exactly this. */
 export type CanvasThing =
@@ -114,7 +115,7 @@ export const CANVAS_CONTEXT_COPY = {
   kind: { photo: 'Layer', layer: 'Layer', text: 'Text', shape: 'Shape', group: 'Group', adjustment: 'Adjustment' },
   selection: 'Selection',
   canvas: 'Canvas',
-  layerCount: (count: number) => `${count} layers`,
+  layerCount: (count: number) => countNoun(count, 'layer'),
   size: (width: number, height: number) => `${Math.round(width)} × ${Math.round(height)} px`,
   guide: (orientation: 'horizontal' | 'vertical') => (orientation === 'vertical' ? 'Vertical guide' : 'Horizontal guide'),
   position: (position: number) => `${Math.round(position)} px`,
