@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -11,12 +12,24 @@ import {
   loadContextualActionBarCollapsed,
   persistContextualActionBarCollapsed,
 } from '@/lib/shell/contextualActionBar';
-import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import type { ContextualCommandSuggestion, ContextualPlacePreview } from '@/lib/shell/contextualCommands';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
+
+const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
+
+/** The marks are drawn by code that loads on the first hover, which may end before it arrives. */
+function auditionPlace(place: ContextualPlacePreview): { hide: () => void } {
+  let hidden = false;
+  let hide: (() => void) | null = null;
+  void import('./placePreview').then(({ showPlacePreview }) => {
+    if (!hidden) hide = showPlacePreview(place);
+  }).catch(() => undefined);
+  return { hide: () => { hidden = true; hide?.(); } };
+}
 
 interface ContextualActionBarMountProps {
   commandCount: number;
@@ -76,6 +89,17 @@ export function ContextualActionBarMount({
   const canvasActionsRef = useRef(canvasActions);
   canvasActionsRef.current = canvasActions;
   const auditionRef = useRef<{ layerId: string; presetId: string } | null>(null);
+  const placeRef = useRef<{ hide: () => void } | null>(null);
+
+  // Copying only the selected area has no menu command of its own, so the strip is where it is offered.
+  const steps = useMemo((): readonly ContextualCommandSuggestion[] => (hasSelection ? [...suggestions.slice(0, 2), {
+    command: {
+      id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
+      run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
+    },
+    label: 'Copy',
+    rationale: 'Copy what the photo shows inside the selection.',
+  }, ...suggestions.slice(2)] : suggestions), [hasSelection, suggestions]);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
@@ -96,7 +120,15 @@ export function ContextualActionBarMount({
       actions?.previewLookPreset({ kind: 'hide', layerId: shown.layerId, presetId: shown.presetId });
     }
 
+    placeRef.current?.hide();
+    placeRef.current = null;
+
     if (!suggestion?.preview || !actions) {
+      return;
+    }
+
+    if (suggestion.preview.kind === 'place') {
+      placeRef.current = auditionPlace(suggestion.preview.place);
       return;
     }
 
@@ -133,8 +165,11 @@ export function ContextualActionBarMount({
       }}
       onMoreActions={onMoreActions}
       onPreview={previewSuggestion}
-      onRun={onRun}
-      suggestions={suggestions}
+      onRun={(suggestion) => {
+        if (suggestion.command.id === COPY_SELECTED_ID) void suggestion.command.run();
+        else onRun(suggestion);
+      }}
+      suggestions={steps}
     />,
     portal,
   );
