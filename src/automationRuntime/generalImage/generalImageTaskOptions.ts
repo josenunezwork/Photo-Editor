@@ -7,6 +7,7 @@ import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGate
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 import type { ProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
+import type { PhotoPeopleCheck } from './generalImageLocalGeometry';
 import type { GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 export interface GeneralImageTaskControllerOptions {
@@ -53,6 +54,8 @@ export interface GeneralImageTaskControllerOptions {
     ) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   }>;
   readonly includeLocalVariants?: boolean;
+  /** Lets a new cut-out give back the backdrop it still holds, on photos without people. Without it the cut-out stays. */
+  readonly showsPeople?: PhotoPeopleCheck;
   /**
    * Gives the page a turn right after a draft is staged, before its alternatives and checks run in the same flow, so the
    * draft is painted on the photo instead of waiting behind them in one long main-thread task. The screen passes it;

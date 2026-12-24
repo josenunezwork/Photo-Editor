@@ -27,7 +27,7 @@ export const HOSTED_AGENT_TURN_CORE_PATH =
  * `npx -y deno@2.5.6 task --config supabase/functions/deno.json bundle:agent-provider-turn`.
  */
 export const HOSTED_AGENT_TURN_CORE_SHA256 =
-  '2ccb89145cf5f68bf85aa934030f5e530ed6472fe4e4708f65e86ea78a95ec36';
+  '87f03359fd3ea7126aeef555c75ed9057a1dd91050ffebe5ae73c1f6dae6bc9e';
 
 /** Hashes the bundle on disk, resolving its path against the repository root. */
 export function hostedAgentTurnCoreDigest(repositoryRoot: string = process.cwd()): string {

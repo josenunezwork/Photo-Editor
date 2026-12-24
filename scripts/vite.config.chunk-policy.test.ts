@@ -53,6 +53,7 @@ import {
   SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_SOURCE_PATHS,
+  BACKGROUND_FEATURE_SOURCE_PATHS,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   CULL_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
@@ -224,6 +225,7 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
 // These two members of RF1's frozen 132-source artifact serve provider turns.
 // Keep the original source-map oracle while checking that
 // no first-use family pin claims them in any mode.
+const PLANNER_CONTRACT_SOURCES = BACKGROUND_FEATURE_SOURCE_PATHS['agent-provider'];
 const PLANNER_TOOL_SOURCES = [
   'src/lib/automation/recipe/toolCatalog.ts',
   'src/lib/automation/recipe/toolCalls.ts',
@@ -327,8 +329,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the already unconditional automation host closure', () => {
-    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(90);
-    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(90);
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(59);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(59);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
@@ -460,11 +462,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         .toBe('project-method-contracts');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodLocalOperations.ts', mode))
         .toBe('agent-set-pixels');
-      // The bridge reads the method job and command contracts during startup.
+      // The job coordinator reads the method job contract during startup; the bridge brings the command contract.
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/projectMethodTypes.ts', mode))
         .toBe('AutomationRoot');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/recipe/localMethodCommand.ts', mode))
-        .toBe('AutomationRoot');
+        .toBe('menu-rare-automation-bridge');
     }
   });
 
@@ -827,12 +829,9 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
 it('keeps startup automation contracts out of the optional project runner chunk', () => {
   const sources = [
     'src/automationRuntime/AutomationRoot.tsx',
-    'src/lib/automation/generalImage/markedSpotHealContract.ts',
     'src/lib/automation/project/jobs/batchResultPreviews.ts',
     'src/lib/automation/project/jobs/projectBatchRetention.ts',
     'src/lib/automation/project/jobs/projectMethodTypes.ts',
-    'src/lib/automation/recipe/layerProgramCommand.ts',
-    'src/lib/automation/recipe/localMethodCommand.ts',
     'src/lib/library/projectPhotoOpenLock.ts',
     'src/lib/library/storageUsage.ts',
     'src/ui/projects/projectAskPhotoHistory.ts',
@@ -1207,6 +1206,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementSubjectMatte.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-ask-rules'],
@@ -1411,7 +1413,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/markResidue.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/markSegmentGrounding.ts': ['agent-image-program', 'agent-image-core'],
   'src/lib/automation/generalImage/markedSpotHeal.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/markedSpotHealContract.ts': ['AutomationRoot', 'agent-image-core'],
+  'src/lib/automation/generalImage/markedSpotHealContract.ts': ['menu-rare-automation-bridge', 'agent-image-core'],
   'src/lib/automation/generalImage/matteEdge.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/matteExpr.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/matteWriteScope.ts': ['agent-pixel-math', 'agent-image-core'],
@@ -2035,8 +2037,6 @@ function sourcePinCollisions(paths: readonly string[]): Record<string, string[]>
 
 /** Source admission oracle, separate from the production pin registry. */
 const REVIEWED_WORKFLOW_SOURCE_PINS = [
-  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationRunReports.ts' },
-  { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationPanelReports.ts' },
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationBridgeHealth.ts' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/layerMaskReviewConfirm.ts' },
   { chunk: 'library-version-review', match: 'exact', path: 'src/ui/primitives/compareSplitControls.tsx' },
@@ -2455,7 +2455,7 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
       .map((pin, index) => (pin.chunk === 'project-automation' || pin.chunk === 'agent-provider' ? index : -1))
       .filter((index) => index >= 0);
     expect(evictionIndexes).toHaveLength(
-      PROJECT_AUTOMATION_SOURCES.length + AGENT_PROVIDER_SOURCES.length + AGENTIC_PROVIDER_SOURCES.length,
+      PROJECT_AUTOMATION_SOURCES.length + AGENT_PROVIDER_SOURCES.length + PLANNER_CONTRACT_SOURCES.length + AGENTIC_PROVIDER_SOURCES.length,
     );
     const firstPrefixIndex = MANUAL_CHUNK_SOURCE_PINS.findIndex((pin) => pin.match === 'prefix');
     expect(firstPrefixIndex).toBeGreaterThan(-1);

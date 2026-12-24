@@ -292,9 +292,9 @@ to commit as one History step (`Feather selection`, `Grow selection`, `Shrink se
 **Repeat** previews the same one again. **Done** closes the panel and keeps the edits; use Undo to reverse them. **Save Selection…** opens the existing naming
 review for the current result. An empty selection cannot be saved.
 
-If another edit, preview, document change or History operation interrupts the review, its settings
-stay visible but applying is unavailable. Finish the other work and choose **Review Current Selection**
-before continuing. An unconfirmed adjustment is never repeated automatically. If the optional panel
+Saving the selection, painting, renaming a layer or opening Ask leaves the panel as it is. If the
+selection itself changes, by Undo or by another selection command, the panel says so and keeps its
+settings; choose **Review Current Selection** to go on with the new one. An unconfirmed adjustment is never repeated automatically. If the optional panel
 cannot load, **Use Compact Adjustment** opens the installed fallback with the same review controls.
 
 All four are disabled unless a selection exists; from Search Commands the disabled reason reads
@@ -441,7 +441,7 @@ the eight-per-document cap; it names the slot a repeated name would replace and 
 **Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
 selections are reversible document edits: Save, Replace, Rename and Delete each mark the document unsaved
 and add one History entry. Undo restores the previous stored records. **Load**
-opens with the keyboard on **Apply to Selection**, so Enter loads the selection shown; **Delete** opens on the
+opens with the keyboard on **Load Selection**, so Enter loads the selection shown; **Delete** opens on the
 **Source** picker.
 
 The item is disabled without a selection ("Make a selection before saving it").
@@ -450,7 +450,7 @@ Refusals are shown inside the dialog:
 
 - "Only 8 selections can be stored per document. Delete one before saving another."
 - A storage-limit refusal explains that live records and their retained Undo history share the
-  session limit. Clear unneeded History or close documents before trying again.
+  session limit. Clear unneeded History or close photos before trying again.
 - "Open or create a document before saving a selection."
 - "Make a selection before saving it."
 
@@ -461,28 +461,22 @@ change asks you to inspect stored selections and History before trying again.
 ### Load Selection…
 
 Pick a stored entry from **Source**, choose a **Combine** mode (**New**, **Add**, **Subtract**,
-**Intersect**), optionally tick **Invert the stored selection before combining**, and choose
-**Apply to Selection**. The review keeps your choices so you can combine another stored selection
-without reopening the menu. It shows the resulting bounds or empty selection; **Done** keeps the
-applied changes. Each confirmed Apply is a separate native Undo step. Changing a chooser or the
-Invert box does not preview or apply anything.
+**Intersect**), optionally tick **Invert the stored selection first**, and choose **Load Selection**.
+The dialog closes and the selection is on the photo. Loading is one Undo step; changing a chooser or
+the Invert box does not preview or apply anything.
 History records `Load saved selection`, `Add saved selection`, `Subtract saved selection`, or
 `Intersect saved selection`, with `(inverted)` appended when the box is ticked.
 
-Another edit, changed source or departure ends the current decision. Read the retained outcome
-and explicitly review the current source before applying again. A refused or unconfirmed action
-is never retried automatically. If the optional continuing review cannot load, **Open Compact Load**
-opens the original one-action form, whose **Load** button applies and closes.
+If something else changes while the dialog is open, **Refresh List** replaces **Load Selection** so you
+choose from what is there now. A refused load keeps the dialog open and says why. If the dialog cannot
+load its picture view, **Use Simple Form** opens a plain form that loads and closes the same way.
 
-Each entry is listed in **Source** as `Slot 3 · Sky — 1280 × 460 · RLE · 7 KB`, and one line below
-it adds only the slot address: "Automation steps address this as slot 3. Deleting an
-earlier stored selection renumbers the ones after it." The dialog's one intro sentence reads "Each
-Apply is its own Undo step, and Done keeps the changes."; the footer puts **Done** first and **Apply
-to Selection** last.
+**Source** lists each entry by name and size. **Details** adds the slot address: "Automation steps
+address this as slot 3. Deleting an earlier stored selection renumbers the ones after it."
 
 If nothing is stored yet the dialog says only: "No selections are stored for this document yet.
 Make a selection, then use Select → Save Selection…." It shows no Source, Combine or Invert
-controls and no Apply; **Done** is its one button.
+controls and no Load Selection; **Close** is its one button.
 
 Load refusals:
 
@@ -677,7 +671,7 @@ is deliberately small. Use **Select ▸ Delete Saved Selection…** to free a sl
 existing entry by saving under its exact name.
 
 **"Stored selections and their Undo history would exceed the selection storage limits. Clear unneeded
-History or close documents before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
+History or close photos before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
 the document's stored selections would exceed 64 MiB in total. Shrink the selection, or delete a
 stored one.
 

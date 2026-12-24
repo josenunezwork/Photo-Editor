@@ -159,6 +159,7 @@ export interface KeyedWindow {
   isFullScreen(): boolean;
   setFullScreen(on: boolean): void;
   minimize(): void;
+  close(): void;
   readonly webContents: {
     on(event: 'before-input-event', listener: (event: { preventDefault: () => void }, input: { type: string; key: string; control: boolean; meta: boolean; shift: boolean; alt: boolean; isAutoRepeat: boolean }) => void): unknown;
   };
@@ -166,10 +167,17 @@ export interface KeyedWindow {
 
 /**
  * Control+Cmd+F is macOS's own key for full screen, and Control+Cmd+M is Minimize, as in Photoshop. The page would hear Cmd+F in
- * the one and repeat the last filter, and Cmd+M in the other and open Curves.
+ * the one and repeat the last filter, and Cmd+M in the other and open Curves. Shift+Cmd+W closes the window; Cmd+W is the menu's (appMenu.ts).
  */
 export function keepWindowKeys(window: KeyedWindow): void {
   window.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.meta && !input.control && !input.alt && input.key.toLowerCase() === 'w') {
+      // Held down, Cmd+W would close one photo after another, and then the window.
+      if (input.isAutoRepeat) event.preventDefault();
+      // The menu's row shows Shift+Cmd+W, but macOS does not run it for the key.
+      else if (input.shift) { event.preventDefault(); window.close(); }
+      return;
+    }
     if (input.type !== 'keyDown' || !input.control || !input.meta || input.shift || input.alt) return;
     const key = input.key.toLowerCase();
     if (key !== 'f' && key !== 'm') return;

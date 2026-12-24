@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
+import { findLookAgain } from '@/lib/effect/findLookAgain';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -18,11 +19,13 @@ import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { NextStepsStrip, NEXT_STEPS_STRIP_PORTAL_ID } from './NextStepsStrip';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
+import { NextStepsStrip } from './NextStepsStrip';
+import { maskStepOnPhoto } from './maskStepOnPhoto';
 import { COPY_SELECTED_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
-interface NextStepsStripMountProps {
+export interface NextStepsStripMountProps {
   commandCount: number;
   onMoreActions: () => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
@@ -87,7 +90,8 @@ export function NextStepsStripMount({
   const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
     if (!hasSelection) return suggestions;
     const at = suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1;
-    return [...suggestions.slice(0, at), {
+    const onPhoto = (step: ContextualCommandSuggestion) => maskStepOnPhoto(step, () => canvasActionsRef.current);
+    return [...suggestions.slice(0, at).map(onPhoto), {
       command: {
         id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
         run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
@@ -136,6 +140,7 @@ export function NextStepsStripMount({
       return;
     }
 
+    if (suggestion.preview.kind === 'look') findLookAgain(layer.id, actions.smallPhotoSource);
     const preset = contextualPreviewPreset(suggestion.preview, () => (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer));
 
     if (preset && actions.previewLookPreset({ kind: 'show', layerId: layer.id, preset, strength: suggestion.preview.kind === 'look' ? 1 : undefined })) {

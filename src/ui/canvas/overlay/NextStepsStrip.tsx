@@ -23,8 +23,6 @@ import { GLYPH_STEP_CLASS, STEP_GLYPH_SIZE, StepButton, StepDivider } from './St
 import { stepGlyph } from './stepGlyphs';
 import { useStepPreview } from './useStepPreview';
 
-export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
-
 interface NextStepsStripProps {
   /** The Ask slot's copy, or `null` where this build or state offers no Ask entry. */
   ask?: NextStepsStripAskMeta | null;

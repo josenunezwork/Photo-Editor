@@ -69,11 +69,15 @@ function systemMenus(commands: readonly PaletteCommand[], covered: boolean): Map
     for (const command of commands) {
       if (command.group !== menu || !command.menuPath || SYSTEM_MENU_OMITS.has(command.id)) continue;
       if (menu === 'Edit' && EDIT_COMMANDS.some(id => id === command.id)) continue;
+      // The shell's own Close Photo stands on this row: none is sent while no photo is on screen, and Cmd+W is then the window's.
+      if (command.id === 'editor.file.close-document' && !command.enabled) continue;
       const folder = command.menuPath.split(' › ').slice(1);
       const shortcut = command.shortcut?.includes('Cmd+') ? command.shortcut : undefined;
       const id = rowId(command);
       const row: Row = {
-        id, label: rowLabel(command), enabled: !covered && command.enabled,
+        // Main draws Close Photo in its own words and takes only this row's id and state. Those words are reserved
+        // (isMenuLabel), so sending them would cost the whole File menu.
+        id, label: command.id === 'editor.file.close-document' ? 'Close Tab' : rowLabel(command), enabled: !covered && command.enabled,
         ...(shortcut ? { shortcut } : {}),
         ...(folder.length > 0 ? { folder: folder.map(menuWords).join(' › ') } : {}),
       };
@@ -92,7 +96,7 @@ function systemMenus(commands: readonly PaletteCommand[], covered: boolean): Map
 /** Photo work waits for the full-size photo, as it does from the editor's own menus. */
 function waitsForFullPhoto(command: PaletteCommand): boolean {
   const effect = command.automation?.sideEffect;
-  if (command.id === 'editor.edit.free-transform') return false;
+  if (command.id === 'editor.edit.free-transform' || command.id === 'editor.file.close-document') return false;
   if (['Image', 'Layer', 'Select', 'Filter'].includes(command.group)) return effect !== 'view' && effect !== 'read';
   return effect === 'reversible-edit' || effect === 'destructive'
     || ['editor.edit.paste-place-image', 'editor.file.place-as-layer', 'editor.file.replace-contents', 'editor.file.revert-to-saved'].includes(command.id);

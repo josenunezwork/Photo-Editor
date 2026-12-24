@@ -156,7 +156,7 @@
             "humanOnly": true
           },
           {
-            "label": "Close Document",
+            "label": "Close Photo",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
@@ -3188,7 +3188,7 @@
             "humanOnly": true
           },
           {
-            "label": "Close Document",
+            "label": "Close Photo",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
@@ -6307,7 +6307,7 @@
             "humanOnly": true
           },
           {
-            "label": "Close Document",
+            "label": "Close Photo",
             "disabled": false,
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"
@@ -8505,8 +8505,8 @@
           },
           {
             "label": "Replace Background…",
-            "disabled": true,
-            "disabledReason": "Select an unlocked pixel layer",
+            "disabled": false,
+            "disabledReason": "Open or create a document first",
             "commandId": "editor.select.replace-background",
             "sideEffect": "reversible-edit",
             "opensDialog": true

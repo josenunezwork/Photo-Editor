@@ -1,0 +1,13 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "example-menu-open",
+  "description": "To copy: the Image menu opening as a strip, and then its picture.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "wait", "anchor": "layers-panel" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "click", "role": "menuitem", "name": "Image", "strip": { "name": "menu-opening", "frames": 6, "ms": 300, "of": { "role": "menu", "name": "Image" }, "margin": 16 } },
+    { "step": "shot", "name": "menu", "of": { "role": "menu", "name": "Image" }, "margin": 16 }
+  ]
+}

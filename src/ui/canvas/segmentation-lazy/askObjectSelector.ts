@@ -116,11 +116,32 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
   const { alpha, width, height } = result.value;
   if (width !== work.width || height !== work.height || alpha.length !== width * height) return { ok: false, reason: 'invalid-output' };
   const binary = Float32Array.from(alpha, value => (value >= 128 ? 1 : 0));
-  if (docWidth * docHeight > DIRECT_FEATHER_MAX_PIXELS) {
-    const workRadius = Math.max(2, Math.round((featherRadiusPx * width) / docWidth));
-    return { ok: true, mask: enlargeMask(feather(binary, width, height, workRadius), width, height, docWidth, docHeight) };
+  const mask = docWidth * docHeight > DIRECT_FEATHER_MAX_PIXELS
+    ? enlargeMask(feather(binary, width, height, Math.max(2, Math.round((featherRadiusPx * width) / docWidth))), width, height, docWidth, docHeight)
+    : feather(enlargeMask(binary, width, height, docWidth, docHeight), docWidth, docHeight, featherRadiusPx);
+  const fitted = await fitToPhoto(options, mask, featherRadiusPx, signal);
+  return signal.aborted ? { ok: false, reason: 'cancelled' } : { ok: true, mask: fitted };
+}
+
+/**
+ * The model's outline is coarse and its feather is centred on it, so a recolour would leave the object's own outer band
+ * half in the old colour and stain the backdrop beside it. The feather band is fitted to the full-size photo
+ * (objectEdgeFit.ts); without readable pixels the feathered outline is kept as it is.
+ */
+async function fitToPhoto(options: AskObjectSelectionOptions, mask: Float32Array, featherRadiusPx: number, signal: AbortSignal): Promise<Float32Array> {
+  const { docWidth, docHeight } = options;
+  if (!mask.some(value => value > 0 && value < 1)) return mask;
+  try {
+    const larger = docWidth > ASK_OBJECT_SELECTOR_EDGE || docHeight > ASK_OBJECT_SELECTOR_EDGE;
+    const pixels = larger
+      ? (options.readAt ? await options.readAt(Math.max(docWidth, docHeight)) : null)
+      : (typeof options.read === 'function' ? options.read() : options.read);
+    if (signal.aborted || !pixels || pixels.width !== docWidth || pixels.height !== docHeight || pixels.data.length < docWidth * docHeight * 4) return mask;
+    const { fitObjectEdgeToPhoto } = await import('@/lib/selection/objectEdgeFit');
+    return signal.aborted ? mask : fitObjectEdgeToPhoto(mask, pixels, featherRadiusPx);
+  } catch {
+    return mask;
   }
-  return { ok: true, mask: feather(enlargeMask(binary, width, height, docWidth, docHeight), docWidth, docHeight, featherRadiusPx) };
 }
 
 export interface AskObjectRefineOptions extends Pick<AskObjectSelectionOptions, 'sampleKey' | 'readAt' | 'docWidth' | 'docHeight' | 'points' | 'signal'> {

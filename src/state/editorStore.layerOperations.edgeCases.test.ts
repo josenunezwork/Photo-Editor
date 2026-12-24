@@ -26,7 +26,8 @@ import { createLutAsset } from '@/model/LutAsset';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import { registerPendingFullResolutionUpgrade, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
-import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
+import { photoMaskTarget } from '@/lib/selection/photoLayers';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { LayerResourceBridge as LayerResourceBridge2 } from './layerResourceBridge';
 import {
@@ -1060,6 +1061,40 @@ describe('editorStore.backgroundReplacement', () => {
     expect(bridge.disposeLayer).toHaveBeenCalledWith(backdrop.id);
     state.redo();
     expect(useEditorStore.getState().document).toBe(state.document);
+  });
+
+  it('masks a photo of several layers as one group, whichever layer is selected, and Undo restores the stack', () => {
+    const { subject, bridge, resource } = fixture();
+    const photoId = useEditorStore.getState().document!.layers[0]!.id;
+    useEditorStore.getState().addAdjustmentLayer('exposure');
+    useEditorStore.getState().addLayer();
+    const before = useEditorStore.getState();
+    const source = before.document!;
+    const alpha = (layer: Layer) => (layer.id === photoId ? 1 : 0);
+    setLayerAlphaReader(alpha);
+    setLayerPixelBoundsReader((layer) => (alpha(layer) ? { x: 0, y: 0, w: 2, h: 2 } : null));
+    try {
+      const found = photoMaskTarget(source, subject, 'Photo', () => false);
+      if (found.status !== 'ready') throw new Error('Expected the photo to be found.');
+      expect(before.replaceLayerBackground(source, resource, subject, '#ffffff', found.target)).toBe(true);
+      const { document, history } = useEditorStore.getState();
+      const [backdrop, group, photo, adjustment, empty] = document!.layers;
+      expect(document!.layers).toHaveLength(5);
+      expect(backdrop).toMatchObject({ type: 'raster', parentId: null });
+      expect(group).toMatchObject({ type: 'group', hasMask: true });
+      expect(photo).toMatchObject({ id: photoId, hasMask: false, parentId: group!.id });
+      expect(adjustment).toMatchObject({ type: 'adjustment', parentId: group!.id });
+      expect(empty).toMatchObject({ id: source.activeLayerId, hasMask: false, parentId: null });
+      expect(history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document).toBe(source);
+      expect(useEditorStore.getState().selectedLayerIds).toEqual(before.selectedLayerIds);
+      expect(bridge.disposeLayer).toHaveBeenCalledWith(group!.id);
+      expect(photoMaskTarget({ ...source, layers: source.layers.map((layer) => ({ ...layer, visible: false })) }, subject, 'Photo', () => false).status).toBe('none');
+    } finally {
+      setLayerAlphaReader(null);
+      setLayerPixelBoundsReader(null);
+    }
   });
 
   it('removes both provisional resources if the mask upload throws', () => {

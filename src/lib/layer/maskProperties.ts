@@ -15,6 +15,14 @@ export function layerMaskInEffect(layer: Layer): boolean {
   return layer.hasMask && layer.maskEnabled && (layer.maskProperties?.density ?? 1) > 0;
 }
 
+/**
+ * The value to store in the layer's mask so a painted `value` shows as itself: white reveals and
+ * black hides. An inverted mask keeps its stored pixels and flips them only when they are read.
+ */
+export function maskStoredValue(layer: Pick<Layer, 'maskProperties'>, value: number): number {
+  return layer.maskProperties?.inverted ? 1 - value : value;
+}
+
 export function maskGeometry(layer: Layer): Layer {
   const offset = layer.maskProperties?.offset;
   if (!offset || (offset.x === 0 && offset.y === 0)) return layer;

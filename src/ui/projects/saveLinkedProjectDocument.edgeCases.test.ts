@@ -1,20 +1,29 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
+import type { Compositor } from '@/engine/Compositor';
+import { loadProject, saveProject } from '@/lib/library/libraryDb';
+import { loadProjectDocumentSnapshot, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { saveStorageFullPolicy, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
-import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { capturePhotoAtSave } from '@/ui/canvas/hooks/photoAtSave';
 
-import { clearProjectDocumentLinks, getProjectDocumentLink } from './projectDocumentLinkage';
+import { clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
+import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 import { useProjectDocumentLinkStore } from './projectDocumentLinkState';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
-import { saveCurrentDocument } from './saveLinkedProjectDocument';
+import { saveCurrentDocument as saveOpenDocument } from './saveLinkedProjectDocument';
+import { photoWhileOpen } from './savePhotoWhileOpen';
+
+const saveCurrentDocument = (ports: Omit<Parameters<typeof saveOpenDocument>[0], 'capturePhotoAtSave'>) =>
+  saveOpenDocument({ ...ports, capturePhotoAtSave: taken => photoWhileOpen(taken, ports) });
 
 function setupActiveStandaloneDocument(name: string) {
   const layer = createRasterLayer({ name: 'Background', width: 2, height: 2 });
@@ -109,7 +118,7 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     expect(tone).toBe('error');
     expect(message).toContain('Storage is full, so this photo was not saved. Your photo is unchanged.');
     const [, , action, , policy] = showToast.mock.calls[0] as unknown as [string, string, NotificationAction, undefined, NotificationPolicy];
-    expect(policy).toEqual(saveStorageFullPolicy(doc.id));
+    expect(policy).toMatchObject(saveStorageFullPolicy(doc.id));
     expect([action.label, action.second?.label]).toEqual([OPEN_PROJECTS_FOR_STORAGE, COPY.saveProjectAs]);
     action.second?.run();
     expect(useProjectDocumentLinkStore.getState().fileCopyRequest).toBe(doc);
@@ -159,10 +168,10 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     const ok = await saveCurrentDocument(actions);
     expect(createProject).toHaveBeenCalledTimes(1);
     expect(ok).toBe(false);
-    expect(showToast).toHaveBeenCalledWith(quotaError.message, 'error', expect.objectContaining({ label: OPEN_PROJECTS_FOR_STORAGE }), undefined, saveStorageFullPolicy(doc.id));
+    expect(showToast).toHaveBeenCalledWith(quotaError.message, 'error', expect.objectContaining({ label: OPEN_PROJECTS_FOR_STORAGE }), undefined, expect.objectContaining(saveStorageFullPolicy(doc.id)));
   });
 
-  it('refuses a concurrent second standalone save while the first save holds the project work lease', async () => {
+  it('makes one project when Save is pressed again before the first save has ended', async () => {
     const doc = setupActiveStandaloneDocument('  "Odd / Name" 🎨  ');
     const showToast = vi.fn();
     let releaseSnapshot = null as (() => void) | null;
@@ -199,16 +208,101 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     // The status bar has something to say while the first save runs, though no project exists yet.
     expect(resolveProjectCollectionSaveStatus(doc, [])).toEqual({ state: 'saving', projectName: doc.name.trim() });
 
-    // A second overlapping save must be refused cleanly with saveBusy without minting a second project.
-    const secondOk = await saveCurrentDocument(actions);
-    expect(secondOk).toBe(false);
-    expect(resolveProjectCollectionSaveStatus(doc, [])?.state).toBe('saving');
-    expect(showToast).toHaveBeenCalledWith(COPY.saveBusy, 'info');
-
+    const second = saveCurrentDocument(actions);
     releaseSnapshot?.();
-    const firstOk = await first;
-    expect(firstOk).toBe(true);
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+    expect(useLibraryStore.getState().projects).toHaveLength(1);
     expect(getProjectDocumentLink(doc.id)).toBeDefined();
     expect(resolveProjectCollectionSaveStatus(doc, useLibraryStore.getState().projects)?.state).toBe('saved');
+  });
+
+  /** Two project photos in two tabs over a renderer that paints its layers in place, as the graphics card does. */
+  async function openTwoProjectPhotos() {
+    const layers = new Map<string, Uint8Array>();
+    const read = (id: string) => ({ width: 2, height: 2, data: layers.get(id)!.slice() });
+    const compositor = {
+      maskIsGone: () => false, captureCompositeSample: (document: Document) => read(document.layers[0]!.id),
+      readCompositePixelsSrgb: (document: Document) => read(document.layers[0]!.id),
+      readLayerPixelsSrgb: (layer: Layer) => read(layer.id), readMaskPixelsSrgb: () => null,
+    } as unknown as Compositor;
+    const showToast = vi.fn();
+    const photos = ['front', 'back'].map((name, index) => {
+      const layer = createRasterLayer({ name, width: 2, height: 2 });
+      layers.set(layer.id, new Uint8Array(16).fill(10 + index));
+      return createDocument({ name, width: 2, height: 2, layers: [layer] });
+    });
+    const refs = photos.map((photo): LibraryDocumentRef => ({ id: `ref-${photo.name}`, title: photo.name, width: 2, height: 2, layerCount: 1,
+      thumbnail: null, addedAt: 1, revisionAtAdd: photo.revision, source: { kind: 'snapshot', tileDocumentId: `opened-${photo.name}`, fidelity: 'editable' } }));
+    const project: LibraryProject = { id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: refs };
+    await saveProject(project);
+    useLibraryStore.setState({ projects: [project], hydrated: true });
+    const tabs = photos.map((photo, index) => {
+      useEditorStore.setState({ document: photo, dirty: false, hubOpen: false, effectDraft: null, opacityDraft: null });
+      rememberProjectDocumentLink(photo.id, projectDocumentLink(project.id, refs[index]!, photo.revision, project.createdAt));
+      return { id: `tab-${photo.name}`, title: photo.name, kind: 'document' as const, dirty: false, memoryBytes: 0,
+        session: useEditorStore.getState().captureDocumentSession() };
+    });
+    const show = (index: number, document: Document, dirty: boolean) => {
+      useDocumentTabsStore.setState({ tabs, activeTabId: tabs[index]!.id, transitioning: false, automationLease: null, automationIsolation: null });
+      useEditorStore.setState({ document, dirty });
+    };
+    /** One stroke on the photo on screen: the layer's own pixels change, and the document is a new value. */
+    const paint = (index: number, value: number) => {
+      const before = useEditorStore.getState().document!;
+      layers.get(before.layers[0]!.id)!.fill(value);
+      const after = { ...before, revision: before.revision + 1 };
+      show(index, after, true);
+      return after;
+    };
+    show(0, photos[0]!, false);
+    const save = () => saveOpenDocument({
+      captureLibrarySnapshot: vi.fn(), snapshotComposite: vi.fn(), saveProject: vi.fn(), showToast,
+      capturePhotoAtSave: taken => ({
+        ...capturePhotoAtSave(taken, { compositor, tabId: 'tab', holdsUnchanged: () => false, noteMaskLeftOut: vi.fn(), showToast }),
+        thumbnail: async () => 'data:image/png;base64,YQ==',
+      }),
+    });
+    const stored = async (index: number) => {
+      const source = (await loadProject(project.id))!.documents[index]!.source;
+      if (source.kind !== 'snapshot') return null;
+      const snapshot = await loadProjectDocumentSnapshot(source.tileDocumentId);
+      return snapshot && { value: snapshot.layerPixels.get(photos[index]!.layers[0]!.id)?.data[0], picture: snapshot.composite.data[0], revision: snapshot.document.revision };
+    };
+    return { photos, paint, save, show, showToast, stored };
+  }
+
+  it('stores the photo as it was at Save when a stroke follows at once, and a second Save stores the stroke', async () => {
+    const { paint, save, showToast, stored } = await openTwoProjectPhotos();
+    const atSave = paint(0, 40);
+    const saving = save();
+    const later = paint(0, 90);
+    await expect(saving).resolves.toBe(true);
+
+    expect(await stored(0)).toEqual({ value: 40, picture: 40, revision: atSave.revision });
+    const { projects } = useLibraryStore.getState();
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: atSave } }, projects)).toBe(false);
+    expect(documentTabHasUnsavedWork({ dirty: true, session: { document: later } }, projects)).toBe(true);
+
+    const again = save();
+    const newest = paint(0, 120);
+    await expect(Promise.all([again, save()])).resolves.toEqual([true, true]);
+    expect(await stored(0)).toEqual({ value: 120, picture: 120, revision: newest.revision });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('stores each photo in its own place when the tab changes during its save', async () => {
+    const { paint, photos, save, show, showToast, stored } = await openTwoProjectPhotos();
+    const front = paint(0, 40);
+    const savingFront = save();
+    show(1, photos[1]!, false);
+    const back = paint(1, 70);
+    const savingBack = save();
+    show(0, front, true);
+    useEditorStore.setState({ hubOpen: true });
+    await expect(Promise.all([savingFront, savingBack])).resolves.toEqual([true, true]);
+
+    expect(await stored(0)).toEqual({ value: 40, picture: 40, revision: front.revision });
+    expect(await stored(1)).toEqual({ value: 70, picture: 70, revision: back.revision });
+    expect(showToast).not.toHaveBeenCalled();
   });
 });
