@@ -6,8 +6,6 @@ import { closeMaskCommand, useMaskCommandStore, runMaskCommand } from '@/ui/dial
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
-import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
-import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import { projectChangeName } from '@/lib/library/projectChangeNames';
@@ -175,8 +173,7 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
-import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
-import { REVERT_COPY, useRevertToSavedRefusal } from '@/ui/canvas/hooks/savedRevertSource';
+import { useRevertToSavedRefusal } from '@/ui/canvas/hooks/savedRevertSource';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
@@ -185,7 +182,6 @@ import type { LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/Edito
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { detachedProjectPhotos, useProjectDocumentLinkStore, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
-import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
@@ -206,6 +202,7 @@ import { viewMenu } from './menuBar/viewMenu';
 import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
+import { fileMenu } from './menuBar/fileMenu';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
@@ -2441,131 +2438,13 @@ export function MenuBar() {
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
     const menus: WorkspaceMenu[] = [
-      {
-        label: 'File',
-        items: [
-          // The Hub's own two actions, built only while it is open; they run the handlers Start's buttons run.
-          ...(hubOpen && hubFileCommands ? [
-            { label: START_SECTION_COPY.newProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.newProject(); } },
-            ...(hubFileCommands.importFolder ? [{ label: START_SECTION_COPY.importFolderAsProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.importFolder?.(); } } satisfies DropdownItem] : []),
-          ] satisfies DropdownItem[] : []),
-          { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
-          // Native file pickers never mount a React Dialog using useDialogFocusRestore,
-          // so clear the opener captured by withRememberedDialogOpener to avoid hijacking
-          // focus return of the next unrelated dialog.
-          { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => { rememberDialogOpener(null); actions?.openFilePicker(); } },
-          { label: 'Open Recent…', sideEffect: 'external', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
-          { label: START_SECTION_COPY.openFolderInTabs + '…', sideEffect: 'external', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => { rememberDialogOpener(null); actions?.openFolderPicker(); } },
-          {
-            label: 'Samples',
-            children: [
-              { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
-              // Each sample tour item replaces the open document with a fetched
-              // sample, so they carry File's external class explicitly rather than
-              // inheriting it from a group-name regex.
-              ...sampleTourItems.map((item) => ({
-                label: item.commandTitle,
-                sideEffect: 'external' as const,
-                onSelect: () => openSampleTourCommand(item),
-              })),
-            ],
-          },
-          { label: '-' },
-          { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => { rememberDialogOpener(null); actions?.placeFilePicker(); } },
-          {
-            label: 'Replace Contents…',
-            sideEffect: 'external',
-            opensDialog: true,
-            disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked) || Boolean(activeLayer?.text) || Boolean(activeLayer?.vector),
-            disabledReason: paletteDisabledReason('File', 'Replace Contents'),
-            onSelect: () => { rememberDialogOpener(null); actions?.replaceContentsFilePicker(); },
-          },
-          { label: '-' },
-          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveMenu
-              : hasOpenedProjectFile ? PROJECT_LINKED_COPY.saveOpenedProjectFile : PROJECT_LINKED_COPY.saveToProjects,
-            commandId: 'editor.file.save-project', commandAliasTitle: PROJECT_LINKED_COPY.saveOpenedProjectFile, sideEffect: 'external',
-            shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => (actions?.saveCurrentDocument ?? actions?.saveProject)?.() },
-          ...(!hasOpenedProjectFile ? [{ label: PROJECT_LINKED_COPY.saveProjectFile, humanOnly: true,
-            commandAliasTitle: 'Save Project', sideEffect: 'external' as const, disabled: !hasDocument, onSelect: () => actions?.saveProject() }] : []),
-          { label: projectLinked || detachedProjectName ? PROJECT_LINKED_COPY.saveCopy : PROJECT_LINKED_COPY.saveProjectAs, commandId: 'editor.file.save-project-as',
-            commandAliasTitle: 'Save Project As', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
-          // One undoable History step, so it asks nothing first. Human-only: an agent has no reason to drop the person's edits.
-          { label: REVERT_COPY.menu, commandId: 'editor.file.revert-to-saved', humanOnly: true, sideEffect: 'reversible-edit',
-            disabled: revertRefusal !== null, disabledReason: revertRefusal ?? undefined, onSelect: () => { void actions?.revertToSaved?.(); } },
-          { label: '-' },
-          {
-            commandAliasTitle: 'Export As',
-            commandId: 'editor.file.export-as',
-            label: EXPORT_IMAGE_COPY.menu,
-            sideEffect: 'external',
-            opensDialog: true,
-            shortcut: SHORTCUTS.export,
-            disabled: !hasDocument,
-            onSelect: openExportDialog,
-          },
-          { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
-          { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
-          {
-            label: 'Export Layered File',
-            children: [
-              { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
-              { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
-              { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
-            ],
-          },
-          { label: '-' },
-          { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
-          { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
-          { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },
-          { label: '-' },
-          { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
-          { commandId: 'editor.file.duplicate-document', humanOnly: true, label: 'Duplicate Document', sideEffect: 'external',
-            disabled: !hasDocument || actions?.canAddDocumentTab === false,
-            disabledReason: hasDocument && actions?.canAddDocumentTab === false ? documentTabLimitMessage() : undefined,
-            onSelect: () => { void actions?.duplicateDocumentTab?.(actions.activeDocumentTabId); } },
-          { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
-          // Discards the open document with its layers and undo history. It was
-          // gated only as a side effect of living in the File menu, whose group
-          // rule classifies everything as external; the loss is the point here.
-          {
-            label: 'Close Document',
-            sideEffect: 'destructive',
-            commandId: 'editor.file.close-document',
-            disabled: !hasDocument,
-            // No literal here: the dispatcher below answers with
-            // paletteDisabledReason('File', 'Close Document'), which is the
-            // settled, period-free spelling. The literal was a fourth spelling
-            // of the same sentence AND rode on the row even when it was enabled.
-            onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
-          },
-        ],
-        // Copy Composite (Edit) is the same action under another name.
-        paletteOnly: [
-          { label: '-' },
-          {
-            commandId: 'editor.file.copy-to-clipboard',
-            label: 'Copy to Clipboard',
-            sideEffect: 'external',
-            disabled: !hasDocument,
-            onSelect: () => actions?.copyCompositeToClipboard(),
-          },
-          {
-            label: 'Copy to Clipboard at Scale',
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
-            children: CLIPBOARD_IMAGE_DOWNSCALES.map((scale) => {
-              const percent = clipboardImageScalePercent(scale);
-              return {
-                commandId: 'editor.file.copy-to-clipboard-at-' + percent.toString() + '-percent',
-                label: 'Copy to Clipboard at ' + percent.toString() + '%',
-                sideEffect: 'external' as const,
-                disabled: !hasDocument,
-                onSelect: () => actions?.copyCompositeToClipboard(scale),
-              };
-            }),
-          },
-        ],
-      },
+      fileMenu({
+        actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
+        openExportDialog, openLayeredExport, openNewDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
+        setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+        setRecentDialogOpen,
+      }),
       {
         label: 'Edit',
         items: [

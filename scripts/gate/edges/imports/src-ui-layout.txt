@@ -9,9 +9,7 @@ value src/ui/layout/DocumentTabStrip.tsx -> src/ui/projects/projectDocumentLinkS
 value src/ui/layout/MenuBar.tsx -> src/ui/automation/shared/EditorCommandRegistry.tsx
 value src/ui/layout/MenuBar.tsx -> src/ui/hosted/HostedAccessGate.tsx
 value src/ui/layout/MenuBar.tsx -> src/ui/hub/hubFileMenuCommands.ts
-value src/ui/layout/MenuBar.tsx -> src/ui/hub/startSectionCopy.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/ImageSizePackOwner.tsx
-value src/ui/layout/MenuBar.tsx -> src/ui/projects/imageSizePackCopy.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/projectDocumentLinkState.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/projectLinkedCopy.ts
 value src/ui/layout/MenuBar.tsx -> src/ui/projects/projectUndoMenu.ts
@@ -19,3 +17,5 @@ value src/ui/layout/OpenDocumentsHost.tsx -> src/ui/projects/projectCollectionSa
 value src/ui/layout/StatusBar.tsx -> src/ui/projects/projectCollectionSaveState.ts
 value src/ui/layout/StatusBar.tsx -> src/ui/projects/projectCollectionSaveStatus.ts
 value src/ui/layout/StatusBar.tsx -> src/ui/projects/projectDocumentLinkState.ts
+value src/ui/layout/menuBar/fileMenu.ts -> src/ui/hub/startSectionCopy.ts
+value src/ui/layout/menuBar/fileMenu.ts -> src/ui/projects/imageSizePackCopy.ts
