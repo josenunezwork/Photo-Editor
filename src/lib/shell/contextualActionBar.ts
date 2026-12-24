@@ -103,7 +103,7 @@ export interface ContextualActionBarAskMeta {
 }
 
 /**
- * The strip's last slot: asking, offered where the person already is. It is
+ * The strip's last slot, after the suggestions: asking, offered where the person already is. It is
  * navigation only — the Ask entry opens on the current photo and sends
  * nothing — so the copy says what opens, never that anything changes.
  */
@@ -116,11 +116,6 @@ export function contextualActionBarAskMeta(hasSelection: boolean): ContextualAct
     label,
     tooltip: 'Describe a change to ' + subject + ' and review the draft on your photo.',
   };
-}
-
-/** With the Ask slot shown, it takes the last of the three suggestion seats. */
-export function contextualActionBarSuggestionSlots(askShown: boolean): number {
-  return askShown ? CONTEXTUAL_ACTION_BAR_MAX_ITEMS - 1 : CONTEXTUAL_ACTION_BAR_MAX_ITEMS;
 }
 
 /**
@@ -208,7 +203,7 @@ export function contextualActionBarVisibilityMeta(
 export function contextualActionBarItemMetas(
   suggestions: readonly ContextualCommandSuggestion[],
 ): ContextualActionBarItemMeta[] {
-  return suggestions.slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS).map((suggestion, index) => {
+  return suggestions.map((suggestion, index) => {
     const { command } = suggestion;
     const label = suggestion.label?.trim() || command.title;
     const rationale = sentence(suggestion.rationale, 'Suggested for the current editor state');

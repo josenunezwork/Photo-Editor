@@ -49,7 +49,7 @@ import {
 import { commandPaletteHomeSection, searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
 import { loadCommandPaletteRequestProbe, type CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
 import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskOfferIndex, commandPaletteAskRequestMatch } from './commandPaletteAgentOffer';
-import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { MAX_CONTEXTUAL_COMMANDS, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
   isFavoriteCommand,
@@ -828,7 +828,7 @@ export function CommandPalette({
                     {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    {contextualSuggestions.map((suggestion) => (
+                    {contextualSuggestions.slice(0, MAX_CONTEXTUAL_COMMANDS).map((suggestion) => (
                       <button
                         aria-label={'Run suggested action ' + commandPaletteDisplayTitle(suggestion.command) + '. ' + suggestion.rationale}
                         className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
