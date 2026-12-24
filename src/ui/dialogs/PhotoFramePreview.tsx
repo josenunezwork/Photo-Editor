@@ -18,7 +18,7 @@ type Place = (rect: TrimRect) => CSSProperties;
  * Marks laid over the open photo at its own zoom, under the dialog and out of the pointer's way. They live in the canvas
  * workspace, so they are clipped to it, and they touch neither the document nor History.
  */
-function OnPhoto({ children }: { children: (place: Place) => ReactNode }) {
+export function OnPhoto({ children }: { children: (place: Place) => ReactNode }) {
   const { panX, panY, zoom } = useEditorStore((state) => state.viewport);
   const workspace = globalThis.document.getElementById('canvas-workspace');
   if (!workspace) return null;
