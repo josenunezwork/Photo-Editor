@@ -1,6 +1,0 @@
-{
-  "lane": "mb-er-speed-batchstart",
-  "files": ["scripts/catalogue/methodWorker.ts", "scripts/catalogue/methodWorkerRecovery.ts", "scripts/catalogue/sharedObjectModel.ts"],
-  "kind": "equivalent",
-  "reason": "Only the program a worker is started with changes: vite-node's own runner given the module code its own server made from the same source, instead of making it again. No line that decides pixels, mattes, tones or holds is touched, and a build is used only for an unchanged checkout of the commit it was made from (scripts/batchBuild/checkout.test.ts, manifest.test.ts). A saved Look run over 24 photos wrote the same 10 pictures and the same rows both ways, and releases of 24 photos on main and on this branch gave equal reports and all 99 picture files byte for byte."
-}

@@ -1,4 +1,4 @@
-# ADR draft (mb-er-speed-batchstart): batch workers run from built files on a clean checkout
+# ADR 2079 — ADR draft (mb-er-speed-batchstart): batch workers run from built files on a clean checkout
 
 - Status: accepted (decided by the lane under the owner's delegation of architecture decisions)
 - Date: 2026-12-23

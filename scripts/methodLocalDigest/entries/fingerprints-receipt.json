@@ -1,17 +1,16 @@
 {
-  "base": "41cf2e687a6f7dbb448fa69dabaf6bae442a12209013c506a64cb10cc7ce1f48",
-  "result": "4f236549908666c61b86cef07823fadcde0f9335d9bb8220c002013214292f52",
+  "base": "4f236549908666c61b86cef07823fadcde0f9335d9bb8220c002013214292f52",
+  "result": "da952904d5680c30e5ad90ea31ec5e9238ab83ffb7a679635eed40b10dae3ee8",
   "declarations": [
     {
-      "lane": "mb-er-keep-shadow",
+      "lane": "mb-er-speed-batchstart",
       "files": [
-        "src/lib/automation/generalImage/methodLocalRunner.ts",
-        "src/lib/automation/project/jobs/projectMethodCandidate.ts",
-        "src/lib/automation/project/jobs/projectMethodResultResources.ts",
-        "src/lib/selection/subjectBackgroundFill.ts"
+        "scripts/catalogue/methodWorker.ts",
+        "scripts/catalogue/methodWorkerRecovery.ts",
+        "scripts/catalogue/sharedObjectModel.ts"
       ],
       "kind": "equivalent",
-      "reason": "The picture a Look approves is drawn by the same arithmetic: applyShadowToBackground also writes down the opacity it has just used, and nothing reads it back into the picture. On 45 drawn scenes, run directly, as a review draft and finished from it, every status, check, hold and picture digest is identical to main's (receipts compared byte for byte). Only the separate shadow layer that Keep files next to the approved picture changes: it is now that opacity instead of a second extraction from the photo. projectMethodCandidate.ts accepts and digests the new grid marker; a record stored without it validates and digests as before, and projectMethodResultResources.ts lays it out as before. A Look's proof is about the approved picture, which has not moved; the kept layers now flatten to it off the product."
+      "reason": "Only the program a worker is started with changes: vite-node's own runner given the module code its own server made from the same source, instead of making it again. No line that decides pixels, mattes, tones or holds is touched, and a build is used only for an unchanged checkout of the commit it was made from (scripts/batchBuild/checkout.test.ts, manifest.test.ts). A saved Look run over 24 photos wrote the same 10 pictures and the same rows both ways, and releases of 24 photos on main and on this branch gave equal reports and all 99 picture files byte for byte."
     }
   ]
 }
