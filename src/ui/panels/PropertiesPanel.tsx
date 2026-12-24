@@ -3903,6 +3903,8 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
     </div>
     <EffectDraftSlider
       createGesture={createGesture}
+      defaultValue={1}
+      kind="opacity"
       label="Effect strength"
       max={1}
       min={0}

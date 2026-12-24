@@ -33,7 +33,7 @@ export function LookStrengthRow({ disabled, onApply, onCancel, onChange, onLeave
       data-look-strength="true" onBlur={onLeave} onKeyDown={handleKeyDown}>
       <span aria-hidden="true" className="shrink-0">{LOOK_LIST_COPY.strength}</span>
       <div className="min-w-0 flex-1">
-        <Slider ariaLabel={LOOK_LIST_COPY.strengthLabel} disabled={disabled} label={LOOK_LIST_COPY.strengthLabel}
+        <Slider ariaLabel={LOOK_LIST_COPY.strengthLabel} disabled={disabled} defaultValue={100} label={LOOK_LIST_COPY.strengthLabel}
           max={100} min={LOOK_STRENGTH_MIN_PERCENT} onChange={onChange} onThumbDoubleClick={() => onChange(100)}
           step={1} value={percent} valueText={percent.toString() + '%'} />
       </div>

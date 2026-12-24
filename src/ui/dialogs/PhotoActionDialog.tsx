@@ -29,6 +29,7 @@ import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties
 import { Dialog, DraftNumberInput, Select, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { sliderKindOfParam } from '@/ui/primitives/sliderArt';
 
 import { LOUPE_FILTERS } from './photoActionLoupePlan';
 import { photoActionPresets } from './photoActionPresets';
@@ -248,6 +249,8 @@ function ParamControl({
         </div>
         <EffectDraftSlider
           createGesture={createGesture}
+          defaultValue={typeof defaultValue === 'number' ? defaultValue : undefined}
+          kind={sliderKindOfParam(spec.name)}
           eased={hasEasedTrack(spec, defaultValue)}
           label={label}
           max={spec.max}

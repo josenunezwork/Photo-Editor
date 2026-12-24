@@ -111,6 +111,7 @@ import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { ColorSwatch, ConfirmDialog, DraftNumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import type { SliderKind } from '@/ui/primitives/sliderArt';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
@@ -443,11 +444,11 @@ export function ToolOptionsBar() {
   // Exposure and Rate are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
   const hasOwnStrength = activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const opacityControl = () => isPaintTool && activeTool !== 'smudge' ? group('paint-opacity',
-    <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />,
+    <SliderField {...toolSliderMeta('brush-opacity')} kind="opacity" unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />,
     hasOwnStrength ? options.brushOpacity !== 100 : undefined,
   ) : null;
   const flowControl = () => isPaintTool && activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow',
-    <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />,
+    <SliderField {...toolSliderMeta('brush-flow')} kind="opacity" unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />,
     hasOwnStrength || activeTool === 'clone' ? options.brushFlow !== 100 : undefined,
   ) : null;
 
@@ -507,6 +508,7 @@ export function ToolOptionsBar() {
             <>
               <SliderField
                 ariaLabel="Quick selection brush size"
+                kind="size"
                 eased
                 unit="px"
                 defaultValue={60}
@@ -709,7 +711,7 @@ export function ToolOptionsBar() {
             readout printed values this control could not represent and one
             ArrowDown on it halved the brush.
           */}
-          <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          <SliderField {...toolSliderMeta('brush-size')} kind="size" eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {/* A fixed edge is said in the slider's place and width, so Opacity stays put. Spot Healing keeps its edge
               between 80 and 95%, too narrow a range to see or to be worth a slider. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
@@ -719,7 +721,7 @@ export function ToolOptionsBar() {
           ) : activeTool === 'heal' && options.healAutomatic !== false ? group('paint-hardness',
             <FixedHardness behavior={toolOptionsBarCopy.healEdge} />,
           ) : group('paint-hardness',
-            <div className={HARDNESS_SLOT_CLASS}><SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} /></div>,
+            <div className={HARDNESS_SLOT_CLASS}><SliderField {...toolSliderMeta('brush-hardness')} kind="hardness" unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} /></div>,
           )}
           {hasOwnStrength ? null : opacityControl()}
           {hasOwnStrength || activeTool === 'clone' ? null : flowControl()}
@@ -929,6 +931,7 @@ export function ToolOptionsBar() {
         <>
           <SliderField
             ariaLabel="Liquify brush size"
+            kind="size"
             eased
             unit="px"
             defaultValue={120}
@@ -971,7 +974,7 @@ export function ToolOptionsBar() {
               value={options.bucketThreshold}
             />
           </div>
-          <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          <SliderField {...toolSliderMeta('fill-opacity')} kind="opacity" unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('bucket-criterion', <div className="max-w-[124px]">
             <Select
               label="Fill by"
@@ -1048,7 +1051,7 @@ export function ToolOptionsBar() {
               stops={options.gradientStops}
             />
           ) : null}
-          <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          <SliderField {...toolSliderMeta('fill-opacity')} kind="opacity" unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('gradient-blend-space', <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Space</span>
             <ToggleGroup
@@ -2701,6 +2704,7 @@ function SliderField({
   step = 1,
   defaultValue,
   eased = false,
+  kind,
   onChange,
   unit,
 }: {
@@ -2714,6 +2718,8 @@ function SliderField({
   defaultValue?: number;
   /** For a brush size: a longer track, most of it for small sizes, and Shift-drag for a finer step. */
   eased?: boolean;
+  /** What the value means, drawn as the track (see `SliderKind`). */
+  kind?: SliderKind;
   onChange: (value: number) => void;
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
   unit?: 'px' | '%' | '°';
@@ -2724,7 +2730,7 @@ function SliderField({
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className={clsx('shrink-0 whitespace-nowrap text-[11px] text-secondary', MORE_OWN_LABEL_CLASS)}>{label}</span>
-          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} eased={eased} fineDrag={eased} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
+          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={eased} kind={kind} label={label} max={max} min={min} onChange={onChange} step={step} value={value} valueText={Math.round(value).toString() + unitText} /></div>
         </div>
       </Tooltip>
       {/*

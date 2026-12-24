@@ -29,10 +29,21 @@ export function sliderOriginFill(value: number, origin: number, min: number, max
   return { left: Math.min(at, zero), width: Math.abs(at - zero) };
 }
 
-/** The detent: a dragged value within 1% of the track's span from `origin` lands on it. */
-export function sliderDetent(value: number, origin: number | undefined, min: number, max: number): number {
-  if (origin === undefined || max <= min) return value;
-  return Math.abs(value - origin) <= (max - min) * 0.01 ? origin : value;
+/** How near a dragged thumb must come to a mark for the mark to catch it, in px of travel. */
+export const SLIDER_CATCH_PX = 2.5;
+
+/**
+ * The mark that catches a thumb at `position`, if any. A mark at either end never does: the end already stops the
+ * thumb. `freed` is the mark the thumb last left; it cannot catch again until the thumb has been out of its reach.
+ */
+export function sliderCatch(position: number, marks: readonly number[], freed: number | null, travel: number, min: number, max: number): number | null {
+  if (max <= min || !(travel > 0)) return null;
+  const reach = sliderCatchReach(travel, min, max);
+  return marks.find((mark) => mark !== freed && mark > min && mark < max && Math.abs(position - mark) <= reach) ?? null;
+}
+
+export function sliderCatchReach(travel: number, min: number, max: number): number {
+  return (SLIDER_CATCH_PX / travel) * (max - min);
 }
 
 /** The track position that puts a dot of width `dot` with its centre `x` px from the track's left edge. */

@@ -9,6 +9,7 @@ import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, Slider } from '@/ui/primitives';
+import { sliderKindOfParam, type SliderKind } from '@/ui/primitives/sliderArt';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
@@ -32,12 +33,17 @@ interface EffectDraftSliderProps {
   trackSpan?: readonly [number, number];
   /** Gives the low end of a wide range most of the track (see `Slider`). */
   eased?: boolean;
+  /** What the value means, drawn as the track; and where its default is ticked (see `Slider`). */
+  kind?: SliderKind;
+  defaultValue?: number;
+  /** A gradient drawn as the track (see `Slider`). */
+  trackGradient?: string;
   /** Double-click on the thumb, e.g. reset to the default. */
   onThumbDoubleClick?: () => void;
 }
 
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
-export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, eased, onThumbDoubleClick }: EffectDraftSliderProps) {
+export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, eased, kind, defaultValue, trackGradient, onThumbDoubleClick }: EffectDraftSliderProps) {
   const gesture = useRef<{ handle: EffectGesture<number> | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean }>({ handle: null, keys: new Set(), pointer: null, attempted: false, refused: false });
   // Unmounting mid-gesture (F hides the panel while an arrow key is held) cancels only this
   // slider's own token; a committed or refused gesture already dropped its handle.
@@ -111,7 +117,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
   >
     <Slider deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
-      origin={origin} trackSpan={trackSpan} eased={eased} onThumbDoubleClick={onThumbDoubleClick}
+      origin={origin} trackSpan={trackSpan} eased={eased} kind={kind} defaultValue={defaultValue} trackGradient={trackGradient} onThumbDoubleClick={onThumbDoubleClick}
       onChange={next => {
         const constrained = constrain?.(next) ?? next;
         if (constrained === value) return;
@@ -402,7 +408,7 @@ export function ScalarSliderControl({ bands = false, createGesture, mark, spec, 
       {bands ? <div className="pb-1.5"><ToneBands count={value} /></div> : null}
       <div className={tint ? 'tinted-track' : undefined} style={tint ? { '--track-tint': tint } as CSSProperties : undefined}>
         <EffectDraftSlider createGesture={gesture} label={spec.label} max={max} min={min} step={step} value={shown}
-          eased={origin === undefined && !span && easesTrack(spec)} origin={origin} trackSpan={span}
+          eased={origin === undefined && !span && easesTrack(spec)} origin={origin} trackSpan={span} kind={tint ? undefined : sliderKindOfParam(spec.name)} defaultValue={defaultValue}
           valueText={withUnit(formatNumber(shown, step), unit)}
           onThumbDoubleClick={() => resetEffectParameter(gesture, defaultValue, shown)} />
       </div>
