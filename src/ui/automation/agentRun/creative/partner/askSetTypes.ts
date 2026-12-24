@@ -77,10 +77,17 @@ export interface AskSetEngineResult {
 }
 
 /**
- * 'closed': the photo's task takes no more corrections, so nothing left. 'changed': the photo is not the version Before
- * showed, so nothing left and Before shows it now. 'not-sent': nothing left, and it can be tried again.
+ * What ended a press before anything it was for had gone: Stop, another set in this one's place ('replaced'), or a
+ * connection, limit or allowance ('limit') other than the one it was given for.
  */
-export type AskSetCorrectionOutcome = 'sent' | 'closed' | 'changed' | 'not-sent';
+export type AskSetPressEnd = 'stopped' | 'replaced' | 'limit';
+
+/**
+ * 'closed': the photo's task takes no more corrections, so nothing left. 'changed': the photo is not the version Before
+ * showed, so nothing left and Before shows it now. 'not-sent': nothing left, and it can be tried again. A press that
+ * ended sent nothing either.
+ */
+export type AskSetCorrectionOutcome = 'sent' | 'closed' | 'changed' | 'not-sent' | AskSetPressEnd;
 
 export interface AskSetTileView {
   readonly id: string;

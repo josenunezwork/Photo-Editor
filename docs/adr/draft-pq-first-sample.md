@@ -53,14 +53,25 @@ could not see what the engine itself had doubted.
    the same way, and only under the connection confirmed for the set. None is offered while a group waits on its first
    photo, whose card asks. While the rest are being sent, a result takes a further round of its own task; one that would
    have to start again waits, because it would take the engine from the photos already approved. What was typed, sent or
-   said about a photo there belongs to one set: the same photo in the next one starts with none of it.
+   said about a photo there belongs to one set: the same photo in the next one starts with none of it, except that it
+   says once when a correction was not sent because the new request started.
 8. **A photo goes again only as Before shows it.** Before is a picture of the version that was sent. When the photo is
    another version by the time of the press, that press sends nothing: Before is drawn again from the photo as it is
    now, the card says that the result beside it may come from an earlier version, and only another press sends it. A
    change between the press and the capture stops the send in the same way.
 9. **With too little left for one photo, nothing offers to send one.** The card gives the reason and the step that
    helps, Review and Send…, where the limit is raised. A photo that a press named and the limit did not cover stays
-   waiting, so a higher limit still sends it; it does not end as an error that cannot be tried again.
+   waiting, so a higher limit still sends it; it does not end as an error that cannot be tried again. Only other limits
+   open a new allowance. Another connection confirmed on the same limits goes on with the one the set has, so the offer
+   shows what is left of that one.
+10. **A press is good for the set, the limit, the connection and the allowance it was given in, and until Stop.** Between
+    a press and its send the photo is read, an approval is made, the engine is asked for its state and its spending
+    record, and a place in the queue is waited for. A photo in a cloud folder can take seconds, and Stop, Ask's box and
+    the engine's settings all stay in reach. So the press is asked again after those waits, right before the send. When
+    one of the four is another by then, or Stop was pressed (the one in the set's own header too), nothing is sent and
+    the photo or the card says which it was. A press also ends once its photo has gone some other way: the set's own Run
+    sends every waiting photo, and Stop puts it back among them, where an older press must not send it a second time.
+    Terms that change while two of the rest are out let those two finish, and the next two do not go.
 
 ## Consequences
 
@@ -74,4 +85,5 @@ could not see what the engine itself had doubted.
 - No default changes: the same photo data, receiver, limit, per-call holds and consent prompt. Nothing is resent
   without a press.
 - What still may not happen: a send without a current approval, a send of a photo that was not named in it, a send after
-  the run stopped, a correction that reaches a second photo, or an approval stored anywhere.
+  the run stopped, a send for a press that has ended (point 10), a correction that reaches a second photo, or an approval
+  stored anywhere.

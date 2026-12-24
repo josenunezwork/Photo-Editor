@@ -39,6 +39,9 @@ const CORRECTION_ENDED: Readonly<Record<NonNullable<GroupEngineCorrectionView['l
   closed: 'Nothing was sent.',
   changed: 'Nothing was sent, because this photo may have changed. Look at Before, then press again to send it as it is now.',
   'not-sent': 'Nothing was sent. Something else was still running, the connection changed, or this photo could not be read. Try again.',
+  stopped: 'Stopped before anything was sent.',
+  limit: 'Nothing was sent, because the spending limit or the image engine connection changed.',
+  replaced: 'Your correction was not sent, because a new request started.',
 };
 
 /** Why a correction starts the photo over. A changed photo has its own line by the pictures (`photoChanged`). */

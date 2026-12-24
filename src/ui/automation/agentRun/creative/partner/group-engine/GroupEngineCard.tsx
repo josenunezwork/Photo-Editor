@@ -591,9 +591,11 @@ interface TileCorrection {
 }
 
 const NONE: TileCorrection = { text: '', open: false, about: 0, ended: null, again: null };
+/** What is left of a press another set put an end to: that it came to nothing, and none of its words. */
+const REPLACED: TileCorrection = { ...NONE, ended: 'replaced' };
 
 interface CorrectionHost {
-  readonly set: Pick<GroupEngineSetPort, 'correctEnginePhoto' | 'enginePhotoAsShown' | 'requeueEngineTile' | 'startEngine' | 'view'>;
+  readonly set: Pick<GroupEngineSetPort, 'correctEnginePhoto' | 'enginePress' | 'enginePhotoGone' | 'enginePhotoAsShown' | 'requeueEngineTile' | 'startEngine' | 'view'>;
   readonly engineCost: AskSetEngineCostSummary | null | undefined;
   /**
    * What a group run allows here. 'first': nothing, because its card corrects the first photo and asks about the rest.
@@ -605,6 +607,8 @@ interface CorrectionHost {
 interface CorrectionContextValue extends CorrectionHost {
   readonly of: (tileId: string) => TileCorrection;
   readonly change: (tileId: string, patch: Partial<TileCorrection>) => void;
+  /** How a press ended. The photo says so in the set that replaced its own, too. */
+  readonly answer: (tileId: string, ended: AskSetCorrectionOutcome) => void;
   /** The photo a press here has out, until the set has answered that press. */
   readonly out: string | null;
   /** Holds every other press here until `send` has ended: the set takes one reply at a time. */
@@ -616,22 +620,35 @@ const CorrectionContext = createContext<CorrectionContextValue | null>(null);
 /** What the grid's corrections hold, for the one set (`AskSetSessionView.setKey`) they were typed and sent in. */
 interface SetCorrections { readonly setKey: number; readonly states: ReadonlyMap<string, TileCorrection>; readonly out: string | null }
 
-const noCorrections = (setKey: number): SetCorrections => ({ setKey, states: new Map(), out: null });
+const patched = (all: SetCorrections, tileId: string, patch: Partial<TileCorrection>): SetCorrections =>
+  ({ ...all, states: new Map(all.states).set(tileId, { ...(all.states.get(tileId) ?? NONE), ...patch }) });
+
+/** A press made in `last` and ended by the set that follows it is still answered there, once. Everything else stays behind. */
+function nextSet(setKey: number, last?: SetCorrections): SetCorrections {
+  const states = new Map<string, TileCorrection>();
+  for (const [tileId, { ended, open, again }] of last?.states ?? []) if (ended === 'replaced' && (open || again !== null)) states.set(tileId, REPLACED);
+  return { setKey, states, out: null };
+}
 
 /**
  * Lets every engine result in the set's grid be corrected on its own (`AskSetTileCorrection`). This stays mounted from
  * one set to the next and a project photo is the same tile in both, so another set starts from nothing here: words
- * typed on a photo in the last one are never offered or sent in it, and a press still out there changes nothing in it.
+ * typed on a photo in the last one are never offered or sent in it, and a press still out there changes nothing in it
+ * but to say that it was not sent.
  */
 export function AskSetTileCorrections({ children, ...host }: CorrectionHost & { readonly children: ReactNode }): ReactElement {
   const setKey = host.set.view.setKey ?? 0;
-  const [stored, setStored] = useState(() => noCorrections(setKey));
-  if (stored.setKey !== setKey) setStored(noCorrections(setKey));
-  const { states, out } = stored.setKey === setKey ? stored : noCorrections(setKey);
+  const [last, setStored] = useState(() => nextSet(setKey));
+  const stored = last.setKey === setKey ? last : nextSet(setKey, last);
+  if (stored !== last) setStored(stored);
+  const { states, out } = stored;
   const running = useRef(null as number | null);
   const change = useCallback((tileId: string, patch: Partial<TileCorrection>) => {
-    setStored(current => current.setKey !== setKey ? current
-      : { ...current, states: new Map(current.states).set(tileId, { ...(current.states.get(tileId) ?? NONE), ...patch }) });
+    setStored(current => current.setKey === setKey ? patched(current, tileId, patch) : current);
+  }, [setKey]);
+  const answer = useCallback((tileId: string, ended: AskSetCorrectionOutcome) => {
+    setStored(current => current.setKey === setKey ? patched(current, tileId, { ended })
+      : ended === 'replaced' && !current.states.has(tileId) ? patched(current, tileId, REPLACED) : current);
   }, [setKey]);
   const run = useCallback((tileId: string, send: () => Promise<void>) => {
     if (running.current === setKey) return;
@@ -643,13 +660,14 @@ export function AskSetTileCorrections({ children, ...host }: CorrectionHost & { 
       hold(null);
     });
   }, [setKey]);
-  return <CorrectionContext.Provider value={{ ...host, of: tileId => states.get(tileId) ?? NONE, change, out, run }}>{children}</CorrectionContext.Provider>;
+  return <CorrectionContext.Provider value={{ ...host, of: tileId => states.get(tileId) ?? NONE, change, answer, out, run }}>{children}</CorrectionContext.Provider>;
 }
 
 /**
  * "Say What's Wrong" on one result in the grid. One press sends that one photo, under the connection and the limit the
  * person confirmed for this set; with either changed, nothing is offered here and the set's own prompt asks again. A
- * photo waiting to go with words of its own shows them meanwhile, because that prompt sends them too.
+ * photo waiting to go with words of its own shows them meanwhile, because that prompt sends them too. A press that
+ * ended before its photo went says so even where nothing is offered.
  */
 export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }): ReactElement | null {
   const host = useContext(CorrectionContext);
@@ -668,26 +686,41 @@ export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }
   const mode = tile.engineCorrecting ? 'sending'
     : offer ? state.open && last !== 'corrected' ? 'form' : 'button'
       : free && queued && state.again !== null && view?.engineRunning !== true && host?.group === null && host.out === null ? 'again' : null;
+  // Said until the next press, or until the photo has another result.
+  const cut = free && tile.status !== 'kept' && (result?.draft ?? 0) === state.about
+    && (state.ended === 'stopped' || state.ended === 'limit' || state.ended === 'replaced') ? state.ended : null;
   // Send Correction, Send It Again from the Start and Say What's Wrong each stand where another one did, and a photo
   // drawn again is another photo to send.
   const swapHeld = useHeldAfterSwap((tile.enginePhotoChanged && (mode === 'form' || mode === 'again') ? tile.beforeUrl : null) ?? (mode === 'form' ? offer!.send : mode));
   const held = host?.out === tile.id ? 'held' : swapHeld;
   // The pressed button leaves with its block and the browser reports no blur, so the keyboard's place goes to what stands there now.
+  const shown = mode ?? cut;
   useEffect(() => {
-    if (!inside.current || mode === null || root.current?.contains(document.activeElement)) return;
+    if (!inside.current || shown === null || root.current?.contains(document.activeElement)) return;
     root.current?.querySelector<HTMLElement>('textarea, button, [tabindex]')?.focus();
-  }, [mode]);
-  if (!host || mode === null) return null;
+  }, [shown]);
+  if (!host || shown === null) return null;
 
-  const { set, engineCost, change } = host;
+  const { set, engineCost, change, answer } = host;
   /** The photo from the start: only this one, only as Before shows it, only under the connection confirmed for this set, and only with the words shown. */
   const start = (words: string, queue: () => boolean) => {
     host.run(tile.id, async () => {
+      const over = set.enginePress();
+      const gone = set.enginePhotoGone(tile.id);
+      change(tile.id, { ended: null });
       const photo = await set.enginePhotoAsShown(tile.id).catch(() => 'not-sent' as const);
-      if (photo !== 'as-shown') { change(tile.id, { ended: photo }); return; }
-      if (!queue()) { change(tile.id, { ended: 'not-sent' }); return; }
+      // All of this is asked after that wait and before anything is queued or sent. The set's own Run may have sent this
+      // photo meanwhile, which leaves this press nothing to send. The words and the price may have been shown in another
+      // set or for another limit, or Stop came first.
+      if (gone()) return;
+      const ended = over() ?? photo;
+      if (ended !== 'as-shown') { answer(tile.id, ended); return; }
+      if (!queue()) { answer(tile.id, 'not-sent'); return; }
       change(tile.id, { ...NONE, again: words });
       await set.startEngine(confirmed!, new Set([tile.id]), undefined, words).catch(() => undefined);
+      // It has waits of its own before the photo goes, and ends without a word when one of these comes first.
+      const cutShort = gone() ? null : over();
+      if (cutShort) answer(tile.id, cutShort);
     });
   };
   // Only the form's button calls this, and the form refuses it while `waits` or with too little money left.
@@ -697,7 +730,7 @@ export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }
     change(tile.id, { about: result!.draft, ended: null });
     if (kind === 'closed') start(words, () => set.requeueEngineTile(tile.id, words));
     // A call that broke off may have been charged, so it counts as sent.
-    else host.run(tile.id, () => set.correctEnginePhoto(tile.id, words).catch(() => 'sent' as const).then(ended => { change(tile.id, { ended }); }));
+    else host.run(tile.id, () => set.correctEnginePhoto(tile.id, words).catch(() => 'sent' as const).then(ended => { answer(tile.id, ended); }));
   };
   const waits = (host.out !== null && host.out !== tile.id) || (offer?.send === 'closed' && (view?.engineRunning === true || host.group !== null));
   const left = leftForOnePhoto(view?.engineSpend, engineCost);
@@ -715,8 +748,9 @@ export function AskSetTileCorrection({ tile }: { readonly tile: AskSetTileView }
     {mode === 'form' ? <CorrectionForm offer={offer!} nothingLeft={nothingLeft} last={last} words={result!.words} text={state.text} standIn={engineCost?.connectionState === 'replay'}
       busy={waits ? COPY.engineBusy : null} held={held} fieldLabel={COPY.sayWrongLabel(tile.ordinal, tile.name)}
       onText={text => { change(tile.id, { text }); }} onSend={send} onCancel={() => { change(tile.id, { open: false, ended: null }); }} /> : null}
+    {cut && mode !== 'form' && mode !== 'sending' ? <p role="status" tabIndex={mode === null ? -1 : undefined} className="focus-ring basis-full rounded">{COPY.correctionEnded(cut)}</p> : null}
     {mode === 'again' ? <>
-      {confirmed && (tile.enginePhotoChanged || state.ended === 'not-sent') ? <p role="status">{COPY.correctionEnded(tile.enginePhotoChanged ? 'changed' : 'not-sent')}</p> : null}
+      {!cut && confirmed && (tile.enginePhotoChanged || state.ended === 'not-sent') ? <p role="status">{COPY.correctionEnded(tile.enginePhotoChanged ? 'changed' : 'not-sent')}</p> : null}
       <p className="break-words">{COPY.words(state.again!)}</p>
       {confirmed ? <p className="numeric">{left === null ? COPY.nothingLeft(nothingLeft ?? 'short') : correctionPrice(engineCost?.perPhotoCostMicros ?? null, left, engineCost?.connectionState === 'replay')}</p> : null}
       {confirmed && left !== null ? <div className={ROW}><button type="button" className={primaryClass(held)}

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/generalImageLimits';
-import type { GeneralImageSpendCallEntry } from '@/lib/automation/generalImage/types';
+import type { GeneralImageSpendCallEntry, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GroupEngineCorrectionView, GroupEngineNothingLeft } from '@/lib/automation/project/groupEngine';
 import type { AskSetEngineSpend } from '@/ui/automation/agentRun/creative/partner/askSetEngineAllowance';
+import { askSetEngineConsentKey } from '@/ui/automation/agentRun/creative/partner/askSetEngineConsent';
 import { ASK_SET_ENGINE_WORDS_LIMIT } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetEngineResult } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
+import type { GeneralImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { correctionOffer, leftForOnePhoto, nothingLeftFor } from './groupEngineFacts';
 
 const COST: AskSetEngineCostSummary = {
@@ -34,6 +36,22 @@ describe('what one more send of one photo can cost', () => {
     expect(leftForOnePhoto(spend({ ...used, consentKey: 'key' }), COST)).toBeNull();
     expect(leftForOnePhoto(spend({ ...used, consentKey: 'the limit before' }), COST)).toBe(1_000_000);
     expect(nothingLeftFor(spend({ ...used, consentKey: 'the limit before' }), COST)).toBeNull();
+  });
+
+  it('goes on counting what is left after another connection was confirmed on the same limits, with one photo held as that one holds it', () => {
+    const setup = { sharePreviews: true, allowImageServices: true, maxModelCostMicros: 500_000, maxImageCostMicros: 500_000 } as GeneralImageSessionSetup;
+    const status = (perModelCall: number) => ({ workerId: 'mac', provider: 'openai', model: 'm', modelRouting: { routine: { maxCostMicrosPerCall: perModelCall } },
+      imageService: { maxCostMicrosPerCall: 200_000 } }) as GeneralImageWorkerStatus;
+    const recorded = spend({ consentKey: askSetEngineConsentKey(setup, status(100_000)) });
+    const confirmed = (now: Partial<GeneralImageSessionSetup>, perModelCall = 100_000) => ({ ...COST, consentKey: askSetEngineConsentKey({ ...setup, ...now }, status(perModelCall)) });
+    expect(leftForOnePhoto(recorded, confirmed({ sharePreviews: false }))).toBe(800_000);
+    // 400,000 are left for the model.
+    expect(leftForOnePhoto(recorded, confirmed({}, 400_000))).toBe(800_000);
+    expect(nothingLeftFor(recorded, confirmed({}, 400_001))).toBe('short');
+    expect(nothingLeftFor({ ...recorded, blocked: true }, confirmed({ sharePreviews: false }))).toBe('blocked');
+    // Another limit, or images paid for no longer, is another allowance.
+    expect(leftForOnePhoto(recorded, confirmed({ maxModelCostMicros: 500_001 }))).toBe(1_000_000);
+    expect(leftForOnePhoto(recorded, confirmed({ allowImageServices: false }))).toBe(1_000_000);
   });
 
   // The last column is what the card says about money. Without a limit or a connection it asks for those instead.

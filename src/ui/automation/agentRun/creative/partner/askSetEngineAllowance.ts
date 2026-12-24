@@ -23,7 +23,8 @@ export interface AskSetEngineAssignment {
 }
 
 /** What one photo needs free of the allowance before it is sent, as the set's own sends hold it. */
-export function askSetEnginePhotoHold(setup: GeneralImageSessionSetup, status: GeneralImageWorkerStatus): AskSetEngineLimits {
+export function askSetEnginePhotoHold(setup: Pick<GeneralImageSessionSetup, 'allowImageServices'>,
+  status: Pick<GeneralImageWorkerStatus, 'modelRouting' | 'imageService'>): AskSetEngineLimits {
   const modelMicros = status.modelRouting.routine.maxCostMicrosPerCall;
   const imageMicros = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
   return { modelMicros, imageMicros, totalMicros: modelMicros + imageMicros };

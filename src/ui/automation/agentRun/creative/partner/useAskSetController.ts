@@ -254,6 +254,7 @@ export function useAskSetController(options: {
   const {
     endEngineTasks,
     stopEngineWork,
+    engineStopsRef,
     ensureEngineSpendPoll,
   } = useAskSetEngineRuns({
     tilesRef,
@@ -431,6 +432,8 @@ export function useAskSetController(options: {
 
   const {
     startEngine,
+    enginePress,
+    enginePhotoGone,
     enginePhotoAsShown,
     readPhotoAsShown,
   } = useAskSetEngine({
@@ -442,6 +445,8 @@ export function useAskSetController(options: {
     setEngineRunning,
     internalMapRef,
     engineValidityEpochRef,
+    engineStopsRef,
+    newSetPendingRef,
     engineSpendSourceRef,
     engineRunOwnedRef,
     engineRunActiveRef,
@@ -834,6 +839,7 @@ export function useAskSetController(options: {
     engineValidityEpochRef,
     newSetPendingRef,
     refuseWhileBusy,
+    enginePress,
     readPhotoAsShown,
   });
 
@@ -1021,6 +1027,8 @@ export function useAskSetController(options: {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
     correctEnginePhoto,
+    enginePress,
+    enginePhotoGone,
     enginePhotoAsShown,
     requeueEngineTile,
     handleFollowUp,

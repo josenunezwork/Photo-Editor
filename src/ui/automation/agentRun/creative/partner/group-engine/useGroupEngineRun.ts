@@ -30,7 +30,7 @@ import {
 import type { AskProjectRepeatPlan } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { ASK_SET_ENGINE_WORDS_LIMIT, askSetCorrectedWords } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
-import type { AskSetCorrectionOutcome } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
+import type { AskSetCorrectionOutcome, AskSetPressEnd } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
 import { correctionOffer, groupEngineFacts, groupEngineFactsAsShown, leftForOnePhoto, missingGroupEngineFact, mostMicros, nothingLeftFor, spendInForce } from './groupEngineFacts';
 import { NO_GROUP_ENGINE_SEND_SINK, type GroupEngineSendSink, type GroupEngineSetPort } from './groupEngineSetPort';
@@ -302,6 +302,13 @@ function groupSpentShown(spend: SpendSnapshot | null | undefined, base: SpendSna
   return Math.max(0, spendSettled(spend) - (base && base.assignmentId === spend.assignmentId ? spendSettled(base) : 0));
 }
 
+/** What a press that ended means for the run that has its yes. The Stop in the set's own header is the person's, as the card's is. */
+function endedRun(end: AskSetPressEnd, approval: GroupEngineApproval, engineCost: AskSetEngineCostSummary | null | undefined): GroupRunEvent {
+  if (end === 'stopped') return { type: 'stop', cause: 'person' };
+  return { type: 'stop', cause: 'approval-void', why: end === 'replaced' ? 'run-changed'
+    : engineCost?.spendingLimitMicros === approval.facts.limitMicros ? 'connection-changed' : 'limit-changed' };
+}
+
 function sentSoFar(run: GroupRunState): ReadonlySet<string> {
   return new Set([...run.outcomes.keys(), ...run.inFlight]);
 }
@@ -388,6 +395,9 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
   // The yes a correction's call was made for. One yes makes one call: `step` goes idle before the run's own state says
   // the correction ended, and another change can be drawn in between.
   const correctionSent = useRef<GroupEngineApproval | null>(null);
+  // The press behind each yes (the set's `enginePress`), asked again right before anything goes out under that yes. What
+  // the card shows (`stands`) does not move when the set's own Stop is pressed or another set takes these photos.
+  const presses = useRef(new WeakMap<GroupEngineApproval, () => AskSetPressEnd | null>());
   const busy = useRef(false);
   // The approval a run's end was already reported for, so `set.stop` happens once per run.
   const ended = useRef<GroupEngineApproval | null>(null);
@@ -412,6 +422,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       return;
     }
     if (leftForOnePhoto(now.set.view.engineSpend, now.engineCost) === null) return;
+    const over = now.set.enginePress();
     busy.current = true;
     void (async () => {
       try {
@@ -420,7 +431,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         if (!approved.ok) { dispatch({ type: 'refused', refusal: approved.refusal }); return; }
         const first = await pickFirstMember(facts.jobId, facts.members.map(member => member.refId), pressed.chosen);
         if (first === null || !stands(asked, pressed)) return;
-        // The send itself is the effect below: it checks the batch and calls startEngine with `onlyTileIds`.
+        // The send itself is the effect below: it checks the press and the batch, and calls startEngine with `onlyTileIds`.
+        presses.current.set(approved.approval, over);
         dispatch({ type: 'spend-base', spend: latest.current.input.set.view.engineSpend ?? null });
         dispatch({ type: 'run', event: { type: 'approved', approval: approved.approval, first } });
       } finally {
@@ -449,6 +461,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const asked = latest.current.input.plan;
     const { group: was, run: current } = pressed;
     if (!was || busy.current) return;
+    const over = latest.current.input.set.enginePress();
     busy.current = true;
     void (async () => {
       try {
@@ -459,9 +472,16 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
         const holds = await approvalStillHolds(was, members === 'group' ? facts : { ...facts, members: was.facts.members }, sentSoFar(current));
         const next = await approveGroup({ ...was.facts, words, members: members === 'group' ? was.facts.members : [members] }, (now.now ?? Date.now)());
         if (!stands(asked, pressed)) return;
-        if (!holds.ok) dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why: holds.why } });
+        const end = over();
+        // Terms that changed are named one by one, unless these are another set's photos by now.
+        if (!holds.ok && end !== 'replaced') dispatch({ type: 'run', event: { type: 'stop', cause: 'approval-void', why: holds.why } });
+        else if (end === 'stopped' && members !== 'group') dispatch({ type: 'correction-ended', last: end });
+        else if (end) dispatch({ type: 'run', event: endedRun(end, was, now.engineCost) });
         else if (photo !== 'as-shown') dispatch({ type: 'correction-ended', last: photo });
-        else if (next.ok) then(next.approval);
+        else if (next.ok) {
+          presses.current.set(next.approval, over);
+          then(next.approval);
+        }
       } finally {
         busy.current = false;
       }
@@ -561,6 +581,16 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const current = step.current;
     const runEnded = current.kind === 'sending' && current.ended && !engineRunning;
     if (run.phase === 'done' || run.phase === 'stopped') return;
+    // Read here, and nothing below waits before it sends. A yes with no press on record sends nothing.
+    const over = presses.current.get(approval);
+    const end = over ? over() : 'replaced';
+    const endRun = (how: AskSetPressEnd) => {
+      step.current = IDLE;
+      dispatch({ type: 'run', event: endedRun(how, approval, now.engineCost) });
+    };
+    // Stop or another set has already stopped what is out, so the run ends with it. Changed terms leave a pair that is
+    // out to finish: the next one is not sent. With the first result on screen nothing is out and the next yes has a press of its own.
+    if (run.phase !== 'first-shown' && (end === 'replaced' || (end === 'stopped' && !run.correcting))) { endRun(end); return; }
     if (run.correcting && run.first !== null) {
       const tile = tileOf(tiles, projectId, run.first);
       if (current.kind !== 'correcting') {
@@ -573,7 +603,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
           if (mounted.current) setTick(value => value + 1);
         };
         // The approved words, once, to that one photo's open task. A call that broke off may have been charged, so it counts as sent.
-        (tile ? now.set.correctEnginePhoto(tile.id, approval.facts.words) : Promise.resolve('not-sent' as const)).then(finish, () => { finish('sent'); });
+        (tile && end === null ? now.set.correctEnginePhoto(tile.id, approval.facts.words) : Promise.resolve(end ?? 'not-sent' as const)).then(finish, () => { finish('sent'); });
         return;
       }
       if (current.outcome === null || engineRunning) return;
@@ -581,7 +611,8 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
       // The engine asked the person something about the correction: only their answer moves it on.
       if (current.outcome === 'sent' && !kept && (tile?.engineQuestion || tile?.engineWholePhotoQuestion)) return;
       step.current = IDLE;
-      if (current.outcome !== 'sent') dispatch({ type: 'correction-ended', last: current.outcome });
+      if (current.outcome === 'limit' || current.outcome === 'replaced') endRun(current.outcome);
+      else if (current.outcome !== 'sent') dispatch({ type: 'correction-ended', last: current.outcome });
       else if (!kept && !tile?.engineDraft) dispatch({ type: 'run', event: { type: 'failed', refId: run.first } });
       else dispatch({ type: 'correction-ended', last: !kept && (tile?.engineResult?.draft ?? 0) > current.before ? 'corrected' : 'unchanged' });
       return;
@@ -590,6 +621,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     // The set's run ended without dispatching a member: `startEngine` refused. Nothing of that member left the device.
     const refused = runEnded ? run.inFlight.filter(refId => !wasDispatched(refId)) : [];
     if (refused.length > 0) {
+      if (end) { endRun(end); return; }
       step.current = IDLE;
       dispatch({ type: 'run', event: refused.some(refId => tileOf(tiles, projectId, refId)?.enginePhotoChanged)
         ? { type: 'stop', cause: 'approval-void', why: 'members-changed' }
@@ -655,6 +687,7 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     const exact = waiting.length === batch.length
       && batch.every(refId => waiting.filter(tile => tile.projectRefId === refId).length === 1);
     if (!exact) { stop('members-changed'); return; }
+    if (end) { endRun(end); return; }
     const sending: Step = { kind: 'sending', batch, ended: false };
     step.current = sending;
     dispatch({ type: 'run', event: { type: 'sent', refIds: batch } });
@@ -667,13 +700,13 @@ export function useGroupEngineRun(input: GroupEngineRunInput): GroupEngineRun {
     now.set.startEngine(approval.facts.consentKey, new Set(waiting.map(tile => tile.id)), undefined, approval.facts.words).then(finish, finish);
   }, [run, tiles, engineRunning, tick, dispatched]);
 
-  // The end of a run: the set stops what is still out (unless it finished).
+  // The end of a run: the set stops what is still out (unless it finished). Another set that has these photos is left alone.
   useEffect(() => {
     const approval = run.approval;
     if (!approval || (run.phase !== 'done' && run.phase !== 'stopped') || ended.current === approval) return;
     ended.current = approval;
     step.current = IDLE;
-    if (run.phase === 'stopped') latest.current.input.set.stop();
+    if (run.phase === 'stopped' && run.stop?.why !== 'run-changed') latest.current.input.set.stop();
   }, [run]);
 
   // The `spent` row: written once the set has nothing live and nothing held, so calls still out after a Stop are in

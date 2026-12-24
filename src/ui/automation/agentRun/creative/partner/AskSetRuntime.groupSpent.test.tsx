@@ -21,6 +21,7 @@ vi.mock('./useAskSetController', () => ({
       startSetDraft: async () => undefined,
       retire: () => undefined,
       toggleSkipTile: () => undefined,
+      enginePress: () => () => null,
       startEngine: async (_key: string, onlyTileIds?: ReadonlySet<string>) => {
         const ids = [...(onlyTileIds ?? [])];
         setShown(now => ({

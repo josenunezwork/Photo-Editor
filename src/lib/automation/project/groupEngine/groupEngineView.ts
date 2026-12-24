@@ -46,8 +46,11 @@ export interface GroupEngineCorrectionView {
   readonly aboutMicros: number | null;
   /** What is left of the spending limit; null when it cannot cover another call, so no correction is offered. */
   readonly mostMicros: number | null;
-  /** The last press, until the next one: a new result, the same result as before, or nothing sent. */
-  readonly last: 'corrected' | 'unchanged' | 'closed' | 'changed' | 'not-sent' | null;
+  /**
+   * The last press, until the next one: a new result, the same result as before, or nothing sent. 'stopped', 'limit' and
+   * 'replaced' (another set took this one's place) ended it before it was sent.
+   */
+  readonly last: 'corrected' | 'unchanged' | 'closed' | 'changed' | 'not-sent' | 'stopped' | 'limit' | 'replaced' | null;
 }
 
 /** Why no photo may be sent. 'short': what is left of the limit does not cover one. 'blocked': nothing more goes on this limit, whatever is left. */

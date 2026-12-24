@@ -30,6 +30,7 @@ vi.mock('./useAskSetController', () => ({
         made.calls.push(`toggle:${id}`);
         tiles(tile => (tile.id === id ? { ...tile, skipped: !tile.skipped } : tile));
       },
+      enginePress: () => () => null,
       startEngine: async (key: string, onlyTileIds?: ReadonlySet<string>) => {
         made.calls.push(`start:${key}`);
         setShown(now => ({ ...now, engineStarted: true }));

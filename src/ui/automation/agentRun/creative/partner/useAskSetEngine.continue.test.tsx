@@ -125,6 +125,7 @@ async function engineSet({ photos = 1, holds = 10 }: { photos?: number; holds?: 
     goOn: (assignmentId = spend()!.assignmentId, leftMicros = Number.MAX_SAFE_INTEGER, consent = key) => act(() => result.current.startEngine(consent, undefined, { assignmentId, leftMicros })),
     tryAgain: (index = 0) => act(async () => { result.current.retryTile(tile(index).id); }),
     toggleSkip: (index: number) => act(async () => { result.current.toggleSkipTile(tile(index).id); }),
+    press: () => result.current.enginePress(),
     correct: async (index: number, words: string) => {
       const ended: string[] = [];
       await act(async () => { ended.push(await result.current.correctEnginePhoto(tile(index).id, `${tile(index).engineResult!.words}\n${words}`)); });
@@ -174,6 +175,22 @@ it('says why a blocked set sends nothing, and continues only on the press, on no
   // The same press again finds its allowance already continued.
   await set.goOn(first);
   expect(set.sent).toHaveLength(2);
+});
+
+it('a press stands only for the allowance it was given on; one given before there was any stands for the one its send opens', async () => {
+  const set = await engineSet();
+  const first = set.press();
+  set.engine.reply = 'lost';
+  await set.send();
+  await waitFor(() => expect(set.spend()?.blocked).toBe(true));
+  const before = set.press();
+  expect([first(), before()]).toEqual([null, null]);
+  // The person goes on with what is left, on another allowance.
+  set.engine.reply = 'question';
+  await set.tryAgain();
+  await set.goOn();
+  await waitFor(() => expect(set.sent).toHaveLength(2));
+  expect([first(), before(), set.press()()]).toEqual([null, 'limit', null]);
 });
 
 it.each(['unconfirmed', 'cleared'] as const)('does not send a photo again by Continue when it was stopped in the middle of a call that ends %s', async end => {

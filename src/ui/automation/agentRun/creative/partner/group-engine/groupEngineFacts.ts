@@ -3,6 +3,7 @@ import { effectiveSpendCallChargedMicros } from '@/lib/automation/generalImage/s
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import type { GroupApprovalRefusal, GroupEngineCorrectionView, GroupEngineFactsV1, GroupEngineNothingLeft } from '@/lib/automation/project/groupEngine';
 import type { AskSetEngineSpend } from '@/ui/automation/agentRun/creative/partner/askSetEngineAllowance';
+import { askSetEngineTerms } from '@/ui/automation/agentRun/creative/partner/askSetEngineConsent';
 import { askSetWordsAfter } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import type { AskSetEngineCostSummary } from '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface';
 import type { AskSetEngineResult } from '@/ui/automation/agentRun/creative/partner/askSetTypes';
@@ -56,11 +57,15 @@ export function mostMicros(limitMicros: number | null, spend: GeneralImageSpendL
 }
 
 /**
- * The record the next send adds to. Limits or a connection confirmed since it was read open another allowance, with
- * nothing on it yet, so what an old one has left never stands for what the next yes can cost.
+ * The record the next send adds to. Other limits confirmed since it was read open another allowance, with nothing on it
+ * yet, so what the old one has left never stands for what the next yes can cost. Anything else confirmed since leaves the
+ * set on the allowance it has: what is left there is all there is, and one photo holds of it what it holds now.
  */
 export function spendInForce(spend: AskSetEngineSpend | null | undefined, engineCost: AskSetEngineCostSummary | null | undefined): AskSetEngineSpend | null {
-  return spend && (spend.consentKey === undefined || spend.consentKey === engineCost?.consentKey) ? spend : null;
+  if (!spend || spend.consentKey === undefined || spend.consentKey === engineCost?.consentKey) return spend ?? null;
+  const was = askSetEngineTerms(spend.consentKey);
+  const now = askSetEngineTerms(engineCost?.consentKey ?? '');
+  return was && now && was.limits === now.limits ? { ...spend, photoHold: now.photoHold } : null;
 }
 
 /** What is left of the limit for one more photo; null once the holds its calls take first are not covered by it. */

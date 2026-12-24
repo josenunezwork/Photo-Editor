@@ -192,6 +192,13 @@ class MadeSet {
     this.emit();
   }
 
+  /** What else than Stop has ended every press made so far, as the set answers when asked. */
+  pressesEnded: 'replaced' | 'limit' | null = null;
+  enginePress = () => {
+    const { stops } = this;
+    return () => this.pressesEnded ?? (this.stops === stops ? null : 'stopped' as const);
+  };
+
   /** Whether the photo still is the one Before shows, as the set answers when asked. */
   enginePhotoAsShown = async () => 'as-shown' as const;
 
@@ -257,8 +264,8 @@ function mount(made: MadeSet, plan: AskProjectRepeatPlan | null, sink?: GroupEng
   return renderHook((props: Props) => {
     const view = useSyncExternalStore(made.subscribe, made.getView);
     const set: GroupEngineSetPort = { view, toggleSkipTile: made.toggleSkipTile, startEngine: made.startEngine,
-      stop: made.stop, inspectTile100: made.inspectTile100, correctEnginePhoto: made.correctEnginePhoto,
-      enginePhotoAsShown: made.enginePhotoAsShown, requeueEngineTile: made.requeueEngineTile };
+      stop: made.stop, inspectTile100: made.inspectTile100, correctEnginePhoto: made.correctEnginePhoto, enginePress: made.enginePress,
+      enginePhotoGone: () => () => false, enginePhotoAsShown: made.enginePhotoAsShown, requeueEngineTile: made.requeueEngineTile };
     const run = useGroupEngineRun({ plan: props.plan, set, engineCost: props.engineCost,
       headKeyOf: refId => made.heads.get(refId) ?? null, ...(sink ? { sink } : {}), now: () => 1 });
     useEffect(() => { made.afterEffects?.(); });
@@ -1223,6 +1230,103 @@ describe('the first photo, and the words for the rest', () => {
     await waitFor(() => expect(made.startCount()).toBe(3));
     expect(made.starts[2]!.sent).toHaveLength(2);
     expect(hook.result.current.card).toMatchObject({ phase: 'rest-sending', cameBack: 3, notSent: 0 });
+  });
+
+  // The Stop in the set's own header, another set and other terms change nothing the card holds. Each stands here between a yes and what it sends.
+  it('the set’s own Stop right after a yes: nothing goes for it, and the rest are offered again', async () => {
+    const made = new MadeSet(refs(5));
+    const hook = mount(made, consentPlan(refs(5)));
+    act(() => { hook.result.current.approve(); made.stop(); });
+    await quiet();
+    expect(made.starts).toEqual([]);
+    expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'person' }, notSent: 5, stoppedWithEngine: 0 });
+    act(() => { hook.result.current.offerAgain!(); });
+    const first = await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); made.stop(); });
+    await quiet();
+    expect(made.starts.map(start => start.sent)).toEqual([[first]]);
+    expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 1, notSent: 4 });
+    expect(hook.result.current.offerAgain).toBeDefined();
+  });
+
+  it('the set’s own Stop while two of the rest are out: no next two, and the one it stopped is not said to have failed', async () => {
+    const made = new MadeSet(refs(5));
+    const hook = mount(made, consentPlan(refs(5)));
+    await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    await act(async () => { made.settle(made.starts[1]!.sent[0]!, 'ok'); });
+    act(() => { made.stop(); });
+    await quiet();
+    expect(made.startCount()).toBe(2);
+    expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'person' }, cameBack: 2, stoppedWithEngine: 1, failed: 0, notSent: 2 });
+  });
+
+  it.each([
+    ['another set has these photos', 'replaced', 'run-changed'],
+    ['what it is charged to is another one', 'limit', 'connection-changed'],
+  ] as const)('a yes given before %s sends nothing: not the first photo, not a correction, not the rest', async (_what, ended, why) => {
+    const presses = {
+      first: (hook: Mounted) => { hook.result.current.approve(); },
+      correction: (hook: Mounted) => { hook.result.current.correct('open'); },
+      rest: (hook: Mounted) => { hook.result.current.release(); },
+    };
+    for (const [what, press] of Object.entries(presses)) {
+      const made = new MadeSet(refs(4));
+      const hook = mount(made, consentPlan(refs(4)));
+      if (what !== 'first') await approveAndShowFirst(made, hook);
+      if (what === 'correction') act(() => { hook.result.current.sayWrong('the left edge is rough'); });
+      act(() => { press(hook); made.pressesEnded = ended; });
+      await quiet();
+      expect([what, made.startCount(), made.corrections.length]).toEqual([what, what === 'first' ? 0 : 1, 0]);
+      expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'approval-void', why }, notSent: what === 'first' ? 4 : 3 });
+      // What another set does with them is its own: only this one's work is stopped.
+      expect(made.stops).toBe(ended === 'replaced' ? 0 : 1);
+      hook.unmount();
+    }
+  });
+
+  it.each([
+    ['stopped', { phase: 'first-shown', correction: { last: 'stopped' } }],
+    ['limit', { phase: 'stopped', stop: { cause: 'approval-void', why: 'connection-changed' } }],
+    ['replaced', { phase: 'stopped', stop: { cause: 'approval-void', why: 'run-changed' } }],
+  ] as const)('a correction whose yes has ended (%s) between its last check and its send is not handed over', async (ended, card) => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.sayWrong('the left edge is rough'); });
+    let asked = 0;
+    act(() => { made.enginePress = () => () => { asked += 1; return asked === 1 ? null : ended; }; made.emit(); });
+    act(() => { hook.result.current.correct('open'); });
+    await quiet();
+    expect(asked).toBeGreaterThan(1);
+    expect(made.corrections).toEqual([]);
+    expect(hook.result.current.card).toMatchObject(card);
+  });
+
+  it('terms that change while the first photo waits its turn inside the set: it stays, and the card names them, not the engine', async () => {
+    const made = new MadeSet(refs(4));
+    const hook = mount(made, consentPlan(refs(4)));
+    made.refuse = 'silent';
+    made.beforeStart = () => { made.pressesEnded = 'limit'; };
+    act(() => { hook.result.current.approve(); });
+    await waitFor(() => expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'approval-void', why: 'connection-changed' }, notSent: 4 }));
+    expect(made.startCount()).toBe(1);
+  });
+
+  it('terms that change while two of the rest are out let those two finish, and the next two do not go', async () => {
+    const made = new MadeSet(refs(5));
+    const hook = mount(made, consentPlan(refs(5)));
+    await approveAndShowFirst(made, hook);
+    act(() => { hook.result.current.release(); });
+    await waitFor(() => expect(made.startCount()).toBe(2));
+    made.pressesEnded = 'limit';
+    await act(async () => { made.settle(made.starts[1]!.sent[0]!, 'ok'); });
+    await quiet();
+    expect([hook.result.current.card?.phase, made.stops]).toEqual(['rest-sending', 0]);
+    await act(async () => { made.settle(made.starts[1]!.sent[1]!, 'ok'); });
+    await waitFor(() => expect(hook.result.current.card).toMatchObject({ phase: 'stopped', stop: { cause: 'approval-void' }, cameBack: 3, notSent: 2 }));
+    expect(made.startCount()).toBe(2);
   });
 
   it('a stop during a correction stops the set once and counts the earlier result as back', async () => {

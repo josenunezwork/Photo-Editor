@@ -7,7 +7,7 @@ import type { useAskSetController } from '@/ui/automation/agentRun/creative/part
 
 type Controller = ReturnType<typeof useAskSetController>;
 
-export type GroupEngineSetPort = Pick<Controller, 'toggleSkipTile' | 'startEngine' | 'stop' | 'inspectTile100' | 'correctEnginePhoto' | 'enginePhotoAsShown' | 'requeueEngineTile'>
+export type GroupEngineSetPort = Pick<Controller, 'toggleSkipTile' | 'startEngine' | 'stop' | 'inspectTile100' | 'correctEnginePhoto' | 'enginePress' | 'enginePhotoGone' | 'enginePhotoAsShown' | 'requeueEngineTile'>
   & { readonly view: Pick<Controller['view'], 'setKey' | 'tiles' | 'engineRunning' | 'engineSpend' | 'projectId'> };
 
 /** Where the group run reports what it sent and spent. Fire-and-forget: a sink must not throw or block a send. */

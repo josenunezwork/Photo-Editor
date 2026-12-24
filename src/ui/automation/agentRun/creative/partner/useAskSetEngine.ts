@@ -1,5 +1,5 @@
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -15,10 +15,10 @@ import type {
   GeneralImageTaskController,
   GeneralImageTaskView,
 } from '@/lib/automation/generalImage/types';
-import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
+import { generalImageSessionSetup, type GeneralImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { askSetEngineConsentKey } from './askSetEngineConsent';
-import type { AskSetCorrectionOutcome, AskSetEngineResult, AskSetTileSource, AskSetTileView, InternalTileData } from './askSetTypes';
+import { askSetEngineConsentKey, askSetEngineLimitsKey } from './askSetEngineConsent';
+import type { AskSetCorrectionOutcome, AskSetEngineResult, AskSetPressEnd, AskSetTileSource, AskSetTileView, InternalTileData } from './askSetTypes';
 import { engineTaskIdleOnQuestion, engineTaskWorking, abortEngineRuns } from './askSetTilePure';
 import type { Document } from '@/model/Document';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -87,6 +87,7 @@ interface AskSetEngineRunsNeeds {
 }
 
 export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
+  const engineStopsRef = useRef(0);
   const { tilesRef, setEngineStarted, internalMapRef, engineRunOwnedRef, engineRepliesWaitingRef, engineRepliesInFlightRef, commitTiles, engineControllersRef, engineAbortsRef, engineRunActiveRef, engineRepliesRunningRef, setEngineSpendUnavailable, setEngineSpend, engineSpendSourceRef, enginePollFenceRef } = needs;
   /**
    * The one way the set's engine tasks are ended, by Stop, a new set's lifecycle moment (stopEngineWork, all tasks)
@@ -145,6 +146,8 @@ export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
    * again; the set's assignment and spend line stay until a new set's tiles replace the set.
    */
   const stopEngineWork = useCallback(() => {
+    // A press still on its way to the engine has nothing here to abort yet: it finds this count changed (enginePress).
+    engineStopsRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
     endEngineTasks(engineControllersRef.current);
     // Every Run has ended, so Run is offered again for any photo still waiting; a photo whose task was kept holds
@@ -189,7 +192,7 @@ export function useAskSetEngineRuns(needs: AskSetEngineRunsNeeds) {
     };
     void tick();
   }, [commitTiles, engineSpendLive, enginePollFenceRef, engineSpendSourceRef, internalMapRef, setEngineSpend, setEngineSpendUnavailable]);
-  return { endEngineTasks, stopEngineWork, ensureEngineSpendPoll };
+  return { endEngineTasks, stopEngineWork, engineStopsRef, ensureEngineSpendPoll };
 }
 
 interface AskSetEngineNeeds {
@@ -201,6 +204,8 @@ interface AskSetEngineNeeds {
   readonly setEngineRunning: Dispatch<SetStateAction<boolean>>;
   readonly internalMapRef: MutableRefObject<Map<string, InternalTileData>>;
   readonly engineValidityEpochRef: MutableRefObject<number>;
+  readonly engineStopsRef: MutableRefObject<number>;
+  readonly newSetPendingRef: MutableRefObject<object | null>;
   readonly engineSpendSourceRef: MutableRefObject<AskSetEngineSpendSource | null>;
   readonly engineRunOwnedRef: MutableRefObject<Set<Set<GeneralImageTaskController>>>;
   readonly engineRunActiveRef: MutableRefObject<boolean>;
@@ -220,7 +225,7 @@ interface AskSetEngineNeeds {
 }
 
 export function useAskSetEngine(needs: AskSetEngineNeeds) {
-  const { transientLeaseDepthRef, tilesRef, setEngineStarted, setEngineSpendUnavailable, setEngineSpend, setEngineRunning, internalMapRef, engineValidityEpochRef, engineSpendSourceRef, engineRunOwnedRef, engineRunActiveRef, enginePollFenceRef, engineControllersRef, engineAssignmentRef, engineAbortsRef, actionsRef, withEngineSourceGate, resolveLiveTileSource, readWorkingPixelsForTarget, refuseWhileBusy, intent, ensureEngineSpendPoll, endEngineTasks, commitTiles } = needs;
+  const { transientLeaseDepthRef, tilesRef, setEngineStarted, setEngineSpendUnavailable, setEngineSpend, setEngineRunning, internalMapRef, engineValidityEpochRef, engineStopsRef, newSetPendingRef, engineSpendSourceRef, engineRunOwnedRef, engineRunActiveRef, enginePollFenceRef, engineControllersRef, engineAssignmentRef, engineAbortsRef, actionsRef, withEngineSourceGate, resolveLiveTileSource, readWorkingPixelsForTarget, refuseWhileBusy, intent, ensureEngineSpendPoll, endEngineTasks, commitTiles } = needs;
   /**
    * Draws Before again from the photo as it is now, on this device. The draft beside it was made from an earlier
    * version, so its task takes nothing more. False when a Keep or another set came first: nothing is drawn then.
@@ -251,6 +256,47 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
     } catch { return 'not-sent'; }
   }, [internalMapRef, redrawBefore, resolveLiveTileSource]);
   const enginePhotoAsShown = useCallback(async (tileId: string) => refuseWhileBusy() ? 'not-sent' as const : readPhotoAsShown(tileId), [readPhotoAsShown, refuseWhileBusy]);
+
+  /** The allowance the set goes on sending on under these limits; null when its next send opens one. */
+  const allowanceInForce = useCallback((setup: GeneralImageSessionSetup) => {
+    const held = engineAssignmentRef.current;
+    return held !== null && held.epoch === engineValidityEpochRef.current && held.limits === askSetEngineLimitsKey(setup) ? held : null;
+  }, [engineAssignmentRef, engineValidityEpochRef]);
+
+  /**
+   * Taken at a press that is to send something for money, before it waits for anything, and asked right before that send:
+   * what has ended the press since, or null while it stands. Every wait between the two (a photo in a cloud folder takes
+   * seconds to read) leaves Stop, Ask's box and the engine's settings in the person's reach, and `startEngine` checks
+   * only from its own call on.
+   */
+  const enginePress = useCallback((): (() => AskSetPressEnd | null) => {
+    const confirmedNow = () => {
+      const setup = generalImageSessionSetup.get();
+      const { worker } = generalImageConnection.get();
+      return setup && worker ? { key: askSetEngineConsentKey(setup, worker), allowance: allowanceInForce(setup) } : null;
+    };
+    const epoch = engineValidityEpochRef.current;
+    const stops = engineStopsRef.current;
+    const pressed = confirmedNow();
+    return () => {
+      if (newSetPendingRef.current || engineValidityEpochRef.current !== epoch) return 'replaced';
+      if (engineStopsRef.current !== stops) return 'stopped';
+      const now = confirmedNow();
+      // With no allowance in force the press opens its own, so only one that was there can turn into another.
+      return !pressed || now?.key !== pressed.key || (pressed.allowance !== null && now.allowance?.id !== pressed.allowance.id) ? 'limit' : null;
+    };
+  }, [allowanceInForce, engineStopsRef, engineValidityEpochRef, newSetPendingRef]);
+
+  /**
+   * Taken with a press on one photo: whether that photo has gone to the engine since, by this press or by another. The
+   * set's own Run sends every waiting photo, and Stop puts it back among them, so a press that was still reading it all
+   * the while would send it a second time.
+   */
+  const enginePhotoGone = useCallback((tileId: string): (() => boolean) => {
+    const photo = internalMapRef.current.get(tileId);
+    const before = photo?.engineSent;
+    return () => photo?.engineSent !== undefined && photo.engineSent !== before;
+  }, [internalMapRef]);
 
   // `onlyTileIds`: the group driver's batch; a tile queued after its check (a Retry click) is not sent under its approval.
   // `press`: the person's Continue on a blocked allowance; only it opens a new one, and only for what is left of the old one.
@@ -303,15 +349,13 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       const worker = createGeneralImageWorkerClient(setup.pairingAddress);
       // Later runs of the same prepared set (Retry, Send to Engine) reuse the set's assignment, so the worker
       // ledger keeps counting what the set already spent; only new limits the person confirmed open a new one.
-      const limits = `${setup.maxModelCostMicros.toString()}:${(setup.allowImageServices ? setup.maxImageCostMicros : 0).toString()}`;
-      const held = engineAssignmentRef.current;
-      const heldHere = held !== null && held.epoch === engineValidityEpoch && held.limits === limits ? held : null;
+      const heldHere = allowanceInForce(setup);
       const reuseAssignment = heldHere !== null && !press;
       // One photo's hold is part of what the consent key binds, so it cannot change under a confirmed send.
       const photoHold = askSetEnginePhotoHold(setup, confirmedStatus);
       const spendContext = (of: AskSetEngineAssignment) => ({ consentKey, photoHold, earlierMicros: of.earlierMicros });
       const setupImageMicros = setup.allowImageServices ? setup.maxImageCostMicros : 0;
-      let assignment: AskSetEngineAssignment = heldHere ?? { epoch: engineValidityEpoch, limits, id: createId('ask-set-engine'),
+      let assignment: AskSetEngineAssignment = heldHere ?? { epoch: engineValidityEpoch, limits: askSetEngineLimitsKey(setup), id: createId('ask-set-engine'),
         allowance: { modelMicros: setup.maxModelCostMicros, imageMicros: setupImageMicros, totalMicros: setup.maxModelCostMicros + setupImageMicros } };
       // Read after the press, before anything goes out: the record of every allowance a waiting photo was last sent on, and
       // of the one a Continue starts from. The record on screen may be older than the last charge.
@@ -495,12 +539,13 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
             });
             if (!stillQueued()) continue;
             if (!capture || !await sourceCurrent()) throw new Error(COPY.noteSaveFailed);
+            // The last wait before this photo has a task: ended by now, it stays among the waiting ones, with no error of its own.
+            if (!current()) return;
             captured = true;
             // The task's own abort: Stop and a new set's lifecycle moment (stopEngineWork) abort it only while the task
             // has a call in flight. A task idle on the person's question outlives the Run that opened it, so its
             // answer is still sent (no paid call or capture is repeated for it).
             const taskAbort = new AbortController();
-            if (abort.signal.aborted) taskAbort.abort();
             const taskCurrent = () => {
               const workerStatus = generalImageConnection.get().worker;
               return !taskAbort.signal.aborted && witnessCurrent() && generalImageSessionSetup.get() === setup
@@ -713,8 +758,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
       setEngineRunning(false);
       if (![...runControllers].some(controller => engineControllersRef.current.has(controller))) engineAbortsRef.current.delete(abort);
     }
-  }, [commitTiles, endEngineTasks, ensureEngineSpendPoll, intent, redrawBefore, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate, actionsRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRunActiveRef, engineRunOwnedRef, engineSpendSourceRef, engineValidityEpochRef, internalMapRef, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, tilesRef, transientLeaseDepthRef]);
-  return { startEngine, enginePhotoAsShown, readPhotoAsShown };
+  }, [allowanceInForce, commitTiles, endEngineTasks, ensureEngineSpendPoll, intent, redrawBefore, refuseWhileBusy, resolveLiveTileSource, withEngineSourceGate, actionsRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRunActiveRef, engineRunOwnedRef, engineSpendSourceRef, engineValidityEpochRef, internalMapRef, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, tilesRef, transientLeaseDepthRef]);
+  return { startEngine, enginePress, enginePhotoGone, enginePhotoAsShown, readPhotoAsShown };
 }
 
 interface AskSetEngineRepliesNeeds {
@@ -731,11 +776,12 @@ interface AskSetEngineRepliesNeeds {
   readonly engineValidityEpochRef: MutableRefObject<number>;
   readonly newSetPendingRef: MutableRefObject<object | null>;
   readonly refuseWhileBusy: (engineKeep?: boolean) => boolean;
+  readonly enginePress: () => () => AskSetPressEnd | null;
   readonly readPhotoAsShown: (tileId: string) => Promise<'as-shown' | 'changed' | 'not-sent'>;
 }
 
 export function useAskSetEngineReplies(needs: AskSetEngineRepliesNeeds) {
-  const { tiles, tilesRef, engineAssignmentRef, setEngineRepliesRunning, engineRepliesRunningRef, engineRepliesInFlightRef, engineRepliesWaitingRef, commitTiles, internalMapRef, ensureEngineSpendPoll, engineValidityEpochRef, newSetPendingRef, refuseWhileBusy, readPhotoAsShown } = needs;
+  const { tiles, tilesRef, engineAssignmentRef, setEngineRepliesRunning, engineRepliesRunningRef, engineRepliesInFlightRef, engineRepliesWaitingRef, commitTiles, internalMapRef, ensureEngineSpendPoll, engineValidityEpochRef, newSetPendingRef, refuseWhileBusy, enginePress, readPhotoAsShown } = needs;
   /**
    * Hands one reply to one photo's open task, in a slot of its own. 'cancelled': Stop, a new set or a lost connection
    * came first. 'refused': the task can no longer take it. In both nothing was sent; nothing here sends anything twice.
@@ -822,6 +868,7 @@ export function useAskSetEngineReplies(needs: AskSetEngineRepliesNeeds) {
    * press. It resolves when that round has ended, or a question of its own is open.
    */
   const correctEnginePhoto = async (tileId: string, shown: string): Promise<AskSetCorrectionOutcome> => {
+    const over = enginePress();
     if (refuseWhileBusy(true)) return 'not-sent';
     const words = shown.trim();
     const tile = tilesRef.current.find(item => item.id === tileId);
@@ -859,7 +906,10 @@ export function useAskSetEngineReplies(needs: AskSetEngineRepliesNeeds) {
     }
     mark(false);
     if (taken) return 'sent';
-    if (reply === 'cancelled') return 'not-sent';
+    const end = over();
+    if (reply === 'cancelled') return end ?? 'not-sent';
+    // The task was made under what the person had confirmed then, and takes nothing more under anything else.
+    if (end) { closed(); return end; }
     // A task turns every reply down once its photo is another version than the one it was made from.
     return await readPhotoAsShown(tileId) === 'changed' ? 'changed' : closed();
   };
