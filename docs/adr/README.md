@@ -405,3 +405,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2080 | [Draft ADR: The Mac app runs the command line's folder batch in its own processes](2080-draft-adr-the-mac-app-runs-the-command-line-s-folder-batch.md) |
 | 2081 | [Draft ADR: finding AI command-line tools installed with a version manager](2081-draft-adr-finding-ai-command-line-tools-installed-with-a.md) |
 | 2082 | [Draft ADR: One screen says what drives the Mac app](2082-draft-adr-one-screen-says-what-drives-the-mac-app.md) |
+| 2083 | [Draft ADR: one light may outlast 240 ms](2083-draft-adr-one-light-may-outlast-240-ms.md) |

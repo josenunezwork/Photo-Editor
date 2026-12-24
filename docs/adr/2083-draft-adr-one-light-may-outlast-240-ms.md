@@ -1,4 +1,4 @@
-# Draft ADR: one light may outlast 240 ms
+# ADR 2083 — Draft ADR: one light may outlast 240 ms
 
 Decided 2026-12-24 by the design advisor of the 2026-12-23 UI round, under the owner's delegation of design choices.
 
