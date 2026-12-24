@@ -1,4 +1,4 @@
-# Draft ADR: When agy is full, used up, or too small for an edit
+# ADR 2097 — Draft ADR: When agy is full, used up, or too small for an edit
 
 - Status: proposed
 - Date: 2026-12-24
