@@ -84,10 +84,12 @@ describe('desktop package plan', () => {
     expect(parts).toContain('node scripts/buildEngine.mjs');
     expect(ids.indexOf('shell-build')).toBeLessThan(ids.indexOf('electron-builder'));
     const smoke = steps.find(step => step.id === 'smoke');
-    expect(smoke?.requireChecks).toEqual(['section:engine:bundled-engine-smoke']);
-    expect(missingChecks({ ok: true, checks: { 'section:engine:bundled-engine-smoke': true } }, smoke?.requireChecks)).toEqual([]);
-    expect(missingChecks({ ok: true, checks: { 'section:engine:bundled-engine-smoke': false } }, smoke?.requireChecks)).toEqual(['section:engine:bundled-engine-smoke']);
-    expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(['section:engine:bundled-engine-smoke']);
+    const required = ['section:engine:bundled-engine-smoke', 'dropped-file-readable', 'second-page-stops-file-access'];
+    expect(smoke?.requireChecks).toEqual(required);
+    const passed = Object.fromEntries(required.map(name => [name, true]));
+    expect(missingChecks({ ok: true, checks: passed }, smoke?.requireChecks)).toEqual([]);
+    for (const name of required) expect(missingChecks({ ok: true, checks: { ...passed, [name]: false } }, smoke?.requireChecks)).toEqual([name]);
+    expect(missingChecks({ ok: true, checks: {} }, smoke?.requireChecks)).toEqual(required);
     expect(steps.find(step => step.id === 'report')?.engine).toMatch(/GIMPshop\.app\/Contents\/Resources\/engine$/);
   });
 
