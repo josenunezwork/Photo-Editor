@@ -1,9 +1,39 @@
-import { AutomationBridge } from '@/automationRuntime/AutomationBridge';
+import { useEffect, useState, type ComponentType } from 'react';
+
 import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 
 /**
+ * Loads the browser-API bridge in its own chunk, which the service worker stores in the background rather than at
+ * install. Not `lazy()`: a rejected load would reach the boundary around `AutomationRoot`, show its notice and take
+ * the job coordinator down with it. A failed load stays silent instead, and is tried again when the connection returns.
+ */
+function AutomationBridgeSeat() {
+  const [Bridge, setBridge] = useState<ComponentType | null>(null);
+
+  useEffect(() => {
+    if (Bridge) return undefined;
+    let isMounted = true;
+    const load = () => {
+      void import('@/automationRuntime/AutomationBridge').then(
+        ({ AutomationBridge }) => { if (isMounted) setBridge(() => AutomationBridge); },
+        () => undefined,
+      );
+    };
+    load();
+    window.addEventListener('online', load);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('online', load);
+    };
+  }, [Bridge]);
+
+  return Bridge ? <Bridge /> : null;
+}
+
+/**
  * Everything the automation subsystem needs mounted at boot, in one lazily
- * loaded chunk: the durable job coordinator and the browser-API bridge.
+ * loaded chunk: the durable job coordinator, and the seat that loads the
+ * browser-API bridge right after it.
  *
  * Neither may become a static import in `AppShell`: that pins ~930 kB (raw) of
  * `src/lib/automation` — the recipe registry, the jobs database and coordinator,
@@ -21,7 +51,7 @@ import { AutomationJobCoordinatorProvider } from '@/automationRuntime/Automation
 export function AutomationRoot() {
   return (
     <AutomationJobCoordinatorProvider>
-      <AutomationBridge />
+      <AutomationBridgeSeat />
     </AutomationJobCoordinatorProvider>
   );
 }
