@@ -108,19 +108,19 @@ const OUTCOME_COPY: Partial<Record<RestartOutcome, string>> = {
 interface Applying { readonly jobs: readonly Job[]; readonly phase: 'saving' | 'restarting' }
 
 function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | null, setSetup: (setup: DesktopEngineSetup) => void, reloadSetup: () => Promise<boolean>,
-  /** Called as a restart begins; what it answers is called if the engine no longer holds the keys it held then. */
-  onRestarting: () => () => void) {
+  /** Called as a restart begins; what it answers is called when that ends, with whether the engine let go of the keys it held. */
+  onRestarting: () => (released: boolean) => void) {
   const [applying, setApplying] = useState<Applying | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // A ref, not the state: a second click can arrive before React has drawn the first.
   const pending = useRef(false);
   const restart = async (click: Click, jobs: readonly Job[]) => {
     setApplying({ jobs, phase: 'restarting' });
-    const released = onRestarting();
+    const ended = onRestarting();
     const outcome = await actions.restartEngine(click);
     // Which keys the engine holds changed with it; the reply to the save was from before.
     if (outcome === 'restarted' || outcome === 'failed') await reloadSetup();
-    if (outcome === 'restarted' || outcome === 'idle') released();
+    ended(outcome === 'restarted' || outcome === 'idle');
     return outcome;
   };
   /** The restart alone, for a key the running engine still holds. A no is said by the button that asked. */
@@ -170,13 +170,14 @@ export function DesktopAccountsDialog({
   const setup = state.setup;
   // How often each key was saved here, so its tile drops what Test said about the one before, and the keys saved while
   // the running engine held an earlier one, each with its place in the order of saves: a key saved while the engine is
-  // already restarting may have come too late for it.
+  // already restarting may have come too late for it, even when this restart is the first to give it that provider's key.
   const [saves, setSaves] = useState<Partial<Record<DesktopKeyProvider, number>>>({});
   const [outdated, setOutdated] = useState<ReadonlyMap<DesktopKeyProvider, number>>(new Map());
   const replaced = useRef(0);
+  const engineRestarting = useRef(false);
   const onReplaced = async (provider: DesktopKeyProvider) => {
     const order = replaced.current += 1;
-    if (setup?.keysInUse?.includes(provider)) setOutdated(current => new Map(current).set(provider, order));
+    if (engineRestarting.current || setup?.keysInUse?.includes(provider)) setOutdated(current => new Map(current).set(provider, order));
     await reloadKeys();
     // Together with the new key, so a list never draws the refusal of the old one again.
     onTested(provider, null);
@@ -190,7 +191,11 @@ export function DesktopAccountsDialog({
   const paidImagesOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
   const apply = useApply(actions, setup, setSetup, reloadSetup, () => {
     const before = replaced.current;
-    return () => setOutdated(current => new Map([...current].filter(([, order]) => order > before)));
+    engineRestarting.current = true;
+    return released => {
+      engineRestarting.current = false;
+      if (released) setOutdated(current => new Map([...current].filter(([, order]) => order > before)));
+    };
   });
   const [choosing, setChoosing] = useState<Job | null>(null);
   useEffect(() => { if (!open) { setChoosing(null); setOutdated(new Map()); } }, [open]);

@@ -498,6 +498,42 @@ describe('CLIs installed with a version manager', () => {
     expect((await list()).find(cli => cli.id === 'agy')).toEqual({ id: 'agy', installed: false, signedIn: 'unknown' });
   });
 
+  it('says nothing of a leftover link, or of a link to something that is no program, on the way through an open folder', () => {
+    mkdirSync(nodePath.join(person, '.local/bin'), { recursive: true, mode: 0o755 });
+    const cli = put('shared/cli', says('1.0.0')), at = nodePath.join(person, '.local/bin/agy');
+    symlinkSync(cli, at);
+    chmodSync(nodePath.dirname(cli), 0o777);
+    expect(accountRefusal('agy', person)).toBe('~/shared');
+    chmodSync(cli, 0o644);
+    expect(accountRefusal('agy', person)).toBeNull();
+    rmSync(cli);
+    expect(accountRefusal('agy', person)).toBeNull();
+    mkdirSync(cli);
+    expect(accountRefusal('agy', person)).toBeNull();
+    expect(canRunCli(at)).toBe(false);
+  });
+
+  it.runIf(process.platform === 'darwin')('writes the home as ~ however a link spells it, and never the account name', () => {
+    mkdirSync(nodePath.join(person, '.local/bin'), { recursive: true, mode: 0o755 });
+    chmodSync(nodePath.dirname(put('shared/cli', says('1.0.0'))), 0o777);
+    const name = nodePath.basename(person), at = nodePath.join(person, '.local/bin/agy');
+    const outside = realpathSync(mkdtempSync(nodePath.join(tmpdir(), 'refusal-out-')));
+    try {
+      for (const spelled of [person, `/System/Volumes/Data${person}`, nodePath.join(nodePath.dirname(person), name.toUpperCase())]) {
+        rmSync(at, { force: true });
+        symlinkSync(`${spelled}/shared/cli`, at);
+        for (const home of [person, `${person}/`]) expect(accountRefusal('agy', home), spelled).toBe('~/shared');
+      }
+      const theirs = nodePath.join(outside, `${name}-tools`);
+      mkdirSync(theirs);
+      writeFileSync(nodePath.join(theirs, 'cli'), says('1.0.0'), { mode: 0o755 });
+      chmodSync(theirs, 0o777);
+      rmSync(at);
+      symlinkSync(nodePath.join(theirs, 'cli'), at);
+      expect(accountRefusal('agy', person)).toBe(`${outside}/\u2026`);
+    } finally { rmSync(outside, { recursive: true, force: true }); }
+  });
+
   it.runIf(process.platform === 'darwin')('names the entry whose access list lets others in, and nothing when the lists cannot be read', () => {
     const folder = nodePath.join(person, '.local/bin');
     const cli = put('.local/bin/agy', says('1.5.29'));

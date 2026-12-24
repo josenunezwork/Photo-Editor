@@ -13,7 +13,9 @@ An old usage-limit line in Antigravity's shared error output could also name a l
 ## Decision
 
 - **A refused tool says what is open.** `accounts.list` may carry `refusedAt`: the first folder, link or file on the way to
-  the tool that another account can change, with the home folder written `~`. No other path crosses. The rule is unchanged.
+  the tool that another account can change, with the home folder written `~`
+  and the account name left out. No other path crosses. It is sent only when a program that could run is there, so a
+  leftover link is still "Not installed". The rule is unchanged.
   When the access lists cannot be read, nothing is named, because nothing is known to be open.
 - **The page asks for it.** An older page reads the list as an exact record and would lose all of it to an unknown field, so
   the shell adds the field only for a page that sends `refusals: true`. An older shell refuses that request, and the page
@@ -22,7 +24,8 @@ An old usage-limit line in Antigravity's shared error output could also name a l
   since they are not AI tools and Homebrew's folders are normally open to the admin group.
 - **Each engine start gets the path that was checked**, so an npm copy finds the `node` beside it, under the same rule for
   that folder.
-- **A turn is judged by its own error output.** For Antigravity that is what was written since the turn's prompt.
+- **A turn is judged by its own error output.** For Antigravity that is what was written since the turn took the server, and since the
+  server's start when the turn started it.
 
 ## Consequences
 

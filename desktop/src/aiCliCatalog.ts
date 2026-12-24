@@ -101,14 +101,15 @@ const inHomebrew = (entry: string): boolean => HOMEBREW_PREFIXES.some(prefix => 
  */
 export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES, allowHomebrew = false): string | null {
   const walk = walkOwnPath(path, files, allowHomebrew);
-  return walk.real === null || files.othersMayWrite(walk.passed) ? null : walk.real;
+  return walk.real === null || walk.open !== null || files.othersMayWrite(walk.passed) ? null : walk.real;
 }
 
 interface OwnPathWalk {
-  /** Where the path leads by owners and modes alone; null when refused, broken or not absolute. Access lists are not read yet. */
+  /** Where the path leads, allowed or not; null when broken or not absolute. */
   readonly real: string | null;
+  /** Every entry on the way whose owner and mode are allowed. Access lists are not read yet. */
   readonly passed: readonly string[];
-  /** The entry whose owner or mode ended the walk; null when it ended for another reason or not at all. */
+  /** The first entry whose owner or mode is not allowed. Anything but null refuses the path. */
   readonly open: string | null;
 }
 
@@ -120,22 +121,22 @@ function walkOwnPath(path: string, files: CliFiles, allowHomebrew: boolean): Own
   const left = path.split('/');
   let at = '/';
   let links = 0;
-  const closed = (entry: string): 'file' | 'folder' | 'link' | 'other' | null => {
+  const visit = (entry: string): 'file' | 'folder' | 'link' | 'other' | null => {
     const info = files.lstat(entry);
     if (info === null) return null;
-    if (info.uid !== files.uid && info.uid !== 0) { open = entry; return null; }
+    if (info.uid !== files.uid && info.uid !== 0) { open ??= entry; return info.kind; }
     const adminOnly = allowHomebrew && inHomebrew(entry) && info.gid === ADMIN_GROUP && (info.mode & 0o002) === 0;
-    if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && !adminOnly && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) { open = entry; return null; }
+    if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && !adminOnly && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) { open ??= entry; return info.kind; }
     passed.add(entry);
     return info.kind;
   };
-  if (closed(at) === null) return end(null);
+  if (visit(at) === null) return end(null);
   while (left.length > 0) {
     const name = left.shift()!;
     if (name === '' || name === '.') continue;
     if (name === '..') { at = nodePath.dirname(at); continue; }
     const next = nodePath.join(at, name);
-    const kind = closed(next);
+    const kind = visit(next);
     if (kind === null) return end(null);
     if (kind !== 'link') { at = next; continue; }
     const target = files.readlink(next);
@@ -173,9 +174,10 @@ export function canRunCli(path: string, files: CliFiles = NODE_FILES): boolean {
 export function refusedAt(path: string, files: CliFiles = NODE_FILES): string | null {
   if (path === OLLAMA_APP || files.lstat(path) === null) return null;
   const walk = walkOwnPath(path, files, true);
-  if (walk.real === null) return walk.open;
-  const info = files.lstat(walk.real);
-  if (info === null || info.kind !== 'file' || (info.mode & 0o111) === 0 || !files.othersMayWrite(walk.passed)) return null;
+  const info = walk.real === null ? null : files.lstat(walk.real);
+  if (info === null || info.kind !== 'file' || (info.mode & 0o111) === 0) return null;
+  if (walk.open !== null) return walk.open;
+  if (!files.othersMayWrite(walk.passed)) return null;
   // `/` comes first, so an unreadable list answers with it.
   const entry = walk.passed.find(passed => files.othersMayWrite([passed])) ?? null;
   return entry === '/' ? null : entry;

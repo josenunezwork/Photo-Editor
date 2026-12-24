@@ -74,8 +74,8 @@ export const ACCOUNTS_COPY = Object.freeze({
   cantTell: 'Sign-in not confirmed',
   notInstalled: 'Not installed',
   refusedTool: 'Can’t be used',
-  /** `at` is a folder, or now and then a file or link: the words fit each. */
-  refusedToolWhy: (at: string) => `It is on this Mac, but other accounts can change ${at}. Let only your account change it, then check again.`,
+  /** `at` is a folder, or now and then a file or link: the words fit each. Finder, not chmod: its list also holds access-list entries. */
+  refusedToolWhy: (at: string) => `It is on this Mac, but other accounts can change ${at}. In Finder, choose Go > Go to Folder and enter that path, then choose File > Get Info and, under Sharing & Permissions, set everyone except you to Read only.`,
   signIn: 'Sign In…',
   signInOpened: 'Finish signing in in Terminal, then come back here.',
   signInFailed: 'Couldn’t open Terminal to sign in.',

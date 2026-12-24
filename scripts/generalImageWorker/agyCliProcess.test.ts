@@ -314,7 +314,7 @@ describe('Agy warm ACP server runner', () => {
     }
   });
 
-  it('names a limit only from what agy wrote since this turn\u2019s prompt, a last line written on its way out included', async () => {
+  it('names a limit only from what agy wrote during this turn, a last line written on its way out included', async () => {
     const limit = 'Individual quota reached. Resets in 2h0m0s';
     const executable = await fixture(`
       const say = text => require('node:fs').writeSync(2, text + '\\n');
@@ -346,6 +346,31 @@ describe('Agy warm ACP server runner', () => {
     } finally {
       await runner.close();
     }
+  });
+
+  it.each(['initialize', 'session/new'])('names a limit printed at %s for the turn that started it, and not for the next', async (stage) => {
+    const executable = await fixture(`
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      let said = false;
+      rl.on('line', line => {
+        const msg = JSON.parse(line);
+        if (msg.method === '${stage}' && !said) { said = true; require('node:fs').writeSync(2, 'Individual quota reached. Resets in 2h0m0s\\n'); }
+        const reply = msg.method === 'session/prompt' && msg.params.prompt[0].text === 'fails' ? { error: { code: -32603, message: 'internal error' } }
+          : { result: msg.method === 'session/new' ? { sessionId: 'sess', configOptions: [] } : {} };
+        setTimeout(() => console.log(JSON.stringify({ jsonrpc: '2.0', id: msg.id, ...reply })), 50);
+      });
+    `);
+    const own = createAgyAcpWarmRunner(), shared = createAgyAcpWarmRunner();
+    const turn = (runner: typeof own, text: string) => runner.runTurn({ executable, model: 'gemini-4-neon-low', effort: 'low', systemAppend: '',
+      promptBlocks: [{ type: 'text', text }], deadline: performance.now() + 8000 }, new AbortController().signal);
+    try {
+      expect(await turn(own, 'fails')).toMatchObject({ receipt: { failure: 'protocol-error' }, usageLimited: true, quotaExhausted: true });
+      const first = await turn(shared, 'works');
+      expect(first.receipt.failure).toBeNull();
+      const next = await turn(shared, 'fails');
+      expect(next.receipt).toMatchObject({ failure: 'protocol-error', pid: first.receipt.pid });
+      expect([next.usageLimited, next.quotaExhausted]).toEqual([undefined, undefined]);
+    } finally { await Promise.all([own.close(), shared.close()]); }
   });
 
   it('reuses one warm ACP server across sequential and concurrent turns, routes updates strictly by sessionId, closes each session, and shuts down cleanly', async () => {

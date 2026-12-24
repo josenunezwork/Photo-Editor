@@ -16,7 +16,7 @@
 //   The folder is removed after 10 minutes or at quit. Nothing of the login is read back: the next probe tells.
 
 import { execFile } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, statSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -118,19 +118,33 @@ export function accountCandidates(home: string): Readonly<Record<DesktopAccountC
 }
 
 /**
+ * `entry` with the home folder written `~`. The home is known by the folder itself, not its name: a link can spell it
+ * through `/System/Volumes/Data` or in other letter case. A name elsewhere that holds the account name becomes an ellipsis.
+ */
+function withoutAccountName(entry: string, home: string): string {
+  const account = nodePath.basename(home).toLowerCase();
+  const hidden = (rest: string) => rest.split('/').map(name => (account !== '' && name.toLowerCase().includes(account) ? '\u2026' : name)).join('/');
+  try {
+    const own = statSync(home, { bigint: true });
+    for (let at = entry; at !== '/'; at = nodePath.dirname(at)) {
+      const info = lstatSync(at, { bigint: true });
+      if (info.dev === own.dev && info.ino === own.ino) return `~${hidden(entry.slice(at.length))}`;
+    }
+  } catch { /* Gone meanwhile: no home to find. */ }
+  const prefix = ['/opt/homebrew', '/usr/local'].find(brew => entry === brew || entry.startsWith(`${brew}/`)) ?? '';
+  return prefix + hidden(entry.slice(prefix.length));
+}
+
+/**
  * What keeps the app from running a copy of `id` that is there: the first folder, link or file on the way to it that
  * another account can change, with the home folder written `~`. Null when there is no such copy.
  */
 export function accountRefusal(id: DesktopAccountCliId, home: string): string | null {
   const copies = [...fixedCliFolders(home).map(folder => nodePath.join(folder, id)), ...(id === 'agy' ? [] : versionManagerPaths(home, id, undefined, existsSync))];
-  // The walk follows links, so the home may appear under the name it leads to.
-  let homes = [home];
-  try { homes = [home, realpathSync(home)]; } catch { /* Only the name it was given. */ }
   for (const copy of copies) {
     const entry = refusedAt(copy);
     if (entry === null) continue;
-    const inside = homes.find(root => entry === root || entry.startsWith(`${root}/`));
-    const shown = inside === undefined ? entry : `~${entry.slice(inside.length)}`;
+    const shown = withoutAccountName(entry, home);
     if (isRefusedAt(shown)) return shown;
   }
   return null;

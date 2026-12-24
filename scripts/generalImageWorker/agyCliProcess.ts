@@ -711,7 +711,7 @@ interface WarmTurnState {
   promptErrored: boolean;
   /** This turn's own session/prompt error (JSON, at most 512 chars). */
   promptErrorText: string;
-  /** What agy wrote to stderr since this turn's prompt, or since the turn took the server while no prompt is written. */
+  /** What agy wrote to stderr since this turn took the server, and since its start when this turn started it. */
   errorOutput: string;
   onActivity?: () => void;
   failTurn?: (reason: NonNullable<AgyProcessReceipt['failure']>) => void;
@@ -1119,7 +1119,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     args: readonly string[],
     deadline: number,
     signal: AbortSignal,
-    claim?: (server: WarmAcpServer) => void,
+    claim?: (server: WarmAcpServer, started: boolean) => void,
   ): Promise<WarmAcpServer> => new Promise((resolve, reject) => {
     let begun = false;
     const onAbort = () => { if (!begun) reject(new Error('aborted')); };
@@ -1136,16 +1136,18 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       const sameBuild = (running: VerifiedClaudeExecutable) =>
         running.identity === executable.identity || (executable.build !== undefined && running.build === executable.build);
       let server = currentServer;
+      let started = false;
       if (server === null || server.broken || server.closed || !sameBuild(server.executable)) {
         if (server) await collectServer(server, Math.max(deadline, performance.now() + 3000));
         server = await spawnAndInitialize(executable, args, deadline, signal);
         currentServer = server;
+        started = true;
         if (runnerClosed) {
           await collectServer(server, performance.now() + 3000);
           throw new Error('ACP runner is closed.');
         }
       }
-      claim?.(server);
+      claim?.(server, started);
       return server;
     }).then(resolve, reject);
   });
@@ -1268,7 +1270,11 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         armInactivity();
 
         try {
-          server = await acquireServer(input.executable, args, input.deadline, turnAbort.signal, acquired => { acquired.turns.add(turn); acquired.listening.add(turn); });
+          server = await acquireServer(input.executable, args, input.deadline, turnAbort.signal, (acquired, started) => {
+            acquired.turns.add(turn);
+            acquired.listening.add(turn);
+            if (started) turn.errorOutput = acquired.stderrTail;
+          });
         } catch (bootErr) {
           const msg = bootErr instanceof Error ? bootErr.message : '';
           if (bootErr instanceof PlannerExecutableChangedError) {
@@ -1454,7 +1460,6 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
         // 4. session/prompt. Marked before the write: a write that fails half way may still have reached agy.
         promptWritten = true;
-        turn.errorOutput = '';
         const promptRpc = sendRpc(
           server,
           'session/prompt',

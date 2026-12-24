@@ -555,6 +555,22 @@ describe('Power screen choices', () => {
     expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
   });
 
+  it('a key the restart is only now giving to the engine is marked when it is replaced meanwhile', async () => {
+    const f = await start({ ...FREE, keysInUse: [] }, { ...PAID, keysInUse: [] });
+    let finish = (_: RestartOutcome) => undefined as void;
+    f.actions.restartEngine.mockImplementationOnce(() => new Promise<RestartOutcome>(resolve => { finish = resolve; }));
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('openai'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.useKey })); });
+    await flush();
+    await refuseAndReplace(f);
+    expect(document.querySelector('[data-key-held="openai"]')).toBeNull();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...PAID, keysInUse: ['openai'] } } as never);
+    await act(async () => { finish('restarted'); });
+    await flush();
+    expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
+  });
+
   it('a tool the app refuses to run says where, and an absent one says it is not installed', async () => {
     const f = fakeHost();
     const clis = LIST.clis.map(cli => (cli.id === 'codex' ? { id: cli.id, installed: false, signedIn: 'unknown' as const, refusedAt: '~/shared' } : cli));
