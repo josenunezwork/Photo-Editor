@@ -704,7 +704,7 @@ export function FilterPreviewHost({
       <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : onPhoto ? 'Click to compare. Or hold the photo' : BEFORE_COPY.tip} side="top"><button
         aria-pressed={comparingOriginal}
         className={
-          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-50 '
+          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim '
           + (comparingOriginal ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
         }
         data-photo-action-preview-compare={comparingOriginal ? 'before' : 'after'}

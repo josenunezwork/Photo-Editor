@@ -291,7 +291,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
         </div>
         {/* Always drawn, so the dialog holds still while a figure is typed. */}
         <div className="space-y-2">
-          <div className={'space-y-2' + (growing.length > 0 ? '' : ' opacity-50')} {...(growing.length > 0 ? null : INERT)}>
+          <div className={'space-y-2' + (growing.length > 0 ? '' : ' opacity-dim')} {...(growing.length > 0 ? null : INERT)}>
             <div className={DIALOG_SECTION_LABEL_CLASS}>New space</div>
             <ToggleGroup
               items={[

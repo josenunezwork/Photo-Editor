@@ -3607,7 +3607,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     type="button"
                   >
                     <CardChevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
-                    <span className={clsx('min-w-0', !style.enabled && 'opacity-50')}>
+                    <span className={clsx('min-w-0', !style.enabled && 'opacity-dim')}>
                       <span className="block truncate text-[12px] font-medium text-primary" title={styleIdentity}>{styleIdentity}</span>
                       <span className="block truncate text-[11px] text-muted" title={layerStyleMetaText(style)}>{layerStyleMetaText(style)}</span>
                     </span>
@@ -3856,7 +3856,7 @@ function EffectRow({ active, atDefaults, browsing, dragging, dropIndicator, inde
       >
         <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
-        <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className={clsx('focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11', !node.enabled && 'opacity-50')} data-effect-select-id={node.id} type="button">
+        <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className={clsx('focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11', !node.enabled && 'opacity-dim')} data-effect-select-id={node.id} type="button">
           <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
           <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
           <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{node.area ? ' · ' + ADJUSTMENT_LIST_COPY.selectedArea : ''}{soloing ? ' · ' + ADJUSTMENT_LIST_COPY.solo : ''}</span>

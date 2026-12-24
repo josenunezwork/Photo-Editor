@@ -75,7 +75,7 @@ interface LookPresetButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElem
 }
 
 export function LookPresetButton({ ariaLabel, index, label, onKeyDown, presetId, previewing, refusal, shelf, tabIndex, ...events }: LookPresetButtonProps) {
-  const className = clsx('group/face mo-press block w-full min-w-0 text-left outline-none', refusal !== null && 'cursor-default opacity-50');
+  const className = clsx('group/face mo-press block w-full min-w-0 text-left outline-none', refusal !== null && 'cursor-default opacity-dim');
   const face = <>
     <LookPicture index={index} label={label} presetId={presetId} previewing={previewing} shelf={shelf} />
     <span className={clsx('block truncate pt-1 text-[11px] leading-4 transition-colors duration-150 ease-pro',

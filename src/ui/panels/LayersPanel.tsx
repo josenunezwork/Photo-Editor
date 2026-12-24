@@ -3892,7 +3892,7 @@ const LayerRow = memo(function LayerRow({
                   thumbnailLayer && layer.type !== 'group' && !layer.text ? 'after:hidden' : 'bg-control-fill',
                   pixelActive && layer.hasMask && ROW_TILE_TARGET_CLASS,
                   // Hidden layers read as off: the eye alone was too quiet a signal.
-                  !shownVisible && 'opacity-50',
+                  !shownVisible && 'opacity-dim',
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -3929,7 +3929,7 @@ const LayerRow = memo(function LayerRow({
           </span>
           <LayerRowMask handlers={handlers} layer={layer} maskActive={maskActive} thumbnail={thumbnailMask} />
           <div
-            className={clsx('min-w-0 pl-1.5', !shownVisible && 'opacity-50',
+            className={clsx('min-w-0 pl-1.5', !shownVisible && 'opacity-dim',
               // The actions lie over the name's end; the name fades out under them instead of moving.
               !renaming && !dragging && hideUndoCount === 0 && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
             role="gridcell"
