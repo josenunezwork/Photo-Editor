@@ -254,7 +254,7 @@ describe('pooled encodes are byte-identical to one worker', () => {
   /** Runs the worker's own encoder, copying the request as postMessage would. */
   const encodingWorker = () => new TimedWorker((self, request) => {
     const copy = structuredClone(request);
-    void import('./encoding').then(async ({ encodePixelsToBlob }) => {
+    void import('./exportEncoders').then(async ({ encodePixelsToBlob }) => {
       try { self.reply({ id: copy.id, blob: await encodePixelsToBlob(copy.pixels!, copy.options) }); }
       catch (error) { self.reply({ id: copy.id, error: (error as Error).message }); }
     });
@@ -282,7 +282,7 @@ describe('pooled encodes are byte-identical to one worker', () => {
       request: { pixels: image, options }, bytes: 1, crashMessage: 'crashed',
     }).then(hash)));
     const [one, four] = await Promise.all([encodeAll(single), encodeAll(wide)]);
-    const { encodePixelsToBlob } = await import('./encoding');
+    const { encodePixelsToBlob } = await import('./exportEncoders');
     const direct = await Promise.all(images.map(async image => hash(await encodePixelsToBlob(image, options))));
     expect(four).toEqual(one);
     expect(four).toEqual(direct);

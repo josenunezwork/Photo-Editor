@@ -37,7 +37,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => ({
   downloadBlob: (blob: Blob) => { seam.saved.push(blob); },
   encodePixelsToBlob: (pixels: PixelBuffer, options: EncodeOptions) => {
     // The encoder the export worker runs, called directly: jsdom has no workers.
-    const blob = import('@/lib/export/encoding').then((encoder) => encoder.encodePixelsToBlob(pixels, options));
+    const blob = import('@/lib/export/exportEncoders').then((encoder) => encoder.encodePixelsToBlob(pixels, options));
     seam.encodes.push({ options, blob });
     return blob;
   },

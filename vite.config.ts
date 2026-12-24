@@ -836,7 +836,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
-  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/encoding.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportEncoders.ts' },
   // High-compression JPEG: its own chunk, reached only by the export worker's dynamic import when a mozjpeg encode is
   // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
   { chunk: 'export-mozjpeg', match: 'exact', path: 'src/lib/export/mozjpegEncode.ts' },

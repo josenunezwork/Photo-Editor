@@ -296,7 +296,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   let mozjpegBytes = null as Uint8Array | null;
   if (useMozjpeg && quality !== undefined) {
     // The encoder is registered by the one caller that ships it (see mozjpegRegister.ts), never imported here:
-    // a dynamic import in this file would inline the glue into every IIFE worker that reaches encoding.ts.
+    // a dynamic import in this file would inline the glue into every IIFE worker that reaches exportEncoders.ts.
     // No registration, a load failure, a digest mismatch or a trap return null, so the standard encoders below stay the fallback.
     const mozMode = options.jpegCompression === 'mozjpeg-baseline' ? 'baseline' : 'progressive';
     mozjpegBytes = await mozjpegEncoder?.(raster.data, raster.width, raster.height, Math.round(quality * 100), mozMode) ?? null;
