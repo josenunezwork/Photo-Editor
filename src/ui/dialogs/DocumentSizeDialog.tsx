@@ -1,12 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeftRight, Check, FilePlus2 } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, FilePlus2 } from 'lucide-react';
 
 import {
   DOCUMENT_SIZE_PRESETS,
   documentSetupSummary,
   presetMatchesSize,
-  presetSizeLabel,
+  type DocumentSizePreset,
 } from '@/lib/document/documentPresets';
+import { loadRecentCanvasSizes, rememberCanvasSize } from '@/lib/recent/recentCanvasSizes';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
@@ -18,14 +19,39 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
 import { ClampNotice, clampNoticeText, SizeFields } from './SizeOnlyDialog';
 
-/** The page itself, drawn to the preset's proportions inside a 16 px box. */
-function PresetShape({ height, width }: { height: number; width: number }) {
-  const scale = 16 / Math.max(width, height);
+/** The hub offers the first three; here there is room for the other two shapes people ask for by name. */
+const PRESETS: readonly DocumentSizePreset[] = [
+  ...DOCUMENT_SIZE_PRESETS,
+  { dpi: 300, height: 3508, label: 'A4', width: 2480 },
+  { dpi: 72, height: 1350, label: '4:5', width: 1080 },
+];
+
+/** The longer side of a drawn page; a very long one keeps a side that can still be seen. */
+const PAGE_EDGE = 44;
+const PAGE_LEAST = 5;
+
+/** A size to start from, drawn as the page it makes. */
+function SizeTile({ active, detail, height, label, onPick, width }: {
+  active: boolean; detail: string; height: number; label: string; onPick: () => void; width: number;
+}) {
+  const scale = PAGE_EDGE / Math.max(width, height);
+  const side = (px: number) => Math.max(PAGE_LEAST, Math.round(px * scale));
   return (
-    <span
-      className="block rounded-[2px] border-[1.5px] border-current"
-      style={{ height: `${(height * scale).toFixed(1)}px`, width: `${(width * scale).toFixed(1)}px` }}
-    />
+    <button
+      aria-pressed={active}
+      className={'flex min-w-0 flex-col items-center gap-0.5 rounded-floating px-0.5 pb-2 pt-2.5 text-center ' + choiceCard(active)}
+      onClick={onPick}
+      type="button"
+    >
+      <span aria-hidden="true" className="mb-1 grid h-11 place-items-center">
+        <span
+          className={`block rounded-[2px] border-[1.5px] transition-colors duration-150 ease-pro ${active ? 'border-accent bg-accent-surface-strong' : 'border-control bg-button-fill'}`}
+          style={{ height: side(height), width: side(width) }}
+        />
+      </span>
+      <span className={`numeric whitespace-nowrap font-medium leading-4 text-primary ${label.length > 9 ? 'text-[11px]' : 'text-[12px]'}`}>{label}</span>
+      <span className="numeric whitespace-nowrap text-[11px] leading-4 text-secondary">{detail}</span>
+    </button>
   );
 }
 
@@ -94,6 +120,9 @@ export function DocumentSizeDialog({
     }
   }, [open]);
 
+  // Read as it opens, so a canvas made meanwhile is there and the row never changes under the pointer.
+  const recents = useMemo(() => (open ? loadRecentCanvasSizes() : []), [open]);
+
   // Read one number at a time, so a brush stroke behind the closed dialog does not re-render it.
   const openWidth = useEditorStore((state) => state.document?.width ?? null);
   const openHeight = useEditorStore((state) => state.document?.height ?? null);
@@ -148,48 +177,42 @@ export function DocumentSizeDialog({
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
+          rememberCanvasSize({ dpi, height, width });
           onSubmit();
         }}
       >
+        {recents.length > 0 ? (
+          <div className="space-y-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS}>Recent</div>
+            <div className="grid grid-cols-5 gap-2">
+              {recents.map((size) => (
+                <SizeTile
+                  active={presetMatchesSize({ ...size, label: '' }, width, height, includeDpi ? dpi : undefined)}
+                  detail={`${String(size.dpi)} DPI`}
+                  height={size.height}
+                  key={[size.width, size.height, size.dpi].join(':')}
+                  label={dimensionText(size.width, size.height, '')}
+                  onPick={() => applySize(size)}
+                  width={size.width}
+                />
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
-          <div className="grid grid-cols-3 gap-2">
-            {DOCUMENT_SIZE_PRESETS.map((preset) => {
-              const active = presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined);
-
-              return (
-                <button
-                  aria-pressed={active}
-                  className={'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(active)}
-                  key={preset.label}
-                  onClick={() => applySize(preset)}
-                  type="button"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`mb-0.5 flex h-7 w-7 items-center justify-center rounded ${
-                      active ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary'
-                    }`}
-                  >
-                    <PresetShape height={preset.height} width={preset.width} />
-                  </span>
-                  <span className="max-w-full break-words text-[13px] font-medium leading-4 text-primary">
-                    {preset.label}
-                  </span>
-                  <span className="numeric max-w-full break-words text-[12px] leading-4 tabular-nums text-secondary">
-                    {presetSizeLabel(preset)}
-                  </span>
-                  {active ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-2 top-2 flex h-4 w-4 animate-pop-in items-center justify-center rounded-full bg-action text-on-action"
-                    >
-                      <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
+          <div className="grid grid-cols-5 gap-2">
+            {PRESETS.map((preset) => (
+              <SizeTile
+                active={presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined)}
+                detail={dimensionText(preset.width, preset.height, '')}
+                height={preset.height}
+                key={preset.label}
+                label={preset.label}
+                onPick={() => applySize(preset)}
+                width={preset.width}
+              />
+            ))}
           </div>
         </div>
 
