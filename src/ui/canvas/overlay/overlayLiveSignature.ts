@@ -45,6 +45,8 @@ export interface OverlayLiveSignature {
   readonly snapFadeStep: number;
   /** `overlayMotionStep()` — moves every frame while a pulse fades on the photo; 0 with none, so rest stays skipped. */
   readonly motionStep: number;
+  /** The document layer frames are measured from: a tried style's preview while one shows, else the committed one. */
+  readonly framedDocument: unknown;
   /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
   readonly hoveredHandle: string;
   /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
@@ -135,6 +137,7 @@ export function overlayRepaintIsRedundant(
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
     && painted.motionStep === live.motionStep
+    && painted.framedDocument === live.framedDocument
     && painted.hoveredHandle === live.hoveredHandle
     && painted.moveMarks === live.moveMarks
     && painted.moveHover === live.moveHover

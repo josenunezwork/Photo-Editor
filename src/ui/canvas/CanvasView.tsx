@@ -3628,7 +3628,7 @@ export function CanvasView() {
       drawSizeChip(context, size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
-    const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
+    const madeInHand = (shown = document) => (madeFrameOffered ? madeFrame(shown, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
 
     const drawPixelGrid = () => {
       if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
@@ -3689,7 +3689,11 @@ export function CanvasView() {
         });
       }
       const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
+      // A frame around a layer whose new style is only tried follows the tried size. A draft with a canvas of its own size is framed elsewhere.
+      const tried = transientDocumentPreviewRef.current?.previewDocument;
+      const framed = document && tried && tried.width === document.width && tried.height === document.height ? tried : document;
       const liveSignature: OverlayLiveSignature = {
+        framedDocument: framed,
         hoveredHandle: hoveredHandleKey(hovered),
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
@@ -3933,10 +3937,10 @@ export function CanvasView() {
         claimHandles({ zones, drag: pointer });
         // One readout, by the pointer: beside a large box it would be far from where the eyes are.
         if (marks) drawPointReadout(marks.text, pointer, [...zones, ...floatingSeats]);
-      } else if (activeTool === 'transform' && document) {
-        const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
+      } else if (activeTool === 'transform' && framed) {
+        const set = layerSetTarget(framed, framed.activeLayerId, useEditorStore.getState().selectedLayerIds);
         const setFrame = set && layerSetFrame(set);
-        const layer = set ? null : activeRasterLayer(document);
+        const layer = set ? null : activeRasterLayer(framed);
 
         if (setFrame) {
           drawTransformQuad(paintFrame, setFrame);
@@ -3949,7 +3953,7 @@ export function CanvasView() {
           drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
       } else if (!interaction) {
-        const made = madeInHand();
+        const made = madeInHand(framed);
         if (made) drawTransformQuad(paintFrame, made.corners, null, made.marks);
       }
 
@@ -3995,7 +3999,7 @@ export function CanvasView() {
 
       if (!handleClaim) handleChromeYield.sync(overlay, null, frameNow);
 
-      if (activeTool === 'move' && document) {
+      if (activeTool === 'move' && framed) {
         const marks = moveRef.current?.marks;
         if (marks) {
           drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
@@ -4005,11 +4009,11 @@ export function CanvasView() {
         } else {
           const { selectedLayerIds } = useEditorStore.getState();
           const hovered = liveSignature.moveHover;
-          drawMoveOutlines(context, toScreen, moveOutlines(document, selectedLayerIds), canvasInk);
-          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(document, [hovered]), canvasInk, { hover: true });
+          drawMoveOutlines(context, toScreen, moveOutlines(framed, selectedLayerIds), canvasInk);
+          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(framed, [hovered]), canvasInk, { hover: true });
         }
-      } else if (document && liveSignature.moveHover) {
-        drawMoveOutlines(context, toScreen, moveOutlines(document, [liveSignature.moveHover]), canvasInk, { hover: true });
+      } else if (framed && liveSignature.moveHover) {
+        drawMoveOutlines(context, toScreen, moveOutlines(framed, [liveSignature.moveHover]), canvasInk, { hover: true });
       }
 
       drawLastPickMark(paintFrame);
