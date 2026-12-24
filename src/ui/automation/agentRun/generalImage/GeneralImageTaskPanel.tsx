@@ -65,7 +65,7 @@ import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/cre
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
 import { approvedReferencesForStart, taskAssetsForCapture } from './generalImageTaskAssets';
-import { markAtCapture, useKeptMark, useMarkChangedRequest } from './useKeptMark';
+import { markAtCapture, useKeptMark, useMarkReviewReason } from './useKeptMark';
 import { useLimitOverAnnouncement } from './useLimitOverAnnouncement';
 import { GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -378,7 +378,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [askReferencePending] = useState(() => !collectionHandoff && !autoStartLocalUpscale && !localFrameCapture && initialGoal.trim() !== ''
     && peekAskReference(useEditorStore.getState().document?.id ?? null, initialGoal) !== null);
   // A follow-up to a kept result came here because the mark changed: what it sends has to be seen before it goes.
-  const markChanged = useMarkChangedRequest(initialGoal);
+  const markReview = useMarkReviewReason(initialGoal);
+  const markChanged = markReview !== null;
   const reviewExpressAtSendCard = reviewBeforeSend || paidExpressRequiresDisclosure || askReferencePending || markChanged;
   const [expressActive, setExpressActive] = useState(expressSetup !== null && !reviewExpressAtSendCard);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
@@ -1160,7 +1161,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (importedMask && (importedMask.width !== capture.asset.width || importedMask.height !== capture.asset.height)) { setError(COPY.maskDimensions); return; }
       setAssets(previous => [...previous.filter(asset => asset.role !== 'source'), capture.asset]);
       setSourceCapture(capture);
-      keptMark.captured(capture, { ...mark, used: pointer !== null || capture.selectionMask !== undefined });
+      keptMark.captured(capture, { ...mark, used: pointer !== null || capture.selectionMask !== undefined, pointed: pointer !== null });
       setSelectionNeedsRecapture(false);
       pointedCapture.current = pointer ? Object.freeze({ capture, pointer, seed }) : null;
       if (selection !== 'ignore' && !capture.selectionMask && !pointer) setSelectionChoice('ignore');
@@ -2747,6 +2748,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
             areaOverlayUrl={cardAreaOverlayUrl}
+            markReview={markReview}
             hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)} engineArea={sourceCapture?.areaOrigin === 'engine'}
             areaToolMode={activeAskArea.toolMode}
             areaFinding={activeAskArea.finding}

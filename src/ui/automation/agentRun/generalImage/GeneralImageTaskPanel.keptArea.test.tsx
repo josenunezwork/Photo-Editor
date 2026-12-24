@@ -55,12 +55,13 @@ const areaOf = (input: GeneralImageTaskInput) => {
   const alpha = decodeGeneralImagePixels(mask)!;
   return Array.from({ length: SIZE * SIZE }, (_, index) => index).filter(index => alpha[index * 4 + 3]! > 127);
 };
+const cardNote = (card: HTMLElement) => card.querySelector('[data-general-image-send-mark-note]')?.textContent ?? null;
 const cardAreas = (card: HTMLElement) => card.querySelector('[data-general-image-send-region-count]')?.getAttribute('data-general-image-send-region-count') ?? null;
 
-interface Options { readonly engineArea?: boolean; readonly guard?: boolean; readonly fail?: (input: GeneralImageTaskInput) => boolean }
+interface Options { readonly goal?: string; readonly engineArea?: boolean; readonly guard?: boolean; readonly fail?: (input: GeneralImageTaskInput) => boolean }
 
 /** Ask's words go to the panel; a declined follow-up opens a new panel that repeats the remembered free setup, as the task entry does. */
-function open({ engineArea = false, guard = true, fail = () => false }: Options = {}) {
+function open({ goal: firstGoal = 'Brighten it', engineArea = false, guard = true, fail = () => false }: Options = {}) {
   const sent: GeneralImageTaskInput[] = [], declined: string[] = [];
   let tasks = 0;
   const child = (): GeneralImageTaskController => {
@@ -91,7 +92,7 @@ function open({ engineArea = false, guard = true, fail = () => false }: Options 
   });
   let ask = (_words: string): void => {};
   function Ask() {
-    const [request, setRequest] = useState({ id: 0, goal: 'Brighten it' });
+    const [request, setRequest] = useState({ id: 0, goal: firstGoal });
     const [words, setWords] = useState<{ id: number; goal: string; send: boolean } | null>(null);
     ask = goal => setWords(previous => ({ id: (previous?.id ?? 0) + 1, goal, send: true }));
     return <GeneralImageTaskPanel key={request.id} initialGoal={request.goal} express onClose={vi.fn()} pairWorker={pairWorker} readAsset={vi.fn(async () => source)}
@@ -147,10 +148,58 @@ describe('a request after a Keep, when the mark changed', () => {
     expect(x.declined).toEqual(['Make it warmer']);
     expect(card.textContent).toContain('Make it warmer');
     expect(cardAreas(card)).toBe(area === null ? null : '2');
+    // Why Ask stopped, and what Send does now; never a step to take while Send is ready.
+    expect(cardNote(card)).toBe(`${CARD.keptMarkChanged} ${area === null ? CARD.markNoteWholePhoto : CARD.markNoteArea}`);
+    expect(card.textContent).not.toContain(CARD.markAreaHint);
     fireEvent.click(send);
     await waitFor(() => expect(x.sent).toHaveLength(already + 1));
     expect(areaOf(x.sent.at(-1)!)).toEqual(area);
     expect(x.sent.at(-1)!.goal).toBe('Make it warmer');
+  });
+
+  it('a later draft undone, then the mark moved: the next request stops too, and takes the new mark', async () => {
+    setMark(LEFT);
+    const x = open();
+    await x.kept();
+    await x.ask('Make it warmer');
+    await waitFor(() => expect(x.sent).toHaveLength(2));
+    await act(async () => { await x.followups().send(GENERAL_IMAGE_FOLLOWUP_COPY.undo); });
+    expect(x.followups().snapshot().selected).toBe(0);
+    setMark(TWO);
+    await act(async () => { await x.followups().send('Make it cooler'); });
+    await settle();
+    expect(x.sent).toHaveLength(2);
+    expect(x.declined).toEqual(['Make it cooler']);
+    fireEvent.click((await sendCard()).send);
+    await waitFor(() => expect(x.sent).toHaveLength(3));
+    expect(areaOf(x.sent[2]!)).toEqual(TWO);
+  });
+
+  it.each([false, true])('a mark that only pointed at what to remove is the area of the next request, shown on its card first (engine area: %s)', async engineArea => {
+    setMark(LEFT);
+    const x = open({ goal: 'Remove this cable', engineArea });
+    await x.kept();
+    expect(areaOf(x.sent[0]!)).toBeNull();
+    await x.ask('Make it warmer');
+    await settle();
+    expect(x.sent).toHaveLength(1);
+    const { card, send } = await sendCard();
+    expect(cardAreas(card)).toBe('1');
+    expect(cardNote(card)).toBe(`${CARD.keptMarkPointed} ${CARD.markNoteArea}`);
+    fireEvent.click(send);
+    await waitFor(() => expect(x.sent).toHaveLength(2));
+    expect(areaOf(x.sent[1]!)).toEqual(LEFT);
+  });
+
+  it('the card\'s note follows the mark while the card is open', async () => {
+    setMark(LEFT);
+    const x = open();
+    await x.kept();
+    setMark(TWO);
+    await x.ask('Make it warmer');
+    const { card } = await sendCard();
+    clearMark();
+    expect(cardNote(card)).toBe(`${CARD.keptMarkChanged} ${CARD.markNoteWholePhoto}`);
   });
 
   it('"try again" asks for the words the person typed last', async () => {
@@ -183,6 +232,8 @@ describe('a request after a Keep, when the mark did not change', () => {
     ['the same squares marked again', () => setMark(LEFT)],
     ['a selection', () => setSelection(LEFT)],
     ['no mark', () => {}],
+    ['a later draft undone, the mark left alone', () => setMark(LEFT)],
+    ['a pointed removal tried again', () => setMark(LEFT), { goal: 'Remove this cable' }],
     ['no mark, and an area the engine chose', () => {}, { engineArea: true }],
   ])('%s: it goes on with the same bytes and no extra step', async (name, before, options) => {
     const run = async (guard: boolean) => {
@@ -192,12 +243,14 @@ describe('a request after a Keep, when the mark did not change', () => {
       const x = open({ ...options, guard });
       await x.kept();
       if (name.startsWith('the same')) setMark(LEFT);
-      await x.ask('Make it warmer');
-      await waitFor(() => expect(x.sent).toHaveLength(2));
+      const undone = name.startsWith('a later draft');
+      if (undone) { await x.ask('Make it brighter'); await waitFor(() => expect(x.sent).toHaveLength(2)); await act(async () => { await x.followups().send(GENERAL_IMAGE_FOLLOWUP_COPY.undo); }); }
+      await act(async () => { await x.followups().send(name.startsWith('a pointed') ? GENERAL_IMAGE_FOLLOWUP_COPY.retry : 'Make it warmer'); });
+      await waitFor(() => expect(x.sent).toHaveLength(undone ? 3 : 2));
       expect(x.declined).toEqual([]);
       expect(document.querySelector('[data-general-image-send-card]')).toBeNull();
       cleanup();
-      return JSON.stringify(x.sent[1]);
+      return JSON.stringify(x.sent.at(-1));
     };
     expect(await run(true)).toBe(await run(false));
   });

@@ -29,6 +29,12 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   deviceCannot: 'Ask can’t do this on this device, so it needs the image engine.',
   markArea: 'Mark the area',
   markAreaHint: 'Point at or brush what should change before sending.',
+  /** On a card that stopped a follow-up to a kept edit: why it stopped, then what this request is for as the mark stands. */
+  keptMarkChanged: 'The marked area changed since the edit you kept.',
+  keptMarkPointed: 'In the edit you kept, your mark only pointed at what to remove.',
+  markNoteArea: 'This request is for the area marked now.',
+  /** Names the button, so it stays true beside the words-only one. */
+  markNoteWholePhoto: 'Nothing is marked now, so “Send with photo” sends the whole photo.',
   /** Alt text for the larger preview of the marked area, shown so the person can confirm the target before sending. */
   areaPreviewAlt: 'The marked area on your photo',
   areaMarked: (count: number) => `${countNoun(count, 'area')} marked`,
