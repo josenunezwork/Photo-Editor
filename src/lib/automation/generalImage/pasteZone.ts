@@ -1,8 +1,8 @@
 /**
  * `pasteZone`: what a paid removal's reply may do to each pixel of the photo, sent by the app to its own local worker
- * beside the mask. Where the reply may be written (`write`, `follow`) is read only after the reply has arrived, and may
- * not shape what is sent. `target` and `protected` may narrow the tagged mask of a request that has no soft-zone picture,
- * so the model is not told to paint over what stands beside the target; they never move the crop.
+ * beside the mask. It is read after the reply has arrived, with one exception: a request that has no soft-zone picture may
+ * have its tagged mask narrowed to the target and its shadow, read from the `target`, `write` and `protected` labels
+ * (worker, pasteZonePlanes.ts), so the model is not told to paint over what stands beside them. It never moves the crop.
  *
  * It is a list of runs and not a picture, so it is exact and a few kilobytes at any photo size. The older soft-zone
  * picture is as large as the photo, and above a third of the request's pixel limit (about 2.8 megapixels) there is no
