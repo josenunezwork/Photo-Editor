@@ -94,6 +94,32 @@ describe('agy before Gemini', () => {
     expect([agyEdit.mock.calls.length, gemini.mock.calls.length]).toEqual([1, 1]);
   });
 
+  it.each([['gemini', 'openai'], ['openai', 'gemini']] as const)('leaves an order without agy as it was at the end of a rest (%s, %s)', async (first, second) => {
+    const billed = (provider: 'gemini' | 'openai') => ({ provider, model: `${provider}-image`, maxCostMicrosPerCall: 100, executionRevision: `${provider}-r1` });
+    const declined = new ImageServiceFailure('billing', 'sent'), done = { pixels: source, summary: 'done', measurements: {} } as never;
+    let time = 0;
+    const services = { [first]: { status: vi.fn(async () => billed(first)), imageEdit: vi.fn(async () => done).mockRejectedValueOnce(declined) },
+      [second]: { status: vi.fn(async () => billed(second)), imageEdit: vi.fn(async () => done) } };
+    const { service } = createImageProviderFallback([first, second], provider => services[provider]!, () => time);
+    const edit = (provider: 'gemini' | 'openai') => service.imageEdit({ ...request('gemini'), imageService: billed(provider), maxCostMicros: 100 }, signal);
+    const calls = () => [services[first]!.imageEdit.mock.calls.length, services[second]!.imageEdit.mock.calls.length];
+    await expect(edit(first)).rejects.toBe(declined);
+    time = IMAGE_PROVIDER_COOLDOWN_MS - 1;
+    for (const approved of [undefined, billed(first), billed(second)]) expect(await service.status(signal, approved)).toEqual(billed(second));
+    await expect(edit(first)).rejects.toMatchObject({ dispatch: 'notSent' });
+    await edit(second);
+    expect(calls()).toEqual([1, 1]);
+    // The rest is over: the first service is current again for everyone, and only its own yes is sent.
+    time = IMAGE_PROVIDER_COOLDOWN_MS;
+    const asked = services[second]!.status.mock.calls.length;
+    for (const approved of [undefined, billed(first), billed(second)]) expect(await service.status(signal, approved)).toEqual(billed(first));
+    await expect(edit(second)).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect(calls()).toEqual([1, 1]);
+    await edit(first);
+    expect(calls()).toEqual([2, 1]);
+    expect(services[second]!.status.mock.calls.length).toBe(asked);
+  });
+
   it('hands the approved service on only when there is one', async () => {
     const status = vi.fn(async () => descriptors.agy), planner = { status: async () => ({}) } as never;
     const backend = createGeneralImageMixedBackend({ planner, imageService: { status, imageEdit: vi.fn() } });

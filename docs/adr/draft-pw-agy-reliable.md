@@ -29,10 +29,11 @@
 
 Moving to a billed service is still a new request with its own price and its own yes.
 
-- **A task keeps the service it was approved for.** When agy's rest ends, new tasks start on agy again, and a task the
+- **In an order with agy, a task keeps the service it was approved for.** When agy's rest ends, new tasks start on agy again, and a task the
   person approved for Gemini meanwhile finishes on Gemini. The worker names the task's approved service when it asks for
   the current one; the answer is that service only if it is available and its identity, revision and price are the same.
-  A task is never moved: if its own service is gone, the request is refused as before.
+  A task is never moved: if its own service is gone, the request is refused as before. An order without agy works as
+  before: when the first service is back, a request approved for the other one is refused.
 
 ## Consequences
 

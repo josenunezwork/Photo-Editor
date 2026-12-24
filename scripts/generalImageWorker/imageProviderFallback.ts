@@ -55,11 +55,12 @@ export function createImageProviderFallback(
   }));
 
   /**
-   * The first service in order that is not resting. A running task names the service it was approved for and keeps it, on an
-   * exact match only, when an earlier one is back from its rest; if that service cannot take it, the answer is the usual one.
+   * The first service in order that is not resting. In an order with agy, a running task names the service it was
+   * approved for and keeps it, on an exact match only, when an earlier one is back from its rest; if that service cannot
+   * take it, the answer is the usual one.
    */
   async function resolve(signal: AbortSignal, approvedService?: unknown) {
-    const approved = approvedService ? parseGeneralImageImageServiceDescriptor(approvedService) : null;
+    const approved = approvedService && providers.includes('agy') ? parseGeneralImageImageServiceDescriptor(approvedService) : null;
     const own = approved && await available(routes.filter(route => route.provider === approved.provider), signal);
     return own && JSON.stringify(own.descriptor) === JSON.stringify(approved) ? own : available(routes, signal);
   }
