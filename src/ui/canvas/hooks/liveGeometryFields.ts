@@ -16,6 +16,7 @@ import { geometryControlMeta } from '@/lib/shell/geometryControlMeta';
 import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
 import type { Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
+import { restDraggedExtent, showDraggedExtent } from '@/ui/canvas/overlay/draggedExtent';
 
 type Figure = 'x' | 'y' | 'w' | 'h' | 'angle' | 'scale' | 'setX' | 'setY' | 'setW' | 'setH' | 'setAngle';
 type Figures = Partial<Record<Figure, number>>;
@@ -95,6 +96,7 @@ export function createLiveGeometryFields() {
   return {
     show(preview: DragPreview, selectedLayerIds: readonly string[]): void {
       const { before, next } = preview;
+      showDraggedExtent(before, next);
       if (drag?.before !== before || drag.fields.some(({ input }) => !input.isConnected)) {
         drag = { before, fields: findFields(before) };
       }
@@ -115,6 +117,7 @@ export function createLiveGeometryFields() {
     },
     /** React keeps `defaultValue` at the figure it last rendered. */
     rest(): void {
+      restDraggedExtent();
       for (const { input } of drag?.fields ?? []) {
         if (input !== window.document.activeElement && input.value !== input.defaultValue) input.value = input.defaultValue;
       }

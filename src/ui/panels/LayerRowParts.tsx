@@ -9,6 +9,7 @@ import type { Layer } from '@/model/Layer';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Tooltip } from '@/ui/primitives';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
+import { LayerHideUndoButton } from './LayerHideUndoButton';
 import type { LayerRowCell } from './layerRowKeys';
 
 /** The whole picture in its own proportions: a cropped one hides the edges, where a cut-out or a caption often is. */
@@ -48,6 +49,9 @@ export interface LayerRowHandlers {
   onToggleLock: (layer: Layer, button: HTMLButtonElement) => void;
   onToggleMaskLinked: (layer: Layer) => void;
   onToggleCollapse: (layer: Layer, all: boolean) => void;
+  onHideUndo: (layer: Layer) => void;
+  onHideUndoHold: (held: boolean) => void;
+  onLockPointerDown: (layer: Layer, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onEyePointerDown: (layer: Layer, event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggleVisibility: (layer: Layer, solo: boolean, button: HTMLButtonElement) => void;
 }
@@ -126,18 +130,27 @@ export function LayerRowMask({ handlers, layer, maskActive, thumbnail }: {
   );
 }
 
-/** Delete, solo and lock, over the end of the row. A lock or solo that is on stays shown, in the place it is pressed. */
-export function LayerRowActions({ deleteLabel, dragging, handlers, layer, soloed }: {
+/** Delete, solo and lock, over the end of the row; for a moment after a hide, the way back instead. A lock or solo that is on stays shown, in the place it is pressed. */
+export function LayerRowActions({ deleteLabel, dragging, handlers, hideUndoCount, layer, lockPreview, soloed }: {
   deleteLabel: string;
   dragging: boolean;
   handlers: LayerRowHandlers;
+  /** Layers the row's Undo would show again; 0 while nothing is offered. */
+  hideUndoCount: number;
   layer: Layer;
+  /** The lock a swipe across this row will give it, else null. */
+  lockPreview: boolean | null;
   soloed: boolean;
 }) {
   const lockMeta = layerPanelLockActionMeta(layer);
+  const shownLocked = lockPreview ?? layer.locked;
+  const offered = hideUndoCount > 0;
   return (
     <span className={clsx('absolute inset-y-0 right-2 flex items-center', dragging && 'invisible')} data-layer-row-actions="">
-      <Tooltip content={deleteLabel} side="left">
+      {offered ? (
+        <LayerHideUndoButton count={hideUndoCount} layerName={layer.name} onHold={handlers.onHideUndoHold} onUndo={() => handlers.onHideUndo(layer)} />
+      ) : null}
+      {offered ? null : <Tooltip content={deleteLabel} side="left">
         <button
           aria-label={deleteLabel}
           className={clsx(BUTTON_ICON_SMALL, ROW_ACTION_HIDDEN_CLASS)}
@@ -151,8 +164,8 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, layer, soloed
         >
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
-      </Tooltip>
-      <Tooltip content={soloed ? 'Show the other layers again' : 'Show only this layer'} side="left">
+      </Tooltip>}
+      {offered && !soloed ? null : <Tooltip content={soloed ? 'Show the other layers again' : 'Show only this layer'} side="left">
         <button
           aria-label={'Show only ' + layer.name}
           aria-pressed={soloed}
@@ -167,24 +180,25 @@ export function LayerRowActions({ deleteLabel, dragging, handlers, layer, soloed
         >
           <ScanEye aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
-      </Tooltip>
-      <Tooltip content={lockMeta.tooltip} side="left">
+      </Tooltip>}
+      {offered && !shownLocked && !soloed ? null : <Tooltip content={lockMeta.tooltip} side="left">
         <button
           aria-label={lockMeta.ariaLabel}
           aria-pressed={layer.locked}
-          className={clsx(BUTTON_ICON_SMALL, !layer.locked && ROW_ACTION_HIDDEN_CLASS)}
+          className={clsx(BUTTON_ICON_SMALL, !shownLocked && lockPreview === null && ROW_ACTION_HIDDEN_CLASS)}
           data-layer-row-lock="true"
           data-layer-cell={'lock' satisfies LayerRowCell}
           onClick={(event) => {
             event.stopPropagation();
             handlers.onToggleLock(layer, event.currentTarget);
           }}
+          onPointerDown={(event) => handlers.onLockPointerDown(layer, event)}
           tabIndex={-1}
           type="button"
         >
-          {layer.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
+          {shownLocked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
         </button>
-      </Tooltip>
+      </Tooltip>}
     </span>
   );
 }

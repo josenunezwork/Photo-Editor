@@ -8,7 +8,7 @@ import { Copy, Paste } from '@/ui/icons/glyphs/file';
 import {
   AlignLayers, AllLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, MergeDown, MergeVisible, ReleaseClip, RenameLayer, Unlocked,
 } from '@/ui/icons/glyphs/layer';
-import { AddMask, ApplyMask, CopyMask, DeleteMask, InvertMask, Mask, MaskFromSelection, MaskLinked, MaskOff, MaskUnlinked, ViewMaskOverlay } from '@/ui/icons/glyphs/mask';
+import { ApplyMask, CopyMask, DeleteMask, HideAllMask, HideSelectionMask, InvertMask, Mask, MaskFromSelection, MaskLinked, MaskOff, MaskUnlinked, RevealAllMask, ViewMaskOverlay } from '@/ui/icons/glyphs/mask';
 import { FitToCanvas, FitView, FlipHorizontal, FlipVertical, RotateLeft, RotateRight } from '@/ui/icons/glyphs/place';
 import { CropToSelection, Feather, RefineEdge, Selection, ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
@@ -24,7 +24,7 @@ const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'fill-layer-canvas': FillCanvas, 'fill-layer-selection': FillSelection, 'crop-layer-canvas': CropToCanvas, 'crop-layer-selection': CropToSelection,
   'reset-layer-transform': Reset, 'rotate-layer-90-ccw': RotateLeft, 'rotate-layer-90-cw': RotateRight,
   'flip-layer-horizontal': FlipHorizontal, 'flip-layer-vertical': FlipVertical,
-  'mask-white': AddMask, 'mask-selection': MaskFromSelection, 'mask-toggle': MaskOff, 'mask-invert': InvertMask,
+  'mask-white': RevealAllMask, 'mask-black': HideAllMask, 'mask-selection': MaskFromSelection, 'mask-selection-inverted': HideSelectionMask, 'mask-toggle': MaskOff, 'mask-invert': InvertMask,
   'mask-select-replace': ToSelection, 'mask-copy': CopyMask, 'mask-paste': Paste, 'mask-feather': Feather, 'mask-refine': RefineEdge,
   'mask-alone': Mask, 'mask-overlay': ViewMaskOverlay, 'mask-apply': ApplyMask, 'mask-delete': DeleteMask,
   'style-add-soft-shadow': LayerStyle, 'style-add-stroke': FillAndStroke, 'style-copy': Copy, 'style-paste': Paste,
