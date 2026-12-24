@@ -568,7 +568,7 @@ deep in a panel, Shift+Tab back to the top or press `Cmd/Ctrl+K` and run a comma
 **A single-letter shortcut typed nothing, but the tool changed.**
 You were outside a text field. Single-letter tool shortcuts are live whenever focus is not in an
 editable control and not inside a dialog, menu, listbox, treegrid row, or the Ask / Automation
-workspace.
+workspace. With Ask open they are live on the photo; press **/** or click Ask's box to type to Ask.
 
 **Arrow keys moved my layer instead of the control I was focused on.**
 If it happens, that is a defect — report it. Every focusable control in the app that owns arrow keys
