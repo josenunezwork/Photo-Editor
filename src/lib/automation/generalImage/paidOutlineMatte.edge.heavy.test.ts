@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { edgeFromPhoto } from './paidOutlineMatte';
 import {
@@ -21,14 +22,12 @@ describe('the edge of an admitted outline, at full size', () => {
     const photo = edgePhoto(coverage, size, EDGE_SCENES['dark product, contact shadow']!);
     const outline = edgeOutline(coverage, size, cells, cells), plain = plainEdge(outline, cells, size, size);
     const sent = sentCopy(photo, cells, cells), working = localMethodWorkingSource(photo);
-    // The fastest of five: a busy machine slows a run, nothing makes one quicker than the work it does.
-    const times = Array.from({ length: 5 }, () => {
-      const start = performance.now();
+    const ms = measureBestCpuMs(() => {
       expect(edgeFromPhoto(photo, sent, { x: 0, y: 0, width: cells, height: cells }, outline, plain, working)).not.toBe(plain);
-      return performance.now() - start;
-    });
-    console.info('edge step, ms', times.map(Math.round));
-    expect(Math.min(...times)).toBeLessThan(300);
+    }, { runs: 5 });
+    console.info('edge step, ms', Math.round(ms));
+    // Held to 0.3 s on a Mac, where a landing runs this file. The nightly's hosted runner is slower and gets three times that.
+    expect(ms).toBeLessThan(cpuBudgetMs(300, 3));
   }, 60_000);
 
   it('leaves a 1000 px photo on a 1024 px canvas byte for byte as it was', () => {
