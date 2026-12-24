@@ -430,7 +430,6 @@ export function MenuBar() {
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
-  const applyPreset = useEditorStore((state) => state.applyPreset);
   const customPresets = useEditorStore((state) => state.customPresets);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const applyAutoLevels = useEditorStore((state) => state.applyAutoLevels);
@@ -3166,13 +3165,13 @@ export function MenuBar() {
   // eligibility flags the non-menu commands read.
   const paletteCommands = useMemo(() => {
     return paletteCommandList({
-      actions, applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
+      actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
       canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
       hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks,
       setActiveTool, updateToolOptions,
     });
   }, [
-    applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
+    applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset, layerStylePresetRefusal,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
     hasActiveLayer, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool, updateToolOptions, actions, hasDocument,
   ]);

@@ -3,7 +3,7 @@ import { addAdjustments, type AdjustmentsAdded } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { updateLayer, type Document } from '@/model/Document';
 
-/** A Look the Looks grid put on a layer, as it left it. */
+/** A Look a person put on a layer. */
 export interface LookOnLayer {
   readonly preset: OpPreset;
   readonly strength: number;
@@ -12,14 +12,12 @@ export interface LookOnLayer {
   readonly nodes: readonly AdjustmentNode[];
 }
 
-/**
- * By what its first effect holds. Nothing in a document names the Look an effect came from, so this lasts as long as the
- * page: in a reopened project a Look's effects are ordinary adjustments, and a new Look goes on top of them.
- */
+/** By what its first effect holds. Nothing in a document names the Look an effect came from; `recogniseLook` finds it again in a reopened one. */
 const looksPutOn = new Map<string, LookOnLayer>();
 
-/** Everything but the eye, so a Look hidden with the whole stack is still that Look. */
-const contents = (node: AdjustmentNode): string => JSON.stringify({ ...node, enabled: true });
+/** Everything but the eye and the strength, so a Look hidden with the whole stack, or weakened as a whole, is still that Look. */
+const contents = (node: AdjustmentNode): string => JSON.stringify({ ...node, enabled: true, opacity: 1 });
+const opacityOf = (node: AdjustmentNode | undefined): number => node?.opacity ?? 1;
 
 export function rememberLook(look: LookOnLayer): void {
   if (look.nodes[0]) looksPutOn.set(contents(look.nodes[0]), look);
@@ -33,9 +31,13 @@ export function lookOnLayer(effects: readonly AdjustmentNode[]): LookOnLayer | n
     const look = looksPutOn.get(first);
     if (!look) continue;
     const places = look.nodes.map((node) => held.indexOf(contents(node)));
-    const nodes = places.map((place) => effects[place]);
-    if (places.every((place, index) => place > (places[index - 1] ?? -1))
-      && (nodes.every((node) => !node?.enabled) || nodes.every((node, index) => node?.enabled === look.nodes[index]?.enabled))) return look;
+    if (places.some((place, index) => place <= (places[index - 1] ?? -1))) continue;
+    const nodes = places.map((place) => effects[place]!);
+    const share = opacityOf(nodes[0]) / opacityOf(look.nodes[0]);
+    if (nodes.every((node, index) => Math.abs(opacityOf(node) - opacityOf(look.nodes[index]) * share) < 1e-5)
+      && (nodes.every((node) => !node.enabled) || nodes.every((node, index) => node.enabled === look.nodes[index]!.enabled))) {
+      return { ...look, nodes: nodes.map((node, index) => ({ ...node, enabled: look.nodes[index]!.enabled })), strength: Math.round(look.strength * share * 1e4) / 1e4 };
+    }
   }
   return null;
 }
@@ -44,7 +46,7 @@ export function lookOnLayer(effects: readonly AdjustmentNode[]): LookOnLayer | n
 export function lookNodes(document: Document, layerId: string, preset: OpPreset, photo: LookPhotoAdaptation | null, strength: number): AdjustmentNode[] {
   const on = lookOnLayer(document.layers.find(({ id }) => id === layerId)?.effects ?? []);
   return on?.preset.id === preset.id
-    ? on.nodes.map((node) => ({ ...node, opacity: Math.min(1, Math.round((node.opacity ?? 1) * strength / on.strength * 1e6) / 1e6) }))
+    ? on.nodes.map((node) => ({ ...node, opacity: Math.min(1, Math.round(opacityOf(node) * strength / on.strength * 1e6) / 1e6) }))
     : instantiateOpPresetNodes(preset, opPresetInstanceKey(document.id, document.revision, layerId, preset.id), on?.photo ?? photo, strength);
 }
 

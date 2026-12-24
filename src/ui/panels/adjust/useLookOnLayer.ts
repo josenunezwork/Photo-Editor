@@ -1,19 +1,45 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import type { OpPreset } from '@/engine/ops/presets';
-import { lookNodes, lookOnLayer, rememberLook, replaceLook } from '@/lib/effect/lookOnLayer';
+import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
+import { lookOnLayer } from '@/lib/effect/lookOnLayer';
+import { putLookOn } from '@/lib/effect/putLookOn';
+import { recogniseLook } from '@/lib/effect/recogniseLook';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
+import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { activeLayerOf, type Layer } from '@/model/Layer';
-import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import type { Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import type { useInspectorEffectUndo } from './useInspectorEffectUndo';
 
 const NO_EFFECTS: readonly AdjustmentNode[] = [];
 
 /** The Look on the layer, and which adjustments the panel lists: a Look's own effects only once a person asks for them. */
-export function useLookOnLayer(layer: Layer | null, selectedId: string | null) {
+export function useLookOnLayer(layer: Layer | null, selectedId: string | null, readSource: (() => SmallPhotoSource | null) | undefined) {
   const effects = layer?.effects ?? NO_EFFECTS;
-  const look = useMemo(() => lookOnLayer(effects), [effects]);
+  const [found, setFound] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `found` counts the looks found again in a reopened project
+  const look = useMemo(() => lookOnLayer(effects), [effects, found]);
+  const layerId = layer?.id;
+  useEffect(() => {
+    if (look || !layerId || effects.length < 2) return undefined;
+    let tries = 0;
+    let timer = 0;
+    // A photo just opened is still on its way to the GPU, and so is the code that measures it.
+    const search = () => {
+      const { customPresets, document } = useEditorStore.getState();
+      const source = readSource?.();
+      if (document && source && !source.isBusy() && recogniseLook(document, layerId, [...OP_PRESETS, ...customPresets],
+        (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256)))) setFound((count) => count + 1);
+      else if ((tries += 1) < 5) timer = window.setTimeout(search, 200 * 2 ** tries);
+    };
+    timer = window.setTimeout(search);
+    return () => window.clearTimeout(timer);
+  }, [effects, layerId, look, readSource]);
+  // The panel opened on the first adjustment by itself, and that one turned out to be the look's.
+  useEffect(() => {
+    if (found > 0 && look?.nodes[0]?.id === selectedId) useEditorStore.getState().selectEffect(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a look was just found, never when its effects are opened
+  }, [found]);
   const [openedId, setOpenedId] = useState<string | null>(null);
   const firstId = look?.nodes[0]?.id ?? null;
   const open = look !== null && (openedId === firstId || look.nodes.some(({ id }) => id === selectedId));
@@ -49,27 +75,12 @@ export function useLookOnLayer(layer: Layer | null, selectedId: string | null) {
   };
 }
 
-/** Puts a Look on the active layer in one History step, or takes the one there off. True once done; a refusal says why instead. */
+/** `putLookOn` as a change made in this panel. True once done; a refusal says why instead. */
 export function wearLook(preset: OpPreset | null, strength: number, label: string, undo: Pick<ReturnType<typeof useInspectorEffectUndo>, 'observeMutation' | 'retire'>): boolean | string {
   let refusal = '';
   try {
     // No label for the offer: its line would push the looks down from under the pointer.
-    const published = undo.observeMutation(() => {
-      flushPendingRasterCommit();
-      const state = useEditorStore.getState();
-      const before = state.document;
-      const layer = activeLayerOf(before);
-      if (!before || !layer || layer.type === 'group') return;
-      const photo = lookOnLayer(layer.effects)?.photo ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256));
-      const placed = replaceLook(before, layer.id, preset ? lookNodes(before, layer.id, preset, photo, strength) : []);
-      if (!placed.ok) {
-        refusal = placed.message;
-        return;
-      }
-      if (preset) rememberLook({ preset, strength, photo, nodes: placed.nodes });
-      // The selected adjustment stays selected, so nothing above the Looks opens, closes or moves.
-      state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision });
-    }, '');
+    const published = undo.observeMutation(() => { refusal = putLookOn(preset, strength, label); }, '');
     return refusal || published;
   } catch {
     undo.retire();

@@ -435,7 +435,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const designLayer = Boolean(activeLayer?.text ?? activeLayer?.vector);
   const inspectorDisclosures = designLayer ? { ...storedDisclosures, ...designDisclosures } : storedDisclosures;
-  const { holdStill, look: wornLook, listed, open: lookOpen, selected: selectedNode, toggle: toggleLookEffects } = useLookOnLayer(activeLayer, selectedEffectId);
+  const { holdStill, look: wornLook, listed, open: lookOpen, selected: selectedNode, toggle: toggleLookEffects } = useLookOnLayer(activeLayer, selectedEffectId, actions?.smallPhotoSource);
   const effectListRef = useRef<HTMLDivElement>(null);
   const effectBrowser = useEffectStackBrowser({
     active,

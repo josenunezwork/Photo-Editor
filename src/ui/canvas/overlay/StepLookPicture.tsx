@@ -13,7 +13,7 @@ export function StepLookPicture({ fallback, presetId }: { readonly fallback: Rea
   const document = useEditorStore((state) => state.document);
   const actions = useCanvasActions();
   const variants = useMemo((): readonly SmallPhotoVariant[] => OP_PRESETS.filter(({ id }) => id === presetId)
-    .map((preset) => ({ key: presetId, kind: 'look', preset })), [presetId]);
+    .map((preset) => ({ key: presetId, kind: 'look', preset, strength: 1 })), [presetId]);
   const shelf = useSmallPhotoPictures({
     document, enabled: true, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile: TILE, variants,
   });
