@@ -65,6 +65,7 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
 import { exportTargetValidationError, formatExportBytes } from '@/lib/export/exportSizePresets';
+import { disposeWarmExportSampleEncoder } from '@/lib/export/encoderWorker';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -426,6 +427,9 @@ beforeEach(() => {
     new Blob([new Uint8Array(2_048)], { type: 'image/jpeg' }),
   );
 });
+
+// Closing Export keeps its encoder for a while; each test starts on its own stand-in.
+beforeEach(() => { disposeWarmExportSampleEncoder(); });
 
 afterEach(() => {
   cleanup();
