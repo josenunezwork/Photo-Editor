@@ -1248,7 +1248,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     lookStrengthFrameRef.current ??= window.requestAnimationFrame(() => {
       lookStrengthFrameRef.current = null;
       const preset = wornLook?.preset ?? triedLookPresetRef.current;
-      if (preset) startLookPresetPreview(preset);
+      // Back where it began, the photo already shows it, and a drag let go there commits nothing that would clear the preview.
+      if (wornLook && lookStrengthPercentRef.current === Math.round(wornLook.strength * 100)) stopLookPresetPreview();
+      else if (preset) startLookPresetPreview(preset);
     });
   };
   const leaveLookStrength = () => {
