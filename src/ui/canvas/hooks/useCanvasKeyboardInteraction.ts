@@ -10,7 +10,7 @@ import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
 import { CLIPBOARD_COPY, CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
-import { rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
+import { isTextEntryTarget, rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
 import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
 import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
@@ -106,12 +106,18 @@ function isEditableForPointerPanHandoff(
   return ports.isEditableTarget(handoffHost);
 }
 
+/** Opening a photo leaves the caret in Ask's box. While it is empty a Space starts no sentence, so it can pan the photo. */
+function isEmptyAskBox(target: EventTarget | null): boolean {
+  return target instanceof HTMLTextAreaElement && target.matches('[data-ask-composer]') && target.value === '';
+}
+
 /** Owns the global keyboard/paste part of canvas interaction lifecycle. */
 export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPorts): void {
   const input = useRef({
     pointerTarget: null as EventTarget | null,
     pointerFocusedElement: null as EventTarget | null,
     pointerStartedFocus: false,
+    spaceHeldInField: false,
   });
 
   useEffect(() => {
@@ -125,18 +131,26 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       if (event.target instanceof Node && activeElement?.contains(event.target)) {
         focus.pointerFocusedElement = activeElement;
       }
+      // A Space typed into a field stays there, but a press on the photo while it is still down means pan, never move.
+      const state = ports.getViewState();
+      if (focus.spaceHeldInField && ports.isCanvasPointerTarget(event.target)
+        && state.document && !state.hubOpen && !state.automationDocumentIsolationActive) pressSpace();
     };
     const onFocusIn = (event: FocusEvent) => {
       // A pointer pick can also hand focus back to a menu trigger on close.
       focus.pointerFocusedElement = focus.pointerStartedFocus ? event.target : null;
     };
-    const latchSpace = (event: KeyboardEvent) => {
-      event.preventDefault();
+    const pressSpace = () => {
       if (ports.spacePressedRef.current) return;
       ports.spacePressedRef.current = true;
       ports.setSpacePanning(true);
     };
+    const latchSpace = (event: KeyboardEvent) => {
+      event.preventDefault();
+      pressSpace();
+    };
     const releaseSpace = () => {
+      focus.spaceHeldInField = false;
       if (!ports.spacePressedRef.current) return;
       ports.spacePressedRef.current = false;
       ports.setSpacePanning(false);
@@ -145,6 +159,18 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       focus.pointerStartedFocus = false;
       if (FOCUS_NAVIGATION_KEYS.has(event.key)) focus.pointerFocusedElement = null;
       if (event.code !== 'Space' || event.defaultPrevented || event.isComposing) return;
+      if (isEmptyAskBox(event.target) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const state = ports.getViewState();
+        if (ports.spacePressedRef.current || (!event.repeat && ports.isCanvasPointerTarget(focus.pointerTarget)
+          && state.document && !state.hubOpen && !state.automationDocumentIsolationActive)) {
+          latchSpace(event);
+          event.stopPropagation();
+          return;
+        }
+      }
+      // Text being typed on the photo keeps its Space: a press there finishes the text.
+      focus.spaceHeldInField = isTextEntryTarget(event.target)
+        && !(event.target as Element).closest('[data-inline-text-editor]');
       // Local controls such as annotation pins and crop actions own Space in their own handlers.
       const handoffHost = panHandoffControl(event.target)?.closest(POINTER_PAN_HANDOFF_SELECTOR);
       if (!handoffHost
@@ -178,7 +204,9 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       }
     };
     const onKeyUpCapture = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || !ports.spacePressedRef.current) return;
+      if (event.code !== 'Space') return;
+      focus.spaceHeldInField = false;
+      if (!ports.spacePressedRef.current) return;
       releaseSpace();
       if (!ports.getViewState().hubOpen && panHandoffControl(event.target)) {
         event.preventDefault();

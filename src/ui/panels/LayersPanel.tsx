@@ -135,7 +135,8 @@ import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIs
 import { useSpringOpenGroups } from './useSpringOpenGroups';
 import { useLayerDragWorkflow, type LayerDropAction } from './useLayerDragWorkflow';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
-import { LAYER_DRAG_COPY, layerClipLineText, layerClipPlateText, layerDropPlateText, layersDeletedText } from './layerDragCopy';
+import { LAYER_DRAG_COPY, layerClipLineText, layerClipPlateText, layerDropPlateText } from './layerDragCopy';
+import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import type { MaskFill } from '@/model/EditorValueTypes';
 import { LayerGroupMenu } from './LayerGroupMenu';
 import { LAYER_HIDE_UNDO_PX } from './LayerHideUndoButton';
