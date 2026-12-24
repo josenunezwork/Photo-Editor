@@ -48,6 +48,7 @@ function repository() {
 const ready = (root: string, fix = false, run: (command: string, args: string[]) => Promise<Finished> = quiet) => checkReady({ root, base: 'main', fix, run });
 
 const OWN = "import { mkdtempSync, readdirSync } from 'node:fs';\nconst dir = mkdtempSync('x-');\nreaddirSync(dir);\n";
+const NODE = "import fs, { cpSync, mkdtempSync, readdirSync, symlinkSync } from 'node:fs';\nimport { mkdtemp, readdir, realpath } from 'node:fs/promises';\nimport { join, resolve } from 'node:path';\n";
 const WALKS = "import { readdirSync } from 'node:fs';\nreaddirSync('src');\n";
 
 describe('merge state', () => {
@@ -140,7 +141,31 @@ describe('tests that list folders', () => {
     ['git beside its own folder', "it('x', async () => { await readdir(await mkdtemp('a-')); execFileSync('git', ['ls-files']); });", false],
     ['a pattern', "it('x', async () => { await readdir(await mkdtemp('a-')); globSync('src/**'); });", false],
     ['the listing under another name', "import { readdir as list } from 'node:fs/promises';\nit('x', async () => { await readdir(await mkdtemp('a-')); await list('src'); });", false],
-  ])('judges %s', (_name, source, own) => { expect(listsOnlyOwnTemporaryFolders(source)).toBe(own); });
+    ['a plain name taken from constants and arguments', "const NAME = 'out';\nconst names = (at: string, sub: string) => readdir(join(at, sub, `${NAME}-1`));\nit('x', async () => { await names(await mkdtemp('a-'), 'b'); });", true],
+    ['copies and links inside its own folder', "it('x', async () => { const dir = await mkdtemp('a-'); cpSync(join(dir, 'a'), join(dir, 'b')); symlinkSync('a', join(dir, 'c')); await readdir(dir); });", true],
+    ['a copy of repository files', "const root = mkdtempSync('a-'); cpSync(join('scripts', 'quality'), root, { recursive: true }); readdirSync(root);", false],
+    ['a link to a repository folder', "const root = mkdtempSync('a-'); symlinkSync('../src', join(root, 'src')); readdirSync(join(root, 'src'));", false],
+    ['a loop that reuses the name', "let folder = mkdtempSync('a-'); readdirSync(folder); for (folder of ['scripts/quality', 'scripts/gate']) readdirSync(folder);", false],
+    ['a later part that may leave the folder', "const root = mkdtempSync('a-'); readdirSync(resolve(root, REPO));", false],
+    ['a way out held by a constant', "const UP = '../..'; const root = mkdtempSync('a-'); readdirSync(join(root, UP));", false],
+    ['a way out inside a template', "const up = '..'; const root = mkdtempSync('a-'); readdirSync(`${root}/${up}/src`);", false],
+    ['a way out put together from pieces', "const dot = '.'; const root = mkdtempSync('a-'); readdirSync(`${root}/.${dot}/src`);", false],
+    ['a name that is added to', "let root = mkdtempSync('a-'); root += '/../..'; readdirSync(root);", false],
+    ['a name that is filled when empty', "let root = mkdtempSync('a-'); root ??= 'src'; readdirSync(root);", false],
+    ['a property written by its text', "const o = { d: mkdtempSync('a-') }; o['d'] = 'src'; readdirSync(o.d);", false],
+    ['a property written by a variable, through another name', "const o = { d: mkdtempSync('a-') }; const p = o; p[key] = 'src'; readdirSync(o.d);", false],
+    ['an object that is assigned over', "const o = { d: mkdtempSync('a-') }; Object.assign(o, { d: 'src' }); readdirSync(o.d);", false],
+    ['a listing called by its text', "readdirSync(mkdtempSync('a-')); fs['readdirSync']('src');", false],
+    ['an imported helper that walks', "import { walkRepo } from './walk';\nreaddirSync(mkdtempSync('a-')); walkRepo();", false],
+    ['a command that lists', "import { execFileSync } from 'node:child_process';\nreaddirSync(mkdtempSync('a-')); execFileSync('find', ['src']);", false],
+    ['a test that names the repository\'s own folder', "readdirSync(mkdtempSync('a-')); check(process.cwd());", false],
+    ['a join that is not a path', "const root = mkdtempSync('a-'); readdirSync(['src'].join(root));", false],
+    ['a folder module that is replaced', "vi.mock('node:fs'); readdirSync(mkdtempSync('a-'));", false],
+  ])('judges %s', (_name, source, own) => { expect(listsOnlyOwnTemporaryFolders(NODE + source)).toBe(own); });
+
+  it('trusts only Node\'s own mkdtemp', () => {
+    expect(listsOnlyOwnTemporaryFolders("import { readdirSync } from 'node:fs';\nimport { mkdtempSync } from './folders';\nreaddirSync(mkdtempSync('a-'));")).toBe(false);
+  });
 });
 
 describe('saved-Look declaration', () => {
@@ -175,11 +200,11 @@ describe('saved-Look declaration', () => {
     expect(savedLookDeclaration(root, await check(), true)).toEqual({ stops: [], fixed: [], notes: [] });
   });
 
-  it('stops a changed document that names a declaration the landing deletes, not the placeholder', () => {
+  it('stops a changed document that names a declaration the landing deletes, not the placeholder', async () => {
     const root = repository();
     const folder = 'scripts/methodLocalDigest/entries/declare';
     put(root, { 'docs/adr/draft-x.md': `See \`${folder}/x.json\`.\n`, 'docs/ok.md': `Write \`${folder}/<lane>.json\`.\n` });
-    expect(changedText(root, ['docs/adr/draft-x.md', 'docs/ok.md']).stops).toEqual([expect.stringMatching(/^docs\/adr\/draft-x\.md: names .*x\.json/)]);
+    expect((await changedText(root, ['docs/adr/draft-x.md', 'docs/ok.md'])).stops).toEqual([expect.stringMatching(/^docs\/adr\/draft-x\.md: names .*x\.json/)]);
   });
 });
 
@@ -210,12 +235,27 @@ describe('what other commands report', () => {
     expect(started).toEqual(expect.arrayContaining(['run -s docs:check', 'run -s comments:check', 'run -s edges:check', 'scripts/test-heavy.mjs --list --changed main']));
   });
 
-  it('hints at a file a test opens and never closes', () => {
+  it('hints at a file a test opens and never closes', async () => {
     const root = repository();
     const opens = "import { open } from 'node:fs/promises';\nconst file = await open('x');\n";
     put(root, { 'src/leaks.test.ts': opens, 'src/closes.test.ts': `${opens}await file.close();\n`, 'src/dialog.test.ts': 'dialog.open();\nopen();\n' });
-    const { stops, notes } = changedText(root, ['src/leaks.test.ts', 'src/closes.test.ts', 'src/dialog.test.ts']);
+    const { stops, notes } = await changedText(root, ['src/leaks.test.ts', 'src/closes.test.ts', 'src/dialog.test.ts']);
     expect(stops).toEqual([]);
     expect(notes).toEqual([expect.stringMatching(/^src\/leaks\.test\.ts: opens a file/)]);
+  });
+
+  it('stops on a spending ledger that is not closed where its name is known, though another of that name is', async () => {
+    const root = repository();
+    const open = 'const ledger = await openPaidOutlineLedger(path, 1, null);';
+    put(root, {
+      'src/leaks.test.ts': `const setup = async () => {\n  ${open}\n  return { go: () => ledger.reserve() };\n};\nit('x', async () => { ${open} await ledger.close(); });\n`,
+      'src/closes.test.ts': [
+        `it('a', async () => { ${open} try { await use(ledger); } finally { await ledger.close(); } });`,
+        "it('b', async () => { const ledger = closing(await openCleanPlateLedger(path, 1)); await use(ledger); });",
+        `const ledgers = []; afterEach(async () => { await ledgers.pop()?.close(); });\nconst tracked = async () => { ${open} ledgers.push(ledger); return ledger; };`,
+        "it('c', async () => { await expect(openCleanPlateLedger(path, 2)).rejects.toThrow(); });",
+      ].join('\n'),
+    });
+    expect((await changedText(root, ['src/leaks.test.ts', 'src/closes.test.ts'])).stops).toEqual([expect.stringMatching(/^src\/leaks\.test\.ts:2: opens the ledger ledger/)]);
   });
 });

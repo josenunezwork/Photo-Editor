@@ -158,7 +158,7 @@ export function savedLookDeclaration(root, { status, output }, fix) {
 }
 
 /** What the text of the changed files shows by itself. @param {string} root @param {readonly string[]} changed */
-export function changedText(root, changed) {
+export async function changedText(root, changed) {
   const found = nothing();
   for (const file of changed) {
     const text = read(root, file);
@@ -167,6 +167,11 @@ export function changedText(root, changed) {
       found.stops.push(`${file}: names ${path}, which the landing deletes. Fix: say "the lane's saved-Look declaration" without the path`);
     }
     if (!/\.test\.[cm]?[jt]sx?$/.test(file)) continue;
+    if (/\bopen\w*Ledger\(/.test(text)) {
+      // Loads TypeScript, so only when there is something to judge.
+      const { unclosedLedgers } = await import('./ready/openLedgers.mjs');
+      for (const { name, line } of unclosedLedgers(text)) found.stops.push(`${file}:${line}: opens the ledger ${name} and never closes it. Node fails the run when garbage collection closes its file. Fix: await ${name}.close() at the end of the test`);
+    }
     const opens = /import\s*\{[^}]*\bopen\b[^}]*\}\s*from\s*['"](?:node:)?fs\/promises['"]/.test(text) ? /(?<![.\w])open\(/.test(text)
       : /['"](?:node:)?fs(?:\/promises)?['"]/.test(text) && /\b(?:fs|fsp|fsPromises|promises)\.open\(/.test(text);
     if (opens && !/\.close\(|\bawait using\b/.test(text)) found.notes.push(`${file}: opens a file and never closes it here. Node fails the run when garbage collection closes it; close it in a finally block.`);
@@ -246,7 +251,7 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
   }
   const changed = changedFiles(root, base);
   add(await folderListingTests(root, fix));
-  add(changedText(root, changed));
+  add(await changedText(root, changed));
   const [look, long, ...statics] = await Promise.all([
     run(process.execPath, LOOK_CHECK),
     run(process.execPath, ['scripts/test-heavy.mjs', '--list', '--changed', base]),
@@ -276,7 +281,7 @@ async function main() {
   for (const line of stops) console.log(`STOP  ${line}`);
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(stops.length ? `Not ready: ${stops.length} to fix (${seconds} s).`
-    : `Ready: no bookkeeping stops this landing (${seconds} s). Not checked here: types, lint, tests, build and bundle size.`);
+    : `Ready: no bookkeeping stops this landing (${seconds} s). Not checked here: types, lint, tests, build, bundle size, and files the code leaves open.`);
   process.exitCode = stops.length ? 1 : 0;
 }
 

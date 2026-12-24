@@ -1,7 +1,7 @@
 export interface Finished { status: number; output: string }
 export interface Findings { stops: string[]; fixed: string[]; notes: string[] }
 export function mergeState(root: string, base: string, fix: boolean): Findings;
-export function changedText(root: string, changed: readonly string[]): Findings;
+export function changedText(root: string, changed: readonly string[]): Promise<Findings>;
 export function folderListingTests(root: string, fix: boolean): Promise<Findings>;
 export function savedLookDeclaration(root: string, check: Finished, fix: boolean): Findings;
 export function staticCheck(name: string, check: Finished): Findings;
