@@ -24,5 +24,8 @@ export function lookFavoriteMenuLabel(favorite: boolean): string {
 export function lookMoreLabel(label: string): string { return `More for “${label}”`; }
 export function lookRenameLabel(label: string): string { return `New name for “${label}”`; }
 export function lookRenamedText(label: string): string { return `Renamed to “${label}”.`; }
+export function lookEffectsLabel(look: { readonly label: string; readonly open: boolean } | null): string {
+  return look ? `${look.open ? 'Hide' : 'Show'} the effects in “${look.label}”` : '';
+}
 export function lookCopyName(label: string): string { return `${label} Copy`; }
 export function lookDeletedText(label: string): string { return `“${label}” deleted.`; }
