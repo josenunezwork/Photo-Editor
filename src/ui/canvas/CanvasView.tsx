@@ -1475,7 +1475,7 @@ const CanvasZoomReadout = memo(function CanvasZoomReadout({
   }
 
   return (
-    <PhotoPlate className="mt-6 shrink-0 self-center" text={Math.round(zoomReadout * 100).toString() + '%'} />
+    <PhotoPlate className="absolute left-1/2 top-9 z-[12] -translate-x-1/2" text={Math.round(zoomReadout * 100).toString() + '%'} />
   );
 });
 
@@ -10578,7 +10578,6 @@ export function CanvasView() {
           </button>
         </div>
       ) : null}
-      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
     </EditorNotice>
     <input
       accept={OPEN_FILE_INPUT_ACCEPT}
@@ -10727,6 +10726,7 @@ export function CanvasView() {
         />
       ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
+      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
