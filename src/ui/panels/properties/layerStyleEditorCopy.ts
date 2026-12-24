@@ -2,7 +2,6 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 /** Words for the layer-style cards, their angle dial, and copying styles between layers. */
 export const LAYER_STYLE_EDITOR_COPY = Object.freeze({
-  dialHelp: 'Drag to turn. Hold Shift for 15° steps.',
   settings: (style: string) => style + ' settings',
   copy: (count: number) => 'Copy ' + countNoun(count, 'layer style'),
   copied: (count: number) => countNoun(count, 'layer style') + ' copied.',

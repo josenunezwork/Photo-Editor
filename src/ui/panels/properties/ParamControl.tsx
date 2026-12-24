@@ -321,7 +321,7 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     case 'plain': return null;
     case 'angle': {
       const { spec } = item;
-      return <AngleDial createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
+      return <AngleDial amount={item.amount} createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
         max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} value={num(spec)} />;
     }
     case 'seed': return <SeedItem createGesture={createGesture(item.spec.name)} nodeId={node.id} spec={item.spec} value={num(item.spec)} />;

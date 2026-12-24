@@ -188,7 +188,6 @@ import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspac
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
 import { LAYER_STYLE_EDITOR_COPY } from './properties/layerStyleEditorCopy';
-import { LayerStyleAngleDial } from './properties/LayerStyleAngleDial';
 import { useLayerStyleCards } from './properties/useLayerStyleCards';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './properties/saveLookCopy';
 import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
@@ -3659,8 +3658,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   const numeric = typeof value === 'number' ? value : 0;
                   const numericDefault = typeof styleDefaults[spec.name] === 'number' ? (styleDefaults[spec.name] as number) : undefined;
                   return (
-                    <div className="flex items-center gap-2" key={JSON.stringify([documentId, layer.id, style.id, spec.name])}>
-                      <div className="min-w-0 flex-1">
+                    <div key={JSON.stringify([documentId, layer.id, style.id, spec.name])}>
                         <LayerStyleSliderControl
                           accessibleLabel={styleIdentity + ' ' + spec.label}
                           admitEdit={admitEdit}
@@ -3668,13 +3666,10 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                           onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
                           spec={spec}
                           styleId={style.id}
+                          // The renderer turns shadows and the bevel's light clockwise on screen, and the gradient the other way.
+                          turns={spec.name !== 'angle' ? undefined : style.type === 'gradient-overlay' ? 'counterclockwise' : 'clockwise'}
                           value={numeric}
                         />
-                      </div>
-                      {spec.name === 'angle' ? (
-                        <LayerStyleAngleDial admitEdit={admitEdit} onSet={(next, options) => setLayerStyleParam(style.id, spec.name, next, options)}
-                          param={spec.name} styleId={style.id} type={style.type} value={numeric} />
-                      ) : null}
                     </div>
                   );
                 })}

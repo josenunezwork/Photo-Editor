@@ -136,8 +136,8 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
     if (live.current.keys.size === 0 && live.current.pointer === null) settle();
   };
 
-  const ease = reduced ? '' : 'transition-transform duration-150 ease-pro';
-  const glow = reduced ? '' : 'transition-opacity duration-150 ease-pro';
+  const ease = reduced ? '' : 'transition-transform duration-[var(--mo-move)] ease-pro';
+  const glow = reduced ? '' : 'transition-opacity duration-[var(--mo-hover)] ease-pro';
   const dragNow = dragging;
 
   return <div className="space-y-1" data-motion={reduced ? 'still' : 'eased'}>
