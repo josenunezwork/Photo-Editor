@@ -3798,10 +3798,11 @@ export function CanvasView() {
         const outline = flattenVectorPath(preview);
         // A Line is always a stroke, whatever the two switches say.
         const isLine = toolOptions.shapeKind === 'line';
+        const draftHeads = isLine && toolOptions.shapeLineHeads !== 'none' ? toolOptions.shapeLineHeads : undefined;
         if (document && shapeDragHasExtent(toolOptions.shapeKind, interaction.rect)) {
           paintDraftShape(context, toScreen, outline, {
             fill: !isLine && toolOptions.vectorFillEnabled ? foregroundColor : null,
-            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: backgroundColor, width: toolOptions.vectorStrokeWidth } : null,
+            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: backgroundColor, width: toolOptions.vectorStrokeWidth, heads: draftHeads } : null,
           }, { zoom: viewport.zoom, size: document });
           drawSnapLines(context, toScreen, heldPlacementLines(toolOptions.shapeKind, interaction.rect, interaction.snapLines), canvasInk);
         }
@@ -4074,7 +4075,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

@@ -33,6 +33,8 @@ interface StyleOwner {
 
 interface StyleTarget extends StyleOwner {
   ordinal: number;
+  /** Finds the shape again after Undo or an edit elsewhere has replaced the layer. */
+  shapeId: string | undefined;
   visit: number;
   retired: boolean;
   pending: null | {
@@ -101,7 +103,7 @@ export function useVectorStyleTarget(layer: Layer) {
   const [presentation, setPresentation] = useState(() => {
     const owner = captureOwner(useEditorStore.getState(), layer);
     if (owner && layer.vector?.shapes.length && inContext(useEditorStore.getState(), layer.id)) {
-      targetRef.current = { ...owner, ordinal: 0, visit: 1, retired: false, pending: null };
+      targetRef.current = { ...owner, ordinal: 0, shapeId: layer.vector.shapes[0]?.id, visit: 1, retired: false, pending: null };
     }
     return { generation: 1, refusal: '' };
   });
@@ -145,7 +147,7 @@ export function useVectorStyleTarget(layer: Layer) {
       const liveLayer = findLayerById(state.document?.layers, layerId);
       const owner = liveLayer ? captureOwner(state, liveLayer) : null;
       if (owner && liveLayer?.vector?.shapes.length && inContext(state, layerId)) {
-        targetRef.current = { ...owner, ordinal: 0, visit: 1, retired: false, pending: null };
+        targetRef.current = { ...owner, ordinal: 0, shapeId: liveLayer.vector.shapes[0]?.id, visit: 1, retired: false, pending: null };
       }
     }
     return () => { mountedRef.current = false; targetRef.current = null; };
@@ -167,17 +169,24 @@ export function useVectorStyleTarget(layer: Layer) {
       return;
     }
     const generation = Math.max(presentation.generation, targetRef.current?.visit ?? 0) + 1;
-    targetRef.current = { ...scene, ordinal, visit: generation, retired: false, pending: null };
+    targetRef.current = { ...scene, ordinal, shapeId: scene.content.deref()?.shapes[ordinal]?.id, visit: generation, retired: false, pending: null };
     if (!inContext(state, layerId)) targetRef.current.retired = true;
     setPresentation({ generation, refusal: inContext(state, layerId) ? '' : COPY.unavailable });
   };
 
-  // Undo, a layer rename or any edit elsewhere retires the target. With one shape there is
-  // nothing to choose between, so take it up again; the new visit still drops every draft
-  // and open pick of the old one. A refused or unconfirmed edit keeps its message instead.
+  // Undo, a layer rename or any edit elsewhere retires the target. The same shape is taken up again: the only one, or
+  // the one with the chosen shape's id. The new visit still drops every draft and open pick of the old one. A refused
+  // or unconfirmed edit keeps its message instead.
   useLayoutEffect(() => {
-    if (targetRef.current?.retired && !targetRef.current.pending && presentation.refusal === ''
-      && shapeCount === 1 && inContext(useEditorStore.getState(), layerId)) choose(0);
+    const state = useEditorStore.getState();
+    const owner = targetRef.current;
+    if (!owner?.retired || owner.pending || presentation.refusal !== '' || !inContext(state, layerId)) return;
+    if (shapeCount === 1) { choose(0); return; }
+    if (owner.epoch !== state.documentReplacementEpoch) return;
+    const shapes = layer.vector?.shapes ?? [];
+    // Two shapes with one id are not told apart by it, and then the person says which.
+    const same = shapes.filter(({ id }) => id === owner.shapeId);
+    if (same.length === 1) choose(shapes.indexOf(same[0]!));
   });
 
   // Retire input callbacks before a chooser pointer gesture can blur a draft.

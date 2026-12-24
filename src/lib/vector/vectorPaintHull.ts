@@ -14,6 +14,7 @@ import {
   type VectorStroke,
 } from '@/model/VectorContent';
 
+import { headedLines } from './lineHeads';
 import { flattenVectorPath, pathEnclosesArea } from './vector';
 
 /** Samples of a round join or cap. A multiple of four, so the axis-aligned extremes are exact. */
@@ -106,7 +107,14 @@ export function vectorPaintHull(content: VectorContent): readonly Point[] {
     const reach = vectorStrokeReach(shape);
     const fills = shape.fill.enabled && shape.fill.alpha > 0;
     const strokes = shape.stroke.enabled && shape.stroke.alpha > 0 && shape.stroke.width > 0;
-    for (const { points, closed } of flattenVectorPath(shape.path)) {
+    const lines = flattenVectorPath(shape.path);
+    const headed = strokes ? headedLines(lines, shape.stroke) : null;
+    if (headed) {
+      if (fills) painted.push(...lines.flatMap(({ points }) => points));
+      painted.push(...headed.heads.flat(), ...headed.shafts.flatMap((points) => strokedPoints(points, false, shape.stroke, reach)));
+      continue;
+    }
+    for (const { points, closed } of lines) {
       paths.push(...points);
       if (fills || strokes) painted.push(...points);
       if (reach > 0) painted.push(...strokedPoints(points, closed, shape.stroke, reach));

@@ -77,6 +77,7 @@ export const toolOptionsBarCopy = {
       fillColor: 'Edit vector fill color',
       fillOff: 'Disable vector fill',
       fillOn: 'Enable vector fill',
+      heads: 'Edit arrowheads',
       strokeColor: 'Edit vector stroke color',
       strokeOff: 'Disable vector stroke',
       strokeOn: 'Enable vector stroke',

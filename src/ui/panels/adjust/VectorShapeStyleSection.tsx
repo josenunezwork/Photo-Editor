@@ -30,6 +30,8 @@ import { SwitchFace } from '@/ui/primitives/Switch';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { Dial, type DialGesture } from '@/ui/primitives/Dial';
 
+import { LineHeadsSegment, pathDirection, pathTakesHeads } from '@/ui/layout/LineHeadsSegment';
+
 import { undoColorPick } from './undoColorPick';
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
@@ -332,6 +334,21 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               </InspectorMetricCell>
               <ClampNotice text={noticeFor('width')} />
 
+              {pathTakesHeads(shape.path) ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span aria-hidden="true" className="text-[12px] text-secondary">{COPY.heads}</span>
+                  <LineHeadsSegment
+                    direction={pathDirection(shape.path, layer.rotation)}
+                    disabled={editDisabled}
+                    onChange={(heads) => apply((target) => {
+                      if (heads === 'none') delete target.stroke.heads;
+                      else target.stroke.heads = heads;
+                    }, COPY.editHeads)}
+                    value={shape.stroke.heads ?? 'none'}
+                  />
+                </div>
+              ) : null}
+
               <div className="grid grid-cols-3 gap-2">
                 <div className="min-w-0 space-y-1">
                   <span aria-hidden="true" className="block text-[11px] text-muted">{COPY.align}</span>
@@ -440,7 +457,8 @@ interface LostControl { readonly name: string; readonly index: number; readonly 
 const CONTROLS = 'button, input, [role="slider"]';
 const controlName = (control: Element): string => {
   const label = control.getAttribute('aria-label') ?? (control instanceof HTMLInputElement ? control.labels?.[0]?.textContent : null);
-  return control.tagName + ' ' + (label ?? control.textContent ?? '');
+  // A switch says whether it is on in its own name, which is what Undo changes.
+  return control.tagName + ' ' + (label ?? control.textContent ?? '').replace(/ (enabled|disabled)$/, '');
 };
 
 function StyleDraftRegion({ children, focusTarget, lostControl }: {
@@ -458,7 +476,6 @@ function StyleDraftRegion({ children, focusTarget, lostControl }: {
     lostControl.current = null;
     if (lost && root && heading && root.ownerDocument.activeElement === heading) {
       const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)];
-      // A switch is named for what a press does next, so Undo renames it; it still stands where it stood.
       const control = controls.find((candidate) => controlName(candidate) === lost.name)
         ?? (controls.length === lost.count ? controls[lost.index] : undefined);
       control?.focus({ preventScroll: true });

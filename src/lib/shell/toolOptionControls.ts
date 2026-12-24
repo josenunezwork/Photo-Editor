@@ -45,7 +45,7 @@ type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSa
 type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
-  'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+  'shapeCornerRadius' | 'shapeKind' | 'shapeLineHeads' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
 >;
 type GeometryGuideLayer = {
   quad?: Layer['quad'];
@@ -1101,9 +1101,22 @@ export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
     { value: 'rect', label: 'Rectangle', ariaLabel: 'Draw rectangle shapes', tooltip: 'Drag a rectangle; Shift constrains it to a square' },
     { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle' },
     { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from where you press to where you let go; Shift snaps it to 45°' },
+    { value: 'arrow', label: 'Arrow', ariaLabel: 'Draw arrows', tooltip: 'Drag from the tail to what the arrow points at; Shift snaps it to 45°' },
     { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count' },
     { value: 'star', label: 'Star', ariaLabel: 'Draw star shapes', tooltip: 'Drag a star with the chosen point count' },
   ];
+}
+
+/** An arrow is a line with a head, so the list and the heads beside it always say the same. */
+export function shapeListChoice({ shapeKind, shapeLineHeads }: Pick<VectorToolOptions, 'shapeKind' | 'shapeLineHeads'>): string {
+  return shapeKind === 'line' && shapeLineHeads !== 'none' ? 'arrow' : shapeKind;
+}
+
+/** What picking `choice` in the list sets. */
+export function shapeListOptions(choice: string): Pick<VectorToolOptions, 'shapeKind'> & Partial<Pick<VectorToolOptions, 'shapeLineHeads'>> {
+  if (choice === 'arrow') return { shapeKind: 'line', shapeLineHeads: 'end' };
+  if (choice === 'line') return { shapeKind: 'line', shapeLineHeads: 'none' };
+  return { shapeKind: choice as VectorToolOptions['shapeKind'] };
 }
 
 /** Whether the shape tool's side-count field applies to this kind. */
@@ -1169,7 +1182,7 @@ export function shapeToolGuideText(options: VectorToolOptions): string {
       ? SHAPE_KIND_STATUS_LABELS.star + ' ' + roundedInteger(options.shapeSides) + '-point'
       : options.shapeKind === 'rect' && options.shapeCornerRadius > 0
         ? SHAPE_KIND_STATUS_LABELS.rect + ' r' + roundedInteger(options.shapeCornerRadius)
-        : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
+        : shapeListChoice(options) === 'arrow' ? 'Arrow' : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
 
   return [
     shape,
