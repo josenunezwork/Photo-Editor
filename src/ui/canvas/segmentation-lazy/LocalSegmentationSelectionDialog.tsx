@@ -263,6 +263,7 @@ export function LocalSegmentationSelectionDialog({
             ariaLabel="Selection strictness"
             disabled={busy}
             label="Strictness"
+            defaultValue={0.55}
             max={0.8}
             min={0.35}
             onChange={(next) => { setThreshold(next); changeSettings(); }}

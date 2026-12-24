@@ -156,7 +156,7 @@
             "humanOnly": true
           },
           {
-            "label": "Close Document",
+            "label": "Close Photo",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
@@ -3188,7 +3188,7 @@
             "humanOnly": true
           },
           {
-            "label": "Close Document",
+            "label": "Close Photo",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.close-document",
@@ -6307,7 +6307,7 @@
             "humanOnly": true
           },
           {
-            "label": "Close Document",
+            "label": "Close Photo",
             "disabled": false,
             "commandId": "editor.file.close-document",
             "sideEffect": "destructive"

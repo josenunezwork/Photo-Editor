@@ -242,6 +242,13 @@ export function useVectorStyleTarget(layer: Layer) {
       && !before.history.undoStack.includes(command) && !before.history.redoStack.includes(command)
       && exactFields(afterLayer?.vector, next);
     owner.pending = null;
+    // The store's memory guard has already said why it left the document alone. The shape stays chosen, with its drafts dropped.
+    if (!threw && after.document === before.document && after.history === before.history
+      && after.documentByteAdmissionWarning !== before.documentByteAdmissionWarning) {
+      owner.visit += 1;
+      setPresentation({ generation: owner.visit, refusal: '' });
+      return;
+    }
     if (proven && after.document && afterLayer?.vector) {
       owner.document = new WeakRef(after.document);
       owner.history = new WeakRef(after.history);

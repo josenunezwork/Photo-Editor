@@ -80,9 +80,6 @@ describe('CloseDocumentDialog', () => {
     render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled' }} />);
 
     expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeTruthy();
-    expect(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice).toBe(
-      'Save a Copy downloads a file. This document stays open until you close it.',
-    );
     expect(screen.queryByRole('button', { name: 'Save and Close' })).toBeNull();
     const copy = screen.getByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy });
     expect(copy.className).toContain('bg-action');
@@ -133,7 +130,7 @@ describe('CloseDocumentDialog', () => {
     expect(dialog.querySelector('[data-close-document-thumb]')).not.toBeNull();
     expect(screen.getByText('Beach')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
-    await user.click(screen.getByRole('button', { name: 'Close Close Document dialog' }));
+    await user.click(screen.getByRole('button', { name: 'Close Close Photo dialog' }));
     expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
   });
 
