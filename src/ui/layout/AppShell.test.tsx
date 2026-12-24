@@ -2252,8 +2252,8 @@ describe('AppShell editor-chrome Suspense seats', () => {
     resolve(import.meta.dirname, 'AppShell.tsx'),
     'utf8',
   );
-  const EDITOR_CHROME_SOURCE = readFileSync(
-    resolve(import.meta.dirname, 'EditorChrome.tsx'),
+  const LAZY_EDITOR_SURFACES_SOURCE = readFileSync(
+    resolve(import.meta.dirname, 'lazyEditorSurfaces.ts'),
     'utf8',
   );
 
@@ -2270,7 +2270,7 @@ describe('AppShell editor-chrome Suspense seats', () => {
     ({ component, seat }) => {
       expect(APP_SHELL_SOURCE).toMatch(
         new RegExp(
-          `<Suspense fallback=\\{<EditorChromeSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
+          `<Suspense fallback=\\{<EditorSurfacesSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
         ),
       );
     },
@@ -2293,18 +2293,18 @@ describe('AppShell editor-chrome Suspense seats', () => {
 
   it('keeps the skeleton in the boot chunk instead of behind the chunk it covers', () => {
     // A Suspense fallback cannot be lazy: it has to be resident before the
-    // boundary suspends. Importing it from the `EditorChrome` barrel would pull
+    // boundary suspends. Importing it from the `lazyEditorSurfaces` barrel would pull
     // the whole chrome graph — the panel graph included — back into every cold
     // boot, which is the exact cost that barrel exists to avoid.
     expect(APP_SHELL_SOURCE).toContain(
-      "import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';",
+      "import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';",
     );
-    expect(EDITOR_CHROME_SOURCE).not.toContain('EditorChromeSkeleton');
+    expect(LAZY_EDITOR_SURFACES_SOURCE).not.toContain('EditorSurfacesSkeleton');
   });
 
   it('warms editor chrome on editor entry intent without scheduling it at Hub mount', () => {
-    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorChromeSurfaces)');
-    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorChromeSurfaces\b/);
+    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorSurfaces)');
+    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorSurfaces\b/);
   });
 });
 

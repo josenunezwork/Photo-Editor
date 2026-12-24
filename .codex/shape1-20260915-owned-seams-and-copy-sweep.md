@@ -79,7 +79,7 @@ The benefit is stated as lane parallelism and one-owner truth, never as size:
 - **G8** The sweep census (`/private/tmp/photo-ux7-evidence-20260915/shape1/sweep-recon.md`): five
   private dimension helpers (3 ASCII, 2 Unicode); both spellings inside `toolStatus.ts` (`:890` vs
   `:1291`); Export's ASCII has no justifying comment anywhere; the one correct ASCII `x` is the
-  filename suffix `src/lib/export/workspace.ts:104`; the "1 groups, 1 text layers" ariaLabel is
+  filename suffix `src/lib/export/exportSizePresets.ts:104`; the "1 groups, 1 text layers" ariaLabel is
   `layerStackSummary.ts:120–123` next to its own correct helper at `:211`; `check-ui-contract.ts`
   rules 1–13 cover none of the three; rule 2 is the shape; the ratchet exists only on the AST path.
 
@@ -157,7 +157,7 @@ sites.
    count is provably never 1 still uses `countNoun` (it costs nothing and the proof rots).
 3. **Contract rules 14–16** (`check-ui-contract.ts`, `skipComments: true`, header entries, mutation
    receipts): 14 — an ASCII `x` between a number or interpolation and another inside a string
-   (`' x '`, `}x${`, `\dx\d`), exempting `src/lib/export/workspace.ts` by the rule-11 pattern; 15 — `->`
+   (`' x '`, `}x${`, `\dx\d`), exempting `src/lib/export/exportSizePresets.ts` by the rule-11 pattern; 15 — `->`
    inside a string literal; 16 — a count interpolation followed by a bare plural noun from a noun
    list (groups, layers, files, documents, steps, errors, commands, styles, turns, edits, photos,
    targets, items, matches, projects, images, exports, methods, recipes, attachments, roles,

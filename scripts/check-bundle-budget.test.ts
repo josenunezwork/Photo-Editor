@@ -325,7 +325,7 @@ describe('evaluateBundleBudget', () => {
         'index-abc.js': 300 * KB,
         'vendor-def.js': 200 * KB,
         // Heavier than the whole boot budget, but loaded on demand.
-        'EditorChrome-xyz.js': 700 * KB,
+        'lazyEditorSurfaces-xyz.js': 700 * KB,
       },
       bootChunks: ['index-abc.js', 'vendor-def.js'],
     });

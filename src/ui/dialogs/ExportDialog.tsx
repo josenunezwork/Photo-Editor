@@ -33,7 +33,7 @@ import {
   exportTargetValidationError,
   type ExportPreviewBackdrop,
   type ExportSizeTarget,
-} from '@/lib/export/workspace';
+} from '@/lib/export/exportSizePresets';
 import { EXPORT_BATCH_STOP_REQUESTED_STATUS, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, exportFooterActionMeta, type ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
 import {
   EXPORT_DEEP_COLOR_TOOLTIP,

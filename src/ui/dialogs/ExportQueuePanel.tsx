@@ -7,7 +7,7 @@ import { EXPORT_SCALE_LIMITS, exportScaleForSide, exportSideRange, type ExportSi
 import {
   exportScaleLabel, exportTargetDimensions,
   MAX_EXPORT_QUEUE_ITEMS, nextFreeExportScale, suggestedExportSuffix,
-} from '@/lib/export/workspace';
+} from '@/lib/export/exportSizePresets';
 import {
   Checkbox, DraftNumberInput, Dropdown, IconButton, NumberInput, Tooltip, TooltipIconButton,
   type DropdownItem,

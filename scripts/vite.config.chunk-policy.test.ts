@@ -2042,7 +2042,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'batch-export-review', match: 'exact', path: 'src/ui/projects/projectBatchExportRecords.ts' },
   { chunk: 'channel-mixer-review', match: 'exact', path: 'src/ui/panels/adjust/channelMixerEditorCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/summary.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/workspace.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportSizePresets.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportDeliveryPreset.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportBatchCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeepColorCopy.ts' },

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 
-import type { ExportPreviewBackdrop } from '@/lib/export/workspace';
+import type { ExportPreviewBackdrop } from '@/lib/export/exportSizePresets';
 import { exportPreviewLayout, exportPreviewPan, exportPreviewZoomAt, type ExportPreviewView, type PreviewBox } from './exportPreviewView';
 
 /** Space kept round a fitted picture, px. */
