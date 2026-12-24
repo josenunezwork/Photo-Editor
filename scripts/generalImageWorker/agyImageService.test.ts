@@ -1,0 +1,143 @@
+import { createHash } from 'node:crypto';
+import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import { AGY_IMAGE_EXECUTION_REVISION, AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService } from './agyImageService';
+import { IMAGE_ESCALATION_RECIPIENTS, withImageEscalationAudit } from './imageEscalationReceipt';
+import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
+import { createInMemoryImageReservationLedger } from './imageReservationLedger';
+import { createPaidImageCallRunner } from './paidImageCall';
+import { withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
+
+const ID = '11111111-2222-4333-8444-555555555555';
+const roots: string[] = [];
+afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
+
+/** An agy that answers `--version` and `login --status`, and runs `body` for an edit; `reply.jpg` is the picture it makes. */
+async function fakeAgy(body: string, signedIn = true) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-agy-service-'))), path = join(root, 'agy'), results = join(root, 'brain');
+  roots.push(root);
+  await mkdir(join(results, ID), { recursive: true });
+  const script = `#!${process.execPath}
+const fs = require('fs'), path = require('path'), root = ${JSON.stringify(root)}, folder = path.join(${JSON.stringify(results)}, ${JSON.stringify(ID)});
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('9.9.9'); process.exit(0); }
+if (args[0] === 'login') process.exit(${signedIn ? '0' : '1'});
+fs.appendFileSync(path.join(root, 'calls'), JSON.stringify(process.cwd()) + '\\n');
+const reply = response => process.stdout.write(JSON.stringify({ conversation_id: ${JSON.stringify(ID)}, status: 'SUCCESS', response }));
+${body}
+`;
+  await writeFile(path, script);
+  await chmod(path, 0o700);
+  const profile = { version: 'test', versionLine: '9.9.9', bytes: (await stat(path)).size, sha256: createHash('sha256').update(script).digest('hex') };
+  const service = createAgyImageService({ executablePath: path, executableProfile: profile, process: { resultRoot: results, retryWaitMs: 1, killGraceMs: 100 } });
+  const calls = () => readFile(join(root, 'calls'), 'utf8').then(text => text.trim().split('\n').map(line => JSON.parse(line) as string), () => []);
+  return { root, service, calls };
+}
+
+const WIDTH = 640, HEIGHT = 500, BOX = { x: 390, y: 270, w: 60, h: 48 };
+const inBox = (x: number, y: number) => x >= BOX.x && x < BOX.x + BOX.w && y >= BOX.y && y < BOX.y + BOX.h;
+/** A textured wall with a red mark; the mask covers the mark. */
+function photo() {
+  const source = new Uint8Array(WIDTH * HEIGHT * 4), mask = new Uint8Array(WIDTH * HEIGHT * 4);
+  for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+    const at = (y * WIDTH + x) * 4, light = 120 + 50 * (x / WIDTH) + 14 * Math.sin(y / 11 + Math.sin(x / 31) * 2) + 6 * Math.sin(x / 5);
+    source.set(inBox(x, y) ? [210, 40, 40, 255] : [light, light * 0.85, light * 0.7, 255], at);
+    if (inBox(x, y)) mask.set([255, 255, 255, 255], at);
+  }
+  const asset = (role: 'source' | 'mask', rgba: Uint8Array) => ({ ...encodeGeneralImagePixels(WIDTH, HEIGHT, rgba)!, id: role, name: role, role }) as GeneralImageAsset;
+  return { source, request: { version: GENERAL_IMAGE_PROTOCOL, taskId: 'agy', intentEpoch: 0, prompt: 'the red mark', source: asset('source', source), mask: asset('mask', mask), cropOnly: true, quality: 'low',
+    patchKind: 'remove', maxCostMicros: AGY_IMAGE_NOMINAL_CEILING_MICROS } as GeneralImageServiceRequest };
+}
+const JPEG = JSON.stringify(createRequire(import.meta.url).resolve('jpeg-js'));
+/** Paints the red mark over from its left, changes every pixel a little, and answers at another size, as agy does. */
+const EDIT = `
+const jpeg = require(${JPEG}), input = jpeg.decode(fs.readFileSync(path.join(process.cwd(), 'image-1.jpg')), { useTArray: true });
+for (let y = 0; y < input.height; y++) for (let x = 0; x < input.width; x++) {
+  const at = (y * input.width + x) * 4;
+  if (x > 0 && input.data[at] > input.data[at + 1] + 60) input.data.copyWithin(at, at - 4, at);
+}
+for (let at = 0; at < input.data.length; at += 4) { input.data[at + 2] = Math.min(255, input.data[at + 2] + 3); }
+const w = Math.round(input.width * 0.96), h = Math.round(input.height * 0.96), out = new Uint8Array(w * h * 4);
+for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  const from = (Math.min(input.height - 1, Math.round((y + 0.5) / 0.96 - 0.5)) * input.width + Math.min(input.width - 1, Math.round((x + 0.5) / 0.96 - 0.5))) * 4;
+  out.set(input.data.subarray(from, from + 4), (y * w + x) * 4);
+}
+fs.writeFileSync(path.join(folder, 'edit_1.jpg'), jpeg.encode({ data: out, width: w, height: h }, 95).data);
+reply(path.join(folder, 'edit_1.jpg'));`;
+const never = () => new AbortController().signal;
+const failureOf = (promise: Promise<unknown>) => promise.then(() => { throw new Error('Expected a failure.'); }, (error: unknown) => error as ImageServiceFailure);
+
+describe('agy image service', () => {
+  it('changes no pixel outside the edit area, at no cost, and records agy as the recipient', async () => {
+    const agy = await fakeAgy(EDIT), { source, request } = photo(), signal = never();
+    const imageService = await agy.service.status(signal);
+    expect(imageService).toEqual({ provider: 'agy', model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1, executionRevision: AGY_IMAGE_EXECUTION_REVISION });
+    const record = vi.fn(async (_body: Readonly<{ crop: Readonly<{ width: number; height: number }> }>) => true);
+    const ledger = createInMemoryImageReservationLedger();
+    await ledger.checkOrCreateAssignment('a', 1);
+    const runner = createPaidImageCallRunner(() => ledger);
+    const reservationId = (await runner.reserveSingle({ assignmentId: 'a', taskId: 'agy', reservedMicros: 1 }))!;
+    const outcome = await runner.dispatchReserved({ reservationId, assignmentId: 'a', reservedMicros: 1, signal,
+      dispatch: adapterSignal => withImageEscalationAudit(imageService, record, () => agy.service.imageEdit({ ...request, imageService }, adapterSignal)) });
+    if (outcome.kind !== 'ok') throw outcome.failure;
+    const output = decodeGeneralImagePixels(outcome.rawResult.pixels)!;
+    let outside = 0, inside = 0;
+    for (let at = 0; at < output.length; at += 4) {
+      const same = output[at] === source[at] && output[at + 1] === source[at + 1] && output[at + 2] === source[at + 2] && output[at + 3] === source[at + 3];
+      if (!same) { if (inBox(at / 4 % WIDTH, Math.floor(at / 4 / WIDTH))) inside++; else outside++; }
+    }
+    expect({ outside, changed: inside > BOX.w * BOX.h / 2 }).toEqual({ outside: 0, changed: true });
+    expect(outcome.receipt).toMatchObject({ chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported', disclosure: { scope: 'crop' } });
+    expect(outcome.record).toMatchObject({ chargedMicros: 0 });
+    expect(outcome.rawResult.summary).toContain('not billed');
+    // The share the person is asked about is measured from this same window.
+    const { crop } = record.mock.calls[0]![0];
+    expect(sentPhotoShare({ ...request, imageService }, 1)).toBeCloseTo(crop.width * crop.height / (WIDTH * HEIGHT), 5);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ recipient: IMAGE_ESCALATION_RECIPIENTS.agy, executionRevision: AGY_IMAGE_EXECUTION_REVISION, quotedMicros: 0 }), expect.anything());
+  });
+
+  it('settles a refusal, an unusable picture and Stop at zero', async () => {
+    const { request } = photo();
+    const edit = async (body: string, signal = never()) => {
+      const agy = await fakeAgy(body), imageService = await agy.service.status(signal);
+      return { agy, failure: failureOf(agy.service.imageEdit({ ...request, imageService }, signal)) };
+    };
+    const posted: PostedImageRequests = new Map(), used = await fakeAgy(`reply('RESOURCE_EXHAUSTED (code 429)');`), imageService = await used.service.status(never());
+    const send = (refuseRepeat: boolean) => failureOf(withPostedImageRequests(posted, refuseRepeat, () => used.service.imageEdit({ ...request, imageService }, never())));
+    const quota = await send(false);
+    // An automatic second try never sends agy the picture it already had.
+    expect(await send(true)).toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
+    expect(await used.calls()).toHaveLength(1);
+    expect(quota).toMatchObject({ kind: 'rate', dispatch: 'sent', receipt: { chargedMicros: 0 } });
+    expect(isImageQuotaRefusal(quota)).toBe(true);
+    const broken = await (await edit(`fs.writeFileSync(path.join(folder, 'edit_1.jpg'), 'not a picture'); reply('done');`)).failure;
+    expect(broken).toMatchObject({ kind: 'invalid', dispatch: 'sent', receipt: { chargedMicros: 0 } });
+    expect(isImageQuotaRefusal(broken)).toBe(false);
+    const stop = new AbortController(), stopped = await edit('setInterval(() => {}, 1000);', stop.signal);
+    let calls: string[] = [];
+    while (calls.length === 0) { calls = await stopped.agy.calls(); await new Promise(resolve => setTimeout(resolve, 5)); }
+    stop.abort();
+    expect(await stopped.failure).toMatchObject({ dispatch: 'sent', receipt: { chargedMicros: 0 } });
+    await expect(access(calls[0]!)).rejects.toThrow();
+  });
+
+  it('refuses before anything is sent when agy is missing, changed or signed out, or the request is not for it', async () => {
+    const { request } = photo();
+    await expect(createAgyImageService({ executablePath: '/nonexistent/agy' }).status(never())).rejects.toMatchObject({ dispatch: 'notSent', message: 'agy is not installed.' });
+    const out = await fakeAgy(EDIT, false);
+    await expect(out.service.status(never())).rejects.toMatchObject({ kind: 'auth', dispatch: 'notSent', message: 'agy is not signed in. Open agy, sign in, and try again.' });
+    const agy = await fakeAgy(EDIT), imageService = await agy.service.status(never());
+    for (const change of [{ imageService: { ...imageService, provider: 'gemini' } }, { imageService, mask: null, cropOnly: undefined, quality: undefined, prompt: 'Copy /Users/someone/other.png' }]) {
+      expect(await failureOf(agy.service.imageEdit({ ...request, ...change } as GeneralImageServiceRequest, never()))).toMatchObject({ dispatch: 'notSent', receipt: undefined });
+    }
+    await writeFile(join(agy.root, 'agy'), 'replaced');
+    await expect(agy.service.status(never())).rejects.toMatchObject({ dispatch: 'notSent' });
+    expect([...await out.calls(), ...await agy.calls()]).toEqual([]);
+  });
+});
