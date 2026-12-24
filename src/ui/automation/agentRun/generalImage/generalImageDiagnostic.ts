@@ -1,5 +1,5 @@
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 
 // The receipt is a projection of local task state. Provider payloads, filenames, and request text are never serialized.
 export function generalImageDiagnostic(view: GeneralImageTaskView) {

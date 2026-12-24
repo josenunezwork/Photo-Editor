@@ -59,7 +59,7 @@ vi.mock('./ProjectMethodTeachStep', () => ({
   </>,
 }));
 const affectedRows: string[] = [];
-vi.mock('./ProjectMethodReview', () => ({ ProjectMethodReview: ({ jobId, onApplyAgain, onRetryChangedPhoto, onTryGroupAgain, onSelectInProject, onTeachStep }: {
+vi.mock('./LookResultsReview', () => ({ LookResultsReview: ({ jobId, onApplyAgain, onRetryChangedPhoto, onTryGroupAgain, onSelectInProject, onTeachStep }: {
   jobId: string;
   onApplyAgain?: (id: string, undoneOperationId: string) => void;
   onRetryChangedPhoto?: (id: string) => void;

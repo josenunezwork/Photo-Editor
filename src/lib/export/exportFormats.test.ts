@@ -16,7 +16,7 @@ import {
   saveTextFile,
   uint8ArrayToArrayBuffer,
   type EncodeOptions,
-} from './encode';
+} from './exportFormats';
 
 const TEST_JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9]);
 const TEST_PNG = Uint8Array.from([

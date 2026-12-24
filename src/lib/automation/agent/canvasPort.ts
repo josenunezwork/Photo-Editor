@@ -7,7 +7,7 @@
  */
 import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 import type { ExportPreset, ExportResize } from '@/lib/export/exportOptions';
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { DocumentIsolationToken } from '@/state/editorStore';

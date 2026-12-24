@@ -2,7 +2,7 @@
 import { encodeCenteredRasterThumbnailPng } from '@/lib/automation/generalImage/rasterPreparation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';

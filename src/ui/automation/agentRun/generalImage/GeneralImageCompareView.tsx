@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { createGeneralImageOverlayPreview, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageProtectedOverlay, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { useBeforePress } from '@/ui/hooks/useBeforePress';

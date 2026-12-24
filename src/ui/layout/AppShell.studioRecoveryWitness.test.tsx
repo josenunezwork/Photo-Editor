@@ -75,8 +75,8 @@ vi.mock('@/ui/layout/DocumentTabStrip', () => ({
 }));
 // Carries the real accessible name, so "no Agent Run behind the boundary" is a
 // claim about a surface that would otherwise be findable.
-vi.mock('@/ui/automation/agentRun/workspace/AgentWorkspaceShell', () => ({
-  AgentWorkspaceShell: () => (
+vi.mock('@/ui/automation/agentRun/workspace/AskPanel', () => ({
+  AskPanel: () => (
     <div aria-label="Agent Run" data-testid="mock-agent-workspace-shell" role="region" />
   ),
 }));

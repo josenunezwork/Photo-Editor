@@ -8,7 +8,7 @@ import { planPlacements } from '@/lib/library/products-lazy/productListMatch';
 import { csvText } from '@/lib/library/products-lazy/productListTable';
 import { photoShotId, newProductId, productRows, readProductSheet, type ProductRow } from '@/lib/library/productSheet';
 import { productCoverage, suggestShot } from '@/lib/library/products-lazy/productShots';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useProjectChanges } from '@/state/projectUndoStack';
 import { SearchInput } from '@/ui/primitives';

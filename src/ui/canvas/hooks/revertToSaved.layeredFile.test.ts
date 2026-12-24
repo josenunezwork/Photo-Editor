@@ -17,8 +17,8 @@ async function decode(blob: Blob) {
   const image = PNG.sync.read(Buffer.from(await blob.arrayBuffer()));
   return { width: image.width, height: image.height, data: new Uint8Array(image.data), close: () => {} };
 }
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   decodeBlobToImageData: (blob: Blob) => decode(blob),
 }));
 

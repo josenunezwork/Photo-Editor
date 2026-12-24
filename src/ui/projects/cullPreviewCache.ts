@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 export type CullPreviewPixels = PixelBuffer & {

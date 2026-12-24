@@ -1,5 +1,5 @@
 /**
- * Pure row-windowing math for `ProjectMethodReview` prepared sections (Ready, Kept, Undone).
+ * Pure row-windowing math for `LookResultsReview` prepared sections (Ready, Kept, Undone).
  *
  * Mounts only whole grid rows intersecting the scroll viewport plus overscan so large catalogues
  * (300–500+ photos) avoid mounting hundreds of card shells while keeping CSS grid columns aligned
@@ -55,7 +55,7 @@ export function shouldWindowReviewSection(
 }
 
 /**
- * Column count matching `ProjectMethodReview`'s `<ul>` grid classes:
+ * Column count matching `LookResultsReview`'s `<ul>` grid classes:
  * - Storefront Grid: `grid-cols-3 md:grid-cols-4 lg:grid-cols-6` (Tailwind `md` = 768, `lg` = 1024)
  * - Before/After cards: `grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]` with `gap-3` (12 px)
  */

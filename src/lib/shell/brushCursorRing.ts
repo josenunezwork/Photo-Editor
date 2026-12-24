@@ -45,13 +45,15 @@ export interface BrushRingMarkInput {
 export function brushRingMark(activeTool: ToolId, options: BrushRingMarkOptions, { keys, strokeReversed, hasSelection }: BrushRingMarkInput): BrushRingMark {
   const reversed = strokeReversed ?? keys.altKey;
   const sign = (adds: boolean) => adds !== reversed ? 'plus' : 'minus';
+  if (!toolHasFamily(activeTool, 'brush-cursor')) return 'none';
   switch (activeTool) {
     case 'liquify': return liquifyRingMark(options.liquifyMode, reversed);
     case 'dodgeBurn': return sign(options.dodgeBurnMode === 'dodge');
     case 'sponge': return sign(options.spongeMode === 'saturate');
     case 'blurSharpen': return sign(options.blurSharpenMode === 'sharpen');
     case 'quickSelect': return quickSelectCombineMode(keys, options.quickSelectMode, hasSelection) === 'subtract' ? 'minus' : 'plus';
-    default: return 'none';
+    case 'brush': case 'pencil': case 'eraser': case 'clone': case 'heal': case 'smudge': return 'none';
+    default: return activeTool satisfies never;
   }
 }
 

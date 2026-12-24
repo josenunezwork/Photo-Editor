@@ -86,7 +86,7 @@ import {
   automationVariantReportMarkdown
 } from '@/lib/automation/recipe/automationRunReports';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -120,7 +120,7 @@ import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOC
  * It used to be mounted here, which put the most consequential surface in the
  * app inside a ~330 px dock accordion three levels deep, and made "open Agent
  * Run" mean "switch the whole app to the Pro workspace". It now has its own
- * full-height workspace beside the canvas (`AgentWorkspaceShell`), and this
+ * full-height workspace beside the canvas (`AskPanel`), and this
  * panel keeps the entry point so the surface stays findable from the dock.
  *
  * The opener imports no agent code: it flips one boolean in

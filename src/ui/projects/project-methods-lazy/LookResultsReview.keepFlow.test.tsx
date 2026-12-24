@@ -9,7 +9,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as snapshots from '@/lib/library/projectDocuments';
 import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { ProjectMethodReviewRasters, type ProjectMethodInspection } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
-import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { catalogueKeepAllProgress, endCatalogueKeepAll, stopCatalogueKeepAll } from '@/ui/projects/catalogue-flow/catalogueKeepAllState';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
@@ -69,7 +69,7 @@ vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({
   readKeepJoin: readJoin,
 }));
 
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 type State = 'ready' | 'kept' | 'undone';
 const id = (ordinal: number) => `p${ordinal}`;
@@ -190,7 +190,7 @@ async function setup(states: readonly State[], actions: CanvasActions = { showTo
   });
   const footer = document.createElement('footer');
   document.body.append(footer);
-  const rendered = render(<ProjectMethodReview actions={actions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  const rendered = render(<LookResultsReview actions={actions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
   await screen.findByRole('heading', { name: title(0) });
   return { footer: within(footer), unmount: rendered.unmount, actions };
 }
@@ -317,7 +317,7 @@ describe('Looks review Keep', () => {
       if (stopped) {
         expect(showToast).not.toHaveBeenCalled();
       } else {
-        await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(CATALOGUE_BAND_COPY.keptSome(2, 3), 'error'));
+        await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(PROJECT_STATUS_BAND_COPY.keptSome(2, 3), 'error'));
       }
       cleanup();
       document.querySelectorAll('footer').forEach(node => node.remove());

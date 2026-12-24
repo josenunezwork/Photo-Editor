@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/exportFormats';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 

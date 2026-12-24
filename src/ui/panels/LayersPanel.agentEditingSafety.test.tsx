@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_FIND_COPY as FIND_COPY } from './layerFind';
+import { LAYER_FIND_COPY as FIND_COPY } from './layerFindToggle';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 
 const bottom = createRasterLayer({ id: 'safety-bottom', name: 'Background', width: 20, height: 20 });

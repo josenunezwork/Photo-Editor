@@ -1,0 +1,13 @@
+{
+  "lane": "names-closed",
+  "files": [
+    "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
+    "src/lib/automation/recipe/recipeValidation.ts",
+    "src/lib/export/metadata.ts",
+    "src/lib/image/readSrgbExportBitmapPixels.ts",
+    "src/lib/library/projectDocuments.ts",
+    "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "One import path changed in each file: src/lib/export/encode.ts is now src/lib/export/exportFormats.ts, moved with git mv and otherwise the same bytes. No code that decides pixels, mattes, tones or holds changed."
+}

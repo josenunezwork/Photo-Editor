@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import * as encoding from '@/lib/export/encode';
+import * as encoding from '@/lib/export/exportFormats';
 import { formatCarriesExportMetadata } from '@/lib/export/metadata';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { readBatchExportPresets, BATCH_EXPORT_PRESETS_STORAGE_KEY } from '@/lib/library/batchExportPresets';

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';

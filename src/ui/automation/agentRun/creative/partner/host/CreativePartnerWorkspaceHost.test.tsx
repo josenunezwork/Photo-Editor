@@ -514,7 +514,7 @@ describe('Ask production workspace host', () => {
   });
 
   /**
-   * R97 — the peek the control asks for is computed by `AgentWorkspaceShell` for its
+   * R97 — the peek the control asks for is computed by `AskPanel` for its
    * sheet and manual presentations only. Beside the column the photo is already in
    * view and the request reaches nothing, so the escape is withdrawn there instead of
    * standing in the header as a focusable no-op.

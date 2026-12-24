@@ -35,7 +35,7 @@ const ALLOWLIST: Readonly<Record<string, Allowed>> = {
   'ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx': { count: 1, reason: 'Portals AskCanvasStatus, whose root carries the attribute.' },
   'ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': { count: 3, reason: 'Pointer-events-none canvas layers; BACKLOG: the comparison layer has key handlers.' },
   'ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx': { count: 1, reason: 'Moves a notice node inside the conversation host, which is in the workspace.' },
-  'ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx': { count: 1, reason: 'Portals into a seat inside the workspace shell, which carries the attribute.' },
+  'ui/automation/agentRun/workspace/AskPanel.tsx': { count: 1, reason: 'Portals into a seat inside the workspace shell, which carries the attribute.' },
 };
 
 function sourceFiles(dir: string): string[] {

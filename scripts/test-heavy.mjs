@@ -10,9 +10,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { matchingContractTests } from './gate/contractLinks.mjs';
+import { LANDING_PINS } from './gate/landingPins.mjs';
 import { referencedFiles } from './gate/relatedTests.mjs';
 
-const PIN_FILES = new Set(['scripts/gate/contractLinks.json', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json', 'scripts/featureProjects/workingSet/editor-source.json']);
+const PIN_FILES = new Set([...LANDING_PINS, 'scripts/gate/contractLinks.json', 'scripts/bundle-growth-allowances.json']);
 
 /** @param {string[]} args */
 const git = (...args) => {

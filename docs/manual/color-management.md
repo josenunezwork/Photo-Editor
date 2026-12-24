@@ -104,14 +104,13 @@ at gray and your saturation at black: from black, H=240, S=100, V=100 builds blu
 local to the mounted panel and reset when another color source replaces the working color.
 Spectrum changes use the same hints; canceling an owned spectrum edit restores its original intent.
 
-**Buttons on the HEX row** (left to right): pipette (Chromium only), paste,
+**Buttons on the HEX row** (left to right): pipette, paste,
 copy HEX, copy CSS token.
 
-- The **pipette** uses the browser `EyeDropper` API to sample any pixel on the
-  screen — including outside the browser window — straight into the active
-  swatch. It appears only when the browser supports that API (Chromium today);
-  elsewhere the button is absent rather than broken. Dismissing the picker with
-  `Esc` is not treated as an error.
+- The **pipette** picks a color from the photo, with a magnified view of the pixels under the pointer,
+  straight into the active swatch. Where there is no photo to read, it samples any pixel on the screen
+  instead, in browsers with the `EyeDropper` API (Chromium today); elsewhere the button is absent
+  rather than broken. Dismissing it with `Esc` is not treated as an error.
 - **Copy** puts the uppercase HEX on the clipboard. **Copy CSS token** puts a
   single custom property for that swatch. **Paste** takes the same colors as the HEX
   field, or the first color in a longer snippet.
@@ -439,8 +438,7 @@ use a bounded Lanczos filter. The batch long-edge setting caps the largest dimen
 composites and linked files. **Square…** centers the photo in the chosen square. Both batch
 settings keep smaller photos at their original scale.
 
-**16-bit TIFF.** In **File ▸ Export Image…**'s full form (Pro, or **More export
-options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
+**16-bit TIFF.** In **File ▸ Export Image…** (Pro, or **More options** in Essentials), choosing TIFF reveals a **Bit depth** control (8-bit default; the choice is dialog-local and resets to 8-bit
 each time). 16-bit requires the float compositing pipeline; on an RGBA8 fallback
 device the option is disabled with the reason *"This device cannot export at 16-bit color. Choose 8-bit to
 export here."* It is TIFF-only,
@@ -453,28 +451,26 @@ container captures roughly 11–12 effective bits after sRGB encoding — better
 
 ## The Scopes panel (Pro)
 
-Three instruments computed live from the composite. Pick one with the toggle at
-the top of the panel:
+Four instruments computed live from the composite. Pick one with the toggle at
+the top of the panel. Under the first three, **Shadows lost** and **Highlights lost** say how much of the photo has gone
+pure black or pure white; point at a graph to read the value there.
 
-- **Waveform** — caption: *"Brightness across the photo, left to right. The top
-  is white."* X is the image column, Y is signal
+- **Histogram** — how much of the photo sits at each brightness. The panel opens on it.
+- **Waveform** — brightness from left to right across the photo. X is the image column, Y is signal
   level with bright at the top and black at the bottom, like a hardware waveform
   monitor. Graticule lines are drawn at 0 / 25 / 50 / 75 / 100.
-- **Parade** — caption: *"Red, green and blue side by side. One that sits higher
-  is a color cast."* Three side-by-side waveforms, one per channel;
+- **Parade** — red, green and blue side by side. Three side-by-side waveforms, one per channel;
   a channel sitting consistently higher or lower than its neighbors in a tonal
   band is the cast.
-- **Vector** — the vectorscope. Caption: *"Angle is hue. Distance from the center
-  is saturation."* The center is neutral; the graticule
+- **Vector** — the vectorscope. Hue is the direction, saturation the distance from the center. The center is neutral; the graticule
   draws saturation rings at 0.5 and 0.75 of the radius, a center cross, and
   target marks for red, magenta, blue, cyan, green, and yellow at their standard
   chroma angles. Plotted points are tinted with their own source color.
 
-All three accumulate density additively, so overlapping samples build a glow.
+The last three accumulate density additively, so overlapping samples build a glow.
 
 **What is sampled.** The composite is read back downscaled to a maximum edge of
-**256 px**, then the scope is drawn at its native size (256 × 168 for waveform
-and parade, 200 × 200 for the vectorscope) and CSS-scaled to the panel width.
+**256 px**, then the scope is drawn to fill the panel.
 Scopes recompute once per animation frame when the document revision changes, so
 a slider drag produces one readback per frame rather than one per value.
 

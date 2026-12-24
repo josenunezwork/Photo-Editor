@@ -180,7 +180,7 @@ hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.t
 The editor's checkpoint heatmap path through `agentCheckpointDiffImage.ts` is retired. `canvasPort.ts` is the intentionally
 root-level injected seam between UI-neutral agent contracts and canvas/runtime hosts.
 
-**Ask UI residency.** `src/ui/automation/agentRun/workspace/AgentWorkspaceShell` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](adr/0101-ask-only-ai-surface.md)).
+**Ask UI residency.** `src/ui/automation/agentRun/workspace/AskPanel` hosts Ask. Its `creative/` and `generalImage/` directories present the on-device assistant and optional image engine; provider and source controls remain shared. Historical directory and command names do not imply the retired reviewed-run workspace is available ([ADR 0101](adr/0101-ask-only-ai-surface.md)).
 
 The detailed contributor map and runtime flows live in
 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md). Keep this tree aligned with the

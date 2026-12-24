@@ -4,8 +4,8 @@ import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import { toolsInFamily, type ToolId } from '@/model/toolRegistry';
 import type { ActiveEditTarget } from '@/state/editorStore';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 
-import { ALT_EYEDROPPER_TOOLS } from './toolCursor';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 
 export type ToolPressBlockKind =
@@ -50,8 +50,6 @@ export interface ToolPressBlock {
 
 /** Brush, pencil and eraser: quick mask reroutes them to the selection instead of pausing them. */
 const QUICK_MASK_PAINT: ReadonlySet<ToolId> = new Set(toolsInFamily('basic-paint'));
-/** Mirrors `isProtectedLayerRasterMutationTool`; `toolPressBlock.test.ts` pins the two together. */
-const RASTER_PRESS_TOOLS: ReadonlySet<ToolId> = new Set([...toolsInFamily('quick-mask-paused'), ...QUICK_MASK_PAINT]);
 /**
  * Their begin step refuses a mask target (`target.kind !== 'layer'` in the
  * clone, effect-brush, smudge, blur/sharpen and liquify sessions; Healing's spot-heal apply).
@@ -71,12 +69,12 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (!document) return null;
   const block = (kind: ToolPressBlockKind): ToolPressBlock => ({ kind, reason: toolPressBlockCopy[kind] });
   if (activeTool === 'move' || activeTool === 'transform') return layerToolBlock(input, document, block);
-  if (!RASTER_PRESS_TOOLS.has(activeTool)) return null;
+  if (!TOOL_CANVAS[activeTool].changesPixels) return null;
   if (quickMaskActive) return QUICK_MASK_PAINT.has(activeTool) ? null : block('quick-mask');
   // Alt+Click on Brush/Pencil/Bucket/Gradient samples the composite when Sample Merged is on,
   // matching Clone/Heal sourcePress by bypassing raster-mutation layer blocks.
   const altSampling = (input.altKey ?? settingSource)
-    && ALT_EYEDROPPER_TOOLS.has(activeTool)
+    && TOOL_CANVAS[activeTool].altPicksColor
     && input.pickerSampleMerged === true;
   if (altSampling) return null;
   const sourcePress = settingSource && (activeTool === 'clone' || activeTool === 'heal');

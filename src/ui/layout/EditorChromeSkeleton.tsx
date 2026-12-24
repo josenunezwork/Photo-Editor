@@ -23,7 +23,7 @@
  * Boot cost is the constraint (ADR 0068 / §Guardrails): a Suspense fallback must
  * live in the boot chunk, so this module is imported STATICALLY by `AppShell` and
  * is deliberately markup-only — no store reads, no hooks, no imports. It must
- * never be re-exported from `@/ui/layout/lazyEditorSurfaces`, which is the lazy barrel
+ * never be re-exported from `@/ui/layout/lazyEditorChrome`, which is the lazy barrel
  * this component exists to cover.
  */
 
@@ -58,7 +58,7 @@ const EDITOR_SURFACE_SEAT_CLASS: Record<EditorSurfaceSeat, string> = {
   tabs: 'graphite-tabs h-8 min-h-8 border-b border-strong bg-app [@media(pointer:coarse)]:h-12 [@media(pointer:coarse)]:min-h-12',
 };
 
-export interface EditorSurfacesSkeletonProps {
+export interface EditorChromeSkeletonProps {
   readonly seat: EditorSurfaceSeat;
 }
 
@@ -72,7 +72,7 @@ export interface EditorSurfacesSkeletonProps {
  * `CreativeStudioLoadingSurface`) are `role="region"` hosts with live copy a
  * screen reader can act on. On a hidden div it would be inert markup.
  */
-export function EditorSurfacesSkeleton({ seat }: EditorSurfacesSkeletonProps) {
+export function EditorChromeSkeleton({ seat }: EditorChromeSkeletonProps) {
   return (
     <div
       aria-hidden="true"

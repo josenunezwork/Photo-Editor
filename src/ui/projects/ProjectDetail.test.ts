@@ -195,7 +195,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('offers Stop in the status band while an import owner is preparing or adding', () => {
-    // The import's progress and Stop live in the one status band (catalogue-flow/CatalogueBand), which carries
+    // The import's progress and Stop live in the one status band (catalogue-flow/ProjectStatusBand), which carries
     // data-ingest-stop on its primary and the project button recipe's coarse-pointer floor.
     expect(PROJECT_DETAIL_SOURCE).toContain('onStopImport: stopIngest,');
     expect(PROJECT_DETAIL_SOURCE).toContain('importing: ingestPhase ? {');

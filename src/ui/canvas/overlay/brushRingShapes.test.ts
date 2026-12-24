@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { beginBrushStroke, strokeCoverageAt } from '@/tools/paint/brush';
 
-import { brushFalloff, drawBrushRing, drawBrushTrail } from './brushRing';
+import { brushFalloff, drawBrushRing, drawBrushTrail } from './brushRingShapes';
 
 /** Records each circle or line with the state it was stroked in. */
 function recorder() {

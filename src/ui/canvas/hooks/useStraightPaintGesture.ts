@@ -10,6 +10,7 @@ import {
 } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
@@ -87,8 +88,7 @@ interface Owner {
 
 /** Tools whose next Shift-click paints a straight line from the last stroke's end. */
 export function drawsStraightLines(tool: EditorState['activeTool']): boolean {
-  return tool === 'brush' || tool === 'pencil' || tool === 'eraser' || tool === 'dodgeBurn' || tool === 'sponge'
-    || tool === 'clone' || tool === 'heal' || tool === 'blurSharpen' || tool === 'smudge';
+  return TOOL_CANVAS[tool].drawsStraightLines;
 }
 
 function channels(state: EditorState): string {

@@ -1,5 +1,5 @@
 import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AskProjectExportRequest } from '@/lib/command/askProjectExport';

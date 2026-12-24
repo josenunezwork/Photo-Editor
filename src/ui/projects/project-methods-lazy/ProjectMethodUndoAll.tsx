@@ -9,7 +9,7 @@ import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 
 /** One secondary action in a More menu. */
-export interface ProjectMethodReviewMenuItem {
+export interface LookResultsReviewMenuItem {
   readonly key: string;
   readonly label: string;
   readonly disabled?: boolean;
@@ -25,7 +25,7 @@ const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 const DANGER_ITEM = `${MENU_ROW_DANGER_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 
 /** Secondary actions menu; absent whenever no items apply. */
-export function ProjectMethodReviewMenu({
+export function LookResultsReviewMenu({
   items,
   disabled,
   side = 'top',
@@ -34,7 +34,7 @@ export function ProjectMethodReviewMenu({
   triggerClassName,
   triggerLabel,
 }: {
-  readonly items: readonly ProjectMethodReviewMenuItem[];
+  readonly items: readonly LookResultsReviewMenuItem[];
   readonly disabled?: boolean;
   readonly side?: 'top' | 'bottom';
   readonly triggerDataAttribute?: string;

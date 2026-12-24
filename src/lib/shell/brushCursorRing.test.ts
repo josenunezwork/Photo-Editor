@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { brushInHand, brushRingMark, changedBrushValue } from './brushRingMetrics';
+import { brushInHand, brushRingMark, changedBrushValue } from './brushCursorRing';
 
 const modes = { blurSharpenMode: 'blur', dodgeBurnMode: 'dodge', liquifyMode: 'grow', quickSelectMode: 'add', spongeMode: 'saturate' } as const;
 const input = (altKey = false, strokeReversed: boolean | null = null, hasSelection = true) => ({ keys: { altKey, shiftKey: false }, strokeReversed, hasSelection });

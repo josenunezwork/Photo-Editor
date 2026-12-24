@@ -32,7 +32,7 @@ vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports,
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 const IDS = ['a', 'b', 'c'];
 const snapshot = (id: string): LibraryDocumentSource => ({ kind: 'snapshot', tileDocumentId: `t-${id}` });
@@ -54,7 +54,7 @@ function renderReview(record: AutomationJobRecord, project = projectWith(snapsho
   useAutomationJobsStore.setState({ jobs: [record] });
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} initialSection={initialSection} jobId="job" onDone={vi.fn()} project={project} />);
+  render(<LookResultsReview actions={{} as CanvasActions} footerHost={footer} initialSection={initialSection} jobId="job" onDone={vi.fn()} project={project} />);
   return within(footer);
 }
 const setJob = (record: AutomationJobRecord) => act(() => useAutomationJobsStore.setState({ jobs: [record] }));

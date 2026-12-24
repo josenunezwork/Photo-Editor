@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportSizeTarget } from '@/lib/export/exportSizePresets';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import type { ExportQueueDraft } from './exportWorkspaceModel';

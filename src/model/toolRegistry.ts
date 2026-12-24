@@ -363,6 +363,12 @@ export const TOOL_DEFINITIONS = [
 
 export type ToolId = (typeof TOOL_DEFINITIONS)[number]['id'];
 
+type MemberId<Tool, Family extends ToolFamily> = Tool extends { readonly id: infer Id; readonly families: readonly (infer Member)[] }
+  ? Family extends Member ? Id : never
+  : never;
+/** The ids in one family, so a function that has dealt with a family can prove which tools are left. */
+export type ToolIdInFamily<Family extends ToolFamily> = MemberId<(typeof TOOL_DEFINITIONS)[number], Family>;
+
 /**
  * `TOOL_DEFINITIONS` is `as const` so `ToolId` can be derived from it, which makes its element type
  * a union of narrow literal shapes where an omitted optional field does not exist at all. Every
@@ -463,7 +469,7 @@ export function toolsInFamily(family: ToolFamily): readonly ToolId[] {
   return members ? ids.filter((id) => members.has(id)) : [];
 }
 
-export function toolHasFamily(id: ToolId, family: ToolFamily): boolean {
+export function toolHasFamily<Family extends ToolFamily>(id: ToolId, family: Family): id is ToolIdInFamily<Family> {
   return families.get(family)?.has(id) ?? false;
 }
 

@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from 'react';
 
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportPreviewBackdrop } from '@/lib/export/exportSizePresets';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import type { ExportPreviewView } from './exportPreviewView';

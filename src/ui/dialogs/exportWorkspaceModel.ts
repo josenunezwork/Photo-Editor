@@ -1,6 +1,6 @@
 import type { ScopedExportPreset, StoredExportPreset } from '@/lib/export/exportPresetInventory';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ExportBackground } from '@/lib/export/summary';
 import type { ExportSourceExpectation, ExportSourceSummary } from '@/lib/export/exportSource';

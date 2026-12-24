@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import { normalizeExportMetadata, type ExportMetadata } from './metadata';
-import type { ExportFormat } from './encode';
+import type { ExportFormat } from './exportFormats';
 import type { ExportMetadataPolicy } from './exportFlowSettings';
 import type { ExportBackground } from './summary';
 import { clampExportScale } from './resolution';

@@ -9,7 +9,7 @@ import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodRev
  * Review's keyboard sheet: a keyboard icon at the right of the header and the "?" key open the same small panel,
  * the keys in chips and what each does beside them. Escape closes it and focus returns to the button.
  */
-export function ProjectMethodReviewShortcuts({ open, onOpenChange }: {
+export function LookResultsReviewShortcuts({ open, onOpenChange }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }): ReactNode {

@@ -123,7 +123,7 @@ The card keeps the selected effect close to its controls:
    compact **Adjustment actions** disclosure. **Back to adjustments** returns to its row or search.
 3. **Solo help line** — appears while Solo is on and explains how to restore the full stack.
 4. **Search and stack** — search the effects already installed on this layer. Rows keep their
-   original stack positions, with a selection button and an eye for each effect.
+   original stack positions, with a selection button and an eye for each effect. Each row can also reset or delete its own effect.
 5. **Looks** — a collapsible disclosure of preset stacks.
 
 Typing in **Search adjustments…** narrows the rows without changing the selected effect.
@@ -193,7 +193,7 @@ brings the selection back; **Select ▸ Reselect** (**Shift+Cmd/Ctrl+D**) brings
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
   and **New White Balance Adjustment Layer** directly.
 - Any of the 61 operations in the searchable list can become an adjustment layer from the Adjust panel's
-  Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
+  Add popover — press the layer-stack icon on a picture (tooltip *"Add {Operation} as
   adjustment layer"*), or press **Shift+Enter** with the row active. The 62nd registry node, **3D
   LUT**, is imported onto the selected non-group layer through a separate button and has no search
   row or Shift+Enter path for creating a new adjustment layer.
@@ -237,7 +237,8 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 
 Press **Add** in the Adjustments header. The popover opens with focus in a search box
 labeled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
-bottom, after the results. The searchable list deliberately excludes 3D LUT,
+bottom, after the results. Below the search box the adjustments are small pictures
+of your photo wearing each one; rest on one to see it on the photo itself. The list deliberately excludes 3D LUT,
 so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
 (*Clear Search*).
 
@@ -499,7 +500,7 @@ undo or retry by itself; use Edit › Undo or Redo as usual.
 
 | Control | Behavior |
 | --- | --- |
-| Slider / angle | A slider, a numeric field, and a scrubby readout. The numeric field keeps what you type until you leave it or press **Enter**, so a whole value is one undo entry; **Esc** puts the committed value back, and clearing the field leaves the parameter where it was. |
+| Slider / angle | A slider, a numeric field, and a scrubby readout; angles also have a dial that catches at right angles. The field takes sums such as `20+5`, and a double-click on the slider resets it. The numeric field keeps what you type until you leave it or press **Enter**, so a whole value is one undo entry; **Esc** puts the committed value back, and clearing the field leaves the parameter where it was. |
 | Choice | A dropdown, e.g. TRC, Desaturate Mode, Radial Blur Mode. |
 | Checkbox | A labeled toggle, e.g. Preserve luminosity, Monochrome. |
 | Color | A color swatch plus the uppercase hex value. |
@@ -642,11 +643,11 @@ in the stored stack; exit Solo to judge the full stack.
 | Selected-effect control | Effect |
 | --- | --- |
 | Eye *(Hide / Show)* | Hides or shows the selected adjustment; its settings remain available. |
-| Reset to defaults *(toolbar; **Full reset** inside **Adjustment actions** for 3D LUTs)* | Restores operation defaults, including clearing a LUT reference. |
+| Reset to defaults *(toolbar or the row; **Full reset** inside **Adjustment actions** for 3D LUTs)* | Restores operation defaults, including clearing a LUT reference. |
 | Move Up *(Adjustment actions)* | Moves the adjustment one position earlier; unavailable for the first adjustment. |
 | Move Down *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
 | Duplicate *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
-| Delete *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
+| Delete *(Adjustment actions or the row)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
 | Select This Area *(Adjustment actions)* | Selects the part of the picture the adjustment changes. |
 | Use Current Selection *(Adjustment actions)* | Moves the adjustment to what is selected now. |
 | Cover Whole Layer *(Adjustment actions)* | Takes the area away, so the adjustment changes the whole layer. |

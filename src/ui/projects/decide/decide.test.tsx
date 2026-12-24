@@ -48,7 +48,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 } }));
 const { projectRecord } = await import('@/lib/automation/project/record');
 const { clearNotedAnswer, decideAnswers, noteAnswer } = await import('./answers');
-const { ProjectMethodReview } = await import('@/ui/projects/project-methods-lazy/ProjectMethodReview');
+const { LookResultsReview } = await import('@/ui/projects/project-methods-lazy/LookResultsReview');
 const { CatalogueNeedYou } = await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip');
 
 const PHOTOS = 4;
@@ -83,7 +83,7 @@ afterEach(() => {
 
 /** What the poll does every few seconds: the same run, read again, in new objects. */
 const renewJobs = () => act(() => useAutomationJobsStore.setState(state => ({ jobs: structuredClone(state.jobs) })));
-const review = () => render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} />);
+const review = () => render(<LookResultsReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} />);
 const page = () => render(<CatalogueNeedYou project={project} jobId="job" held={project.documents} runOrdinal={id => Number(id.slice(1))}
   renderTile={ref => ref.title} />);
 /** Opens Full Review's confirmation for the whole group. */
