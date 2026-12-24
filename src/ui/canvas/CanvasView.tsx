@@ -417,7 +417,7 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
@@ -507,6 +507,8 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, type CircleItRegionSourceV1 } from './LocalSelectionFirstUse';
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
+import { attachSourceRawDigest, compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
+export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -525,7 +527,7 @@ import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } 
 // hooks/useLayerMergeActions.ts; both take ports and neither may import this file back. A
 // second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it.
 // 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
-// LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts.
+// LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -684,38 +686,6 @@ interface LoadedProjectLayer {
   mask: LoadedProjectMask | null;
 }
 
-/** A reviewed export is valid only while the exact document object and revision survive encoding. */
-export function compositeSnapshotIdentityMatches(
-  current: EditorDocument | null,
-  expectedDocument: EditorDocument,
-  expectedDocumentId: string | undefined,
-  expectedRevision: number | undefined,
-): boolean {
-  return current === expectedDocument
-    && current.id === expectedDocument.id
-    && (expectedDocumentId === undefined || current.id === expectedDocumentId)
-    && (expectedRevision === undefined || current.revision === expectedRevision);
-}
-
-export function librarySnapshotIdentityMatches(
-  current: EditorDocument | null,
-  expectedDocument: EditorDocument,
-  request: LibrarySnapshotCaptureRequest,
-): boolean {
-  return compositeSnapshotIdentityMatches(
-    current,
-    expectedDocument,
-    request.documentId,
-    request.expectedRevision,
-  );
-}
-
-/** Pure pre-readback guard for reviewed exports; encoded scaling is irrelevant. */
-export function reviewedExportSourceFitsBound(width: number, height: number, maxPixels: number): boolean {
-  return Number.isSafeInteger(width) && Number.isSafeInteger(height) && Number.isSafeInteger(maxPixels)
-    && width > 0 && height > 0 && maxPixels > 0 && width * height <= maxPixels;
-}
-
 /** Cross-document copies intentionally have a stricter fixed readback ceiling. */
 export function placeDocumentCompositeCopyFitsReadbackBound(width: number, height: number): boolean {
   return reviewedExportSourceFitsBound(width, height, 16_000_000) && width * height * 4 <= 64 * 1024 * 1024;
@@ -735,13 +705,6 @@ export function retainPlacedDocumentCompositeResource(
   if (placeDocumentCompositeCopyIsCurrent(assertCurrent)) return true;
   try { dispose(); } catch { /* best-effort cleanup cannot authorize publication */ }
   return false;
-}
-
-function attachSourceRawDigest(snapshot: CompositeSnapshot, sourceRawDigest: string | undefined): CompositeSnapshot {
-  if (!sourceRawDigest) return snapshot;
-  const result = Object.create(null) as CompositeSnapshot;
-  Object.assign(result, snapshot, { sourceRawDigest });
-  return Object.freeze(result);
 }
 
 /** The review witness and commit path share this exact raw-pixel digest domain. */
