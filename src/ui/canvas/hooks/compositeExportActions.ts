@@ -272,10 +272,14 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
+        const encoded = exportEncodedSize(pixels.width, pixels.height, options);
+        const smaller = Math.max(encoded.width, encoded.height) < Math.max(pixels.width, pixels.height);
         // The desktop app saved it to Downloads: offer Finder instead of a preview tab.
         const finished = size.reducedTo
           ? EXPORT_DELIVERY_COPY.reducedToFit(imageExportedCopy(fileName), dimensionText(size.reducedTo.width, size.reducedTo.height))
-          : imageExportedCopy(fileName);
+          : smaller ? EXPORT_DELIVERY_COPY.smaller(imageExportedCopy(fileName), dimensionText(encoded.width, encoded.height, ''),
+            scope === 'document' ? 'photo' : scope === 'selection' ? 'selection' : 'layer')
+            : imageExportedCopy(fileName);
         const revealAction = revealSavedFileAction(fileName);
         if (revealAction) finishNotice(finished, revealAction);
         else if (typeof URL.createObjectURL === 'function') {

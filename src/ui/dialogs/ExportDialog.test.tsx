@@ -520,28 +520,24 @@ describe('ExportDialog', () => {
     expect(onSubmit.mock.calls[0]?.[0].targets).toMatchObject([{ width: 1_000, height: 1_000, scale: 1, format: 'jpeg' }]);
   });
 
-  it('opens a first export on the Web preset and submits exactly what choosing Web by hand does', async () => {
+  it('opens a first export at the photo\'s own size and submits exactly what choosing Full size by hand does', async () => {
     const user = userEvent.setup({ delay: null });
     const first = renderExportDialog({ firstExport: true, documentWidth: 4000, documentHeight: 3000 });
-    const preset = () => quickPresetChips();
-    expect(preset().value).toBe('web');
-    expect(chosenFormat()).toBe('jpeg');
-    expect(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })).toHaveProperty('value', '2048');
-    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(2048, 1536));
+    expect(quickPresetChips().value).toBe('jpeg');
     await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     const opened = vi.mocked(first.onSubmit).mock.calls[0]?.[0].targets;
-    expect(opened).toMatchObject([{ format: 'jpeg', width: 2048, height: 1536, quality: 0.82, background: 'white' }]);
+    expect(opened).toMatchObject([{ format: 'jpeg', width: 4000, height: 3000, quality: 0.92, background: 'white' }]);
     first.unmount();
     localStorage.removeItem('gimpshop:export-last-used:v1');
 
     const chosen = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
-    expect(preset().value).toBe('last-used');
-    await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+    expect(quickPresetChips().value).toBe('last-used');
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
     await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(chosen.onSubmit).mock.calls[0]?.[0].targets).toEqual(opened);
   });
 
-  it('opens on the last-used settings rather than Web when there are some', () => {
+  it('opens on the last-used settings rather than Full size when there are some', () => {
     saveLastExportPreset({ id: 'last-used', name: 'Last used', format: 'webp', quality: 0.7, background: 'transparent', metadataPolicy: 'strip-all', size: { kind: 'full' } });
     renderExportDialog({ firstExport: true });
     expect(quickPresetChips().value).toBe('last-used');
