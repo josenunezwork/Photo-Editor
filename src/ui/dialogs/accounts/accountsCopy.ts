@@ -48,12 +48,12 @@ export const ACCOUNTS_COPY = Object.freeze({
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
   picturesNoTool: (name: string) => `${name} isn’t ready on this Mac, so pictures are off`,
-  /** Added to why the installed version of a tool is refused for pictures: on the card when it is chosen, in the list when it is not. */
   /** The engine is starting, or has not decided whether it can use the choice. */
   picturesChecking: 'Checking what makes pictures…',
   picturesUnknown: 'The engine didn’t say what makes pictures',
   /** The engine has the choice and does not use it, and a restart would not change that. */
   picturesNotUsed: 'The engine isn’t making pictures with this. Choose a source again.',
+  /** Added to why the installed version of a tool is refused for pictures: on the card when it is chosen, in the list when it is not. */
   picturesOffRefused: 'Pictures are off until you choose another source or install a checked version.',
   agyNextStep: 'Install a checked version, or wait for an app update.',
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
