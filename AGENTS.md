@@ -74,6 +74,18 @@ docs/HOSTED_DEPLOYMENT.md first.
 - A rename is one concept per commit, moved with `git mv`, with its symbol, docs and glossary row; command ids,
   shortcuts, saved formats, storage keys, routes, public flags and looked-up `data-*` ids never change with it.
 
+## Checks, lists and large files
+- `node scripts/ready.mjs --fix` says in seconds what would stop a landing, and repairs the pins and size records it
+  can. Run it while you work, not after a failed landing.
+- Start-up code never imports a module that loads later, not even for one word or constant: put the shared piece in a
+  small file both may import (`scripts/gate/boundary.mjs` names the import).
+- No new hand-kept list, count or order: derive it, or let the compiler name the places to change, as `NOTICE_KINDS` and
+  the store's slices do. A new check is static, takes under 10 seconds and names a real failure it would have caught.
+- New logic for a file near its size record goes into a file of its own. Two lanes may share a large file by region:
+  `node scripts/gate/lane-overlap.mjs <branch> <branch>` says whether they merge.
+- A part few people open goes into a `menu-rare-*` chunk (`scripts/chunk-policy.ts`): it is stored soon after start-up
+  instead of with the offline install, which has a ceiling.
+
 ## Tests
 - Test what would lose work, money, privacy or trust if it broke: spending, consent and what leaves the device,
   credentials and security boundaries, stored data and file formats, Keep and Undo, saved and exported pixels,
