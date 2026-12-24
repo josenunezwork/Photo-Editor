@@ -66,6 +66,7 @@ import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPrese
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
@@ -3174,8 +3175,7 @@ export function CanvasView() {
         setPixelProvenancePlacementActive(false);
       }
     };
-    window.addEventListener('keydown', cancelPlacement);
-    return () => window.removeEventListener('keydown', cancelPlacement);
+    return addCanvasKeyListener(window, 'keydown', cancelPlacement);
   }, [annotationPlacementActive, pixelProvenancePlacementActive]);
 
   useEffect(() => {
@@ -7481,8 +7481,7 @@ export function CanvasView() {
       busyWork?.cancel();
       window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
     };
-    window.addEventListener('keydown', cancelOnUnhandledEscape);
-    return () => window.removeEventListener('keydown', cancelOnUnhandledEscape);
+    return addCanvasKeyListener(window, 'keydown', cancelOnUnhandledEscape);
   }, [cancelContentAwareScale]);
 
   useEffect(() => {

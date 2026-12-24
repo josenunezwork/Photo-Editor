@@ -1,5 +1,6 @@
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /** What a right-click on the photo is about. Its rows act on exactly this. */
 export type CanvasThing =
@@ -175,17 +176,18 @@ const ASK_READY_LIMIT_MS = 6000;
 export function announceAreaWhenAskIsReady(announce: () => 'taken' | 'waiting' | 'gone'): () => void {
   const limit = performance.now() + ASK_READY_LIMIT_MS;
   let frame = 0;
+  let removeKey = () => {};
   const stop = () => {
     window.cancelAnimationFrame(frame);
     window.removeEventListener('pointerdown', stop, true);
-    window.removeEventListener('keydown', stop, true);
+    removeKey();
   };
   const step = () => {
     if (announce() !== 'waiting' || performance.now() > limit) { stop(); return; }
     frame = window.requestAnimationFrame(step);
   };
   window.addEventListener('pointerdown', stop, true);
-  window.addEventListener('keydown', stop, true);
+  removeKey = addCanvasKeyListener(window, 'keydown', stop, { capture: true, runsBehindHub: 'stops waiting to mark an area for Ask; changes nothing' });
   frame = window.requestAnimationFrame(step);
   return stop;
 }
