@@ -14,3 +14,8 @@ export const TEXT_METRIC_ENTRY_COPY = {
   clamped: (label: string, typed: number, kept: number) =>
     `${label} set to the ${kept.toLocaleString('en-US')} ${typed > kept ? 'maximum' : 'minimum'}.`,
 } as const;
+
+/** The figure in the field already says this much; it is spoken, not shown, so a commit never moves the rows below. */
+export function textMetricMessageIsRoutine(message: string): boolean {
+  return / (?:applied|is unchanged|entry canceled)\.$/.test(message);
+}

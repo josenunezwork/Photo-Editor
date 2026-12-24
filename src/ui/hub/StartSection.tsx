@@ -21,6 +21,7 @@ import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { START_SECTION_COPY } from './startSectionCopy';
+import { moveHubCardFocus } from './hubCardKeys';
 import { HubPhotoEntry } from './HubPhotoEntry';
 
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'inline');
@@ -92,7 +93,7 @@ export interface StartSectionProps {
   onOpenProjects: () => void;
   /** Show Projects just before the drawn sample project is requested there. */
   onSampleProject?: () => void;
-  /** The person's recent files, shown in the sample row's place. */
+  /** The person's recent files and projects, shown in the sample row's place. */
   recent?: ReactNode;
 }
 
@@ -128,8 +129,8 @@ export function StartSection({
 
   return (
     // The gutter is kept whether or not the page scrolls, so opening More (which makes it scroll) moves nothing sideways.
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-gutter:stable]" data-activity-clearance="true" data-start-scroll="true">
-      <div className="mx-auto w-full max-w-[960px]">
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 [scrollbar-gutter:stable]" data-activity-clearance="true" data-start-scroll="true" onKeyDown={moveHubCardFocus}>
+      <div className="w-full max-w-[1400px]">
         <h2 className="sr-only">{START_SECTION_COPY.heading}</h2>
 
         <HubPhotoEntry onImportFolderAsProject={canImportFolder ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
@@ -145,7 +146,7 @@ export function StartSection({
           ),
           presets: (
           <div className="mt-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
               <button
                 aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
                 className={PRESET_CARD}

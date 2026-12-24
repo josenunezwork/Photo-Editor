@@ -87,3 +87,13 @@ export const Pipette = createIcon('pipette', [
   ['path', { d: 'M7.25 4.5L11.5 8.75' }],
   ['path', { d: 'M9.5 4.5L11.2 2.6a1.8 1.8 0 0 1 2.2 2.2L11.5 6.5Z', fill: 'currentColor' }],
 ]);
+/** Black over white: the two colors Reset puts back. */
+export const DefaultColors = createIcon('default-colors', [
+  ['rect', { x: 2, y: 2, width: 7.5, height: 7.5, rx: 1.75, ...SOLID }],
+  ['path', { d: 'M12 6.5H12.25A1.5 1.5 0 0 1 13.75 8V12.25A1.5 1.5 0 0 1 12.25 13.75H8A1.5 1.5 0 0 1 6.5 12.25V12' }],
+]);
+/** One corner to the other and back: the two chips trade places. */
+export const SwapColors = createIcon('swap-colors', [
+  ['path', { d: 'M4 11.75V8.5A4.5 4.5 0 0 1 8.5 4H11.75' }],
+  ['path', { d: 'M10.5 1.25L13.25 4L10.5 6.75M1.25 10.5L4 13.25L6.75 10.5' }],
+]);

@@ -36,11 +36,15 @@ export interface ContextualEditorContext {
  * How a suggestion that changes the photo can be auditioned on the canvas
  * without writing History: a look through the canvas's render-only look slot,
  * or an auto correction whose values are computed from the layer's histogram
- * and then shown through that same slot. Anything else does not preview.
+ * and then shown through that same slot. A step that changes the frame, the
+ * visible area or a place shows that as marks over the photo (`place`).
+ * Anything else does not preview.
  */
+export type ContextualPlacePreview = 'crop' | 'mask' | 'center';
 export type ContextualSuggestionPreview =
   | { readonly kind: 'look'; readonly presetId: string }
-  | { readonly kind: 'auto-contrast' };
+  | { readonly kind: 'auto'; readonly auto: 'color' | 'contrast' | 'white-balance' }
+  | { readonly kind: 'place'; readonly place: ContextualPlacePreview };
 
 /** A live command from the canonical palette plus concise, contextual guidance. */
 export interface ContextualCommandSuggestion {
@@ -118,6 +122,7 @@ const SELECTION: readonly Candidate[] = [
   {
     id: 'editor.layer.add-mask-from-selection',
     label: 'Add Mask',
+    preview: { kind: 'place', place: 'mask' },
     rationale: 'Show only the selected area. The rest is hidden, not deleted.',
   },
   {
@@ -128,6 +133,7 @@ const SELECTION: readonly Candidate[] = [
   {
     id: 'editor.image.crop-to-selection',
     label: 'Crop to Selection',
+    preview: { kind: 'place', place: 'crop' },
     rationale: 'Crop the canvas to the selected area.',
     wouldFail: (context) => context.selectionCoversCanvas === true,
   },
@@ -182,17 +188,19 @@ const LOCKED_LAYER: readonly Candidate[] = [
 const AUTO_CONTRAST: Candidate = {
   id: 'editor.image.auto-contrast',
   historyLabel: 'Auto Contrast',
-  preview: { kind: 'auto-contrast' },
+  preview: { kind: 'auto', auto: 'contrast' },
   rationale: 'Balance light and contrast.',
 };
 const AUTO_COLOR: Candidate = {
   id: 'editor.image.auto-color',
   historyLabel: 'Auto Color',
+  preview: { kind: 'auto', auto: 'color' },
   rationale: 'Balance the color channels.',
 };
 const AUTO_WHITE_BALANCE: Candidate = {
   id: 'editor.image.auto-white-balance',
   historyLabel: 'Auto White Balance',
+  preview: { kind: 'auto', auto: 'white-balance' },
   rationale: 'Neutralize the color cast.',
 };
 const VIVID: Candidate = {
@@ -230,6 +238,7 @@ const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.layer.center-text-in-canvas',
     label: 'Center',
+    preview: { kind: 'place', place: 'center' },
     rationale: 'Center the text on the canvas.',
   },
   DUPLICATE,
@@ -248,6 +257,7 @@ const VECTOR_LAYER: readonly Candidate[] = [
   {
     id: 'editor.layer.center-layer-in-canvas',
     label: 'Center',
+    preview: { kind: 'place', place: 'center' },
     rationale: 'Center the shape on the canvas.',
   },
   {

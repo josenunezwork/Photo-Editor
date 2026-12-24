@@ -16,6 +16,7 @@ import { createId, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 import { TextActionButton } from './inspectorPrimitives';
+import { AdjustmentDisclosure } from './AdjustmentDisclosure';
 import { VectorShapeStyleSection } from './VectorShapeStyleSection';
 import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel, vectorAnchorSelectLabel } from './vectorSectionCopy';
 
@@ -168,10 +169,10 @@ export function VectorSection({ layer }: { layer: Layer }) {
   };
 
   return (
-    <div className="space-y-2 rounded bg-inset p-3" data-inspector-primary="vector">
+    <div className="space-y-2" data-inspector-primary="vector">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">{vectorLayerKindLabel(content)}</span>
-        <span className="numeric text-[11px] text-muted">{vectorContentSummary(content)}</span>
+        <span className="text-[12px] font-semibold text-primary">{vectorLayerKindLabel(content)}</span>
+        <span className="numeric text-[11px] text-secondary">{vectorContentSummary(content)}</span>
       </div>
 
       <VectorShapeStyleSection layer={layer} selection={vectorSelection} />
@@ -196,7 +197,8 @@ export function VectorSection({ layer }: { layer: Layer }) {
         />
       </div>
 
-      <div aria-label="Anchor navigator" className="space-y-1 pt-1" role="group">
+      <AdjustmentDisclosure id="vector-points" reveal={selection !== null} title="Points" summary={anchorRefs.length}>
+      <div aria-label="Anchor navigator" className="space-y-1" role="group">
         <p className="sr-only" id={navigationHelpId}>{VECTOR_ANCHOR_NAVIGATION_HELP}</p>
         <div className="grid grid-cols-[28px_minmax(0,1fr)_28px] items-center gap-1 [@media(pointer:coarse)]:grid-cols-[44px_minmax(0,1fr)_44px] [@media(pointer:coarse)]:[&>button]:h-11 [@media(pointer:coarse)]:[&>[role=button]]:h-11">
           <TextActionButton
@@ -317,6 +319,7 @@ export function VectorSection({ layer }: { layer: Layer }) {
           tooltip={deleteDisabledReason ?? 'Delete the selected anchor'}
         />
       </div>
+      </AdjustmentDisclosure>
     </div>
   );
 }

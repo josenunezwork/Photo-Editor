@@ -310,6 +310,7 @@
   "sortSavedColorsByHue",
   "studioPublicationTransitionQuarantine",
   "swapColors",
+  "swapLayerStylePreset",
   "textFontSizeAutomatic",
   "textLayerToSelection",
   "toggleAnnotations",

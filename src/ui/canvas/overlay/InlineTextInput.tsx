@@ -31,7 +31,7 @@ interface Props {
   readonly initialSelection?: TextInputSelection;
   readonly inputRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly origin: { readonly x: number; readonly y: number };
-  readonly onCancel: () => void;
+  readonly onEscape: () => void;
   readonly onCommit: () => void;
   readonly onCompositionLifecycle?: (change: TextInputCompositionChange) => void;
   readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
@@ -45,7 +45,7 @@ interface Props {
 }
 
 /** The draft keeps its native input while the projected preview is loading. */
-export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onCancel, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onToggleStyle, restoreSelection, value }: Props) {
+export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onEscape, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onToggleStyle, restoreSelection, value }: Props) {
   const composing = useRef(false);
   const presentation = useRef<InputPresentation | null>(null);
   const context = useMemo(() => ({ composing, inputRef, presentation }), [inputRef]);
@@ -82,7 +82,7 @@ export function InlineTextInput({ ariaLabel, children, initialSelection, inputRe
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      onCancel();
+      onEscape();
       return;
     }
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {

@@ -7,7 +7,7 @@ import {
 import type { ChannelRowId } from '@/state/slices/channelsSlice';
 
 /**
- * Pure presentation for the Channels panel — labels, swatches, and the derived selected/visible
+ * Pure presentation for the Channels panel — labels and the derived selected/visible
  * state — kept out of the component so the wording and the row logic are testable without a DOM.
  */
 
@@ -20,8 +20,6 @@ export interface ChannelRow {
   selectLabel: string;
   visibilityLabel: string;
   visibilityTooltip: string;
-  /** A CSS gradient standing in for the channel, matching the Blend If track's convention. */
-  swatch: string;
   shortcut?: string;
 }
 
@@ -31,15 +29,6 @@ const CHANNEL_LABEL: Record<ColorChannelId, string> = {
   blue: 'Blue',
   alpha: 'Alpha',
 };
-
-const CHANNEL_SWATCH: Record<ColorChannelId, string> = {
-  red: 'linear-gradient(to right, rgb(0 0 0), rgb(255 0 0))',
-  green: 'linear-gradient(to right, rgb(0 0 0), rgb(0 255 0))',
-  blue: 'linear-gradient(to right, rgb(0 0 0), rgb(0 0 255))',
-  alpha: 'linear-gradient(to right, rgb(0 0 0), rgb(255 255 255))',
-};
-
-const COMPOSITE_SWATCH = 'linear-gradient(to right, rgb(255 0 0), rgb(0 255 0), rgb(0 0 255))';
 
 export function channelRows(view: ChannelView, target: ChannelTarget): ChannelRow[] {
   const composite = isCompositeChannelView(view);
@@ -53,7 +42,6 @@ export function channelRows(view: ChannelView, target: ChannelTarget): ChannelRo
     label: 'RGB',
     selectLabel: 'Show every channel and paint without restriction',
     shortcut: undefined,
-    swatch: COMPOSITE_SWATCH,
     targeted: unrestricted,
     visibilityTooltip: 'Show every channel',
     visibilityLabel: 'Show every channel',
@@ -66,7 +54,6 @@ export function channelRows(view: ChannelView, target: ChannelTarget): ChannelRo
       id: channel,
       label,
       selectLabel: `View ${label} and restrict painting to it`,
-      swatch: CHANNEL_SWATCH[channel],
       targeted: !unrestricted && target[channel],
       visibilityTooltip: colourVisible(channel) ? `Hide ${label}` : `Show ${label}`,
       visibilityLabel: colourVisible(channel) ? `Hide ${label}` : `Show ${label}`,
@@ -79,7 +66,6 @@ export function channelRows(view: ChannelView, target: ChannelTarget): ChannelRo
     label: 'Alpha',
     // Alpha is inspection only, so its row says so rather than implying a brush target.
     selectLabel: 'View transparency in gray',
-    swatch: CHANNEL_SWATCH.alpha,
     targeted: false,
     visibilityTooltip: view.alpha ? 'Hide transparency' : 'Show transparency',
     visibilityLabel: view.alpha ? 'Hide transparency' : 'Show transparency',

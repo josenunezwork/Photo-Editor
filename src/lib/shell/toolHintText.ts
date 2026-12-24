@@ -237,7 +237,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'crop') {
-    return 'Drag a new box or pull the handles; Enter applies, Esc resets.';
+    return 'Drag a box or pull its handles; drag outside to straighten. Double-click applies, Esc starts over.';
   }
 
   if (activeTool === 'bucket') {
