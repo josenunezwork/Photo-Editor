@@ -26,7 +26,7 @@ async function fixture(fault?: Fault) {
     record({ startup: true, pid: process.pid, cwd: process.cwd(), home,
       envKeys: ['OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL','GEMINI_API_KEY','NODE_OPTIONS'].filter(key => process.env[key]),
       codexConfigExists: existsSync(join(home, 'config.toml')),
-      authTarget: readlinkSync(join(home, 'auth.json')), homeMode: statSync(home).mode & 511, argv: process.argv.slice(2) });
+      authTarget: readlinkSync(join(home, 'auth.json')), homeMode: statSync(home).mode & 511, searchFirst: process.env.PATH.split(':')[0], argv: process.argv.slice(2) });
     let sequence = 0;
     const forks = new Set();
     const send = event => console.log(JSON.stringify(event));
@@ -137,7 +137,7 @@ describe('Codex app-server lifecycle', () => {
     expect(followUp.lastMessage).toEqual(first.lastMessage);
     const observed = await events();
     expect(observed.filter(event => event.startup)).toEqual([expect.objectContaining({
-      homeMode: 0o700, authTarget: authFile, envKeys: [], codexConfigExists: false,
+      homeMode: 0o700, searchFirst: await realpath(roots.at(-1)!), authTarget: authFile, envKeys: [], codexConfigExists: false,
       argv: expect.arrayContaining(['--stdio', '--strict-config', 'forced_login_method="chatgpt"', 'approval_policy="never"', 'web_search="disabled"', expect.stringContaining('type="in_memory"')]),
     })]);
     expect(observed.filter(event => event.method === 'thread/start').map(event => event.params)).toEqual(Array.from({ length: 2 }, () =>

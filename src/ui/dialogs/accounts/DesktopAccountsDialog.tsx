@@ -74,7 +74,7 @@ function Mark({ account, large = false, lit = false }: Readonly<{ account: Sourc
 }
 
 const STATE_DOT: Record<SourceState, string> = {
-  ready: 'bg-success', unconfirmed: 'bg-warn', 'not-signed-in': 'bg-warn', 'key-refused': 'bg-danger', unreadable: 'bg-warn',
+  ready: 'bg-success', unconfirmed: 'bg-warn', 'not-signed-in': 'bg-warn', 'key-refused': 'bg-danger', unreadable: 'bg-warn', refused: 'bg-warn',
   'not-installed': 'bg-[var(--control-edge)]', 'no-key': 'bg-[var(--control-edge)]', checking: 'bg-[var(--control-edge)]',
 };
 /** A dot and its words together: the colour never says anything the words do not. */
@@ -101,22 +101,26 @@ export interface DesktopAccountsDialogProps {
 }
 
 const OUTCOME_COPY: Partial<Record<RestartOutcome, string>> = {
-  busy: COPY.nextStart, 'next-start': COPY.nextStart, failed: COPY.restartFailed,
+  busy: COPY.engineBusy, 'next-start': COPY.nextStart, failed: COPY.restartFailed,
 };
 
 /** One save at a time, then the restart that puts it to use. `phase` names the cards that show it. */
 interface Applying { readonly jobs: readonly Job[]; readonly phase: 'saving' | 'restarting' }
 
-function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | null, setSetup: (setup: DesktopEngineSetup) => void, reloadSetup: () => Promise<boolean>) {
+function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | null, setSetup: (setup: DesktopEngineSetup) => void, reloadSetup: () => Promise<boolean>,
+  /** Called as a restart begins; what it answers is called when that ends, with whether the engine let go of the keys it held. */
+  onRestarting: () => (released: boolean) => void) {
   const [applying, setApplying] = useState<Applying | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // A ref, not the state: a second click can arrive before React has drawn the first.
   const pending = useRef(false);
   const restart = async (click: Click, jobs: readonly Job[]) => {
     setApplying({ jobs, phase: 'restarting' });
+    const ended = onRestarting();
     const outcome = await actions.restartEngine(click);
     // Which keys the engine holds changed with it; the reply to the save was from before.
     if (outcome === 'restarted' || outcome === 'failed') await reloadSetup();
+    ended(outcome === 'restarted' || outcome === 'idle');
     return outcome;
   };
   /** The restart alone, for a key the running engine still holds. A no is said by the button that asked. */
@@ -165,11 +169,15 @@ export function DesktopAccountsDialog({
   }, []);
   const setup = state.setup;
   // How often each key was saved here, so its tile drops what Test said about the one before, and the keys saved while
-  // the running engine held an earlier one.
+  // the running engine held an earlier one, each with its place in the order of saves: a key saved while the engine is
+  // already restarting may have come too late for it, even when this restart is the first to give it that provider's key.
   const [saves, setSaves] = useState<Partial<Record<DesktopKeyProvider, number>>>({});
-  const [outdated, setOutdated] = useState<ReadonlySet<DesktopKeyProvider>>(new Set());
+  const [outdated, setOutdated] = useState<ReadonlyMap<DesktopKeyProvider, number>>(new Map());
+  const replaced = useRef(0);
+  const engineRestarting = useRef(false);
   const onReplaced = async (provider: DesktopKeyProvider) => {
-    if (setup?.keysInUse?.includes(provider)) setOutdated(current => new Set([...current, provider]));
+    const order = replaced.current += 1;
+    if (engineRestarting.current || setup?.keysInUse?.includes(provider)) setOutdated(current => new Map(current).set(provider, order));
     await reloadKeys();
     // Together with the new key, so a list never draws the refusal of the old one again.
     onTested(provider, null);
@@ -177,13 +185,20 @@ export function DesktopAccountsDialog({
   };
   const restartNow = async (click: Click) => {
     const outcome = await apply.restartNow(click);
-    if (outcome === 'restarted' || outcome === 'idle') { setOutdated(new Set()); await reloadKeys(); }
+    if (outcome === 'restarted' || outcome === 'idle') await reloadKeys();
     return outcome;
   };
   const paidImagesOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
-  const apply = useApply(actions, setup, setSetup, reloadSetup);
+  const apply = useApply(actions, setup, setSetup, reloadSetup, () => {
+    const before = replaced.current;
+    engineRestarting.current = true;
+    return released => {
+      engineRestarting.current = false;
+      if (released) setOutdated(current => new Map([...current].filter(([, order]) => order > before)));
+    };
+  });
   const [choosing, setChoosing] = useState<Job | null>(null);
-  useEffect(() => { if (!open) { setChoosing(null); setOutdated(new Set()); } }, [open]);
+  useEffect(() => { if (!open) { setChoosing(null); setOutdated(new Map()); } }, [open]);
   const cards: Record<Job, RefObject<HTMLButtonElement>> = { thinking: useRef<HTMLButtonElement>(null), pictures: useRef<HTMLButtonElement>(null) };
   // The dialog opens on its content (never the close button); once the first reads settle, focus moves to the first
   // useful control, unless the person has already moved it.
@@ -466,7 +481,7 @@ function NextStep({ account, state, checking, actions, onCheck, onReadKeys, onAd
       ? <button type="button" className={BUTTON_SECONDARY} {...escape} onClick={onAddKey}>{state === 'no-key' ? COPY.addKey : COPY.replaceKey}</button> : null;
   }
   if (state === 'not-signed-in') return <SignIn id={account.cli} actions={actions} ownsEscape={ownsEscape} />;
-  if (state === 'unconfirmed' || state === 'not-installed') return <button type="button" className={BUTTON_SECONDARY} {...escape} {...busyRefusal(checking, () => void onCheck())}>
+  if (state === 'unconfirmed' || state === 'not-installed' || state === 'refused') return <button type="button" className={BUTTON_SECONDARY} {...escape} {...busyRefusal(checking, () => void onCheck())}>
     <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button>;
   return null;
 }
@@ -552,6 +567,7 @@ function CliTile({ cli, jobs, checking, actions, onCheck }: Readonly<{
   return <Tile name={CLI_NAMES[cli.id]} account={account} jobs={jobs} data-cli-row={cli.id} data-cli-state={cli.installed ? cli.signedIn : 'missing'}>
     <StateWords state={state} />
     {state === 'not-installed' ? <p className="text-muted">{CLI_WHERE[cli.id]}</p> : null}
+    {cli.refusedAt !== undefined ? <p className="break-words text-muted">{COPY.refusedToolWhy(cli.refusedAt)}</p> : null}
     {state === 'unconfirmed' ? <p className="text-muted">{cantTellNextStep(cli.id)}</p> : null}
     {/* A changed state (signed in from Terminal) starts afresh, so the note about Terminal goes. */}
     <div className="mt-auto" key={state}><NextStep account={account} state={state} checking={checking} actions={actions} onCheck={onCheck} /></div>

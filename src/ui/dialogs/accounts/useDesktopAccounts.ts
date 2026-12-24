@@ -101,7 +101,9 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
     if (accounts === null) return;
     patch({ checkingClis: true });
     try {
-      const reply = await (fresh ? accounts.refresh({}) : accounts.list({}));
+      const ask = fresh ? accounts.refresh : accounts.list;
+      let reply = await ask({ refusals: true });
+      if (!reply.ok && reply.code === 'bad-request') reply = await ask({});
       patch({ clis: reply.ok ? reply.value : 'unreadable', checkingClis: false });
     } catch { patch({ clis: 'unreadable', checkingClis: false }); }
     // A tool just signed in to or installed may now do the thinking.

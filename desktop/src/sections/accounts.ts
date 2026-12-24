@@ -5,8 +5,10 @@
 // - `accounts.signIn` answers a person's click only (the renderer's contract). The click time is remembered: when the
 //   app is focused again within 15 minutes (the person coming back from Terminal), the section probes again and emits
 //   `accounts.changed` if anything changed. Focus after that window, or with no click, probes nothing.
+// - `refusedAt` is sent only to a page that asks (`refusals`): an older page reads the list as an exact record and would
+//   drop all of it. The event carries it once a page has asked.
 
-import type { DesktopAccountCliId, DesktopAccountList } from '../../../src/lib/platform/host/desktopBridgeContract';
+import type { DesktopAccountCliId, DesktopAccountList, DesktopAccountListRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps, type CliAccounts } from '../cliAccounts';
 import type { DesktopSection, SectionContext } from '../ipcRouter';
 
@@ -38,6 +40,7 @@ function electronDeps(context: SectionContext): AccountsDeps {
   };
 }
 
+const withoutRefusals = (list: DesktopAccountList): DesktopAccountList => ({ clis: list.clis.map(({ refusedAt: _, ...cli }) => cli) });
 const same = (a: DesktopAccountList, b: DesktopAccountList) => JSON.stringify(a) === JSON.stringify(b);
 
 export function createSection(context: SectionContext, deps?: AccountsDeps): DesktopSection {
@@ -45,6 +48,7 @@ export function createSection(context: SectionContext, deps?: AccountsDeps): Des
   let last = null as DesktopAccountList | null;
   let clickedAt = null as number | null;
   let reprobing = false;
+  let asked = false;
   let unsubscribe = null as (() => void) | null;
 
   const probe = async (): Promise<DesktopAccountList> => {
@@ -56,16 +60,22 @@ export function createSection(context: SectionContext, deps?: AccountsDeps): Des
     if (clickedAt === null || reprobing) return;
     if (now() - clickedAt > SIGN_IN_REPROBE_WINDOW_MS) { clickedAt = null; return; }
     reprobing = true;
+    const seen = (list: DesktopAccountList) => (asked ? list : withoutRefusals(list));
     const before = last;
     void probe().then(after => {
-      if (before === null || !same(before, after)) context.emit('accounts.changed', after);
+      if (before === null || !same(seen(before), seen(after))) context.emit('accounts.changed', seen(after));
     }, () => undefined).finally(() => { reprobing = false; });
+  };
+
+  const answer = async (request: DesktopAccountListRequest, list: DesktopAccountList | Promise<DesktopAccountList>) => {
+    if (request.refusals === true) asked = true;
+    return request.refusals === true ? list : withoutRefusals(await list);
   };
 
   return {
     handlers: {
-      'accounts.list': () => last ?? probe(),
-      'accounts.refresh': () => probe(),
+      'accounts.list': request => answer(request, last ?? probe()),
+      'accounts.refresh': request => answer(request, probe()),
       'accounts.signIn': async ({ id }: { readonly id: DesktopAccountCliId }) => {
         if (last === null) await probe().catch(() => undefined);
         await accounts.signIn(id);

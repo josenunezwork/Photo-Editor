@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "aa9dc3a79887b4fc695c544d884b1a26851e307b",
-  "editorRevision": "aa9dc3a79887b4fc695c544d884b1a26851e307b",
+  "qualifiedBase": "a9240526c049c9c05094478947effcd1651f960d",
+  "editorRevision": "a9240526c049c9c05094478947effcd1651f960d",
   "files": [
     {
       "path": "index.html",
@@ -1381,8 +1381,8 @@
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProcess.ts",
-      "sha256": "d00a4384658e916f04f4541bafc8ba824e07ea09ac57bc29a5d68cbeffb9b35b",
-      "bytes": 17127
+      "sha256": "9dab1870ad35219f533ac0f26e96743ee908fe02d6526a3c92dedc62ed295bd7",
+      "bytes": 17549
     },
     {
       "path": "scripts/generalImageWorker/claudeCliProtocol.ts",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "d4856aa9c80517bac622db247b151ae4d81cc554e5d601ae96e7610a7e0a1c41",
-      "bytes": 83698
+      "sha256": "6beb3777c7757bef57758a7ea73a1ecea2e4a14ee1453fb0b436b3302d7d5e2c",
+      "bytes": 83710
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -10911,8 +10911,8 @@
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
-      "sha256": "fceb3fca7d2a0acbd483c4d2f3d342d0afdebdea00e01996259ab14d70aa9306",
-      "bytes": 54817
+      "sha256": "a6baab3eadc317f77b32f9770ce0b50427f6f0a73a41494963a3966293f910ab",
+      "bytes": 56032
     },
     {
       "path": "src/lib/platform/host/desktopPlatformHost.ts",
@@ -18436,13 +18436,13 @@
     },
     {
       "path": "src/ui/dialogs/accounts/DesktopAccountsDialog.tsx",
-      "sha256": "5599559c8314f226088f39ece9d56c2e87df30efb90f38973f10a0a9747ecc9a",
-      "bytes": 52807
+      "sha256": "98bb22683dedd4db0d4b70e3152cc6630e6258975cd161e8baae79c17aa4b9c1",
+      "bytes": 53836
     },
     {
       "path": "src/ui/dialogs/accounts/accountsCopy.ts",
-      "sha256": "0520ad9553438eb048970fa120b9bc770ffeaef8f2d9a9d8df58751cdd726106",
-      "bytes": 18793
+      "sha256": "50cb33979e02000487042ac7f7b670e458859529d2fea17f3d8aa037951b59b2",
+      "bytes": 19322
     },
     {
       "path": "src/ui/dialogs/accounts/desktopAccountsActions.ts",
@@ -18461,8 +18461,8 @@
     },
     {
       "path": "src/ui/dialogs/accounts/useDesktopAccounts.ts",
-      "sha256": "bcd250a84f39baa0f3b64cfa9f7f14330d1e6f8cc29ca8c4b0b42b56672f5982",
-      "bytes": 6913
+      "sha256": "7755c560a9a32c9f9277cb78fa16e82e1848830e11090a5a8cb2f7200b8dfa08",
+      "bytes": 7020
     },
     {
       "path": "src/ui/dialogs/colorRangeDialogCopy.ts",
