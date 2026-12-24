@@ -1,6 +1,6 @@
-import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolShortcutHelpLabel } from '@/model/toolRegistry';
 import { ASK_SHORTCUT_HINTS } from './askShortcutHints';
+import { COMMAND_PALETTE_SHORTCUT_HINTS } from './commandPaletteShortcutHints';
 import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 import {
@@ -141,7 +141,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   },
   {
     title: 'Search Commands',
-    // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (src/lib/command/commandPaletteCopy.ts)
+    // Sourced from `COMMAND_PALETTE_SHORTCUT_HINTS` (commandPaletteShortcutHints.ts)
     // so the cheat sheet and the palette's key handler share one source of truth;
     // the palette footer no longer lists them, so this sheet is where they are found. Chord text is spelled for the platform here,
     // exactly as every SHORTCUTS entry is.

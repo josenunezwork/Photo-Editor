@@ -94,7 +94,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
 }));
 
 const { ProjectMethodReview } = await import('./ProjectMethodReview');
-const { ProjectMethodsDialog } = await import('./ProjectMethodsDialog');
+const { ProjectLooksDialog } = await import('./ProjectLooksDialog');
 
 function tinyPixels(rgb: readonly [number, number, number]) {
   return { width: 4, height: 4, rgba: new Uint8Array(Array.from({ length: 16 }, () => [...rgb, 255]).flat()) };
@@ -374,7 +374,7 @@ describe('ProjectMethodProofSheetDialog', () => {
 
     render(
       <TooltipProvider>
-        <ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} />
+        <ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} />
       </TooltipProvider>,
     );
 

@@ -5,7 +5,7 @@ import { destinationDelivery, type DeliveryRow } from '@/lib/library/deliverable
 import { countOutcome } from '@/lib/library/deliverables/deliveryReport';
 import { preflight } from '@/lib/library/deliverables/preflight';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import type { ShownDeliveryReport } from '@/ui/projects/deliverables-lazy/deliveryReports';
+import type { ShownDeliveryReport } from '@/ui/projects/destinations/deliveryReports';
 import { deliveryRun, type PlannedDelivery } from './deliveryRun';
 
 const photo = (id: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({

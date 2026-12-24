@@ -11,7 +11,7 @@ import { effectStackResults } from './effectStackBrowserModel';
 import { effectStackDragContextMatches, effectStackDragDestination, effectStackDragOwnsState, type EffectStackDragDestination, type EffectStackDragOwner } from './effectStackDragModel';
 import { ADJUSTMENT_LIST_COPY, effectDragCompletedText, effectStackResultText, adjustmentListActionLabel, selectedEffectToggleOutcomeLabel, unavailableAdjustmentHelp } from './adjustmentListCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
-import type { GradientRamp } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, GradientRamp } from '@/model/AdjustmentNode';
 import { boundedGradientRamp, gradientRampContextMatches, gradientRampOwnsState, gradientRampsEqual, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
 import { GRADIENT_RAMP_REVIEW_COPY } from './gradientRampReviewCopy';
 import { sameLevelsReviewFields } from './levelsReviewOwner';
@@ -24,6 +24,8 @@ interface BrowserContext {
   readonly documentId: string | null;
   readonly layer: Layer | null;
   readonly selectedNodeId: string | null;
+  /** The adjustments listed until something is searched for; a search looks through all of them. */
+  readonly listed: readonly AdjustmentNode[];
   readonly sectionRef: RefObject<HTMLDivElement>;
   readonly addRef: RefObject<HTMLButtonElement>;
 }
@@ -72,7 +74,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
   const pendingFocus = useRef<FocusRequest | null>(null);
   const [focusRevision, setFocusRevision] = useState(0);
   const undo = useInspectorEffectUndo({ active: context.active, documentId: context.documentId, layerId: context.layer?.id ?? null, rootRef: context.sectionRef });
-  const rows = useMemo(() => effectStackResults(context.layer?.effects ?? [], query), [context.layer?.effects, query]);
+  const rows = useMemo(() => effectStackResults(context.layer?.effects ?? [], query).filter((row) => query !== '' || context.listed.includes(row.node)), [context.layer?.effects, context.listed, query]);
   const activeResult = rows.find((row) => row.node.id === activeResultId) ?? rows[0] ?? null;
   const filtering = query.length > 0;
 
@@ -243,7 +245,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
     const move = action === 'up' || action === 'down'
       ? stackMoveTarget(owner.layer.effects.map((effect) => effect.id), index, action) : null;
     if ((action === 'up' || action === 'down') && !move) return;
-    const nextId = (owner.layer.effects[index + 1] ?? owner.layer.effects[index - 1])?.id ?? null;
+    const nextId = ((near) => near[near.indexOf(node) + 1] ?? near[near.indexOf(node) - 1])(
+      owner.layer.effects.filter((effect) => effect === node || contextRef.current.listed.includes(effect)))?.id ?? null;
     const expectedDocumentId = selectedIntent?.documentId ?? owner.state.document.id;
     const expectedLayerId = selectedIntent?.layerId ?? owner.layer.id;
     const source = globalThis.document.activeElement;

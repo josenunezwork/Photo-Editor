@@ -3,7 +3,7 @@ import { SearchInput } from '@/ui/primitives/SearchInput';
 import {
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   automationJobsHistorySearchCount
-} from './automationJobsDialogCopy';
+} from './activityDialogCopy';
 
 const QUERY_LIMIT = 100;
 

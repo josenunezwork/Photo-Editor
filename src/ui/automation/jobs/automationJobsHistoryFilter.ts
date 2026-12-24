@@ -3,7 +3,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import {
   automationJobDisplayName,
 } from './automationJobsViewModel';
-import { automationJobProjectIdentity } from './automationJobsDialogModel';
+import { automationJobProjectIdentity } from './activityDialogModel';
 
 /** Search only the names already presented by Jobs, without reading job ledgers. An Ask run is also found by the name it was shown by before. */
 export function filterAutomationJobsHistory(
