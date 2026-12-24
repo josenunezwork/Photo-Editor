@@ -161,6 +161,7 @@ import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLaunche
 import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
+import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
 import { useSaveLookWorkflow } from './adjust/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './adjust/SaveLookWorkspace';
 import { LookStrengthRow } from './adjust/LookStrengthRow';
@@ -189,7 +190,7 @@ import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './adjust/stylePresetCopy';
 import { LAYER_STYLE_EDITOR_COPY } from './adjust/layerStyleEditorCopy';
 import { useLayerStyleCards } from './adjust/useLayerStyleCards';
-import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookAppliedText, lookUndoLabel, savedLookText } from './adjust/saveLookCopy';
+import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookOffText, lookOnText, savedLookText } from './adjust/saveLookCopy';
 import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
 import { QUICK_ADJUSTMENT_GLYPHS, QUICK_STYLE_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
 import { ContactShadow, Rasterize } from '@/ui/icons/glyphs/layer';
@@ -414,7 +415,6 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
-  const applyPresetDefinition = useEditorStore((state) => state.applyPresetDefinition);
   const customPresets = useEditorStore((state) => state.customPresets);
   const saveLookPreset = useEditorStore((state) => state.saveLookPreset);
   const renameCustomPreset = useEditorStore((state) => state.renameCustomPreset);
@@ -435,13 +435,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const designLayer = Boolean(activeLayer?.text ?? activeLayer?.vector);
   const inspectorDisclosures = designLayer ? { ...storedDisclosures, ...designDisclosures } : storedDisclosures;
-  const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
+  const { holdStill, look: wornLook, listed, open: lookOpen, selected: selectedNode, toggle: toggleLookEffects } = useLookOnLayer(activeLayer, selectedEffectId);
   const effectListRef = useRef<HTMLDivElement>(null);
   const effectBrowser = useEffectStackBrowser({
     active,
     documentId: document?.id ?? null,
     layer: activeLayer,
     selectedNodeId: selectedNode?.id ?? null,
+    listed,
     sectionRef: effectSectionRef,
     addRef: effectAddButtonRef,
   });
@@ -475,7 +476,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const lookPressPointRef = useRef('');
   const [lookStrengthPercent, setLookStrengthPercent] = useState(100);
   const lookStrengthPercentRef = useRef(100);
-  /** The look Strength shows while it moves: the last one tried and not yet applied. */
+  const showLookStrength = (percent: number) => { lookStrengthPercentRef.current = percent; setLookStrengthPercent(percent); };
+  /** The look Strength shows while it moves when none is on: the last one tried and not yet applied. */
   const triedLookPresetRef = useRef<OpPreset | null>(null);
   const lookStrengthFrameRef = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -702,13 +704,16 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   }, [stopLookPresetPreview]);
 
   const startLookPresetPreview = useCallback((preset: OpPreset) => {
-    if (!active || !actions || !activeLayer || !canAddToLayer || validOpPresetNodeCount(preset) === 0) {
+    const strength = lookStrengthPercentRef.current / 100;
+    // The look already on the photo, as strong as it is, is what the photo shows.
+    if (!active || !actions || !activeLayer || !canAddToLayer || validOpPresetNodeCount(preset) === 0
+      || (wornLook?.preset.id === preset.id && wornLook.strength === strength)) {
       return false;
     }
 
     cancelPendingLookPreview();
     actions.previewEffectSolo(null);
-    const shown = actions.previewLookPreset({ kind: 'show', layerId: activeLayer.id, preset, strength: lookStrengthPercentRef.current / 100 });
+    const shown = actions.previewLookPreset({ kind: 'show', layerId: activeLayer.id, preset, strength });
 
     if (!shown) {
       return false;
@@ -721,7 +726,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     previewingLookLayerIdRef.current = activeLayer.id;
     setPreviewingLookPresetId(preset.id);
     return true;
-  }, [active, actions, activeLayer, canAddToLayer, cancelPendingLookPreview]);
+  }, [active, actions, activeLayer, canAddToLayer, cancelPendingLookPreview, wornLook]);
 
   const scheduleLookPresetPreview = useCallback((preset: OpPreset) => {
     cancelPendingLookPreview();
@@ -826,7 +831,10 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   useEffect(() => {
     triedLookPresetRef.current = null;
     setLookPresetAnnouncement('');
+    showLookStrength(100);
   }, [activeLayerId, document?.id]);
+  // Strength is the worn look's own, after Undo and on another photo too.
+  useEffect(() => { if (wornLook) showLookStrength(Math.round(wornLook.strength * 100)); }, [activeLayerId, document?.id, wornLook]);
 
   useEffect(() => {
     const previewId = previewingLookPresetIdRef.current ?? pendingLookPresetIdRef.current;
@@ -853,7 +861,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     };
   }, [stopLookPresetPreview]);
 
-  useInspectorEffectSelection(document, activeLayer, selectedEffectId);
+  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
 
   useEffect(() => {
     if (!addPopoverOpen) {
@@ -1024,6 +1032,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     histogram?.sampleCount ?? null,
   );
   const effectCount = activeLayer.effects.length;
+  /** Without the worn look's own effects, unless they are shown or searched for. */
+  const order = effectBrowser.filtering ? activeLayer.effects : listed;
+  const listedCount = order.length;
   const supportedLookEffectCount = activeLayer.effects.filter(isSupportedOpPresetNode).length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const unavailableEffectCount = activeLayer.effects.reduce((count, effect) => (
@@ -1182,7 +1193,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           ariaLabel={presetMeta.ariaLabel}
           index={orderedLooks.indexOf(preset)}
           label={preset.label}
-          onClick={() => applyLookPreset(preset)}
+          on={wornLook?.preset.id === preset.id}
+          onClick={() => pressLook(preset)}
           onBlur={() => handleLookPresetBlur(preset.id)}
           onFocus={() => handleLookPresetFocus(preset)}
           onKeyDown={(event) => handleLookPresetKeyDown(preset, event)}
@@ -1204,36 +1216,35 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       </LookCell>
     );
   };
-  const applyLookPreset = (preset: OpPreset) => {
+  /** One History step: `preset` in place of the look on the photo, or that look off. */
+  const changeLook = (preset: OpPreset | null, done: string, label: string) => {
     suppressLookFocusPreviewRef.current = false;
     cancelLookStrengthFrame();
-    stopLookPresetPreview(preset.id);
+    stopLookPresetPreview();
     if (!effectBrowser.admit()) return;
     // An applied look is on the photo already: Strength must not show a second copy over it.
     triedLookPresetRef.current = null;
-    const owner = useEditorStore.getState();
-    const documentId = owner.document?.id;
-    const layerId = owner.activeLayerId;
-    const replacementEpoch = owner.documentReplacementEpoch;
-    const stillCurrent = () => {
-      const state = useEditorStore.getState();
-      return state.document?.id === documentId && state.activeLayerId === layerId && state.documentReplacementEpoch === replacementEpoch;
-    };
-    try {
-      const published = effectBrowser.undo.observeMutation(() => applyPresetDefinition(preset, undefined, lookStrengthPercentRef.current / 100), lookUndoLabel(preset.label));
-      if (stillCurrent()) setLookPresetAnnouncement(published ? lookAppliedText(preset.label, validOpPresetNodeCount(preset)) : SAVE_LOOK_COPY.applyUnconfirmed);
-    } catch {
-      effectBrowser.undo.retire();
-      if (stillCurrent()) setLookPresetAnnouncement(SAVE_LOOK_COPY.applyUnconfirmed);
-    }
+    const { current, published, refusal } = wearLook(preset, lookStrengthPercentRef.current / 100, label, effectBrowser.undo);
+    if (refusal) actions?.showToast(refusal, 'refused');
+    if (current) setLookPresetAnnouncement(published ? done : refusal ?? SAVE_LOOK_COPY.applyUnconfirmed);
+  };
+  const pressLook = (preset: OpPreset) => {
+    holdStill(lookElement(effectSectionRef.current, preset.id));
+    if (wornLook?.preset.id === preset.id) changeLook(null, lookOffText(preset.label), 'Remove ' + preset.label);
+    else changeLook(preset, lookOnText(preset.label), 'Apply ' + preset.label);
+  };
+  const commitLookStrength = (percent: number) => {
+    if (!wornLook || percent === Math.round(wornLook.strength * 100)) return;
+    showLookStrength(percent);
+    changeLook(wornLook.preset, '', wornLook.preset.label + ' ' + percent.toString() + '%');
   };
   const changeLookStrength = (percent: number) => {
-    lookStrengthPercentRef.current = percent;
-    setLookStrengthPercent(percent);
+    showLookStrength(percent);
     // Each preview measures and redraws the whole photo, so a drag asks for at most one a frame.
     lookStrengthFrameRef.current ??= window.requestAnimationFrame(() => {
       lookStrengthFrameRef.current = null;
-      if (triedLookPresetRef.current) startLookPresetPreview(triedLookPresetRef.current);
+      const preset = wornLook?.preset ?? triedLookPresetRef.current;
+      if (preset) startLookPresetPreview(preset);
     });
   };
   const leaveLookStrength = () => {
@@ -1339,15 +1350,15 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
           <div className="flex min-w-0 flex-auto items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
             <span className="shrink-0 text-[12px] font-semibold text-primary">{ADJUSTMENT_LIST_COPY.sectionTitle}</span>
-            {effectCount === 0
-              ? <span className="sr-only">{effectSectionSummary(effectCount)}</span>
+            {listedCount === 0
+              ? <span className="sr-only">{effectSectionSummary(listedCount)}</span>
               : <span className="numeric shrink-0 self-center rounded-full bg-hover px-1.5 text-[11px] leading-4 text-secondary" data-effect-count-chip="true">
-                <span aria-hidden="true">{effectSectionSummary(effectCount)}</span><span className="sr-only">{effectSectionCountLabel(effectCount)}</span>
+                <span aria-hidden="true">{effectSectionSummary(listedCount)}</span><span className="sr-only">{effectSectionCountLabel(listedCount)}</span>
               </span>}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             {/* With no adjustments there is nothing to hide or solo, so Add stands alone. */}
-            {effectCount > 0 ? <><TooltipIconButton
+            {listedCount > 0 ? <><TooltipIconButton
               active={effectStackToggle.active}
               className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               disabled={allEffectsUnavailable}
@@ -1543,7 +1554,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           </> : null}
           filtering={effectBrowser.filtering}
           hidden={Boolean(selectedNode && !effectBrowser.rows.some((row) => row.node.id === selectedNode.id))}
-          index={activeLayer.effects.findIndex((node) => node.id === selectedNode?.id)}
+          index={order.findIndex((node) => node.id === selectedNode?.id)}
           known={Boolean(selectedNode && hasOp(selectedNode.type))}
           message={effectDrag.message || effectBrowser.message}
           node={selectedNode}
@@ -1551,7 +1562,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           onBack={effectBrowser.backToStack}
           onReveal={() => effectBrowser.changeQuery('')}
           onUndo={effectBrowser.undoEffect}
-          total={effectCount}
+          total={listedCount}
           undoLabel={effectBrowser.undo.offerLabel}
         />
         {selectedNode ? (
@@ -1619,27 +1630,27 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         >
           {ADJUSTMENT_LIST_COPY.soloHelp}
         </p>
-        {effectCount > 0 ? <EffectStackSearch
+        {listedCount > 0 ? <EffectStackSearch
           activeAnnouncement={effectBrowser.activeAnnouncement}
           inputRef={effectBrowser.searchRef}
           matching={effectBrowser.rows.length}
           onChange={effectBrowser.changeQuery}
           onKeyDown={effectBrowser.onSearchKeyDown}
-          total={effectCount}
+          total={listedCount}
           value={effectBrowser.query}
         /> : null}
-        {activeLayer.effects.length === 0 ? null : (
+        {listedCount === 0 ? null : (
           <div className="relative isolate space-y-0.5 py-1" ref={effectListRef}>
             <ListMotion of={effectListRef} order={effectBrowser.rows.map(({ node }) => node.id)} />
             {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{ADJUSTMENT_LIST_COPY.noMatches}</p> : null}
-            {effectBrowser.rows.map(({ node, index, known, label, meta }) => (
+            {effectBrowser.rows.map(({ node, known, label, meta }) => (
               <EffectRow
                 atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node)}
                 active={selectedNode?.id === node.id}
                 browsing={effectBrowser.activeResultId === node.id && effectBrowser.browsing}
                 dragging={effectDrag.sourceId === node.id}
                 dropIndicator={effectDrag.destination?.nodeId === node.id ? effectDrag.destination.position : null}
-                index={index}
+                index={order.indexOf(node)}
                 key={node.id}
                 known={known}
                 label={label}
@@ -1657,7 +1668,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                 onToggle={() => effectBrowser.mutate(node.id, 'toggle')}
                 reorderDisabled={effectBrowser.filtering}
                 soloing={effectSoloActive && effectSoloTarget?.nodeId === node.id}
-                total={effectCount}
+                total={listedCount}
               />
             ))}
           </div>
@@ -1681,12 +1692,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
               className="h-7 min-w-0 flex-1"
               clearLabel="Clear look preset search"
               countLabel={lookPresetSearch.trim() ? visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString() : undefined}
-              countTooltip={
-                visibleLookPresetCount.toString() +
-                ' of ' +
-                totalLookPresetCount.toString() +
-                ' looks'
-              }
+              countTooltip={visibleLookPresetCount.toString() + ' of ' + totalLookPresetCount.toString() + ' looks'}
               inputRef={lookPresetSearchInputRef}
               label="Search look presets"
               onChange={setLookPresetSearch}
@@ -1715,18 +1721,18 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           </div>
           <LookStrengthRow
             disabled={!canAddToLayer}
-            onApply={() => { if (previewingLookPresetRef.current) applyLookPreset(previewingLookPresetRef.current); }}
+            onApply={() => { if (previewingLookPresetRef.current && !wornLook) pressLook(previewingLookPresetRef.current); }}
             onCancel={cancelLookPreview}
             onChange={changeLookStrength}
+            onCommit={commitLookStrength}
+            look={wornLook && { label: wornLook.preset.label, open: lookOpen, onToggle: () => { const first = toggleLookEffects(); if (first) effectBrowser.select(first); } }}
             onLeave={leaveLookStrength}
             percent={lookStrengthPercent}
           />
           <p className="sr-only" id={LOOK_PRESET_AUDITION_HELP_ID}>
-            Arrow keys preview each look · Enter applies it · Esc restores the photo
+            Arrow keys preview each look · Enter puts it on or takes it off · Esc restores the photo
           </p>
-          <div aria-atomic="true" aria-live="polite" className="sr-only">
-            {lookPresetAnnouncement}
-          </div>
+          <div aria-atomic="true" aria-live="polite" className="sr-only">{lookPresetAnnouncement}</div>
           <div className="mt-1.5 grid gap-1.5">
             {canAddToLayer ? null : <p className="text-[11px] leading-4 text-secondary">{LOOK_LIST_COPY.notOnGroups}</p>}
             {lookPresetEmptyState ? (

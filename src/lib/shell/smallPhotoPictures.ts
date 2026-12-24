@@ -27,7 +27,7 @@ export interface SmallPhotoSource {
 
 /** One change to show on the photo. `key` is the caller's own name for the tile and never reaches the cache. */
 export type SmallPhotoVariant =
-  | { readonly key: string; readonly kind: 'look'; readonly preset: OpPreset; /** 0..1 */ readonly strength?: number }
+  | { readonly key: string; readonly kind: 'look'; readonly preset: OpPreset; /** 0..1, for the Looks grid: see LookPresetPreviewRequest. */ readonly strength?: number }
   | { readonly key: string; readonly kind: 'adjustment'; readonly type: OpPresetNode['type']; readonly params?: OpPresetNode['params'] }
   | { readonly key: string; readonly kind: 'blend'; readonly mode: BlendMode; /** Every layer that takes the mode; the active one alone when left out. */ readonly layerIds?: readonly string[] };
 
@@ -90,7 +90,7 @@ function photoStateKey({ document, layerId, longEdge, source }: SmallPhotoReques
 }
 
 function variantKey(variant: SmallPhotoVariant): string {
-  if (variant.kind === 'look') return JSON.stringify(['look', variant.preset.id, variant.preset.nodes, variant.strength ?? 1]);
+  if (variant.kind === 'look') return JSON.stringify(['look', variant.preset.id, variant.preset.nodes, variant.strength ?? null]);
   if (variant.kind === 'adjustment') return JSON.stringify(['adjustment', variant.type, variant.params ?? null]);
   return JSON.stringify(['blend', variant.mode, variant.layerIds ?? null]);
 }
@@ -128,7 +128,7 @@ function variantDocument(
   const preset: OpPreset = variant.kind === 'look'
     ? variant.preset
     : { id: `adjustment:${variant.type}`, label: variant.type, nodes: [{ type: variant.type, params: variant.params }] };
-  const preview = createLookPresetPreview(document, layerId, preset, revision, adaptation, variant.kind === 'look' ? variant.strength : 1);
+  const preview = createLookPresetPreview(document, layerId, preset, revision, adaptation, variant.kind === 'look' ? variant.strength : undefined);
   const changed = documentForLookPresetPreview(document, preview);
   return changed === document ? null : changed;
 }

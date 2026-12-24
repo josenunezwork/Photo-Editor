@@ -4,6 +4,7 @@ import {
   type LookPhotoAdaptation,
   type OpPreset,
 } from '@/engine/ops/presets';
+import { lookNodes, replaceLook } from '@/lib/effect/lookOnLayer';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { addAdjustments } from '@/model/AdjustmentArea';
@@ -19,7 +20,8 @@ export interface LookPresetPreview {
   presetLabel: string;
   presetSignature: string;
   renderRevision: number;
-  strength: number;
+  /** Set when shown from the Looks grid: it takes the place of the Look on the layer. */
+  strength: number | undefined;
 }
 
 export interface LookPresetPreviewSummary {
@@ -29,7 +31,7 @@ export interface LookPresetPreviewSummary {
 }
 
 export type LookPresetPreviewRequest =
-  | { kind: 'show'; layerId: string; preset: OpPreset; /** 0..1, 1 when omitted. */ strength?: number }
+  | { kind: 'show'; layerId: string; preset: OpPreset; /** 0..1, from the Looks grid: the preset takes the place of the Look on. Omitted: on top, in full. */ strength?: number }
   | { kind: 'hide'; layerId: string; presetId: string }
   | { kind: 'clear' };
 
@@ -56,18 +58,15 @@ export function createLookPresetPreview(
   preset: OpPreset,
   renderRevision: number,
   adaptation?: LookPhotoAdaptation | null,
-  strength = 1,
+  strength?: number,
 ): LookPresetPreview | null {
   if (!isTransientRenderRevision(renderRevision) || !previewTarget(document, layerId)) {
     return null;
   }
 
-  const nodes = instantiateOpPresetNodes(
-    preset,
-    opPresetInstanceKey(document.id, document.revision, layerId, preset.id),
-    adaptation,
-    strength,
-  );
+  const nodes = strength === undefined
+    ? instantiateOpPresetNodes(preset, opPresetInstanceKey(document.id, document.revision, layerId, preset.id), adaptation)
+    : lookNodes(document, layerId, preset, adaptation ?? null, strength);
 
   if (nodes.length === 0) {
     return null;
@@ -91,7 +90,7 @@ export function lookPresetPreviewMatches(
   document: Document,
   layerId: string,
   preset: OpPreset,
-  strength = 1,
+  strength?: number,
 ): boolean {
   return preview !== null
     && preview.documentId === document.id
@@ -132,6 +131,6 @@ export function documentForLookPresetPreview(
     return document;
   }
 
-  const added = addAdjustments(document, target.id, preview.nodes);
+  const added = (preview.strength === undefined ? addAdjustments : replaceLook)(document, target.id, preview.nodes);
   return added.ok ? { ...added.document, revision: preview.renderRevision } : document;
 }
