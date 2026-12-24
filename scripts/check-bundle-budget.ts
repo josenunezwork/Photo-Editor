@@ -460,7 +460,7 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/medianCut.',
   'src/lib/matchColor.',
   'src/tools/paint/redEye.',
-  'src/ui/layout/DocumentNavigatorBody.',
+  'src/ui/layout/OpenDocumentsDialog.',
   'src/ui/hub/ProjectsSection.',
   'src/ui/canvas/overlay/selectionOutline.',
   'src/engine/layerThumbnailRetention.',

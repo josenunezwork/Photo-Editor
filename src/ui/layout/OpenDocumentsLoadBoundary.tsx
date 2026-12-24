@@ -4,22 +4,22 @@ import { AlertCircle } from 'lucide-react';
 
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 
-import { DOCUMENT_NAVIGATOR_COPY as copy } from './documentNavigatorCopy';
-import type { DocumentNavigatorVisit } from './useDocumentNavigatorLauncher';
+import { OPEN_DOCUMENTS_COPY as copy } from './openDocumentsCopy';
+import type { OpenDocumentsVisit } from './useOpenDocumentsLauncher';
 
-interface DocumentNavigatorLoadBoundaryProps {
+interface OpenDocumentsLoadBoundaryProps {
   children: ReactNode;
-  visit: DocumentNavigatorVisit;
-  onFailure: (visit: DocumentNavigatorVisit) => void;
+  visit: OpenDocumentsVisit;
+  onFailure: (visit: OpenDocumentsVisit) => void;
 }
 
-type DocumentNavigatorLoadBoundaryState = { failed: false } | { failed: true; error: unknown };
+type OpenDocumentsLoadBoundaryState = { failed: false } | { failed: true; error: unknown };
 
 /** Only recognized module-load failures retire this visit; application faults reach the outer boundary. */
-export class DocumentNavigatorLoadBoundary extends Component<DocumentNavigatorLoadBoundaryProps, DocumentNavigatorLoadBoundaryState> {
-  state: DocumentNavigatorLoadBoundaryState = { failed: false };
+export class OpenDocumentsLoadBoundary extends Component<OpenDocumentsLoadBoundaryProps, OpenDocumentsLoadBoundaryState> {
+  state: OpenDocumentsLoadBoundaryState = { failed: false };
 
-  static getDerivedStateFromError(error: unknown): DocumentNavigatorLoadBoundaryState {
+  static getDerivedStateFromError(error: unknown): OpenDocumentsLoadBoundaryState {
     return { failed: true, error };
   }
 
@@ -35,7 +35,7 @@ export class DocumentNavigatorLoadBoundary extends Component<DocumentNavigatorLo
   }
 }
 
-export function DocumentNavigatorLoadFailureNotice({ onDismiss }: { onDismiss: () => void }) {
+export function OpenDocumentsLoadFailureNotice({ onDismiss }: { onDismiss: () => void }) {
   return createPortal(
     <div aria-atomic="true" aria-live="assertive" className="fixed bottom-10 left-1/2 z-over-dialog flex w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-floating border border-danger bg-danger-surface px-3 py-2.5 text-[12px] text-primary shadow-floating" role="alert">
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />

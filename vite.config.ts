@@ -1652,9 +1652,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
   // Stored at install, so it opens offline from the first visit.
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
-  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/OpenDocumentsDialog.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/openDocumentsNavigation.ts' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/OpenDocumentsHost.tsx' },
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
   { chunk: 'menu-rare-two-up', match: 'exact', path: 'src/ui/layout/TwoUpPane.tsx' },

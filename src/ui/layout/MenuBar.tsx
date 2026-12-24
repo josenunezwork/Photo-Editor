@@ -209,9 +209,9 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
-import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
-import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
+import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
+import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
+import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { usePanelNavigation } from './usePanelNavigation';
 import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCopy';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -245,7 +245,7 @@ const LayeredExportDialog = retryableSurface(async () => ({ default: (await impo
 // next-steps strip shares its MRU persistence contract.
 const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
-const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
+const OpenDocumentsHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/OpenDocumentsHost')).OpenDocumentsHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: OPEN_DOCUMENTS_COPY.title });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -799,8 +799,8 @@ export function MenuBar() {
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
-  const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
-    loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
+  const { visit: openDocumentsVisit, showOpenDocuments, closeOpenDocuments,
+    loadFailed: openDocumentsLoadFailed, failOpenDocumentsLoad, dismissOpenDocumentsLoadFailure } = useOpenDocumentsLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
   const rememberCommandPaletteSearch = useCallback((snapshot: CommandPaletteSearchSnapshot | null) => {
     commandPaletteSearchRef.current = snapshot;
@@ -4120,10 +4120,10 @@ export function MenuBar() {
           },
           {
             commandId: 'editor.window.open-documents',
-            label: DOCUMENT_NAVIGATOR_COPY.menuLabel,
+            label: OPEN_DOCUMENTS_COPY.menuLabel,
             opensDialog: true,
             sideEffect: 'view',
-            onSelect: openDocumentNavigator,
+            onSelect: showOpenDocuments,
           },
           creativeStudioItem(),
           { label: '-' },
@@ -4242,7 +4242,7 @@ export function MenuBar() {
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openFilterDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
-    openDocumentNavigator,
+    showOpenDocuments,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redoLabel, redoNewest, resetLayerTransform, revertRefusal,
@@ -4740,14 +4740,14 @@ export function MenuBar() {
       {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} onLoadClose={closeMaskCommand} /></Suspense> : null}
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
-      {documentNavigatorVisit ? (
-        <DocumentNavigatorLoadBoundary key={documentNavigatorVisit.id} visit={documentNavigatorVisit} onFailure={failDocumentNavigatorLoad}>
+      {openDocumentsVisit ? (
+        <OpenDocumentsLoadBoundary key={openDocumentsVisit.id} visit={openDocumentsVisit} onFailure={failOpenDocumentsLoad}>
           <Suspense fallback={null}>
-            <DocumentNavigatorHost onLoadClose={() => closeDocumentNavigator(documentNavigatorVisit)} visit={documentNavigatorVisit} onClose={closeDocumentNavigator} />
+            <OpenDocumentsHost onLoadClose={() => closeOpenDocuments(openDocumentsVisit)} visit={openDocumentsVisit} onClose={closeOpenDocuments} />
           </Suspense>
-        </DocumentNavigatorLoadBoundary>
+        </OpenDocumentsLoadBoundary>
       ) : null}
-      {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
+      {openDocumentsLoadFailed ? <OpenDocumentsLoadFailureNotice onDismiss={dismissOpenDocumentsLoadFailure} /> : null}
       {commandPaletteOpen ? (
           <Suspense fallback={null}>
             <CommandPalette

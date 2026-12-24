@@ -21,15 +21,15 @@ import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore
 
 import type { DocumentTabMenuVisit } from './DocumentTabMenu';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
-import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
-import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
+import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
+import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { retryableSurface } from './LazySurfaceBoundary';
-import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
+import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
 import { DocumentTabRecovery } from './DocumentTabRecovery';
 import { useDocumentTabDrag } from './useDocumentTabDrag';
 import { useDocumentTabRecovery } from './useDocumentTabRecovery';
 
-const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('./DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
+const OpenDocumentsHost = retryableSurface(async () => ({ default: (await import('./OpenDocumentsHost')).OpenDocumentsHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: OPEN_DOCUMENTS_COPY.title });
 
 const DocumentTabMenu = lazy(async () => ({ default: (await import('./DocumentTabMenu')).DocumentTabMenu }));
 
@@ -95,7 +95,7 @@ function TabFeet() {
 export function DocumentTabStrip() {
   const actions = useCanvasActionsView();
   const recovery = useDocumentTabRecovery();
-  const navigator = useDocumentNavigatorLauncher();
+  const openDocuments = useOpenDocumentsLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const tabUnsaved = useDocumentTabUnsaved();
   const activeDocumentId = useEditorStore((state) => state.document?.id ?? null);
@@ -640,9 +640,9 @@ export function DocumentTabStrip() {
         </Tooltip>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-0.5 px-1">
-        <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
-          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className={BUTTON_ICON}
-            onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
+        <Tooltip content={OPEN_DOCUMENTS_COPY.open} side="bottom">
+          <button aria-label={OPEN_DOCUMENTS_COPY.open} className={BUTTON_ICON}
+            onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); openDocuments.showOpenDocuments(); }} type="button">
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
@@ -653,13 +653,13 @@ export function DocumentTabStrip() {
           {status}
         </span>
       </div>
-      {navigator.visit ? (
-        <DocumentNavigatorLoadBoundary key={navigator.visit.id} visit={navigator.visit} onFailure={navigator.failDocumentNavigatorLoad}>
+      {openDocuments.visit ? (
+        <OpenDocumentsLoadBoundary key={openDocuments.visit.id} visit={openDocuments.visit} onFailure={openDocuments.failOpenDocumentsLoad}>
           <Suspense fallback={null}>
-            <DocumentNavigatorHost onLoadClose={() => navigator.closeDocumentNavigator(navigator.visit!)}
-              visit={navigator.visit} onClose={navigator.closeDocumentNavigator} />
+            <OpenDocumentsHost onLoadClose={() => openDocuments.closeOpenDocuments(openDocuments.visit!)}
+              visit={openDocuments.visit} onClose={openDocuments.closeOpenDocuments} />
           </Suspense>
-        </DocumentNavigatorLoadBoundary>
+        </OpenDocumentsLoadBoundary>
       ) : null}
       {tabMenu ? (
         <Suspense fallback={null}>
@@ -679,7 +679,7 @@ export function DocumentTabStrip() {
             tabs={labeledDocumentTabs(tabs)} unsaved={tabUnsaved} visit={tabMenu} />
         </Suspense>
       ) : null}
-      {navigator.loadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={navigator.dismissDocumentNavigatorLoadFailure} /> : null}
+      {openDocuments.loadFailed ? <OpenDocumentsLoadFailureNotice onDismiss={openDocuments.dismissOpenDocumentsLoadFailure} /> : null}
       <DocumentTabRecovery view={recovery.view}
         onRetry={(view, origin) => {
           if (!actions || transitionBusy) return;

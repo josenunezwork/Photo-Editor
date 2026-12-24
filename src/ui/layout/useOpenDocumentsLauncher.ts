@@ -2,21 +2,21 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
 
-export interface DocumentNavigatorVisit {
+export interface OpenDocumentsVisit {
   active: boolean;
   readonly id: number;
   readonly hubOpen: boolean;
   readonly opener: HTMLElement | null;
 }
 
-function documentNavigatorOpener(): HTMLElement | null {
+function openDocumentsOpener(): HTMLElement | null {
   const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');
   const active = trigger ?? globalThis.document.activeElement;
   return active instanceof HTMLElement && active !== globalThis.document.body
     && active !== globalThis.document.documentElement ? active : null;
 }
 
-function restoreDocumentNavigatorOpener(opener: HTMLElement | null): void {
+function restoreOpenDocumentsOpener(opener: HTMLElement | null): void {
   const active = globalThis.document.activeElement;
   if (active instanceof HTMLElement && active.isConnected
     && active !== globalThis.document.body && active !== globalThis.document.documentElement
@@ -35,37 +35,37 @@ function restoreDocumentNavigatorOpener(opener: HTMLElement | null): void {
 }
 
 /** The launcher owns departure during lazy loading; a retired visit never resumes on Hub reentry. */
-export function useDocumentNavigatorLauncher() {
-  const [visit, setVisit] = useState<DocumentNavigatorVisit | null>(null);
-  const [loadFailure, setLoadFailure] = useState<DocumentNavigatorVisit | null>(null);
-  const visitRef = useRef<DocumentNavigatorVisit | null>(null);
+export function useOpenDocumentsLauncher() {
+  const [visit, setVisit] = useState<OpenDocumentsVisit | null>(null);
+  const [loadFailure, setLoadFailure] = useState<OpenDocumentsVisit | null>(null);
+  const visitRef = useRef<OpenDocumentsVisit | null>(null);
   const aliveRef = useRef(false);
   const generationRef = useRef(0);
   const restoreFrameRef = useRef<number | null>(null);
 
-  const closeDocumentNavigator = useCallback((owner: DocumentNavigatorVisit) => {
+  const closeOpenDocuments = useCallback((owner: OpenDocumentsVisit) => {
     owner.active = false;
     if (visitRef.current !== owner) return;
     visitRef.current = null;
     if (aliveRef.current) setVisit(null);
   }, []);
 
-  const restoreFailedVisitFocus = useCallback((owner: DocumentNavigatorVisit) => {
+  const restoreFailedVisitFocus = useCallback((owner: OpenDocumentsVisit) => {
     if (restoreFrameRef.current !== null) window.cancelAnimationFrame(restoreFrameRef.current);
     restoreFrameRef.current = window.requestAnimationFrame(() => {
       restoreFrameRef.current = null;
-      if (aliveRef.current && !visitRef.current) restoreDocumentNavigatorOpener(owner.opener);
+      if (aliveRef.current && !visitRef.current) restoreOpenDocumentsOpener(owner.opener);
     });
   }, []);
 
-  const failDocumentNavigatorLoad = useCallback((owner: DocumentNavigatorVisit) => {
+  const failOpenDocumentsLoad = useCallback((owner: OpenDocumentsVisit) => {
     if (!aliveRef.current || !owner.active || visitRef.current !== owner) return;
-    closeDocumentNavigator(owner);
+    closeOpenDocuments(owner);
     setLoadFailure(owner);
     restoreFailedVisitFocus(owner);
-  }, [closeDocumentNavigator, restoreFailedVisitFocus]);
+  }, [closeOpenDocuments, restoreFailedVisitFocus]);
 
-  const dismissDocumentNavigatorLoadFailure = useCallback(() => {
+  const dismissOpenDocumentsLoadFailure = useCallback(() => {
     setLoadFailure(null);
     if (loadFailure) restoreFailedVisitFocus(loadFailure);
   }, [loadFailure, restoreFailedVisitFocus]);
@@ -75,7 +75,7 @@ export function useDocumentNavigatorLauncher() {
     const unsubscribe = useEditorStore.subscribe((next, previous) => {
       if (next.hubOpen === previous.hubOpen) return;
       const owner = visitRef.current;
-      if (owner) closeDocumentNavigator(owner);
+      if (owner) closeOpenDocuments(owner);
       setLoadFailure(null);
       if (restoreFrameRef.current !== null) window.cancelAnimationFrame(restoreFrameRef.current);
       restoreFrameRef.current = null;
@@ -88,20 +88,20 @@ export function useDocumentNavigatorLauncher() {
       if (restoreFrameRef.current !== null) window.cancelAnimationFrame(restoreFrameRef.current);
       restoreFrameRef.current = null;
     };
-  }, [closeDocumentNavigator]);
+  }, [closeOpenDocuments]);
 
-  const openDocumentNavigator = useCallback(() => {
+  const showOpenDocuments = useCallback(() => {
     if (!aliveRef.current) return;
     if (restoreFrameRef.current !== null) window.cancelAnimationFrame(restoreFrameRef.current);
     restoreFrameRef.current = null;
     setLoadFailure(null);
     if (visitRef.current) visitRef.current.active = false;
     const owner = { active: true, id: ++generationRef.current, hubOpen: useEditorStore.getState().hubOpen,
-      opener: documentNavigatorOpener() };
+      opener: openDocumentsOpener() };
     visitRef.current = owner;
     setVisit(owner);
   }, []);
 
-  return { visit, openDocumentNavigator, closeDocumentNavigator, loadFailed: loadFailure !== null,
-    failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure };
+  return { visit, showOpenDocuments, closeOpenDocuments, loadFailed: loadFailure !== null,
+    failOpenDocumentsLoad, dismissOpenDocumentsLoadFailure };
 }
