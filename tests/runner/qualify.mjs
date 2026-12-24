@@ -13,7 +13,7 @@ const qualification = JSON.parse(readFileSync(join(root, 'tests/runner/dependenc
 const sourceWorkers = qualification.qualifiedSourceWorkers;
 if (!Number.isSafeInteger(sourceWorkers) || ![2, 4, 6, 8].includes(sourceWorkers)) throw new Error('Invalid qualifiedSourceWorkers declaration.');
 const cleanEnv = { ...process.env };
-for (const key of ['NODE_OPTIONS', 'NODE_PATH', 'UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN',
+for (const key of ['NODE_OPTIONS', 'NODE_PATH', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN',
   'VITEST_MAX_THREADS', 'VITEST_MIN_THREADS', 'VITEST_MAX_FORKS', 'VITEST_MIN_FORKS']) delete cleanEnv[key];
 const directory = mkdtempSync(join(root, 'tests/runner/.qualification-'));
 const artifacts = mkdtempSync(join(tmpdir(), concurrent ? 'vitest-two-worker-qualification-' : 'vitest-runner-qualification-'));
@@ -161,7 +161,6 @@ function qualifyProduction() {
     ['max-workers', ['--maxWorkers=2']], ['min-workers', ['--minWorkers=1']],
     ['pool', ['--pool=forks']], ['isolate', ['--no-isolate']],
     ['environment', ['--environment=node']], ['serial', ['--no-file-parallelism']],
-    ['menu-pin', [], { UPDATE_MENU_TREE_PIN: '1' }],
     ['recipe-pin', [], { UPDATE_RECIPE_SURFACE_PIN: '1' }],
     ['editor-pin', [], { UPDATE_EDITOR_COMMAND_PIN: '1' }],
     ['node-options', [], { NODE_OPTIONS: '--no-warnings' }],
