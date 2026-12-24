@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "8731b7d1f8fab42d30e2999c267dc8e6585d205a",
-  "editorRevision": "8731b7d1f8fab42d30e2999c267dc8e6585d205a",
+  "qualifiedBase": "e5875746b90e62e3239519acee0a4053096de4c3",
+  "editorRevision": "e5875746b90e62e3239519acee0a4053096de4c3",
   "files": [
     {
       "path": "index.html",
@@ -756,8 +756,8 @@
     },
     {
       "path": "scripts/chunk-policy.ts",
-      "sha256": "681004ac867ffa835a57f8a5105dffb1fd36181df2858dfa5630e72bd39b9296",
-      "bytes": 90968
+      "sha256": "560f7f2c612b09bfd0f7b3efeebe44b16d711c71de8251348cbc78350e776f3f",
+      "bytes": 91104
     },
     {
       "path": "scripts/ci-unit-gate.ts",
@@ -25376,8 +25376,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "10cc388bb948d6b9a1398645a201a9d61f75fe67d7738790959259780d23b586",
-      "bytes": 238668
+      "sha256": "7cfe1b606e3e81e00064317e75a2ba6dcb46bc2e2051e1f014a82b5dd809b1a1",
+      "bytes": 238001
     }
   ]
 }
