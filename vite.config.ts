@@ -2539,6 +2539,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (catalogueCheckRoot) return `${catalogueCheckRoot}/[name]-[hash].js`;
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
+  // `lazyEditorChrome.ts` keeps the chunk name the worker closure guard and the startup budget look up.
+  if (chunkName === 'lazyEditorChrome') return 'assets/lazyEditorSurfaces-[hash].js';
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
   if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
