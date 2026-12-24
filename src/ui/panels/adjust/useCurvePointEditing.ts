@@ -228,12 +228,9 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     const index = points.findIndex(point => point.id === id);
     return index > 0 && index < points.length - 1 ? points.filter(point => point.id !== id) : null;
   }, null);
-  /** The end points anchor the domain and cannot be deleted; this puts one back in its corner. */
-  const resetEndpoint = (id: string) => updatePoints(points => {
-    const index = points.findIndex(point => point.id === id);
-    if (index !== 0 && index !== points.length - 1) return null;
-    return points.map((point, pointIndex) => pointIndex === index ? { ...point, y: index === 0 ? 0 : 1 } : point);
-  }, id);
+  /** Puts one point back where it changes nothing: an end point in its corner, any other on the straight line. */
+  const resetPoint = (id: string) => updatePoints(points => points.map((point, index) =>
+    point.id === id ? { ...point, y: index === 0 ? 0 : index === points.length - 1 ? 1 : point.x } : point), id);
   const addPoint = (point: CurveControlPoint | ((points: CurveControlPoint[]) => CurveControlPoint)) => {
     const id = `curve-point-${crypto.randomUUID()}`;
     return updatePoints(points => [...points, { ...(typeof point === 'function' ? point(points) : point), id }], id);
@@ -268,9 +265,15 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
     setSelectedPointId(null);
     return true;
   };
-  const movePointer = (pointerId: number, point: CurveControlPoint) => {
+  /** `null` takes the held point out of the curve; the next position puts it back. It is all one edit. */
+  const movePointer = (pointerId: number, point: CurveControlPoint | null) => {
     const edit = session.current;
-    if (edit?.mode === 'pointer' && edit.pointerId === pointerId) patch(edit, point);
+    if (edit?.mode !== 'pointer' || edit.pointerId !== pointerId) return;
+    const points = normalizedPoints(edit.curves[channel]);
+    const present = points.some(entry => entry.id === edit.pointId);
+    if (point === null) { if (present) removePointer(pointerId); return; }
+    if (present) { patch(edit, point); return; }
+    if (edit.pointId && preview(edit, [...points, { x: clampFinite(point.x, 0, 1), y: clampFinite(point.y, 0, 1), id: edit.pointId }])) setSelectedPointId(edit.pointId);
   };
   const finishPointer = (pointerId: number, cancel = false) => {
     const edit = session.current;
@@ -434,7 +437,7 @@ export function useCurvePointEditing(curves: CurveMap, createGesture: EffectGest
   const selectedIndex = points.findIndex(point => point.id === selectedPointId);
   return {
     channel, points, selectedIndex, selectedPoint: points[selectedIndex] ?? null, feedback,
-    changeChannel, selectPoint, addPoint, deletePoint, resetEndpoint, updatePoints, startPointer, addPointer, removePointer, movePointer,
+    changeChannel, selectPoint, addPoint, deletePoint, resetPoint, updatePoints, startPointer, addPointer, movePointer,
     finishPointer, pointKeyDown, pointKeyUp, editorKeyDown, numericProps,
     finishPoint: (id: string) => {
       const edit = session.current;
