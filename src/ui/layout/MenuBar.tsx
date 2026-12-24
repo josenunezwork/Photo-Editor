@@ -549,7 +549,7 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
     return;
   }
 
-  actions?.showToast(geometryEditNotReadyMessage, 'error');
+  actions?.showToast(geometryEditNotReadyMessage, 'info');
 }
 
 // ── 4. Command and rendering closure ─────────────────────────────────────────
@@ -1269,7 +1269,7 @@ export function MenuBar() {
   const openNewDialog = useCallback(() => {
     // Said before the form, not after it is filled in.
     if (actions?.canAddDocumentTab === false) {
-      actions.showToast(documentTabLimitMessage(), 'error');
+      actions.showToast(documentTabLimitMessage(), 'info');
       return;
     }
     setMenuDialogsMounted(true);
@@ -1680,7 +1680,7 @@ export function MenuBar() {
     const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer?.text) {
-      actions?.showToast('Select an editable text layer first.', 'error');
+      actions?.showToast('Select an editable text layer first.', 'info');
       return;
     }
 
@@ -1698,7 +1698,7 @@ export function MenuBar() {
     const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer) {
-      actions?.showToast('Select a layer before copying layer CSS.', 'error');
+      actions?.showToast('Select a layer before copying layer CSS.', 'info');
       return;
     }
 
@@ -1715,7 +1715,7 @@ export function MenuBar() {
     const currentDocument = useEditorStore.getState().document;
 
     if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying layer stack summary.', 'error');
+      actions?.showToast('Open or create a document before copying layer stack summary.', 'info');
       return;
     }
 
@@ -1733,7 +1733,7 @@ export function MenuBar() {
     const meta = pickerLastPickMeta(useEditorStore.getState().lastPickedColor);
 
     if (!meta) {
-      actions?.showToast(lastPickDisabledReason, 'error');
+      actions?.showToast(lastPickDisabledReason, 'info');
       return;
     }
 
@@ -1748,7 +1748,7 @@ export function MenuBar() {
     const meta = pickerLastPickMeta(state.lastPickedColor);
 
     if (!meta) {
-      actions?.showToast(lastPickDisabledReason, 'error');
+      actions?.showToast(lastPickDisabledReason, 'info');
       return;
     }
 
@@ -1770,7 +1770,7 @@ export function MenuBar() {
     const meta = pickerLastPickMeta(state.lastPickedColor);
 
     if (!meta) {
-      actions?.showToast(lastPickDisabledReason, 'error');
+      actions?.showToast(lastPickDisabledReason, 'info');
       return;
     }
 
@@ -1845,7 +1845,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying palette CSS tokens.', 'error');
+      actions?.showToast('Save colors before copying palette CSS tokens.', 'info');
       return;
     }
 
@@ -1859,7 +1859,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying the saved palette.', 'error');
+      actions?.showToast('Save colors before copying the saved palette.', 'info');
       return;
     }
 
@@ -1882,7 +1882,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent colors.', 'error');
+      actions?.showToast('Pick, paste, or edit colors before copying recent colors.', 'info');
       return;
     }
 
@@ -1896,7 +1896,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens.', 'error');
+      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens.', 'info');
       return;
     }
 
@@ -1910,7 +1910,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before saving recent colors.', 'error');
+      actions?.showToast('Pick, paste, or edit colors before saving recent colors.', 'info');
       return;
     }
 
@@ -1920,7 +1920,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('No recent colors to clear.', 'error');
+      actions?.showToast('No recent colors to clear.', 'info');
       return;
     }
 
@@ -1931,7 +1931,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length <= 1) {
-      actions?.showToast('Save at least 2 colors before sorting the palette.', 'error');
+      actions?.showToast('Save at least 2 colors before sorting the palette.', 'info');
       return;
     }
 
@@ -1949,7 +1949,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!state.document) {
-      actions?.showToast('Open or create a document before copying document status.', 'error');
+      actions?.showToast('Open or create a document before copying document status.', 'info');
       return;
     }
 
@@ -1963,7 +1963,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!state.document) {
-      actions?.showToast('Open or create a document before copying history summary.', 'error');
+      actions?.showToast('Open or create a document before copying history summary.', 'info');
       return;
     }
 
@@ -2075,7 +2075,7 @@ export function MenuBar() {
     const layer = activeLayerOf(currentDocument);
 
     if (!currentDocument || !layer) {
-      actions?.showToast('Select a layer before copying layer status.', 'error');
+      actions?.showToast('Select a layer before copying layer status.', 'info');
       return;
     }
 
@@ -2094,7 +2094,7 @@ export function MenuBar() {
     const selection = state.document?.selection ?? null;
 
     if (!selection?.bounds) {
-      actions?.showToast('Make a selection before copying selection status.', 'error');
+      actions?.showToast('Make a selection before copying selection status.', 'info');
       return;
     }
 
@@ -2149,7 +2149,7 @@ export function MenuBar() {
     const currentDocument = state.document;
 
     if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying Navigator view summary.', 'error');
+      actions?.showToast('Open or create a document before copying Navigator view summary.', 'info');
       return;
     }
 
@@ -5005,7 +5005,7 @@ export function MenuBar() {
               }
 
               if (!actions.canAddDocumentTab) {
-                actions.showToast(documentTabLimitMessage(), 'error');
+                actions.showToast(documentTabLimitMessage(), 'info');
                 return createOpenFileResult(false);
               }
 
