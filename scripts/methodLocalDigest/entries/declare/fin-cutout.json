@@ -1,0 +1,8 @@
+{
+  "lane": "fin-cutout",
+  "files": [
+    "src/lib/automation/generalImage/localFrameRunner.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "executeLocalPhotoFrame gains an optional releaseBackdrop function. Without it, which is every caller but one, the code path, matte, frame and pixels are unchanged. Only planLocalGeometry (src/automationRuntime/generalImage/generalImageLocalGeometry.ts, not a covered file) passes it, for a person's live Ask that removes or replaces the background. That frame stores the released matte as subjectMask and Keep replays the stored matte; no saved Look runs this step. localFrameRunner.backdropRelease.test.ts pins that a call without the option, or with a release that finds nothing, gives identical pixels and frame."
+}

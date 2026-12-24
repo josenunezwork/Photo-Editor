@@ -23,7 +23,8 @@ const EDGE_REACH = 5;
 /** Colour distance between product and backdrop below which their mixture cannot be read; from twice this it is read in full. */
 const LEAST_CONTRAST = 10;
 /** A gap in the product is at least this share of the grid, and fills less of its box than a rectangle does. */
-const LEAST_GAP = 0.0006, RECTANGLE = 0.88;
+export const LEAST_GAP = 0.0006;
+const RECTANGLE = 0.88;
 /** The thickest part a gap is looked for across, as a share of the frame; how much of its rim must have backdrop there, and how alike. */
 const THIN_WALL = 0.08, GAP_RIM = 0.3, GAP_APART = 16;
 /** An outline with this much less of itself on the photo's edges is the worse one. */
@@ -51,10 +52,10 @@ function planeWhere(n: number, test: (i: number) => boolean): Uint8Array {
   return out;
 }
 
-interface Grid { readonly w: number; readonly h: number; readonly n: number; readonly rgb: Float32Array }
+export interface LitBackdropGrid { readonly w: number; readonly h: number; readonly n: number; readonly rgb: Float32Array }
 
 /** Averages the photo's pixels under each grid cell, which also quiets its noise. */
-function toGrid({ width, height, data }: PixelBuffer): Grid {
+export function toLitBackdropGrid({ width, height, data }: PixelBuffer): LitBackdropGrid {
   const scale = Math.min(1, GRID / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale)), n = w * h;
   const rgb = new Float32Array(n * 3), count = new Uint16Array(n), column = new Int32Array(width);
@@ -93,7 +94,7 @@ function boxMean(plane: Float32Array, w: number, h: number, radius: number): Flo
 const length = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 
 /** How sharply each place changes, less one and a half times the slope of its wider surroundings: a ramp of light reads 0. */
-function edgeStrength({ w, h, n, rgb }: Grid): Float32Array {
+function edgeStrength({ w, h, n, rgb }: LitBackdropGrid): Float32Array {
   const out = new Float32Array(n), plane = new Float32Array(n);
   for (let c = 0; c < 3; c += 1) {
     for (let i = 0; i < n; i += 1) plane[i] = rgb[i * 3 + c]!;
@@ -172,7 +173,7 @@ function onQuietBackdrop(wall: Uint8Array, solid: Uint8Array, w: number, h: numb
  * same, so colour is not enough: a gap also has backdrop just across a thin part of the product along much of its rim,
  * and is not a rectangle, the shape of labels and windows. Answers with the cells it opened.
  */
-function openGaps({ w, h, n, rgb }: Grid, wall: Uint8Array, product: Uint8Array): Uint8Array {
+export function openGaps({ w, h, n, rgb }: LitBackdropGrid, wall: Uint8Array, product: Uint8Array): Uint8Array {
   const opened = new Uint8Array(n);
   const { labels, components } = labelComponents(planeWhere(n, i => product[i] === 1 && !wall[i]), w, h, 4);
   for (const { id, box, pixels, touchesFrame } of components) {
@@ -206,7 +207,7 @@ function openGaps({ w, h, n, rgb }: Grid, wall: Uint8Array, product: Uint8Array)
 }
 
 /** Mean colour of the cells `where` holds round each cell of `band`, in a square widened until there are some; -1 for none. */
-function nearbyColour({ w, h, n, rgb }: Grid, where: (i: number) => boolean, band: Uint8Array): Float32Array {
+function nearbyColour({ w, h, n, rgb }: LitBackdropGrid, where: (i: number) => boolean, band: Uint8Array): Float32Array {
   const out = new Float32Array(n * 3).fill(-1);
   for (let i = 0; i < n; i += 1) {
     if (!band[i]) continue;
@@ -239,7 +240,7 @@ function joinAcrossBand(boxes: readonly Readonly<{ x: number; y: number; width: 
 }
 
 /** The product's soft outline inside the edges `product` reaches out to; null when what is left is not one product on one backdrop. */
-function outlineOf(source: PixelBuffer, grid: Grid, wall: Uint8Array, product: Uint8Array): LitBackdropCutout | null {
+function outlineOf(source: PixelBuffer, grid: LitBackdropGrid, wall: Uint8Array, product: Uint8Array): LitBackdropCutout | null {
   const { width, height, data } = source, { w, h, n, rgb } = grid, opened = openGaps(grid, wall, product);
   // The flood stops at the foot of an edge, two or three cells outside it. Between there and the certain inside, each
   // place is as much product as its colour lies towards the product's own, read beside it, from the backdrop's beside it.
@@ -306,7 +307,7 @@ export function litBackdropCutout(source: PixelBuffer): LitBackdropCutout | null
   const { width, height, data } = source;
   if (width < 64 || height < 64 || data.length !== width * height * 4) return null;
   for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return null;
-  const grid = toGrid(source), { w, h, n } = grid, edge = edgeStrength(grid);
+  const grid = toLitBackdropGrid(source), { w, h, n } = grid, edge = edgeStrength(grid);
   const histogram = new Uint32Array(4096);
   for (let i = 0; i < n; i += 1) histogram[Math.min(4095, Math.floor(edge[i]! * 64))]! += 1;
   let median = 0;

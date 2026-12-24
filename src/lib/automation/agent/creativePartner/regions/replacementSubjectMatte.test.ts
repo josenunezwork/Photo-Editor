@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { readFloorShadow } from '@/lib/selection/floorShadowMap';
 import { createSubjectBackgroundPreparation } from './subjectBackgroundPreparation';
 import { fitBackdrop } from './replacementBackdropSurface';
-import { findBackdropInMatte } from './replacementSubjectMatte';
+import { findBackdropInMatte, planCutoutOpenings, releaseBackdropInMatte } from './replacementSubjectMatte';
 
 // The preparation Ask uses, over the cut-out step it uses, without the portrait model: none of these has a person.
 
@@ -380,5 +380,129 @@ describe('what Ask asks of the correction', () => {
     await preparation.getWorking(signal);
     drafted = true;
     expect(await preparation.getReplacementBackgroundDraft(signal)).toBeNull();
+  });
+});
+
+describe('releasing proven backdrop from a full-size matte in place', () => {
+  it('opens the handle and keeps the product, and leaves a matte without backdrop as it was', () => {
+    const { size, rgba, alpha } = correction(mug);
+    const before = alpha.slice();
+    expect(releaseBackdropInMatte(size, size, rgba, alpha)).toBe(true);
+    expect(meanOver(before, size, handleGap)).toBeGreaterThan(250);
+    expect(meanOver(alpha, size, handleGap)).toBeLessThan(5);
+    expect(meanOver(alpha, size, box(154, 169, 316, 376))).toBe(255);
+    for (let i = 0; i < alpha.length; i += 1) expect(alpha[i]).toBeLessThanOrEqual(before[i]!);
+
+    const tight = { ...unshadowedMug, seeThrough: undefined, product: body };
+    const plain = draw(tight), exact = heldMatte(tight), kept = exact.slice();
+    expect(releaseBackdropInMatte(plain.size, plain.size, plain.rgba, kept)).toBe(false);
+    expect(kept).toEqual(exact);
+  });
+
+  it('opens a handle and the slots of a rack, one behind the other, and keeps a dot printed in the backdrop\'s own colour', () => {
+    const dot = oval(228, 262, 32, 32);
+    const printed = draw({ ...unshadowedMug, seeThrough: (x, y) => gap(x, y) || dot(x, y) }), alpha = heldMatte({ ...unshadowedMug });
+    expect(releaseBackdropInMatte(printed.size, printed.size, printed.rgba, alpha)).toBe(true);
+    expect(meanOver(alpha, SIZE, handleGap)).toBeLessThan(5);
+    expect(meanOver(alpha, SIZE, dot)).toBe(255);
+
+    const slots = [0, 1, 2, 3, 4].map(n => oval(256, 156 + n * 50, 140, 20)), slot: Shape = (x, y) => slots.some(shape => shape(x, y));
+    const rack: Picture = { product: (x, y) => box(100, 120, 412, 392)(x, y) && !slot(x, y), colour: clay, seeThrough: slot };
+    const { size, rgba } = draw(rack), held = heldMatte(rack);
+    expect(releaseBackdropInMatte(size, size, rgba, held)).toBe(true);
+    for (const n of [0, 1, 2, 3, 4]) expect(meanOver(held, size, oval(256, 156 + n * 50, 132, 15))).toBeLessThan(5);
+  });
+
+  it('takes back the matte\'s soft rim where it stood clear of this product, and keeps a faint part of another colour', () => {
+    const picture = { ...unshadowedMug, seeThrough: undefined, product: body };
+    const { size, rgba } = draw(picture);
+    // A matte three pixels too wide on the right, ending in a soft pixel; a faint coloured thread leaves the mug's top.
+    const alpha = heldMatte(picture), right = 320, top = 165;
+    for (let y = 185; y < 360; y += 1) { for (let x = right; x < right + 3; x += 1) alpha[y * size + x] = 255; alpha[y * size + right + 3] = 90; }
+    for (let y = top - 12; y < top; y += 1) { const i = y * size + 230; alpha[i] = 100; rgba.set([60, 90, 160, 255], i * 4); }
+    expect(findBackdropInMatte(size, size, rgba, alpha)!.most![270 * size + right + 3]).toBe(255);
+    expect(releaseBackdropInMatte(size, size, rgba, alpha)).toBe(true);
+    expect(meanOver(alpha, size, box(right + 1, 190, right + 4, 355))).toBe(0);
+    expect(alpha[(top - 6) * size + 230]).toBe(100);
+    expect(meanOver(alpha, size, box(170, 185, 300, 360))).toBe(255);
+  });
+
+  it('leaves an outline whole where the edge blurs over more pixels than the fringe can be read across', () => {
+    // The same tin with its edge blurred over so many pixels, in a matte that reaches two pixels past the blur.
+    const TIN: RGB = [40, 70, 120], solid = box(150, 150, 350, 380), lowered = (blur: number): boolean => {
+      const share = (x: number, y: number): number => Math.max(0, Math.min(1, 0.5 - Math.max(Math.abs(x - 250) - 100, Math.abs(y - 265) - 115) / blur));
+      const { size, rgba } = draw({ product: () => true, colour: (x, y) => { const on = share(x, y); return [CREAM[0] + (TIN[0] - CREAM[0]) * on, CREAM[1] + (TIN[1] - CREAM[1]) * on, CREAM[2] + (TIN[2] - CREAM[2]) * on]; } });
+      return releaseBackdropInMatte(size, size, rgba, heldMatte({ product: solid, colour: () => TIN, grown: blur / 2 + 1.5 }));
+    };
+    expect(lowered(1)).toBe(true);
+    expect(lowered(12)).toBe(false);
+  });
+
+  it('keeps what only looks like backdrop: a soft grey foot, a shining pale edge, thin letters close together', () => {
+    const outOf = (picture: Picture, matted: Picture = picture): Uint8Array => {
+      const { size, rgba } = draw(picture), alpha = heldMatte(matted);
+      releaseBackdropInMatte(size, size, rgba, alpha);
+      return alpha;
+    };
+    // A foot out of focus fades to the floor over 30 pixels, as a cast shadow does.
+    const grey: RGB = [205, 205, 204], jar = box(170, 110, 330, 330), held = (x: number, y: number): boolean => jar(x, y) || (Math.abs(x - 250) < 78 && y >= 330 && y < 368);
+    const foot = (x: number, y: number): number => Math.max(0, Math.min(1, (85 - Math.abs(x - 250)) / 30)) * Math.max(0, Math.min(1, (378 - y) / 30));
+    const footed: Picture = { backdrop: grey, product: jar, colour: () => [70, 100, 140], shadow: (x, y) => y < 320 ? 1 : 1 - 0.62 * foot(x, y) };
+    expect(meanOver(outOf(footed, { ...footed, product: held }), SIZE, box(190, 335, 310, 362))).toBe(255);
+
+    // Four pixels of a carton's top, clipped by the light: paler than the backdrop, and next to it in colour.
+    const lip = box(130, 116, 382, 120), shining: Picture = { backdrop: [238, 238, 238], product: (x, y) => lip(x, y) || box(130, 120, 382, 410)(x, y), colour: (_, y) => y < 120 ? [250, 250, 250] : [180, 120, 30] };
+    expect(meanOver(outOf(shining), SIZE, box(140, 117, 372, 120))).toBe(255);
+
+    // Strokes three pixels wide, one apart, in a matte that also holds the gaps between them.
+    const strokes: Shape = (x, y) => x >= 150 && x < 330 && (x - 150) % 4 < 3 && y >= 202 && y < 205;
+    const letters: Picture = { backdrop: [236, 236, 236], product: (x, y) => box(150, 205, 330, 400)(x, y) || strokes(x, y), colour: () => [40, 40, 44] };
+    expect(meanOver(outOf(letters, { ...letters, product: box(150, 202, 330, 400) }), SIZE, (x, y) => strokes(x, y) && x > 156 && x < 320)).toBeGreaterThan(250);
+  });
+
+  it('uses openGaps at one fixed size: keeps edge labels (round, rounded-rect 0.89, bar) and opens the same real openings at 320 and 800 px', () => {
+    // Finding 1: off-center round label near ONE edge of the mug body must stay whole (rays outward, not through the label).
+    const nearEdgeDot = oval(197, 280, 28, 28);
+    const f1Pic: Picture = { ...unshadowedMug, seeThrough: (x, y) => gap(x, y) || nearEdgeDot(x, y) };
+    const f1 = draw(f1Pic), f1Alpha = heldMatte({ ...unshadowedMug });
+    expect(releaseBackdropInMatte(f1.size, f1.size, f1.rgba, f1Alpha)).toBe(true);
+    expect(meanOver(f1Alpha, SIZE, handleGap)).toBeLessThan(5);
+    expect(meanOver(f1Alpha, SIZE, nearEdgeDot)).toBe(255);
+
+    // Finding 2: rounded-rectangle label with ~0.89 box fill (> 0.88 RECTANGLE) must stay whole.
+    const rrect = (x: number, y: number) => {
+      const dx = Math.abs(x - 210) - 41 + 29, dy = Math.abs(y - 280) - 41 + 29;
+      return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - 29 < 0;
+    };
+    const f2Pic: Picture = { product: box(130, 165, 382, 380), colour: clay, seeThrough: rrect };
+    const f2 = draw(f2Pic), f2Alpha = heldMatte(f2Pic);
+    releaseBackdropInMatte(f2.size, f2.size, f2.rgba, f2Alpha);
+    expect(meanOver(f2Alpha, SIZE, rrect)).toBe(255);
+
+    // Rule c: a plan computed once on the fixed 512-px grid opens the same handle at 320 px (draft) and 800 px (Keep).
+    const plan = planCutoutOpenings(f1.size, f1.size, f1.rgba, heldMatte({ ...unshadowedMug }));
+    expect(plan.opened).not.toBeNull();
+    const atScale = (target: number) => {
+      const s = target / SIZE, rgba = new Uint8Array(target * target * 4).fill(255), alpha = new Uint8Array(target * target);
+      for (let y = 0; y < target; y += 1) for (let x = 0; x < target; x += 1) {
+        const sx = (x + 0.5) / s, sy = (y + 0.5) / s, i = y * target + x;
+        const on = unshadowedMug.product(sx, sy), inHole = gap(sx, sy), inDot = nearEdgeDot(sx, sy);
+        const col = on && !inDot ? clay(sx) : CREAM;
+        rgba.set([Math.round(col[0]!), Math.round(col[1]!), Math.round(col[2]!), 255], i * 4);
+        alpha[i] = on || inHole ? 255 : 0;
+      }
+      releaseBackdropInMatte(target, target, rgba, alpha, plan);
+      const meanAt = (shape: Shape) => {
+        let sum = 0, n = 0;
+        for (let y = 0; y < target; y += 1) for (let x = 0; x < target; x += 1) if (shape((x + 0.5) / s, (y + 0.5) / s)) { sum += alpha[y * target + x]!; n += 1; }
+        return sum / n;
+      };
+      return { handle: meanAt(handleGap), dot: meanAt(nearEdgeDot) };
+    };
+    const draft = atScale(320), keep = atScale(800);
+    expect(draft.handle).toBeLessThan(15);
+    expect(keep.handle).toBeLessThan(15);
+    expect(draft.dot).toBeGreaterThan(250);
+    expect(keep.dot).toBeGreaterThan(250);
   });
 });
