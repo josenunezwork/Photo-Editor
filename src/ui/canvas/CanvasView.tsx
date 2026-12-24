@@ -4196,7 +4196,7 @@ export function CanvasView() {
           retention.published = thumbnails;
           setLayerThumbnails(thumbnails);
         }
-      });
+      }).catch(() => undefined);
     };
     frame = window.requestAnimationFrame(runThumbnailRetention);
 
