@@ -77,6 +77,7 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
+import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
 import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHud } from './overlay/brushRing';
 import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
@@ -4995,7 +4996,8 @@ export function CanvasView() {
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
-        brushRingHidden: brushRingHiddenRef.current,
+        // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
+        brushRingHidden: brushRingHiddenRef.current || (preciseCursorOn() && brushAnswerLevel === 0),
         brushHud: brushHudRef.current,
         ringMark: brushRingMark(activeTool, useEditorStore.getState().toolOptions, {
           keys: { altKey: altHeldRef.current, shiftKey: false },
@@ -10389,6 +10391,7 @@ export function CanvasView() {
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
+  const preciseCursor = usePreciseCursor();
   const penCursorState = interaction?.type !== 'pen' ? null
     : interaction.drag ? 'bending'
       : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom) ? 'closing' : null;
@@ -10655,7 +10658,7 @@ export function CanvasView() {
       id="canvas-workspace"
       style={{ cursor: annotationPlacementActive || pixelProvenancePlacementActive
         ? canvasCursor('cursor-crosshair', { tool: null })
-        : canvasCursor(shownCursorClass, { tool: activeTool, pen: penCursorState }) }}
+        : canvasCursor(shownCursorClass, { tool: activeTool, pen: penCursorState, precise: preciseCursor }) }}
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
