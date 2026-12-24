@@ -17,6 +17,9 @@ import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscale
 type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
 
+/** Whether a photo shows people; null when that could not be checked, which is not "nobody". */
+export type PhotoPeopleCheck = (photo: Readonly<{ width: number; height: number; data: Uint8Array }>, signal: AbortSignal) => Promise<boolean | null>;
+
 export type LocalGeometryPlan =
   | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft;
       /** What kept the product smaller than the margins asked for need; absent when they are met or none were asked for. */
@@ -84,7 +87,7 @@ export async function planLocalGeometry(
   input: GeneralImageTaskInput,
   source: GeneralImageAsset,
   signal: AbortSignal,
-  options: Readonly<{ correction?: boolean }> = {},
+  options: Readonly<{ correction?: boolean; showsPeople?: PhotoPeopleCheck }> = {},
 ): Promise<LocalGeometryPlan | null> {
   // Scene staging is shelved: refuse at admission, before any worker status, planner or model call.
   if (readSceneStagingRequest(input.goal)) return { kind: 'perspective-refused', summary: SCENE_STAGING_COPY.unsupported };
@@ -211,7 +214,7 @@ export async function planLocalGeometry(
             ? { kind: 'transparent', rgb: [0, 0, 0], label: '', isWhiteStudio: false }
             : { kind: 'solid', rgb: reframe.padding, label: '', isWhiteStudio: false },
       }, image, native, facts, { literalPixelMargins: true, releaseBackdrop: release });
-      const frame = await cutReleasingBackdrop(cut, request.background !== null, image, signal);
+      const frame = await cutReleasingBackdrop(cut, request.background !== null ? options.showsPeople : undefined, image, signal);
       if (!frame) throw new Error('The local frame could not be measured.');
       measured = frame.measured;
       for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
@@ -235,12 +238,12 @@ export async function planLocalGeometry(
 /**
  * A person's new cut-out gives back the backdrop its matte holds (the gap in a handle, the lit wall along the outline),
  * as single-photo replace does. Arms and hair enclose background that colour cannot settle, so a photo with people, or
- * one that could not be checked for them, keeps the cut-out without it. The check runs only when there is something to
- * give back: it costs an inference.
+ * one that could not be checked for them, keeps the cut-out without it, and so does a caller without a check. It runs
+ * only when there is something to give back: it costs an inference.
  */
-async function cutReleasingBackdrop<T>(cut: (release?: LocalFrameBackdropRelease) => T, newBackground: boolean,
+async function cutReleasingBackdrop<T>(cut: (release?: LocalFrameBackdropRelease) => T, showsPeople: PhotoPeopleCheck | undefined,
   photo: Readonly<{ width: number; height: number; data: Uint8Array }>, signal: AbortSignal): Promise<T> {
-  if (!newBackground) return cut();
+  if (!showsPeople) return cut();
   const { findCutoutRelease } = await import('@/lib/automation/agent/creativePartner/regions/replacementSubjectMatte');
   let released = false;
   const frame = cut((width, height, rgba, matte) => {
@@ -249,8 +252,7 @@ async function cutReleasingBackdrop<T>(cut: (release?: LocalFrameBackdropRelease
     return most;
   });
   if (!released) return frame;
-  const { photoShowsPeople } = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
-  return await photoShowsPeople(photo, signal) === false ? frame : cut();
+  return await showsPeople(photo, signal) === false ? frame : cut();
 }
 
 export async function renderLocalUpscaleProgram(

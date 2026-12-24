@@ -8,10 +8,8 @@ vi.mock('@/lib/automation/generalImage/localFrameRunner', async (original) => {
   return { ...actual, executeLocalPhotoFrame: vi.fn(actual.executeLocalPhotoFrame) };
 });
 // The people check, stubbed: true is a person, null is a check that could not run.
-const person = vi.hoisted(() => ({ found: false as boolean | null, asked: 0 }));
-vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({
-  photoShowsPeople: async () => { person.asked++; return person.found; },
-}));
+const person = { found: false as boolean | null, asked: 0 };
+const showsPeople = async () => { person.asked++; return person.found; };
 
 const SIZE = 480;
 type Shape = (x: number, y: number) => boolean;
@@ -42,7 +40,7 @@ async function plan(goal: string, personFound: boolean | null = false) {
   vi.mocked(runner.executeLocalPhotoFrame).mockClear();
   const result = await planLocalGeometry({ goal, assets: [source], sourceKey: null, binding: null,
     nativeSourceSize: { width: SIZE, height: SIZE }, sharePreviews: false, maxModelCostMicros: 0, maxImageCostMicros: 0 },
-  source, new AbortController().signal);
+  source, new AbortController().signal, { showsPeople });
   const calls = vi.mocked(runner.executeLocalPhotoFrame).mock.calls;
   return { result, options: calls.map(call => call[4]), asked: person.asked };
 }

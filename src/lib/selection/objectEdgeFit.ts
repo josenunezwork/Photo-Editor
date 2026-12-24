@@ -1,4 +1,6 @@
-import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { srgbToLinear } from '@/lib/color/color';
+
+const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
 
 /**
  * An object outline from a coarse model (the on-device object selector answers at most 1024 pixels on the long edge
