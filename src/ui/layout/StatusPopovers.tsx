@@ -9,7 +9,7 @@ import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { currentPlatformLabel, SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { statusBarColorPipelineMeta, statusBarGeometryMeta, statusBarLayerMeta, statusBarTargetMeta } from '@/lib/shell/statusBar';
-import { paintToolStatusLabel, paintToolStatusText } from '@/lib/shell/toolStatus';
+import { paintToolStatusLabel, paintToolStatusText } from '@/lib/shell/toolOptionControls';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';

@@ -111,7 +111,7 @@ import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { countTextStylePresets, filterTextStylePresets, textStylePresetSearchEmptyState } from '@/lib/text/textStylePicker';
-import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
+import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolOptionControls';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';

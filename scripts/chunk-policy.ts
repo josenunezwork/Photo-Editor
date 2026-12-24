@@ -204,7 +204,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/platform/perfStats.ts',
-  'src/lib/shell/toolStatus.ts',
+  'src/lib/shell/toolOptionControls.ts',
   'src/model/Histogram.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
