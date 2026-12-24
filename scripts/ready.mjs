@@ -16,6 +16,7 @@ const DECLARE = 'scripts/methodLocalDigest/entries/declare';
 /** The landing writes these again from the merged tree, so whose copy a merge keeps does not matter. */
 const PINS = new Set(['scripts/bundle-baseline.json', 'scripts/featureProjects/workingSet/editor-source.json']);
 const LOOK_CHECK = ['node_modules/vite-node/vite-node.mjs', 'scripts/methodLocalDigest/cli.ts', '--check'];
+const BOUNDARY = 'scripts/gate/boundary.mjs';
 const STATIC_CHECKS = ['docs:check', 'comments:check', 'ui:contract:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
 const SHOWN = 12;
 
@@ -286,12 +287,14 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
   add(await changedText(root, changed));
   const records = edgeRecords(root);
   const shrink = fix && everyRecordHasItsFile(root, records);
-  const [look, long, ...statics] = await Promise.all([
+  const [look, long, boundary, ...statics] = await Promise.all([
     run(process.execPath, LOOK_CHECK),
     run(process.execPath, ['scripts/test-heavy.mjs', '--list', '--changed', base]),
+    run(process.execPath, [BOUNDARY, base]),
     ...STATIC_CHECKS.map(name => run('npm', ['run', '-s', name, ...(shrink && name === 'edges:check' ? ['--', '--shrink'] : [])])),
   ]);
   add(savedLookDeclaration(root, look, fix));
+  add(staticCheck('boundary', boundary));
   statics.forEach((result, at) => add(staticCheck(STATIC_CHECKS[at], result)));
   if (shrink) add(loweredRecords(root, records));
   add(linesLeft(root, changed));
