@@ -222,7 +222,9 @@ export async function tryCleanPlate(id: string, { ground, support, atlas, matte 
       spend = { ...firstSpend, retryDenied: 'cap-or-ledger' };
     }
   }
-  return composeCleanPlate({ ground, support, atlas, matte }, plan, call.reply, spend);
+  const made = await composeCleanPlate({ ground, support, atlas, matte }, plan, call.reply, spend);
+  if (call.reply?.ok && !made.draft) leaves?.unusable();
+  return made;
 }
 
 type CleanPlateInput = Parameters<typeof tryCleanPlate>[1];

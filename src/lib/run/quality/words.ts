@@ -128,12 +128,21 @@ export const QUALITY_NOT_OFFERED = {
 } as const;
 export type NotOffered = keyof typeof QUALITY_NOT_OFFERED;
 
+/** Why sending of crops stopped, where no other line of the run says it. */
+const CROPS_STOPPED = {
+  'cost-more': 'One photo cost more than expected, so sending stopped.',
+  'no-key': 'Google’s key could not be used any more, so sending stopped.',
+  earlier: 'An earlier call of this output folder stopped its sending.',
+} as const;
+export type CropsStopped = keyof typeof CROPS_STOPPED;
+
 export interface QualityAfter {
   readonly sent: number; readonly spentMicros: number; readonly limitMicros: number;
   /** The typed flag that allowed the sending, when no saved choice did. */
   readonly flag?: string;
-  /** Said of what was sent, when it is not the whole photo. */
+  /** Crops were sent and not whole photos. Their commands need a new output folder each time, and keep no answer for the next. */
   readonly crops?: true;
+  readonly cropsStopped?: CropsStopped;
   /** Photos of this batch with a picture made from Google's answer, also from an earlier run. */
   readonly pictures: number;
   readonly unusable: number;
@@ -153,21 +162,25 @@ export interface QualityAfter {
 /** Said after a batch that was allowed to send. */
 export function qualityAfter(run: QualityAfter): string[] {
   const was = (count: number) => count === 1 ? 'was' : 'were', lost = run.recordMissing + run.recordUnreadable > 0;
-  const lines = [run.notSetUp && !run.sent ? 'Google is not set up here, or its key could not be used, so nothing was sent. Check the Gemini key, then run the same command again.'
+  const again = run.crops ? 'run it again in a terminal with a new output folder. That starts a new limit, and photos already sent may be sent and paid for again.'
+    : 'run the same command again in a terminal.';
+  const lines = [run.notSetUp && !run.sent ? 'Google is not set up here, or its key could not be used, so nothing was sent. Check the Gemini key, then ' + (run.crops ? 'run it again with a new output folder.' : 'run the same command again.')
     : (run.crops ? `${run.sent === 1 ? 'A crop' : 'Crops'} of ${photos(run.sent)} ${was(run.sent)} sent to Google in this run.` : `${photos(run.sent)} ${was(run.sent)} sent to Google in this run.`)
       // Without its record nobody knows what this folder spent, so no amount is claimed.
       + (lost ? '' : ` ${dollars(run.spentMicros)} of ${dollars(run.limitMicros)} spent for this output folder.`)];
   if (run.flag && run.sent) lines.push(`${run.flag} allowed the sending, for this run only. No saved choice did.`);
-  if (run.refusedWith === 429) lines.push('Google was busy, or this account’s quota is used up (429), so sending stopped. Wait a few minutes, or check the quota in Google AI Studio, then run the same command again in a terminal.');
-  else if (run.refusedWith) lines.push(`Google refused this account (${run.refusedWith}), so sending stopped. Check the key and its billing in Google AI Studio, then run the same command again in a terminal.`);
+  if (run.refusedWith === 429) lines.push(`Google was busy, or this account’s quota is used up (429), so sending stopped. Wait a few minutes, or check the quota in Google AI Studio, then ${again}`);
+  else if (run.refusedWith) lines.push(`Google refused this account (${run.refusedWith}), so sending stopped. Check the key and its billing in Google AI Studio, then ${again}`);
   if (run.costUnread) lines.push('What Google charged for one photo could not be read. The full amount held for it counts, and sending stopped.');
+  if (run.cropsStopped) lines.push(CROPS_STOPPED[run.cropsStopped]);
   if (run.pictures) lines.push(`${photos(run.pictures)} ${run.pictures === 1 ? 'has' : 'have'} a picture made with Google’s help. Look at each one.`);
   if (run.unusable) lines.push(`Google’s answer for ${photos(run.unusable)} could not be used.`);
   if (run.overLimit) lines.push(`The ${dollars(run.limitMicros)} limit was reached. ${photos(run.overLimit)} ${was(run.overLimit)} not sent and stay${run.overLimit === 1 ? 's' : ''} held.`);
   if (run.unanswered) lines.push(`${photos(run.unanswered)} got no clear answer${run.unansweredMicros ? ` and may have cost up to ${dollars(run.unansweredMicros)}` : ' and may have been paid for'}. ${run.unanswered === 1 ? 'It is' : 'They are'} not sent again, also not from a new output folder, until you answer again with --quality ask.`);
   if (run.sentBefore) lines.push(`${photos(run.sentBefore)} ${was(run.sentBefore)} sent before, and a run nobody watches does not send ${run.sentBefore === 1 ? 'it' : 'them'} again. To send ${run.sentBefore === 1 ? 'it' : 'them'}, run this in a terminal yourself.`);
-  if (run.stopped) lines.push(run.notSetUp || run.refusedWith ? `${countNoun(run.stopped, 'more photo')} ${was(run.stopped)} not tried.`
-    : `Sending stopped early. ${photos(run.stopped)} ${was(run.stopped)} not sent. Run the same command to go on with what is left of the limit.`);
+  // Nothing to do again is said where another line says what to do, or where the person took the yes back.
+  if (run.stopped) lines.push(run.notSetUp && !(run.crops && run.sent) || run.refusedWith || run.crops && (lost || run.choiceChanged) ? `${countNoun(run.stopped, 'more photo')} ${was(run.stopped)} not tried.`
+    : `Sending stopped early. ${photos(run.stopped)} ${was(run.stopped)} not sent. ` + (run.crops ? `To try ${run.stopped === 1 ? 'it' : 'them'}, ${again}` : 'Run the same command to go on with what is left of the limit.'));
   if (run.people) lines.push(`${photos(run.people)} may show a person, or could not be checked, and stayed on this Mac.`);
   if (run.choiceChanged) lines.push(`The choice was changed during the run. ${photos(run.choiceChanged)} stayed on this Mac.`);
   if (run.recordMissing) lines.push('This output folder’s spending record is missing, so nothing more was sent. Use a new output folder.');

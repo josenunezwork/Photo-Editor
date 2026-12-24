@@ -76,7 +76,12 @@ With the switch off, both clean-plate commands do what they did. `catalogue:rele
 what it sends, and changes in these ways, because it was wrong before:
 
 - A key wrapper that ends without sending is a missing key at no cost. It counted as an unknown outcome with the full hold.
-- A reply whose cost cannot be read ends the sending of that run.
+- A wrapper that ends at once, before it takes the request, no longer crashes the release.
+- With a missing key the report says 0 sent and `providerRequests` 0. It said up to 3, one for each call that started.
+- A reply whose cost cannot be read ends the sending of that run, and that photo's row under `paidOutline` has `"costUnread": true`.
+- Each photo that left in this run has `"left": true` in its row under `paidOutline`.
+- The log line about photos without a clear answer says that a new output folder sends them again and may pay for them a second
+  time. It said that only a new folder sends them again and that it pays for every outline again.
 - A picture cut out with the service's outline is a held draft and never a release.
 - A raised cap or changed photos go on in the same output folder, and a run that sends nothing keeps the paid drafts.
 

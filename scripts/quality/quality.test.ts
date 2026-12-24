@@ -14,7 +14,7 @@ import { recordSpend } from '../spendTotal/record';
 import { askQualityInTerminal, personAtTerminal } from './askInTerminal';
 import { folderPlace, qualityChoiceDirectory, saveQualityChoice } from './choiceStore';
 import { maySend } from './maySend';
-import { cropLines, cropRecord, openCropDoor } from './cropDoor';
+import { cropLines, cropRecord, endedCropRecord, openCropDoor } from './cropDoor';
 import { askBeforeSending, openPaidDoor, type AskOptions, type PaidDoorOptions, type PaidReply } from './paidDoor';
 import { lookForPeople, type PeopleLook } from './peopleBeforeSending';
 import { sentPhotos } from './sentPhotos';
@@ -310,6 +310,80 @@ describe('crops for a clean plate', () => {
     const record = cropRecord({ choice: 'best', line: '', limitMicros: 2_000_000 }, door, ledger.snapshot(), 1);
     expect(record).toMatchObject({ sent: ['a.jpg'], notTried: 1 });
     expect(cropLines(record).join('\n')).toContain(words);
+  });
+
+  const RECORD = { choice: 'best', line: '', limitMicros: 2_000_000 } as const, ALL = ['a.jpg', 'next.jpg', 'c.jpg', 'd.jpg'];
+
+  it('never tell a person to run the same command again, since it needs a new output folder', async () => {
+    await yes();
+    const said = async (answer: SingleCallReply | Error) => {
+      const { door, ledger, go } = await open();
+      await go(async () => { if (answer instanceof Error) throw answer; return answer; });
+      return cropLines(cropRecord(RECORD, door, ledger.snapshot(), 2)).join('\n');
+    };
+    const refused = (errorReason: string, fatalBillingOrAuth = true): SingleCallReply => ({ ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', errorReason, fatalBillingOrAuth });
+    for (const answer of [refused('missing-gemini-key'), refused('gemini-http-403'), refused('gemini-http-429', false), { ...reply, chargedMicros: 200_000 }]) {
+      const text = await said(answer);
+      expect(text).toContain('with a new output folder');
+      expect(text).not.toMatch(/same command|what is left of the limit/u);
+      // What a new folder costs is said wherever something was sent.
+      if (!text.includes('nothing was sent')) expect(text).toContain('starts a new limit');
+    }
+    expect(await said({ ...reply, chargedMicros: 200_000 })).toContain('One photo cost more than expected, so sending stopped.');
+  });
+
+  it('count every photo a run that ended early did not try, and say why', async () => {
+    const photos = { all: ALL, done: ['a.jpg'] };
+    await yes(50_000);
+    const small = await open();
+    await small.next(async () => reply);
+    const limit = endedCropRecord(RECORD, small.door, small.ledger.snapshot(), photos, 'spend-cap');
+    expect(limit).toMatchObject({ kept: { 'next.jpg': 'spend-cap' }, overLimit: 2 });
+    expect(cropLines(limit).join('\n')).toContain('limit was reached. 3 photos were not sent');
+
+    await yes();
+    const changed = await open();
+    await changed.go(async () => reply);
+    await no();
+    await changed.next(async () => reply);
+    const back = endedCropRecord(RECORD, changed.door, changed.ledger.snapshot(), photos, 'choice-changed'), text = cropLines(back).join('\n');
+    expect(back).toMatchObject({ kept: { 'next.jpg': 'choice-changed' }, notTried: 2 });
+    expect(back).not.toHaveProperty('overLimit');
+    expect(text).toContain('2 more photos were not tried.');
+    expect(text).toContain('The choice was changed during the run.');
+    // Who took the yes back is not told how to send the rest.
+    expect(text).not.toContain('run it again');
+
+    await yes();
+    const refused = await open();
+    await refused.go(async () => ({ ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', errorReason: 'gemini-http-403', fatalBillingOrAuth: true }));
+    expect(endedCropRecord(RECORD, refused.door, refused.ledger.snapshot(), photos)).toMatchObject({ notTried: 3 });
+
+    // The pilot's last call stopped the folder, so the continuation finds a record that lets nothing out.
+    const earlier = endedCropRecord(RECORD, (await open()).door, refused.ledger.snapshot(), { all: ALL, done: [] });
+    expect(cropLines(earlier)).toContain('An earlier call of this output folder stopped its sending.');
+    expect(endedCropRecord(RECORD, refused.door, refused.ledger.snapshot(), { all: ['a.jpg'], done: ['a.jpg'] })).not.toHaveProperty('notTried');
+  });
+
+  it('say when Google rejected the request or its answer could not be used, and not when a second try gave a picture', async () => {
+    await yes();
+    const LINE = 'Google’s answer for 1 photo could not be used.', empty: SingleCallReply = { ...reply, ok: false, errorReason: 'gemini-invalid-envelope', errorClass: 'invalid-envelope', finishReason: 'NO_IMAGE' };
+    const lines = ({ door, ledger }: Awaited<ReturnType<typeof open>>) => cropLines(cropRecord(RECORD, door, ledger.snapshot(), 0));
+    const rejected = await open();
+    await rejected.go(async () => ({ ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', errorReason: 'gemini-http-400' }));
+    expect(lines(rejected)).toContain(LINE);
+    const twice = await open();
+    await twice.go(async () => empty);
+    expect(lines(twice)).toContain(LINE);
+    expect(await twice.go(async () => reply, 2)).not.toBeNull();
+    expect(lines(twice)).not.toContain(LINE);
+    // The picture came, and did not fit the photo.
+    twice.leaves.unusable();
+    expect(lines(twice)).toContain(LINE);
+    // A refused account has its own line, as in a release.
+    const account = await open();
+    await account.go(async () => ({ ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', errorReason: 'gemini-http-403', fatalBillingOrAuth: true }));
+    expect(lines(account)).not.toContain(LINE);
   });
 
   it('count as sent only when they left, and stop after a call without a clear answer', async () => {

@@ -37,6 +37,8 @@ export interface PaidOutlinePhoto {
   readonly earlier?: true;
   /** A copy of the photo left this computer in this run, whatever came back. */
   readonly left?: true;
+  /** The answer came in this run and its cost could not be read, so the full hold counts. */
+  readonly costUnread?: true;
 }
 export interface PaidOutlineSummary {
   readonly model: string;
@@ -218,7 +220,7 @@ export async function runPaidOutline(input: {
       chargedMicros: charged, costStatus, ...(usage === undefined ? {} : { usage }) };
     await atomic(receipts, sha + '.json', receipt);
     await input.photos?.answered(sha, root);
-    return done({ status: result.status, ...(result.status === 'refused' ? { reason: result.reason } : {}), left: true });
+    return done({ status: result.status, ...(result.status === 'refused' ? { reason: result.reason } : {}), left: true, ...(actual === null ? { costUnread: true as const } : {}) });
   };
   try {
     const queue = [...pending];

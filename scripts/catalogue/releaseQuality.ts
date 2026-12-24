@@ -80,7 +80,7 @@ export function releaseQualityLines(paid: PaidOutlineSummary, rows: readonly Lin
   return qualityAfter({ sent: paid.sent, spentMicros: paid.spend.ledgerMicros, limitMicros: paid.spend.capMicros, pictures: rows.filter(row => row.paidOutline).length,
     ...(record?.typedFlag ? { flag: record.typedFlag } : {}),
     unusable: paid.photos.filter(photo => photo.left && (photo.status === 'refused' || photo.status === 'failed') && !(refused && photo.reason === `provider-http-${refused}`)).length,
-    ...(because('missing-key') ? { notSetUp: true as const } : {}), ...(because('charge-unconfirmed') ? { costUnread: true as const } : {}), ...(refused ? { refusedWith: Number(refused) } : {}),
+    ...(because('missing-key') ? { notSetUp: true as const } : {}), ...(paid.photos.some(photo => photo.costUnread) ? { costUnread: true as const } : {}), ...(refused ? { refusedWith: Number(refused) } : {}),
     people: because('person-or-unsure', 'people-check-failed'), overLimit: because('spend-cap'), unanswered, unansweredMicros: unanswered * paid.spend.reservePerPhotoMicros,
     sentBefore: because('sent-before'), choiceChanged: because('choice-changed'), recordMissing: because('spending-record-missing'), recordUnreadable: because('spending-record-unreadable'),
     stopped: paid.photos.filter(photo => photo.status === 'not-sent' && photo.reason !== 'spend-cap' && photo.reason !== 'photo-limit').length, notOffered: notOffered(paid, rows) });

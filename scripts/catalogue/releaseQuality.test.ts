@@ -161,6 +161,17 @@ it('counts and says only what is true when Google is not set up, refuses the acc
   }
 });
 
+it('says that the full hold was counted when the price it cannot read is that of the last photo', async () => {
+  const { run, google, provider } = await world(['a.png']);
+  google.send = async body => { const reply = await provider.send(body); return { ...reply, body: { ...reply.body as object, usage: { total_input_tokens: 'many' } } }; };
+  const report = await run();
+  expect(report.paidOutline).toMatchObject({ photos: [{ status: 'admitted', costUnread: true }], spend: { ledgerMicros: RESERVE } });
+  expect(releaseQualityLines(report.paidOutline!, report.rows)).toContain('What Google charged for one photo could not be read. The full amount held for it counts, and sending stopped.');
+  // A later run asks for no price and says nothing of one.
+  const again = await run();
+  expect(releaseQualityLines(again.paidOutline!, again.rows).join('\n')).not.toContain('could not be read');
+});
+
 it('names the held photos that were never offered, and the typed flag that allowed the sending', () => {
   const held = (source: string, more: object = {}) => ({ source, status: 'held', prepareReasons: ['segmentation:fail'], methodReasons: ['not-separated'], ...more });
   const paid = { model: 'm', revision: 'r', eligible: 1, sent: 1, admitted: 1, refused: 0, failed: 0, cached: 0, notSent: 0,

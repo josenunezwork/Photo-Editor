@@ -4,7 +4,7 @@ import {
   invokeSingleCallViaAiKeys, SINGLE_CALL_ABORT_MICROS, type SingleCallPayload, type SingleCallReply,
 } from '../engine-eval/imggenCoreFlowPilot';
 import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
-import type { CropLeaves } from '../quality/cropDoor';
+import { PRICE, type CropLeaves } from '../quality/cropDoor';
 import { nothingLeft } from '../quality/neverSent';
 import { dirname } from 'node:path';
 import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/read';
@@ -138,7 +138,9 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
       await record({ event: 'settled', micros, status, usage: reply?.reportedUsage, durationMs,
         ...(isRetryableCleanPlateEmptyReply(reply, quote) ? { verifiedEmptyReply: true as const } : {}) });
       // A failure nobody can price may have been billed, so it is no clear answer.
-      await leaves?.ended(reply?.errorReason === 'missing-gemini-key' ? 'never-left' : reply && (reply.ok || status !== 'upper-bound') ? 'answered' : 'unclear', reply?.errorReason ?? (status === 'upper-bound' ? 'charge-unconfirmed' : undefined));
+      await leaves?.ended(reply?.errorReason === 'missing-gemini-key' ? 'never-left' : reply && (reply.ok || status !== 'upper-bound') ? 'answered' : 'unclear', 
+        reply && !reply.ok ? reply.errorReason ?? 'no-picture' : undefined,
+        reply?.ok && status === 'upper-bound' ? PRICE.unread : micros > quote || micros > SINGLE_CALL_ABORT_MICROS ? PRICE.more : undefined);
       return { reply, micros, status, durationMs };
     },
   };

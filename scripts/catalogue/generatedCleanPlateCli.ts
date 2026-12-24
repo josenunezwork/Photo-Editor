@@ -15,7 +15,7 @@ import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistratio
 import { removalMaskAtlas } from '../engine-eval/removalMaskAtlas';
 import { resolveRehearsalRemoval } from '../engine-eval/rehearseStructuredRemoval';
 import { chooseQuality } from '../quality/choose';
-import { cropLines, cropRecord, openRunCropDoor } from '../quality/cropDoor';
+import { cropLines, endedCropRecord, openRunCropDoor } from '../quality/cropDoor';
 import type { PaidRefusal } from '../quality/paidDoor';
 import { groundCatalogueRemoval, unpackCohortSupport } from './cohortMaskEngine';
 import type { CatalogueMaskCase } from './cohortMaskIO';
@@ -282,6 +282,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
       await saveJson(join(out, `${label}-started.json`), { revision, reference: run.reference, spend: ledger.snapshot() });
       const rows: OutRow[] = [];
       const selected = mode === 'pilot' ? run.pilot : run.rest;
+      let endedBy: PaidRefusal | undefined;
       for (const item of selected) {
         const loaded = await run.load(item);
         const { prepared, permission, native, prior, boxes, profile } = loaded;
@@ -291,7 +292,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
         const admission = await dispatchFeasibleCleanPlate(feasibility,
           () => ledger.generate(item.row.id, prepared!.quote, prepared!.payload, undefined, leaves && { leaves }));
         const refused = admission.kind === 'admitted' && !admission.call;
-        if (refused && !ONE_PHOTO.has(leaves?.why)) break;
+        if (refused && !ONE_PHOTO.has(leaves?.why)) { endedBy = leaves?.why; break; }
         const folder = join(out, 'cases', item.row.id);
         await mkdir(folder);
         const input = await encodeCleanPlateReviewPng(native, profile);
@@ -316,6 +317,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
             outcome = 'rendered';
           } catch {
             outcome = 'render-refused';
+            leaves?.unusable();
           }
           returned.renderSeconds = (performance.now() - started) / 1000;
         }
@@ -340,7 +342,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
       }
       const receipt = { revision, reference: run.reference, spend: ledger.snapshot(), guard: guard.counters,
         planned: selected.length, unattempted: selected.length - rows.length, feasibilityCounts, rows,
-        ...(door && quality ? { quality: cropRecord(quality.record, door, ledger.snapshot(), 0) } : {}) };
+        ...(door && quality ? { quality: endedCropRecord(quality.record, door, ledger.snapshot(), { all: selected.map(item => item.row.id), done: rows.map(row => row.id) }, endedBy) } : {}) };
       await saveJson(join(out, `${label}.json`), receipt);
       await writeFile(join(out, `${label}.html`), cleanPlateReviewHtml(rows), { flag: 'wx' });
       if ('quality' in receipt && receipt.quality) for (const line of cropLines(receipt.quality)) console.error(line);
