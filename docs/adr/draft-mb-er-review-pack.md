@@ -26,15 +26,21 @@ model's yes is not proof.
 - `--answers FILE --reviewer NAME` records closed answers in the run (`accepted-by.json`). An answer counts only while the
   original, the picture and the delivered files are byte for byte the ones that were looked at. No model is asked, so the
   same file gives the same result again. The list, the instructions and the method in the pack count as looked at too: when one
-  was changed, or every folder of the pack is gone, nothing is recorded, for a person as well.
+  was changed, or every folder of the pack is gone, nothing is recorded, for a person as well. A pack with a changed text
+  takes no answers any more, also after that folder is deleted; the next pack has the same items under another number.
 - A finished run gives its pack with `--out` and `--review-pack` alone. The batch does not run again.
 - When nothing was made for a stuck photo, the output says why and what to do next, in the words of the run contract.
 - The pack holds the tested reviewer text word for word, held by its digest in code. It shows every picture framed as it
   would be delivered, so the reviewer also judges its place in the frame.
 - Everything is drawn before anything is written, and every file and folder gets one date, so dates do not tell the checks.
 - About one item in ten, at least six, is a check made from the batch's own Ready pictures: three in four with a fault, the
-  rest untouched. A reviewer that accepts two faulty ones has no picks in that run, and no agent gets a second try there.
-  With fewer than six checks, or when a check's picture was changed or removed, an agent can only suggest.
+  rest untouched. Half of the faulty ones show a damaged product (a bite, a cut end, a blurred part). The other half show
+  what stuck pictures usually fail on, something left over: old backdrop, a hard shadow, a shop badge. One damaged product
+  accepted is forgiven, a leftover never: a reviewer who overlooks one kind of leftover would accept most stuck pictures.
+  A pack that cannot have six checks, two of them leftovers, has none. Then, or when a check's picture was changed or
+  removed, an agent can only suggest.
+- When an agent fails, no agent has picks in that run, whatever name it used, and no agent gets a second try there.
+- An agent answers every item, or nothing is recorded: an item it left out would pass for one it refused.
 - An untouched check is a picture that a person accepted on the review page, or one whose comparison with its photo found
   nothing. In a run without that comparison it is one with a plain ground and an outline that came from it, not from a model.
   Pictures that Prepare made say nothing of their outline, so they are used only with a fault added.
@@ -44,8 +50,8 @@ model's yes is not proof.
   each rank, and checks at places drawn from all places. A check takes the size and the number of candidates of a stuck
   photo drawn by lot. If no Ready picture is large enough for that, there is one check fewer, never one of another size.
 - The first 30 pictures that agents accept on a computer, over all runs, are kept in `~/Pictures/GIMPshop/First agent accepts`
-  with a page that shows each beside its photo. They are copies on that computer and are sent nowhere. The output gives the
-  place. An accept that could not be kept there is not recorded.
+  with a page that shows each beside its photo. The same photo and picture from a copy of a run count once.
+  They are copies on that computer and are sent nowhere. The output gives the place. An accept that could not be kept there is not recorded.
 - An agent looks at a photo once. A pack that an agent asks for holds only photos it can still answer, and a pack with none
   left says that it is for a person. Such answers are refused, so they cannot undo earlier ones.
 - One name stands for one kind of reviewer in a run: a name an agent has used is refused for a person, and the reverse.
@@ -74,7 +80,9 @@ model's yes is not proof.
 - Checks with several candidates are one picture with different faults, while a stuck photo's candidates have different
   outlines, so comparing them could tell the checks. Today's releases have one candidate for each photo; `method run` can
   have two.
-- The comparison of finished pictures with their photos is on main, so that Ready means more than it does today.
+- The comparison of finished pictures with their photos is on main, so that Ready means more than it does today. Before the
+  switch goes on, make sure that it does not vouch for a picture that keeps a hard shadow: a careful reviewer refuses that
+  one as an untouched check, and a batch with only such pictures ends as suggestions.
 
 ## Consequences
 
@@ -88,7 +96,8 @@ model's yes is not proof.
 - A run with few pictures good enough for an untouched check gives an agent suggestions only, however well it looks.
 - Checks are photos the device could finish and the others are not, so their grounds are plain more often. That faint hint
   stays. The size of the original photo is also as it is.
-- Six checks are few. A reviewer that accepts one bad picture in three still passes about one time in three, and the output
+- Six checks are few. A reviewer that accepts one bad picture in three still passes about one time in five, and the output
   says so beside every pass.
+- No check shows a hand or a person. Painting one that looks real is not possible here, so only the method text asks for it.
 - The proof sheet of `method run` does not show these answers: it is part of the identity that decides whether finished
   work is kept, so a change there would make every photo again. `catalogue:drift` measures Ready pictures only.

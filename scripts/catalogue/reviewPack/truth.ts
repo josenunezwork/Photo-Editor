@@ -39,6 +39,8 @@ export interface PackTruth {
   readonly seed: string;
   /** Every folder it was written to while nobody had answered it: any of them may be the one that was looked at. */
   readonly dirs: readonly PackFolder[];
+  /** A text in one of its folders was changed. Nobody can tell any more which folder was looked at, so it takes no answers. */
+  readonly changed?: true;
   readonly items: readonly TruthItem[];
 }
 

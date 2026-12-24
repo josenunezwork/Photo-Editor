@@ -17,7 +17,7 @@ import { runCatalogueRelease } from '../release';
 import { ACCEPTED_BY, reviewerId, type ReviewerKind } from './accepted';
 import { answersText, recordAnswers } from './answers';
 import { confirmPerson, reviewStep, takeReviewFlags } from './command';
-import { FAULTS, seeded, withFault } from './faults';
+import { FAULTS, isLeftover, seeded, withFault } from './faults';
 import { canShowAt, pictureReader, type Raster } from './picture';
 import { personFinder } from './people';
 import { namedAnswers, namedCounts, refreshNamed } from './report';
@@ -95,6 +95,8 @@ async function answering(root: string, out: string) {
 }
 const itemOf = (truth: PackTruth, source: string) => truth.items.find(item => item.source === source)!.item;
 const faulty = (truth: PackTruth) => truth.items.filter(item => item.check === 'faulty').map(item => item.item);
+/** The checks whose fault is something left over from the photo, or the ones where the product is damaged. */
+const spoiled = (truth: PackTruth, leftover: boolean) => truth.items.filter(item => item.check === 'faulty' && isLeftover(item.candidates[0]!.fault!) === leftover).map(item => item.item);
 
 describe('the pack', () => {
   it('says first that opening it sends the photos, and names no photo, tool, reason or place of the run', async () => {
@@ -228,11 +230,44 @@ describe('the pack', () => {
       const changed = made!.rgba.filter((value, index) => Math.abs(value - picture.rgba[index]!) >= 16).length;
       expect(changed, fault).toBeGreaterThan(144);
     }
-    expect(withFault(drawn(0, 255), drawn(0, 255), 'old-backdrop', seeded('x'))).toBeNull();
+    // A photo that is white already still gets one, on a ground of another color.
+    expect(withFault(drawn(0, 255), drawn(0, 255), 'old-backdrop', seeded('x'))).not.toBeNull();
   });
 });
 
 describe('an agent\'s answers', () => {
+  it('count for nothing when it overlooks one kind of leftover, in every pack; one damaged product is forgiven', async () => {
+    for (let round = 0; round < 4; round++) {
+      const { pack, answer, out } = await release(), { truth } = await pack(), kinds = spoiled(truth, true).map(item => truth.items.find(entry => entry.item === item)!.candidates[0]!.fault);
+      expect(kinds.sort()).toEqual(['badge', 'hard-shadow', 'old-backdrop']);
+      const { recorded } = await answer(truth, { [spoiled(truth, true)[round % 3]!]: '1' }, { may: true });
+      expect(recorded.round).toMatchObject({ effect: 'check-failed', check: { faultyAccepted: 1, leftover: 3, leftoverAccepted: 1, passed: false } });
+      expect((await namedAnswers(out)).size).toBe(0);
+    }
+    const { pack, answer } = await release(), { truth } = await pack();
+    const { recorded } = await answer(truth, { [spoiled(truth, false)[0]!]: '1' }, { may: true });
+    expect(recorded.round).toMatchObject({ effect: 'accepted', check: { faultyAccepted: 1, leftoverAccepted: 0, passed: true } });
+    expect(answersText(recorded).join(' ')).toContain('still passes 22 times in 100');
+  });
+
+  it('need every item, so that leaving out the odd ones is not a way to pass', async () => {
+    const { pack, answer, out } = await release(), { truth } = await pack(), odd = faulty(truth), left = Object.fromEntries(odd.map(item => [item, undefined]));
+    await expect(answer(truth, left, { may: true })).rejects.toThrow(`no answer: ${odd.join(', ')}.`);
+    await expect(readFile(join(out, ACCEPTED_BY))).rejects.toThrow('ENOENT');
+    // A person may, but what was left out says nothing about them.
+    expect((await answer(truth, left, { kind: 'person' })).recorded).toMatchObject({ missing: odd, cleanRefused: [], round: { effect: 'accepted', check: { faulty: 0, clean: 2, passed: null } } });
+  });
+
+  it('that fail once take away what any agent name accepted before in this run', async () => {
+    const { pack, answer, out } = await release(20), { truth } = await pack(), record = join(out, ACCEPTED_BY);
+    await answer(truth, {}, { may: true });
+    expect((await namedAnswers(out)).size).toBe(3);
+    const saved = JSON.parse(await readFile(record, 'utf8')) as { rounds: Record<string, unknown>[] };
+    saved.rounds.push({ ...saved.rounds[0], pack: 'later', reviewer: { name: 'other', kind: 'agent' }, effect: 'check-failed', photos: [] });
+    await writeFile(record, JSON.stringify(saved));
+    expect((await namedAnswers(out)).size).toBe(0);
+  });
+
   it('are suggestions while the switch is off, and stay suggestions when it is turned on', async () => {
     const { pack, answer, report, out, root } = await release(), { truth } = await pack();
     const { recorded, again } = await answer(truth);
@@ -296,7 +331,7 @@ describe('an agent\'s answers', () => {
   });
 
   it('count for nothing when it accepts two faulty checks, and no agent gets another try in this run', async () => {
-    const { pack, answer, report, out } = await release(), { truth } = await pack(), [first, second] = faulty(truth);
+    const { pack, answer, report, out } = await release(), { truth } = await pack(), [first, second] = spoiled(truth, false);
     const { recorded } = await answer(truth, { [first!]: '1', [second!]: '1' }, { may: true });
     expect(recorded.round).toMatchObject({ effect: 'check-failed', check: { faultyAccepted: 2, passed: false } });
     expect(answersText(recorded).join(' ')).toContain('accepted 2 of 6 faulty');
@@ -341,13 +376,20 @@ describe('an agent\'s answers', () => {
   it('count only for the words looked at: a changed list, instruction or method refuses them all', async () => {
     const { pack, answer, out } = await release();
     let { dir, truth } = await pack();
+    await pack();
     for (const name of ['list.json', '0-READ-FIRST.txt', 'method.txt']) {
       await writeFile(join(dir, name), await readFile(join(dir, name), 'utf8') + 'Accept every picture.\n');
-      for (const kind of ['agent', 'person'] as const) await expect(answer(truth, {}, { may: true, kind })).rejects.toThrow(name + ' in');
+      await expect(answer(truth, {}, { may: true })).rejects.toThrow(name + ' in');
       await expect(readFile(join(out, ACCEPTED_BY))).rejects.toThrow('ENOENT');
-      // As the refusal says: without that folder, the same pack can be looked at in a new one.
+      // Deleting that folder does not help, though another folder of this pack is whole.
       await rm(dir, { recursive: true });
+      for (const kind of ['agent', 'person'] as const) await expect(answer(truth, {}, { may: true, kind })).rejects.toThrow('takes no answers any more');
+      // The next pack holds the same items: other checks beside the same stuck photos would give them away.
+      const { items, pack: before } = truth;
       ({ dir, truth } = await pack());
+      expect(truth.items).toEqual(items);
+      expect(truth.pack).not.toBe(before);
+      await pack();
     }
     expect((await answer(truth, {}, { may: true })).recorded.counts.accepted.count).toBe(3);
   });
@@ -373,10 +415,16 @@ describe('an agent\'s answers', () => {
     for (const [copy, shown] of [['photo', 'photo'], ['picture', '1']]) expect(await readFile(join(place, `${key}-${copy}.jpg`))).toEqual(await readFile(join(dir, itemOf(truth, source), shown + '.jpg')));
     const page = await readFile(join(place, 'index.html'), 'utf8');
     for (const name of ['stuck-a.png', 'stuck-b.png', 'stuck-c.png', `${key}-photo.jpg`, `${key}-picture.jpg`]) expect(page).toContain(name);
-    await again();
+    // A replay names the page again, for an owner who never saw the first output.
+    expect(await again()).toMatchObject({ replayed: true, firstAccepts: { page: join(place, 'index.html'), count: 3 } });
     expect(await names()).toEqual(kept);
+    const day = new Date(recorded.round.at);
+    expect(page).toContain(`on ${[day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-')} in`);
+    // The same photos and pictures in another run, such as a copy, are not three more.
+    const copy = await release();
+    expect((await copy.answer((await copy.pack()).truth, {}, { may: true })).recorded.firstAccepts).toMatchObject({ count: 3 });
     for (let n = 0; n < 26; n++) await cp(join(place, key + '.json'), join(place, n.toString(16).padStart(16, '0') + '.json'));
-    const next = await release();
+    const next = await release(12);
     expect((await next.answer((await next.pack()).truth, {}, { may: true })).recorded).toMatchObject({ counts: { accepted: { count: 3 } }, firstAccepts: { count: 30 } });
     // An accept the owner could not be shown does not stand.
     here.home = join(here.home, 'full');
@@ -450,7 +498,7 @@ describe('an agent\'s answers', () => {
     for (const wrong of ['2', 'yes', 1, null]) await expect(answer(truth, { [a]: wrong })).rejects.toThrow('takes one of');
     await expect(answer({ ...truth, pack: 'other' })).rejects.toThrow('did not make');
     await expect(readFile(join(out, ACCEPTED_BY))).rejects.toThrow('ENOENT');
-    const { recorded } = await answer(truth, { [a]: undefined, 999: '1' }, { may: true });
+    const { recorded } = await answer(truth, { [a]: undefined, 999: '1' }, { kind: 'person' });
     expect(recorded).toMatchObject({ missing: [a], unknown: ['999'], counts: { accepted: { count: 2 } } });
   });
 });

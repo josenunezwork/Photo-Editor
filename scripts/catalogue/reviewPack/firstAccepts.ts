@@ -2,7 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord } from '@/lib/guards';
-import { batchRead } from '../batchJournal';
+import { batchRead, missing } from '../batchJournal';
 import { canonical, hash } from '../identity';
 import { atomic } from '../storage';
 import type { ReviewRound } from './accepted';
@@ -29,16 +29,16 @@ async function readEntries(folder: string): Promise<Entry[]> {
 
 /**
  * Keeps what the agent accepted in this round, photo and picture, until there are 30. It runs before the round is recorded,
- * so an accept that cannot be shown to the owner is not recorded either. The same round again adds nothing.
+ * so an accept that cannot be shown to the owner is not recorded either. The same photo and picture count once, whatever pack or copy of a run they come from.
  */
 export async function keepFirstAccepts(run: ReviewRun, round: ReviewRound, truth: PackTruth, dir: string): Promise<FirstAccepts> {
   const folder = folderHere();
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const known = new Set((await readEntries(folder)).map(({ key }) => key));
-  for (const { source, files } of round.photos) {
+  for (const { source, sourceSha256, files } of round.photos) {
     if (!files || known.size >= FIRST) continue;
     const item = truth.items.find(entry => !entry.check && entry.source === source)!, at = item.candidates.findIndex(candidate => canonical(candidate.files) === canonical(files));
-    const key = hash(canonical([run.root, round.pack, source])).slice(0, 16);
+    const key = hash(canonical([sourceSha256, files.map(({ sha256 }) => sha256)])).slice(0, 16);
     if (known.has(key)) continue;
     for (const [from, sha256, to] of [['photo', item.photo, 'photo'], [String(at + 1), item.candidates[at]!.shown, 'picture']] as const) {
       const bytes = await batchRead(join(dir, item.item, from + '.jpg'));
@@ -53,7 +53,16 @@ export async function keepFirstAccepts(run: ReviewRun, round: ReviewRound, truth
   return { page, count: entries.length, of: FIRST };
 }
 
+/** What is kept already, for a command that adds nothing. Null when the owner has deleted it. */
+export async function firstAcceptsHere(): Promise<FirstAccepts | null> {
+  const folder = folderHere();
+  const entries = await readEntries(folder).catch(error => { if (missing(error)) return null; throw error; });
+  return entries?.length ? { page: join(folder, 'index.html'), count: entries.length, of: FIRST } : null;
+}
+
 const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+/** The day where the owner is, not in Greenwich. */
+const dayHere = (at: string) => { const day = new Date(at); return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-'); };
 const pageText = (entries: readonly Entry[]) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>First agent accepts</title>
 <style>
@@ -71,7 +80,7 @@ img { display: block; width: 100%; height: min(60vh, 560px); object-fit: contain
 <header><h1>First pictures accepted by an agent</h1>
 <p>${entries.length} of ${FIRST}. Is each picture good enough to publish? Your answer always beats the agent’s.</p></header>
 ${entries.map(({ at, name, source, run, kind, key }, index) => `<article><h2><span>${index + 1}</span>${escaped(source)}</h2>
-<p class="by">Accepted by ${escaped(name)} on ${escaped(at.slice(0, 10))} in ${escaped(run)}</p>
+<p class="by">Accepted by ${escaped(name)} on ${dayHere(at)} in ${escaped(run)}</p>
 <div class="pair">${[['photo', 'Photo'], ['picture', 'Accepted picture']].map(([file, label]) => `<figure><figcaption>${label}</figcaption><a href="${key}-${file}.jpg"><img src="${key}-${file}.jpg" alt="${label}"></a></figure>`).join('')}</div>
 <p class="no">Not good? ${kind === 'release' ? `Reject it on the review page: <code>${escaped(`npm run catalogue:review -- --release '${run.replaceAll("'", "'\\''")}'`)}</code>` : 'Answer <code>none</code> for it in the answers file of its pack, and record that with <code>--person</code>.'}</p></article>`).join('\n')}
 </html>

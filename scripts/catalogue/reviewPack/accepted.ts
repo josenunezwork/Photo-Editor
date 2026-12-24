@@ -28,6 +28,9 @@ export interface AnsweredPhoto {
 export interface CheckScore {
   readonly faulty: number;
   readonly faultyAccepted: number;
+  /** Of the faulty ones, those with something left over from the photo. */
+  readonly leftover: number;
+  readonly leftoverAccepted: number;
   readonly clean: number;
   readonly cleanAccepted: number;
   /** Checks whose pack pictures were gone or changed when the answers came. With one of them nobody can pass. */
@@ -102,12 +105,12 @@ export function agentIsDone(photo: ReviewPhoto, pictures: readonly string[], rou
 
 /**
  * The answer that stands for a stuck photo, by the records alone. A person beats an agent, whichever came first, and the
- * review page beats both; an agent that failed a check anywhere in the run has no picks. A pick counts only while it is
+ * review page beats both. Once an agent failed the checks no agent has picks in the run: two names may be one agent. A pick counts only while it is
  * still one of the photo's candidates.
  */
 export function standingFor(photo: ReviewPhoto, rounds: readonly ReviewRound[]): Standing | null {
   if (photo.state !== 'stuck' || photo.answeredOnPage) return null;
-  const failed = new Set(rounds.filter(round => round.effect === 'check-failed').map(round => reviewerId(round.reviewer.name)));
+  const failed = rounds.some(round => round.effect === 'check-failed');
   let agent = null as Standing | null, person = null as Standing | 'refused' | null;
   for (const { round, entry } of entriesAbout(photo, rounds)) {
     const { reviewer: by, at, effect } = round;
@@ -115,7 +118,7 @@ export function standingFor(photo: ReviewPhoto, rounds: readonly ReviewRound[]):
     if (by.kind === 'person') {
       if (picked) person = { state: 'accepted', by, at, files: picked };
       else if (photo.candidates.some(candidate => entry.seen.includes(candidate.picture.sha256))) person = 'refused';
-    } else if (picked && effect !== 'check-failed' && !failed.has(reviewerId(by.name)) && !(agent?.state === 'accepted' && effect === 'suggested')) {
+    } else if (picked && effect !== 'check-failed' && !failed && !(agent?.state === 'accepted' && effect === 'suggested')) {
       agent = { state: effect, by, at, files: picked };
     }
   }

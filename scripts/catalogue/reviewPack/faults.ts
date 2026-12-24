@@ -5,8 +5,10 @@ import type { Raster } from './picture';
  * Small, visible faults for the hidden checks, each from the method text's "never publish" list. They are made on the
  * shrunk picture, so their size is what the reviewer sees.
  */
-export const FAULTS = ['bite', 'old-backdrop', 'cut-end', 'blur'] as const;
+export const FAULTS = ['bite', 'cut-end', 'blur', 'old-backdrop', 'hard-shadow', 'badge'] as const;
 export type Fault = typeof FAULTS[number];
+/** What was left in the picture though it is not for sale: the usual faults of stuck pictures. The others damage the product. */
+export const isLeftover = (fault: Fault): boolean => fault === 'old-backdrop' || fault === 'hard-shadow' || fault === 'badge';
 
 /** Numbers from 0 to 1 that are the same for the same seed on every machine. */
 export function seeded(seed: string): () => number {
@@ -75,7 +77,7 @@ function paint(rgba: Uint8Array, pixel: number, color: Color, amount: number) {
  * How much of the picture has to look clearly different, at the least. By eye over every fault on 28 real Ready pictures:
  * smaller blurs and cuts were missed or looked natural, and a check that a careful person fails says nothing.
  */
-const SEEN: Readonly<Record<Fault, number>> = { bite: 0.001, 'old-backdrop': 0.0035, 'cut-end': 0.0035, blur: 0.0035 };
+const SEEN: Readonly<Record<Fault, number>> = { bite: 0.001, 'cut-end': 0.0035, blur: 0.0035, 'old-backdrop': 0.006, 'hard-shadow': 0.01, badge: 0.01 };
 function visible(before: Raster, after: Uint8Array, share: number): boolean {
   let count = 0;
   for (let pixel = 0; pixel < before.width * before.height; pixel++) {
@@ -108,10 +110,15 @@ function bite(picture: Raster, background: Color, { mask, area }: Product, rando
   return null;
 }
 
+const apart = (a: Color, b: Color) => Math.max(...a.map((value, channel) => Math.abs(value - b[channel]!)));
+/** Grounds that shop photos often have: gray paper, wood, sand, blue cloth. */
+const GROUNDS: readonly Color[] = [[168, 170, 173], [150, 112, 78], [205, 186, 154], [96, 122, 150]];
+
 function oldBackdrop(picture: Raster, background: Color, { mask, left, top, right, bottom }: Product, photo: Raster, random: () => number): Uint8Array | null {
-  const { color, share } = border(photo);
-  if (share < 0.3 || Math.max(...color.map((value, channel) => Math.abs(value - background[channel]!))) < 40) return null;
-  const { width, height, rgba } = picture, thick = Math.max(4, Math.round(Math.max(width, height) * 0.005));
+  const own = border(photo), plain = own.share >= 0.3 && apart(own.color, background) >= 40;
+  // A photo on the same ground as its picture has none of its own to leave behind.
+  const color = plain ? own.color : shuffled(GROUNDS.filter(ground => apart(ground, background) >= 40), random)[0]!;
+  const { width, height, rgba } = picture, thick = Math.max(4, Math.round(Math.max(width, height) * (0.014 + 0.01 * random())));
   let edge = [...mask.keys()].filter(at => mask[at]);
   const reach = new Uint8Array(mask), band: number[] = [], start = random() * 2 * Math.PI, span = Math.PI * (0.35 + 0.25 * random());
   const cx = (left + right) / 2, cy = (top + bottom) / 2;
@@ -130,6 +137,52 @@ function oldBackdrop(picture: Raster, background: Color, { mask, left, top, righ
   }
   const out = new Uint8Array(rgba);
   for (const pixel of band) paint(out, pixel, color, 1);
+  return out;
+}
+
+/** The product's own shape again, beside it and darker, with a sharp edge. */
+function hardShadow({ width, height, rgba }: Raster, { mask, left, top, right, bottom }: Product, random: () => number): Uint8Array {
+  const reach = Math.min(right - left, bottom - top) * (0.12 + 0.08 * random()), dx = Math.round(random() < 0.5 ? -reach : reach), dy = Math.round(reach * (0.2 + 0.3 * random()));
+  const out = new Uint8Array(rgba), strength = 0.35 + 0.15 * random();
+  for (let y = Math.max(0, dy); y < height; y++) for (let x = Math.max(0, dx); x < Math.min(width, width + dx); x++) {
+    const pixel = y * width + x;
+    if (!mask[pixel] && mask[(y - dy) * width + x - dx]) paint(out, pixel, [30, 30, 34], strength);
+  }
+  return out;
+}
+
+/** Each letter as strokes on a grid 2 wide and 4 high. */
+const LETTERS: Readonly<Record<string, readonly (readonly (readonly [number, number])[])[]>> = {
+  S: [[[2, 0], [0, 0], [0, 2], [2, 2], [2, 4], [0, 4]]], A: [[[0, 4], [1, 0], [2, 4]], [[0.4, 2.6], [1.6, 2.6]]], L: [[[0, 0], [0, 4], [2, 4]]],
+  E: [[[2, 0], [0, 0], [0, 4], [2, 4]], [[0, 2], [1.6, 2]]], N: [[[0, 4], [0, 0], [2, 4], [2, 0]]], W: [[[0, 0], [0.5, 4], [1, 1.5], [1.5, 4], [2, 0]]],
+};
+const BADGES: readonly Color[] = [[200, 30, 40], [20, 90, 170], [20, 120, 70]];
+
+/** A round shop badge with a word on it, in the corner beside the product that has the most room. */
+function badge({ width, height, rgba }: Raster, background: Color, { mask }: Product, random: () => number): Uint8Array {
+  const radius = Math.min(width, height) * (0.09 + 0.03 * random()), gap = radius * 1.35;
+  const covered = ([cx, cy]: readonly [number, number]) => {
+    let count = 0;
+    for (let y = Math.ceil(cy - radius); y <= cy + radius; y++) for (let x = Math.ceil(cx - radius); x <= cx + radius; x++) if (mask[y * width + x]) count++;
+    return count;
+  };
+  const corners = shuffled([[gap, gap], [width - gap, gap], [gap, height - gap], [width - gap, height - gap]] as const, random);
+  const [cx, cy] = [...corners].sort((a, b) => covered(a) - covered(b))[0]!;
+  const color = shuffled(BADGES.filter(one => apart(one, background) >= 60), random)[0]!, word = random() < 0.5 ? 'SALE' : 'NEW';
+  // Letters are 2 wide and 1 apart.
+  const unit = radius * 1.4 / (word.length * 3 - 1), startX = cx - unit * (word.length * 3 - 1) / 2, startY = cy - unit * 2;
+  const strokes = [...word].flatMap((letter, index) => LETTERS[letter]!.flatMap(line => line.slice(1).map((to, at) =>
+    [line[at]!, to].map(([x, y]) => [startX + (index * 3 + x) * unit, startY + y * unit] as const))));
+  const toStroke = (x: number, y: number) => Math.min(...strokes.map(([a, b]) => {
+    const [ax, ay] = a!, [bx, by] = b!, along = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+    return Math.hypot(x - ax - along * (bx - ax), y - ay - along * (by - ay));
+  }));
+  const out = new Uint8Array(rgba), soft = (value: number) => Math.max(0, Math.min(1, value + 0.5));
+  for (let y = Math.ceil(cy - radius - 1); y <= cy + radius + 1; y++) for (let x = Math.ceil(cx - radius - 1); x <= cx + radius + 1; x++) {
+    const pixel = y * width + x;
+    paint(out, pixel, color, soft(radius - Math.hypot(x - cx, y - cy)));
+    paint(out, pixel, [255, 255, 255], soft(unit * 0.35 - toStroke(x, y)));
+  }
   return out;
 }
 
@@ -205,8 +258,10 @@ export function withFault(picture: Raster, photo: Raster, fault: Fault, random: 
   const { color, share } = border(picture);
   const found = share >= 0.8 ? product(picture, color) : null;
   if (!found) return null;
-  const rgba = fault === 'bite' ? bite(picture, color, found, random)
-    : fault === 'old-backdrop' ? oldBackdrop(picture, color, found, photo, random)
-      : fault === 'cut-end' ? cutEnd(picture, color, found, random) : blur(picture, found);
+  const make: Readonly<Record<Fault, () => Uint8Array | null>> = {
+    bite: () => bite(picture, color, found, random), 'cut-end': () => cutEnd(picture, color, found, random), blur: () => blur(picture, found),
+    'old-backdrop': () => oldBackdrop(picture, color, found, photo, random), 'hard-shadow': () => hardShadow(picture, found, random), badge: () => badge(picture, color, found, random),
+  };
+  const rgba = make[fault]();
   return rgba && visible(picture, rgba, SEEN[fault]) ? { ...picture, rgba } : null;
 }
