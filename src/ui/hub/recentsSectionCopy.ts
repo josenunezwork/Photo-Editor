@@ -1,12 +1,11 @@
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export const RECENTS_SECTION_COPY = {
-  emptyTitle: 'No recent files yet',
-  emptyDescription: 'Files you open, save or export appear here. Drop one anywhere to begin.',
+  emptyTitle: 'Nothing here yet',
+  emptyDescription: 'What you work on appears here, newest first. Drop a photo anywhere to begin.',
   startAction: 'Choose Photos…',
-  /** A project, and a photo opened from its saved copy, is no file to reopen and is not listed here, so the empty page leads to Projects. */
   projectsAction: 'Go to Projects',
-  activityHeading: 'Files',
+  activityHeading: 'Last worked on',
   /** Start's short row of the newest files, and its way to the whole list. */
   startHeading: 'Recent',
   showAll: 'Show All',
@@ -15,6 +14,18 @@ export const RECENTS_SECTION_COPY = {
   startProjectsHeading: 'Recent projects',
   showAllProjectsLabel: 'Show All Projects',
   openProjectLabel: (name: string) => `Open ${name}`,
+  openLabel: (name: string) => `Open ${name}`,
+  /** Where a piece of work lives. */
+  inProject: (name: string) => `In project ${name}`,
+  onComputer: 'On this computer',
+  inBrowser: 'This browser only',
+  unsaved: 'Unsaved',
+  openNow: 'Open now',
+  restoreLabel: (name: string) => `Restore unsaved work on ${name}`,
+  /** A card's second way in: the state its work was made from. */
+  openOriginal: 'Open the original',
+  openSaved: 'Open the saved version',
+  openFailed: 'Couldn’t open this. Try again.',
   /** Under a card whose file must be chosen again; the card itself does that on click. */
   pickAgainNote: 'Choose again to open',
   reopenLabel: (name: string) => `Reopen ${name}`,
