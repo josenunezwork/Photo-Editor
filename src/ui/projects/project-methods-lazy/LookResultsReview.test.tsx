@@ -77,7 +77,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
 vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({
   keepJoinOrdinals: async (_project: unknown, _jobId: string, ordinals: readonly number[]) => ordinals,
 }));
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: ['a', 'b', 'c'].map(id => ({ id, title: `Photo ${id}`, width: 10, height: 10,
   layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: `t-${id}` } })) } as LibraryProject;
@@ -154,10 +154,10 @@ const reviewMoreItem = async (name: string) => {
   fireEvent.keyDown(screen.getByRole('button', { name: REVIEW_COPY.moreLabel }), { key: 'Enter' });
   return screen.findByRole('menuitem', { name });
 };
-const renderReview = (props: Partial<ComponentProps<typeof ProjectMethodReview>> = {}) => {
+const renderReview = (props: Partial<ComponentProps<typeof LookResultsReview>> = {}) => {
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} {...props} />);
+  render(<LookResultsReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} {...props} />);
   return within(footer);
 };
 
@@ -261,7 +261,7 @@ it('forgets a Hold when the row leaves Ready and when Review switches jobs', asy
   const job = await capacityJob([0]);
   items.value[2] = item(2, 'skipped', { needsCheck: true });
   const props = { actions: null, footerHost: null, onDone: vi.fn(), project };
-  const review = render(<ProjectMethodReview {...props} jobId="job" />);
+  const review = render(<LookResultsReview {...props} jobId="job" />);
   await screen.findByRole('region', { name: COPY.readySection(1) });
   fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
 
@@ -277,7 +277,7 @@ it('forgets a Hold when the row leaves Ready and when Review switches jobs', asy
 
   fireEvent.click(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }));
   act(() => useAutomationJobsStore.setState({ jobs: [{ ...job, id: 'next-job' }] }));
-  review.rerender(<ProjectMethodReview {...props} jobId="next-job" />);
+  review.rerender(<LookResultsReview {...props} jobId="next-job" />);
   await screen.findByRole('region', { name: COPY.readySection(1) });
   expect(photoCard('a').getByRole('button', { name: REVIEW_COPY.hold }).getAttribute('aria-pressed')).toBe('false');
 });
@@ -1279,7 +1279,7 @@ it.each(['editor-busy', 'editor-check'] as const)('shows the %s recovery instruc
 it('reconciles a stale Undo record when the review opens', async () => {
   items.value[0] = item(0, 'succeeded', { methodKeep: { state: 'undo-intent' } });
   reconcileUndo.mockResolvedValue('kept');
-  render(<StrictMode><ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
+  render(<StrictMode><LookResultsReview actions={{} as CanvasActions} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
   expect(await screen.findByRole('button', { name: COPY.undo })).toBeTruthy();
   expect(reconcileUndo).toHaveBeenCalledExactlyOnceWith('job', items.value[0], expect.anything(), 'review');
   expect(undo).not.toHaveBeenCalled();
@@ -1975,7 +1975,7 @@ it('restores a Hold under StrictMode without writing it a second time', async ()
   await twoReadyPhotos();
   localStorage.setItem(holdStorageKey(), storedHold());
   const writes = vi.spyOn(localStorage, 'setItem');
-  render(<StrictMode><ProjectMethodReview actions={null} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
+  render(<StrictMode><LookResultsReview actions={null} footerHost={null} jobId="job" onDone={vi.fn()} project={project} /></StrictMode>);
   await screen.findByRole('region', { name: REVIEW_COPY.withHeld(COPY.readySection(1), 1) });
   expectHeldA();
   expect(writes).not.toHaveBeenCalled();
@@ -1991,7 +1991,7 @@ it('opens only Ready rows, navigates Held Ready, and Escape leaves the parent Re
   candidate.mockResolvedValue({ candidate: { width: 1, height: 1, preview: pixels(255), source: pixels(8), transform: { scale: 1, translateX: 0, translateY: 0 } }, receipt: {} });
   const parentClose = vi.fn(), done = vi.fn();
   render(<TooltipProvider><Dialog open onOpenChange={parentClose} title="Review Test">
-    <ProjectMethodReview actions={{} as CanvasActions} footerHost={null} jobId="job" project={project} onDone={done} />
+    <LookResultsReview actions={{} as CanvasActions} footerHost={null} jobId="job" project={project} onDone={done} />
   </Dialog></TooltipProvider>);
   const first = (await screen.findByRole('heading', { name: 'Photo a' })).closest('li')!;
   const second = screen.getByRole('heading', { name: 'Photo c' }).closest('li')!;

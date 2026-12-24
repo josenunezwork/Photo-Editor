@@ -93,7 +93,7 @@ vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
   useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }),
 }));
 
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 const { ProjectLooksDialog } = await import('./ProjectLooksDialog');
 
 function tinyPixels(rgb: readonly [number, number, number]) {
@@ -237,7 +237,7 @@ describe('ProjectMethodProofSheetDialog', () => {
     const footer = document.createElement('footer');
     document.body.append(footer);
     render(
-      <ProjectMethodReview
+      <LookResultsReview
         actions={{} as CanvasActions}
         footerHost={footer}
         jobId="job-review"
@@ -325,7 +325,7 @@ describe('ProjectMethodProofSheetDialog', () => {
     const footer = document.createElement('footer');
     document.body.append(footer);
     render(
-      <ProjectMethodReview
+      <LookResultsReview
         actions={{} as CanvasActions}
         footerHost={footer}
         jobId="job-review"
@@ -399,7 +399,7 @@ describe('ProjectMethodProofSheetDialog results summary', () => {
     const footer = document.createElement('footer');
     document.body.append(footer);
     render(
-      <ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job-review" onDone={vi.fn()} project={project} />,
+      <LookResultsReview actions={{} as CanvasActions} footerHost={footer} jobId="job-review" onDone={vi.fn()} project={project} />,
     );
     fireEvent.click(await openFromReviewMore(footer));
     return screen.findByRole('dialog', { name: COPY.title });

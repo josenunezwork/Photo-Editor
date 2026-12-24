@@ -69,7 +69,7 @@ vi.mock('@/lib/automation/project/keepJoin/keepJoin', () => ({
   readKeepJoin: readJoin,
 }));
 
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 type State = 'ready' | 'kept' | 'undone';
 const id = (ordinal: number) => `p${ordinal}`;
@@ -190,7 +190,7 @@ async function setup(states: readonly State[], actions: CanvasActions = { showTo
   });
   const footer = document.createElement('footer');
   document.body.append(footer);
-  const rendered = render(<ProjectMethodReview actions={actions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  const rendered = render(<LookResultsReview actions={actions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
   await screen.findByRole('heading', { name: title(0) });
   return { footer: within(footer), unmount: rendered.unmount, actions };
 }

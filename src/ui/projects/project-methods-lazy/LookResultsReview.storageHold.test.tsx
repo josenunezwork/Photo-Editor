@@ -50,7 +50,7 @@ vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({
   generalImageConnection: { get: () => ({ phase: 'absent' }), subscribe: () => () => undefined },
 }));
 
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 const project: LibraryProject = {
   id: 'p', name: 'Spring Shoes', createdAt: 1, updatedAt: 1,
@@ -80,7 +80,7 @@ function renderReview(record: AutomationJobRecord) {
   useAutomationJobsStore.setState({ jobs: [record] });
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  render(<LookResultsReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
 }
 
 beforeEach(async () => {

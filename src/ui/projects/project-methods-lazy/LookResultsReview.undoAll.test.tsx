@@ -40,7 +40,7 @@ vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports,
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 const IDS = ['a', 'b', 'c', 'd', 'e'];
 const KEPT = IDS.slice(0, 4);
@@ -54,7 +54,7 @@ const putBack = (ordinal: number) => { items.value[ordinal] = row(ordinal, 'undo
 function renderReview(onExportKept?: () => void) {
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onExportKept={onExportKept} project={project} />);
+  render(<LookResultsReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} onExportKept={onExportKept} project={project} />);
   return within(footer);
 }
 const card = (title: string) => within(screen.getByRole('heading', { name: title }).closest('li')!);

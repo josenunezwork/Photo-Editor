@@ -52,7 +52,7 @@ vi.mock('./projectMethodKeepHost', () => ({ projectMethodKeepPorts: () => ports,
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', () => ({ generalImageConnection: {
   get: () => ({ phase: 'absent' }), subscribe: () => () => undefined,
 } }));
-const { ProjectMethodReview } = await import('./ProjectMethodReview');
+const { LookResultsReview } = await import('./LookResultsReview');
 
 const TOTAL = 40;
 // Twelve dark tiles among 40 kept; pinning a light one as Reference flags exactly these twelve.
@@ -79,7 +79,7 @@ function result(bg = 255): { width: number; height: number; rgba: Uint8Array } {
 function renderReview() {
   const footer = document.createElement('footer');
   document.body.append(footer);
-  render(<ProjectMethodReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
+  render(<LookResultsReview actions={{} as CanvasActions} footerHost={footer} jobId="job" onDone={vi.fn()} project={project} />);
   return within(footer);
 }
 function reset() {

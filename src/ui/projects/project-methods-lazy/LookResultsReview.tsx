@@ -109,8 +109,8 @@ import {
   shouldWindowReviewSection,
   type ReviewWindowViewport,
 } from './projectMethodReviewWindow';
-import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
-import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
+import { LookResultsReviewShortcuts } from './LookResultsReviewShortcuts';
+import { LookResultsReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type LookResultsReviewMoreItem } from './LookResultsReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { ObjectModelRunLine } from '@/ui/projects/away/ObjectModelRunLine';
@@ -135,7 +135,7 @@ const isPrepared = ({ state }: ProjectMethodResultRow) => state === 'changed' ||
 const comparisonKey = (row: ProjectMethodResultRow) => JSON.stringify([row.documentRefId, row.candidateDigest]);
 const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.get().phase === 'connected';
 
-interface ProjectMethodReviewProps {
+interface LookResultsReviewProps {
   readonly jobId: string;
   readonly initialSection?: ProjectMethodReviewSection;
   /** Open the ready results in Storefront Grid, Most Different First. */
@@ -175,7 +175,7 @@ interface ProjectMethodReviewProps {
   }) => void;
 }
 
-export function ProjectMethodReview(props: ProjectMethodReviewProps) {
+export function LookResultsReview(props: LookResultsReviewProps) {
   const { project, jobId } = props;
   return <ReviewJob key={JSON.stringify([project.id, project.createdAt, jobId])} {...props} />;
 }
@@ -822,7 +822,7 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, together = false, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, together = false, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: LookResultsReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
@@ -2608,7 +2608,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
   const disabledReason = !activity ? undefined : activity.kind === 'keep' ? activity.total > 1 ? REVIEW_COPY.busyReason.keep : REVIEW_COPY.busyReason.keepOne
     : activity.kind === 'undo-all' ? activity.stoppable ? REVIEW_COPY.busyReason.undoAll : REVIEW_COPY.busyReason.undo
       : activity.kind === 'undo' ? REVIEW_COPY.busyReason.undo : activity.kind === 'group-resolve' ? REVIEW_COPY.busyReason.groupResolve : REVIEW_COPY.busyReason.saveLook;
-  const moreItems: ProjectMethodReviewMoreItem[] = [
+  const moreItems: LookResultsReviewMoreItem[] = [
     // Proof Sheet leads More so the footer holds only More, Done or Close Review, and Keep All Ready.
     ...(terminal && (kept > 0 || changed.length > 0) ? [{ key: 'proof-sheet', label: PROOF_SHEET_COPY.launch, disabled: busy, disabledReason,
       hook: { 'data-project-method-proof-sheet': 'true' }, onSelect: () => setProofSheetOpen(true) }] : []),
@@ -2693,7 +2693,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
     </nav> : null}
     {headerControls?.main}
     {terminal && !runBanner ? <div className={readyInHeader ? undefined : 'ml-auto'}>
-      <ProjectMethodReviewShortcuts onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
+      <LookResultsReviewShortcuts onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
     </div> : null}
     {headerControls?.extra}
     </div>
@@ -2901,7 +2901,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, togeth
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2" onPointerEnter={exportKeptHeld.enter} onPointerLeave={exportKeptHeld.leave}>
-        <ProjectMethodReviewMoreMenu items={moreItems} />
+        <LookResultsReviewMoreMenu items={moreItems} />
         {/* Pause sits beside the forward action; Stop Run is at the far left of the row, never next to it. */}
         {job && live && runControlMode ? <button className={BUTTON} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
