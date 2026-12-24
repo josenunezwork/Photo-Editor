@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
-import { createImageProviderFallback, IMAGE_PROVIDER_COOLDOWN_MS, imageProviderDispatchRefusal } from './imageProviderFallback';
-import { ImageServiceFailure, markImageQuotaRefusal } from './imageServiceFailure';
+import { createImageProviderFallback, IMAGE_NO_ROOM_COOLDOWN_MS, IMAGE_PROVIDER_COOLDOWN_MS, imageProviderDispatchRefusal } from './imageProviderFallback';
+import { ImageServiceFailure, markImageNoRoomRefusal, markImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
 
 const signal = new AbortController().signal;
@@ -19,7 +19,7 @@ function setup(agy: Partial<GeneralImageImageService>) {
   const gemini = vi.fn(async () => ({ pixels: source, summary: 'gemini', measurements: {} }) as never);
   const services = { agy: { status: async () => descriptors.agy, imageEdit: vi.fn(), ...agy }, gemini: { status: async () => descriptors.gemini, imageEdit: gemini } };
   const fallback = createImageProviderFallback(['agy', 'gemini'], provider => services[provider as 'agy' | 'gemini'], () => time);
-  return { ...fallback, gemini, later: () => { time += IMAGE_PROVIDER_COOLDOWN_MS + 1; } };
+  return { ...fallback, gemini, later: (ms = IMAGE_PROVIDER_COOLDOWN_MS + 1) => { time += ms; } };
 }
 
 describe('agy before Gemini', () => {
@@ -39,6 +39,34 @@ describe('agy before Gemini', () => {
     expect(gemini).toHaveBeenCalledOnce();
     later();
     expect(await service.status(signal)).toEqual(descriptors.agy);
+  });
+
+  it.each(['sent', 'notSent'] as const)('rests agy for a minute or two when Google has no room (%s), and bills nothing', async dispatch => {
+    expect(IMAGE_NO_ROOM_COOLDOWN_MS).toBeGreaterThanOrEqual(60_000);
+    expect(IMAGE_NO_ROOM_COOLDOWN_MS).toBeLessThanOrEqual(120_000);
+    const full = new ImageServiceFailure('rate', dispatch);
+    markImageNoRoomRefusal(full);
+    const { service, gemini, refusal: shown, later } = setup({ imageEdit: async () => { throw full; } });
+    await expect(service.imageEdit(request('agy'), signal)).rejects.toBe(full);
+    expect(imageProviderDispatchRefusal(full)).toEqual(dispatch === 'sent' ? { provider: 'agy', reason: 'no-room' } : undefined);
+    expect(shown('gemini')).toEqual({ provider: 'agy', reason: 'no-room' });
+    expect(await service.status(signal)).toEqual(descriptors.gemini);
+    // Neither the yes given for agy nor that yes with a larger ceiling reaches the billed service.
+    for (const maxCostMicros of [1, descriptors.gemini.maxCostMicrosPerCall]) {
+      await expect(service.imageEdit({ ...request('agy'), maxCostMicros }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
+    }
+    expect(gemini).not.toHaveBeenCalled();
+    later(IMAGE_NO_ROOM_COOLDOWN_MS + 1);
+    expect(await service.status(signal)).toEqual(descriptors.agy);
+  });
+
+  it('keeps the long rest for a used-up plan', async () => {
+    const used = new ImageServiceFailure('rate', 'notSent');
+    markImageQuotaRefusal(used);
+    const { service, later } = setup({ imageEdit: async () => { throw used; } });
+    await expect(service.imageEdit(request('agy'), signal)).rejects.toBe(used);
+    later(IMAGE_PROVIDER_COOLDOWN_MS - 1);
+    expect(await service.status(signal)).toEqual(descriptors.gemini);
   });
 
   it('moves on when agy is not installed or signed out, and stays with agy after an unusable picture', async () => {

@@ -1,6 +1,6 @@
 import { proposalDiagnosticFromDetail, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import type { GeneralImageEngineProblem } from './engineProblem';
-import { parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
+import { AGY_REFUSAL_COPY, parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCopy';
@@ -201,6 +201,9 @@ export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'invalid-request': GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE,
   'invalid-input': 'The image service could not read this photo or mask. Choose New Request and try another photo or selection.',
   'names-local-file': 'This request names a file on this Mac, so it was not sent through Antigravity.',
+  ...AGY_REFUSAL_COPY,
+  'agy-no-picture': 'Google sent back no picture after several tries. Try again in a few minutes.',
+  'agy-too-soft': 'This edit is too large for Antigravity: the new part would come back softer than your photo, so nothing was sent. Choose a smaller area or another image service.',
   'unchecked-send': 'A picture may have been sent without the usual check, so the result was thrown away.',
   'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
   'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',

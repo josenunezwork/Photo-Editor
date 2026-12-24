@@ -7,18 +7,22 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
-import { GEMINI_IMAGE_DEFAULT_MODEL } from '@/lib/automation/generalImage/paidImagePlan';
+import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
+import { canvasTable, GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox } from '@/lib/automation/generalImage/paidImagePlan';
+import { detectPaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, verifyAgyExecutable, type AgyCliExecutableProfile, type VerifiedClaudeExecutable } from './agyCliProcess';
-import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, agyImagePromptNamesFile, agySignedIn, runAgyImageCall, sweepAgyImageFolders, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
+import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, type AgyImageFailureReason, agyImagePromptNamesFile, agySignedIn, runAgyImageCall, sweepAgyImageFolders, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
 import { PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
 import { createGeminiFrameMapping, mapGeminiFullFrame } from './geminiFrameMapping';
 import { readGeminiPngGeometry } from './geminiHardMask';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { decodeGeminiJpeg, readGeminiJpegGeometry } from './geminiJpegDecode';
+import { classifyDetailRestorationIntent, generativePreservationMode, isContourColourSeamIntent, isNoSourceRestoreIntent } from './generativeDetailRestoration';
+import { reportImageDispatchSize, reportImageUploadStarting, withImageDispatchSize } from './imageDispatchSize';
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation, withImageEscalationAudit } from './imageEscalationReceipt';
-import { ImageServiceFailure, markImageQuotaRefusal } from './imageServiceFailure';
+import { ImageServiceFailure, type ImageFailureKind, markImageNoRoomRefusal, markImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { admitImageRequest, withPostedImageRequests } from './postedImageRequests';
@@ -95,14 +99,36 @@ function receiptOf(disclosure: GeneralImageImageReceipt['disclosure']): GeneralI
   return Object.freeze({ chargedMicros: 0, costStatus: 'reported', reservedMicros: AGY_IMAGE_NOMINAL_CEILING_MICROS, usageStatus: 'no-charge-reported', ...(disclosure ? { disclosure } : {}) });
 }
 
+/** The kind, and the reason the person is told, of each way agy can fail. */
+const FAILURES: Partial<Record<AgyImageFailureReason, readonly [ImageFailureKind, GeneralImageServiceFailureReason?]>> = {
+  quota: ['rate', 'agy-used-up'], capacity: ['rate', 'agy-no-room'], 'signed-out': ['auth'],
+  'no-image': ['invalid'], 'no-picture': ['invalid', 'agy-no-picture'], unconfirmed: ['invalid', 'unchecked-send'],
+};
 function processFailure(error: AgyImageFailure): ImageServiceFailure {
   const { reason, message, sent } = error;
-  // Capacity is short, or the plan's limit is used up: both move on to the next provider. An unchecked send never does.
-  const refused = reason === 'quota' || reason === 'capacity';
-  const kind = refused ? 'rate' : reason === 'signed-out' ? 'auth' : sent && (reason === 'no-image' || reason === 'unconfirmed') ? 'invalid' : 'unknown';
-  const failure = new ImageServiceFailure(kind, sent ? 'sent' : 'notSent', message, undefined, reason === 'unconfirmed' ? 'unchecked-send' : undefined, sent ? receiptOf(undefined) : undefined);
-  if (refused) markImageQuotaRefusal(failure);
+  const [kind, told] = reason === 'no-image' && !sent ? ['unknown' as const] : FAILURES[reason] ?? ['unknown' as const];
+  const failure = new ImageServiceFailure(kind, sent ? 'sent' : 'notSent', message, undefined, told, sent ? receiptOf(undefined) : undefined);
+  // Both let the next service be offered, for a long or a short while. An unchecked send, or no picture, never does.
+  if (reason === 'quota') markImageQuotaRefusal(failure);
+  else if (reason === 'capacity') markImageNoRoomRefusal(failure);
   return sent ? notBilled(failure) : failure;
+}
+
+const tooSoft = () => new ImageServiceFailure('input', 'notSent', GENERAL_IMAGE_SERVICE_FAILURE_COPY['agy-too-soft'], undefined, 'agy-too-soft');
+/**
+ * Whether the app takes only the light from the reply and keeps the photo's own detail (`restoreGenerativeDetail`), so that
+ * the size of the reply does not matter. Everything else pastes what agy drew.
+ */
+function keepsOwnDetail({ prompt, patchKind, mask }: GeneralImageServiceRequest): boolean {
+  if ((patchKind ?? detectPaidPatchKind(prompt)) !== undefined || generativePreservationMode(prompt) !== 'tone') return false;
+  const intent = classifyDetailRestorationIntent(prompt);
+  return mask === null || !isNoSourceRestoreIntent(intent) && !isContourColourSeamIntent(prompt, intent);
+}
+/** Whether the marked area alone is larger than every canvas a crop may use (up to 16:9); the shared plan then has none for it. */
+function areaExceedsCanvas({ mask }: GeneralImageServiceRequest): boolean {
+  const pixels = mask && decodeGeneralImagePixels(mask), box = pixels && geminiMaskBox(pixels, mask.width, mask.height);
+  return !!box && canvasTable(GEMINI_IMAGE_DEFAULT_MODEL).oneK.every(canvas => Math.max(canvas.width, canvas.height) >= 2 * Math.min(canvas.width, canvas.height)
+    || canvas.width < box.width || canvas.height < box.height);
 }
 
 export function createAgyImageService(options: AgyImageServiceOptions = {}): GeneralImageImageService {
@@ -152,7 +178,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }
     // The worker's own audit and repeat check must see agy, not the Gemini address the borrowed steps would report.
     const outside = AsyncLocalStorage.snapshot();
-    let ended = null as unknown, sent = false;
+    let ended = null as unknown, sent = false, canvas = null as Size | null;
     const fetcher = (async (_url: unknown, init?: RequestInit) => {
       if (init?.method !== 'POST') return Response.json({ models: [{ name: `models/${GEMINI_IMAGE_DEFAULT_MODEL}` }] });
       try {
@@ -171,16 +197,23 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
       imageSize: '1K', focusWindow: 'auto', regionalMask: 'envelope', allowApprovedReference: false,
       requestTimeoutMs: PIPELINE_WAIT_MS, regionalTimeoutMs: PIPELINE_WAIT_MS,
     });
+    const sizes = {
+      onSize: (size: Size) => { canvas = size; outside(reportImageDispatchSize, size.width, size.height); },
+      onUploadStarting: () => { outside(reportImageUploadStarting); },
+    };
     try {
       const borrowed = await pipeline.status(signal);
-      const { chargedMicros: _charged, costStatus: _status, usage: _usage, disclosure, ...result } = await withPostedImageRequests(new Map(), false, () => withImageEscalationAudit(borrowed, async (body, auditSignal) => {
+      const { chargedMicros: _charged, costStatus: _status, usage: _usage, disclosure, ...result } = await withPostedImageRequests(new Map(), false, () => withImageDispatchSize(sizes, () => withImageEscalationAudit(borrowed, async (body, auditSignal) => {
+        // The window and the canvas the shared plan chose. This is before the disclosure is recorded and before agy starts.
+        if (canvas && Math.min(canvas.width / body.crop.width, canvas.height / body.crop.height) < 1 && !keepsOwnDetail(request)) throw tooSoft();
         await outside(recordImageEscalation, { ...body, recipient: IMAGE_ESCALATION_RECIPIENTS.agy, executionRevision: descriptor.executionRevision, quotedMicros: 0 }, auditSignal);
         return true;
-      }, () => pipeline.imageEdit({ ...request, imageService: borrowed, maxCostMicros: borrowed.maxCostMicrosPerCall }, signal)));
+      }, () => pipeline.imageEdit({ ...request, imageService: borrowed, maxCostMicros: borrowed.maxCostMicrosPerCall }, signal))));
       return notBilled({ ...result, summary: `${result.summary} ${NOT_BILLED}`, chargedMicros: 0, costStatus: 'reported' as const, ...(disclosure ? { disclosure } : {}) });
     } catch (error) {
       if (ended instanceof AgyImageFailure) throw processFailure(ended);
       if (ended instanceof ImageServiceFailure) throw ended;
+      if (!sent && request.cropOnly && error instanceof ImageServiceFailure && error.reason === 'local-mask-required' && areaExceedsCanvas(request)) throw tooSoft();
       if (!sent) throw error instanceof ImageServiceFailure ? new ImageServiceFailure(error.kind, 'notSent', error.message, error.diagnostic, error.reason) : new ImageServiceFailure('unknown', 'notSent');
       const failure = error instanceof ImageServiceFailure ? error : null;
       throw notBilled(new ImageServiceFailure(failure?.kind ?? 'unknown', 'sent', failure?.message, failure?.diagnostic, failure?.reason, receiptOf(failure?.receipt?.disclosure)));
