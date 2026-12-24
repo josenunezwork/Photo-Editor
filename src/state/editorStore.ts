@@ -236,6 +236,7 @@ import {
   type HistoryState,
   type HistoryTrimSignal,
 } from './history';
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { graphicsMemoryNotice } from './graphicsMemoryNotice';
 import { createLayerCropReplay } from './layerCropReplay';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
@@ -1147,7 +1148,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
     rect: { x: number; y: number; w: number; h: number },
     options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
-  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
+  /** False when the path was not added: the person has been told why, and the caller still holds the path. */
+  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -2550,7 +2552,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const pixels = renderTextToPixels(layer.text, sourceSize.w, sourceSize.h);
     if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
     if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    throw new Error('Text pixels could not be installed atomically.');
+    throw new TextureRefusedError('Text pixels could not be installed atomically.');
   };
   // Authored vector sources can predate the current rasterizer/backend. History
   // retains native sources; only new content is rasterized through this helper.
@@ -2572,7 +2574,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // converts them into source storage before replacing the live, masked layer.
     if (bridge.replaceLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
     if (bridge.installLayerPixelsChecked?.(layer, sourceSize.w, sourceSize.h, pixels) === true) return;
-    throw new Error('Vector pixels could not be installed atomically.');
+    throw new TextureRefusedError('Vector pixels could not be installed atomically.');
   };
 
   // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
@@ -4151,11 +4153,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
-    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }) => {
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }): boolean => {
     const before = get().document;
 
     if (!before) {
-      return;
+      return false;
     }
 
     const layer = createRasterLayer({
@@ -4170,7 +4172,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       layer.effects = placement.effects;
     }
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
-    if (placement && !admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    // Every shape, path or shadow is a layer as large as the photo.
+    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
 
     runDocumentCommand(
       label,
@@ -7815,10 +7818,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
 
       if (!content) {
-        return;
+        return false;
       }
 
-      insertVectorLayer(content, 'Path', 'Add path layer');
+      try {
+        return insertVectorLayer(content, 'Path', 'Add path layer');
+      } catch (error) {
+        // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return false;
+        throw error;
+      }
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();

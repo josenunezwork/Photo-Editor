@@ -2366,6 +2366,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       let transitionToken: DocumentTransitionToken | undefined;
       let parkTabId = null as string | null;
       try {
+        useDocumentTabsStore.setState({ arrivingTabId: targetTabId });
         transitionToken = useEditorStore.getState().acquireDocumentTransition();
         if (compositorRef.current) releaseResourceVisit = await (await import('./documentTabPaging')).acquireDocumentResourceVisit(compositorRef.current);
         observeDocumentTabTransition(observer, () => ({ phase: 'publication', owner: {
