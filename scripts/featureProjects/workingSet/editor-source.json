@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1e4f7a4c218caf910b8a38da9d258025d55cd4cf",
-  "editorRevision": "1e4f7a4c218caf910b8a38da9d258025d55cd4cf",
+  "qualifiedBase": "9ec71bf63fbd533be27d48717ad59dfdd1e8479d",
+  "editorRevision": "9ec71bf63fbd533be27d48717ad59dfdd1e8479d",
   "files": [
     {
       "path": "index.html",
@@ -12201,8 +12201,8 @@
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
-      "sha256": "f21dde038435b879ee21480a8905e2007cbede88dc44976d36f6ee22c6970270",
-      "bytes": 47423
+      "sha256": "8ce21f263a8c2d32c77e653235d25d4f5efa8e82e4444e7026c1770982a8b48b",
+      "bytes": 47424
     },
     {
       "path": "src/lib/shell/toolbarColorLabels.ts",
@@ -12786,8 +12786,8 @@
     },
     {
       "path": "src/state/slices/workspaceSlice.ts",
-      "sha256": "413bdf4069d7bcb6da64673007a0fbb9d9c1fe951bdca29709439fb88cbcf795",
-      "bytes": 27355
+      "sha256": "afe5bd7b2144eda6702d568140f9ecd35408b1c12efb6d2b8a173b43344ea5ce",
+      "bytes": 27356
     },
     {
       "path": "src/state/textSourceHistory.ts",
