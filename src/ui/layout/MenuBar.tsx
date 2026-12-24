@@ -101,14 +101,10 @@ import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRoutin
 import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
 import { endFilterApply, rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
-import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
-import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
   dispatchAutomationPanelCommand,
-  essentialPanelDockPanelLabel,
   isAutomationPanelVisibilityEventDetail,
-  isEssentialPanelDockPanelId,
   hasSavedProPanelDockSplit,
   loadAutomationPanelCollapsed,
   PANEL_DOCK_AUXILIARY_RESET_EVENT,
@@ -178,7 +174,7 @@ import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
 import { layerStyleTargetRefusal } from '@/state/slices/layerStyleSlice';
-import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { canShowTwoUp, useTwoUpStore } from '@/state/twoUpStore';
@@ -197,11 +193,9 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
 import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { usePanelNavigation } from './usePanelNavigation';
-import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCopy';
 import {
   AboutDialog, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
   DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
@@ -214,6 +208,7 @@ import { MenuBarMenu } from './menuBar/MenuBarMenu';
 import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle';
 import { selectMenu } from './menuBar/selectMenu';
 import { viewMenu } from './menuBar/viewMenu';
+import { windowMenu } from './menuBar/windowMenu';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
@@ -255,21 +250,6 @@ const BRAND_LOGO_SHARE = 0.4;
 const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
 
 // ── 2. Catalog metadata and helpers ──────────────────────────────────────────
-
-const panelLabels: Record<PanelId, string> = {
-  layers: 'Layers',
-  properties: 'Adjust',
-  history: 'History',
-  color: 'Color',
-  scopes: 'Scopes',
-  navigator: 'Navigator',
-  channels: 'Channels',
-  project: 'Project',
-};
-const panelIds = Object.keys(panelLabels) as PanelId[];
-// Mirrors PRO_ONLY_PANEL_DOCK_PANEL_IDS. A Set gets no exhaustiveness check from the compiler, so
-// this one has to be kept in step by hand — the panelLabels Record above is what catches a new id.
-const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator', 'channels', 'project']);
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
   { kind: 'left', label: 'Align Layer Left' },
@@ -2306,191 +2286,6 @@ export function MenuBar() {
       };
     };
 
-    const openProPanel = (panel: PanelId, focus: boolean): void => {
-      const state = useEditorStore.getState();
-
-      if (state.experienceMode === 'essentials') {
-        state.setExperienceMode('pro');
-        actions?.showToast('Pro workspace on, for the ' + panelLabels[panel] + ' panel', 'success');
-      }
-
-      if (!state.showPanels) {
-        state.togglePanels();
-      }
-
-      if (focus) {
-        dispatchAutomationPanelCommand('hide');
-        state.focusPanel(panel);
-        state.requestPanelDockFocus(panel);
-      } else if (state.collapsedPanels[panel]) {
-        state.togglePanel(panel);
-      }
-    };
-
-    const focusDockPanel = (panel: PanelId, moveDomFocus = false): void => {
-      const state = useEditorStore.getState();
-
-      if (!state.showPanels) {
-        state.togglePanels();
-      }
-
-      if (state.experienceMode === 'pro') {
-        dispatchAutomationPanelCommand('hide');
-      }
-      state.focusPanel(panel);
-      if (moveDomFocus) {
-        state.requestPanelDockFocus(panel);
-      }
-    };
-
-    const automationPanelItem = (): DropdownItem => {
-      if (experienceMode === 'essentials') {
-        return {
-          commandAliasTitle: 'Toggle Automation Panel',
-          commandId: 'editor.window.toggle-automation-panel',
-          commandTitle: 'Open Automation Panel in Pro Workspace',
-          actionKey: 'panel:automation',
-          label: 'Automation in Pro',
-          onSelect: () => openAutomationPanel(false),
-        };
-      }
-
-      return {
-        commandAliasTitle: 'Toggle Automation Panel',
-        commandId: 'editor.window.toggle-automation-panel',
-        ...(automationPanelCollapsed ? { actionKey: 'panel:automation' } : {}),
-        label: 'Automation',
-        checked: !automationPanelCollapsed,
-        standaloneToggle: true,
-        onSelect: () => automationPanelCollapsed ? openAutomationPanel(false) : dispatchAutomationPanelCommand('hide'),
-      };
-    };
-
-    const focusAutomationPanelItem = (): DropdownItem => ({
-      commandAliasTitle: 'Focus Automation Panel',
-      actionKey: 'panel:automation',
-      commandId: 'editor.window.focus-automation-panel',
-      managesFocusOnClose: __AGENT_RUNS__,
-      disabled: automationPanelFocused,
-      disabledReason: automationPanelFocused ? 'Automation is already focused' : undefined,
-      label: experienceMode === 'essentials'
-        ? 'Focus Automation Panel in Pro Workspace'
-        : 'Focus Automation Panel',
-      onSelect: () => openAutomationPanel(true),
-    });
-
-    // The keyless local planner ships in Agent Run. Its optional companion is
-    // separately dev-only, so this menu never authorizes a provider transport.
-    const agentRunItem = (): DropdownItem => ({
-      commandId: 'editor.window.agent-run',
-      commandAliasTitle: 'Agent Run',
-      label: ASK_ENTRY_COPY.menu,
-      shortcut: SHORTCUTS.ask,
-      disabled: legacyRunActive,
-      disabledReason: legacyRunActive ? ASK_ENTRY_COPY.legacyBusy : undefined,
-      // The Agent sheet isolates every sibling branch with `inert`, this menu's
-      // trigger included, and focuses its own root. Let it keep that focus.
-      managesFocusOnClose: true,
-      onSelect: openAgentRunWorkspace,
-    });
-    const creativeStudioItem = (): DropdownItem => ({
-      commandId: 'editor.window.creative-studio',
-      label: 'Creative Studio',
-      disabled: !hasDocument,
-      disabledReason: !hasDocument ? noDocumentReason : undefined,
-      // Studio marks the whole app chrome `inert` and focuses its own stage
-      // title; Radix's default restore would target this now-inert trigger and
-      // drop focus on <body>.
-      managesFocusOnClose: true,
-      // Radix moves focus into the portalled menu before invoking onSelect;
-      // that item is detached when the menu closes. Retain the stable trigger
-      // so Studio can return focus to an element that is still connected.
-      onSelect: () => openCreativeStudio(windowMenuTriggerRef.current),
-    });
-
-    const panelItem = (panel: PanelId): DropdownItem => {
-      if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
-        return {
-          commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
-          commandId: 'editor.window.toggle-' + panel + '-panel',
-          commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
-          actionKey: 'panel:' + panel,
-          label: panelLabels[panel] + ' in Pro',
-          onSelect: () => openProPanel(panel, false),
-        };
-      }
-
-      if (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)) {
-        const label = essentialPanelDockPanelLabel(panel);
-
-        return {
-          commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
-          commandId: 'editor.window.toggle-' + panel + '-panel',
-          // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
-          checked: showPanels && activeEssentialPanel === panel,
-          commandTitle: 'Open ' + label + ' Panel',
-          actionKey: 'panel:' + panel,
-          label,
-          onSelect: () => focusDockPanel(panel),
-        };
-      }
-
-      // The check means "visible now". The dock folds an open History while Color is open
-      // (PanelDock's colorPriority, off under a saved divider); showing it closes Color.
-      const folded = panel === 'history' && !collapsedPanels.history && !collapsedPanels.color && !hasCustomProSplit;
-      const visible = showPanels && !collapsedPanels[panel] && !folded;
-      return {
-        commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
-        commandId: 'editor.window.toggle-' + panel + '-panel',
-        // Showing a hidden panel and going to it are one act; hiding it is another.
-        ...(visible ? {} : { actionKey: 'panel:' + panel }),
-        label: panelLabels[panel],
-        checked: visible,
-        standaloneToggle: true,
-        onSelect: () => {
-          if (visible) {
-            togglePanel(panel);
-            return;
-          }
-          openProPanel(panel, false);
-          if (folded) togglePanel('color');
-        },
-      };
-    };
-
-    const setAllProPanelsCollapsed = (collapsed: boolean): void => {
-      setAllPanelsCollapsed(collapsed);
-      dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
-    };
-
-    // Palette-only: the title (and command id) of the retired Focus Panel row,
-    // so saved recipes and searches keep working; it runs Go to Panel.
-    const focusPanelAlias = (panel: PanelId): DropdownItem => {
-      const label = experienceMode === 'essentials' && proOnlyPanelIds.has(panel)
-        ? panelLabels[panel] + ' Panel in Pro Workspace'
-        : (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)
-          ? essentialPanelDockPanelLabel(panel)
-          : panelLabels[panel]) + ' Panel';
-
-      return {
-        commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
-        actionKey: 'panel:' + panel,
-        commandId: 'editor.window.focus-' + panel + '-panel',
-        label: 'Focus ' + label,
-        managesFocusOnClose: true,
-        onSelect: () => goToPanel(panel),
-      };
-    };
-
-    const goToPanelItem = (panel: PanelId): DropdownItem => ({
-      actionKey: 'panel:' + panel,
-      commandId: 'editor.window.go-to-' + panel + '-panel',
-      label: panelNavigationLabel(panel, experienceMode),
-      sideEffect: 'view',
-      managesFocusOnClose: true,
-      onSelect: () => goToPanel(panel),
-    });
-
     // Explicit capture list: the dispatcher is pure, so every binding it reads is
     // named here rather than closed over. Two arrive narrowed — the group as a
     // presence flag, the merge meta as its reason string — because nothing else
@@ -3608,69 +3403,13 @@ export function MenuBar() {
         toggleCompareEffects, toggleGuides, toggleGuideSnapping, togglePerfHud, togglePixelGrid, toggleRulers, twoUpOpen,
         twoUpPossible, zenMode,
       }),
-      {
-        label: 'Window',
-        items: [
-          ...(__AGENT_RUNS__ ? [agentRunItem()] : []),
-          {
-            commandId: 'editor.window.project-hub',
-            label: 'Project Hub',
-            shortcut: SHORTCUTS.projectHub,
-            onSelect: () => actions?.leaveEditorForProjectHub ? void actions.leaveEditorForProjectHub() : openProjectHub(),
-          },
-          {
-            commandId: 'editor.window.open-documents',
-            label: OPEN_DOCUMENTS_COPY.menuLabel,
-            opensDialog: true,
-            sideEffect: 'view',
-            onSelect: showOpenDocuments,
-          },
-          creativeStudioItem(),
-          { label: '-' },
-          {
-            label: 'Panels',
-            children: [
-              panelItem('layers'),
-              panelItem('properties'),
-              panelItem('history'),
-              panelItem('color'),
-              automationPanelItem(),
-              panelItem('scopes'),
-              panelItem('navigator'),
-              panelItem('channels'),
-              panelItem('project'),
-            ],
-          },
-          {
-            label: PANEL_NAVIGATION_COPY.submenu,
-            children: panelIds.map(goToPanelItem),
-          },
-          { label: '-' },
-          { ...allPanelsItem, menuOnly: true },
-          {
-            label: 'Collapse All Panels',
-            disabled: essentialsFocusDock || allPanelsCollapsed,
-            disabledReason: essentialsFocusDock ? menuCommandsCopy.essentialsFocusesOnePanel : undefined,
-            onSelect: () => setAllProPanelsCollapsed(true),
-          },
-          {
-            label: 'Expand All Panels',
-            disabled: essentialsFocusDock || allPanelsExpanded,
-            disabledReason: essentialsFocusDock ? menuCommandsCopy.essentialsFocusesOnePanel : undefined,
-            onSelect: () => setAllProPanelsCollapsed(false),
-          },
-          { label: 'Copy Workspace Summary', sideEffect: 'external', onSelect: copyWorkspaceSummary },
-          { label: '-' },
-          // Declared 'destructive': unlike the incremental panel toggles above
-          // (each trivially re-toggleable, so 'view'), this wholesale discards the
-          // user's persisted workspace customization with no way back. Automation
-          // gating now matches the confirm dialog the UI already shows.
-          { label: 'Reset Workspace', sideEffect: 'destructive', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
-        ],
-        // Go to Panel replaced the Focus Panel submenu; the old Focus commands
-        // stay searchable and run the same Go to navigation.
-        paletteOnly: [...panelIds.map(focusPanelAlias), focusAutomationPanelItem()],
-      },
+      windowMenu({
+        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem, automationPanelCollapsed,
+        automationPanelFocused, canResetWorkspace, collapsedPanels, copyWorkspaceSummary, essentialsFocusDock,
+        experienceMode, goToPanel, hasCustomProSplit, hasDocument, legacyRunActive, openAgentRunWorkspace,
+        openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels, togglePanel,
+        windowMenuTriggerRef,
+      }),
       {
         label: 'Help',
         items: [
