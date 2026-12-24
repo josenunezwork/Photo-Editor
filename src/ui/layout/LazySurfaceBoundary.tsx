@@ -248,7 +248,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
   return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>{body}</SurfaceFrame>;
 }
 
-interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
+export interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 
 /**
  * Surfaces whose first open waited visibly on their code (Export about 450 ms, Preferences about 150 ms on a 60 ms
