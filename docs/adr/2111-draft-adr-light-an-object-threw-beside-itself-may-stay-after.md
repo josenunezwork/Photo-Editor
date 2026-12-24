@@ -1,4 +1,4 @@
-# Draft ADR: light an object threw beside itself may stay after a paid removal
+# ADR 2111 — Draft ADR: light an object threw beside itself may stay after a paid removal
 
 Status: draft. The integrator numbers it. Adds to
 [ADR 2109](2109-draft-adr-a-large-photo-s-paid-removal-is-masked-from-the.md); no behaviour changes.
