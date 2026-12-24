@@ -12,6 +12,7 @@ import { useSyncExternalStore } from 'react';
  */
 let present = false;
 let passingPreview = false;
+let releaseOnClear = false;
 const listeners = new Set<() => void>();
 
 export function publishCanvasDraftPresence(next: boolean): void {
@@ -20,6 +21,7 @@ export function publishCanvasDraftPresence(next: boolean): void {
   }
 
   present = next;
+  if (!next && releaseOnClear) passingPreview = releaseOnClear = false;
   tellListeners();
 }
 
@@ -28,9 +30,16 @@ export function publishCanvasDraftPresence(next: boolean): void {
  * for it. Hold it for as long as the preview shows, and until the canvas has published that it ended.
  */
 export function holdPassingPreview(next: boolean): void {
+  releaseOnClear = false;
   if (passingPreview === next) return;
   passingPreview = next;
   if (present) tellListeners();
+}
+
+/** Lets go of the hold when the canvas says the preview has ended, however long the work that follows it blocks the page. */
+export function releasePassingPreviewWhenCleared(): void {
+  if (present) releaseOnClear = true;
+  else holdPassingPreview(false);
 }
 
 function tellListeners(): void {
