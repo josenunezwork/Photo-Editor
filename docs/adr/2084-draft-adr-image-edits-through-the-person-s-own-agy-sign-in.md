@@ -1,4 +1,4 @@
-# Draft ADR: Image edits through the person's own agy sign-in
+# ADR 2084 — Draft ADR: Image edits through the person's own agy sign-in
 
 - Status: proposed
 - Date: 2026-12-23
