@@ -8,6 +8,8 @@ interface CardState {
   open: ReadonlySet<string>;
   /** The card a new style just opened, until it has been scrolled into view. */
   reveal: string | null;
+  /** The next change came from a preset tile, which must stay under the pointer: no card opens or scrolls. */
+  hold: boolean;
 }
 
 /**
@@ -18,13 +20,15 @@ interface CardState {
 export function useLayerStyleCards(owner: string, styles: readonly LayerStyle[], sectionRef: RefObject<HTMLElement | null>) {
   const ids = styles.map((style) => style.id);
   const newestOf = (owned: readonly string[]) => new Set(owned.slice(-1));
-  const [stored, setStored] = useState<CardState>(() => ({ owner, ids, open: newestOf(ids), reveal: null }));
+  const [stored, setStored] = useState<CardState>(() => ({ owner, ids, open: newestOf(ids), reveal: null, hold: false }));
   let cards = stored;
   if (stored.owner !== owner) {
-    cards = { owner, ids, open: newestOf(ids), reveal: null };
+    cards = { owner, ids, open: newestOf(ids), reveal: null, hold: false };
   } else if (ids.length !== stored.ids.length || ids.some((id, index) => id !== stored.ids[index])) {
     const added = ids.filter((id) => !stored.ids.includes(id)).at(-1) ?? null;
-    cards = { owner, ids, open: added === null ? stored.open : new Set([...stored.open, added]), reveal: added };
+    cards = added === null || stored.hold
+      ? { owner, ids, open: stored.open, reveal: null, hold: false }
+      : { owner, ids, open: new Set([...stored.open, added]), reveal: added, hold: false };
   }
   // Settled during render, so a new card never paints folded first.
   if (cards !== stored) setStored(cards);
@@ -39,6 +43,8 @@ export function useLayerStyleCards(owner: string, styles: readonly LayerStyle[],
 
   return {
     isOpen: (id: string) => cards.open.has(id),
+    /** Call beside the store write a preset tile makes. */
+    holdForPreset: () => setStored((current) => ({ ...current, hold: true })),
     toggle: (id: string) => setStored((current) => {
       const open = new Set(current.open);
       if (!open.delete(id)) open.add(id);

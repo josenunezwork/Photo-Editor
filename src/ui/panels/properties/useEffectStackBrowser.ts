@@ -171,7 +171,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
     requestFocus(request);
   }, [admit, currentOwner, requestFocus]);
 
-  const mutate = useCallback((nodeId: string, action: ToolbarAction) => {
+  /** `ownRow`: the press was on the adjustment's own row, so it need not be the selected one, and the selection stays put. */
+  const mutate = useCallback((nodeId: string, action: ToolbarAction, ownRow = false) => {
     const selectedToggle = action === 'selected-toggle';
     const gestureOwner = selectedToggle ? currentOwner() : null;
     const gestureMatches = gestureOwner?.layer.effects.filter((effect) => effect.id === nodeId) ?? [];
@@ -217,7 +218,8 @@ export function useEffectStackBrowser(context: BrowserContext) {
       setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
       return;
     }
-    if (!node || (action !== 'toggle' && owner.state.selectedEffectId !== nodeId)) return;
+    if (!node || (action !== 'toggle' && !ownRow && owner.state.selectedEffectId !== nodeId)) return;
+    const wasShown = contextRef.current.selectedNodeId === nodeId;
     if (selectedToggle && !node.enabled) {
       if (adjustmentUnavailable(node)) {
         setMessage(unavailableAdjustmentHelp(node));
@@ -303,7 +305,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
         }
         return;
       }
-      if (action !== 'delete' || !published) return;
+      if (action !== 'delete' || !published || !wasShown) return;
       const after = currentOwner();
       if (!after || after.state.document?.id !== expectedDocumentId || after.layer.id !== expectedLayerId
         || after.layer.effects.some((effect) => effect.id === nodeId)

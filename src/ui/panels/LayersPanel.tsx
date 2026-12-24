@@ -2507,7 +2507,7 @@ export function LayersPanel() {
     if (action === 'mask-toggle') toggleLayerMaskEnabled(layer.id);
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
-    if (action === 'style-add-soft-shadow') { maskState.applyLayerStylePreset('soft-shadow'); revealLayerStyles(layer.id); }
+    if (action === 'style-add-soft-shadow') { maskState.swapLayerStylePreset('soft-shadow'); revealLayerStyles(layer.id); }
     if (action === 'style-add-stroke') { maskState.addLayerStyle('stroke'); revealLayerStyles(layer.id); }
     if (action === 'style-visibility') maskState.setLayerStylesEnabled(layer.id, !layer.styles.every((style) => style.enabled));
     if (action === 'style-copy') maskState.copyLayerStyles(layer.id);

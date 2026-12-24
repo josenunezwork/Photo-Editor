@@ -2956,6 +2956,12 @@ export function CanvasView() {
     if (lookPhotoDocumentId) void loadLookPhotoAdaptation().catch(() => undefined);
   }, [lookPhotoDocumentId]);
 
+  const smallPhotoSource = useCallback(() => {
+    const renderer = compositorRef.current;
+    return renderer && !renderer.isContextLost()
+      ? { renderer, isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
+  }, [sourceDocumentEditIsActive]);
+
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
     if (request.kind === 'clear') {
       return clearLookPresetPreview();
@@ -10103,6 +10109,7 @@ export function CanvasView() {
       captureImagePalette,
       previewLayerBlendMode,
       previewLookPreset,
+      smallPhotoSource,
       previewEffectSolo,
       previewTransientDocument,
       previewTransientResources,

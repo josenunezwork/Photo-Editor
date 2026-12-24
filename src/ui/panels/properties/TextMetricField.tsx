@@ -1,16 +1,17 @@
 import { useCallback, useRef } from 'react';
 
 import { useLabelScrub } from '@/ui/primitives/labelScrub';
-import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
+import { InspectorMetricCell, type MetricGlyphName } from './InspectorMetricCell';
 import { parseTextMetricEntry, type TextMetric } from './textMetricEntryModel';
 import type { useTextMetricEntry } from './useTextMetricEntry';
 
 /** The Inspector's one Enter/Escape line; every metric field names it as its description. */
 export const textMetricHintId = (statusId: string): string => statusId + '-hint';
 
-export function TextMetricField({ field, label, value, min, max, step, disabled, entry }: {
-  field: TextMetric; label: string; value: number; min: number; max: number; step: number; disabled: boolean;
+export function TextMetricField({ caption, field, glyph, label, value, min, max, step, disabled, entry }: {
+  /** The word shown in the cell when `label` is longer; it must be part of `label`. */
+  caption?: string; field: TextMetric; glyph?: MetricGlyphName; label: string; value: number; min: number; max: number; step: number; disabled: boolean;
   entry: ReturnType<typeof useTextMetricEntry>;
 }) {
   const { controller, snapshot } = entry;
@@ -26,18 +27,20 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
   }, [controller, field, value]);
   const labelScrub = useLabelScrub(inputRef, !disabled);
   return (
-    <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary">
+    <InspectorMetricCell disabled={disabled} glyph={glyph}>
+    <label className="flex h-full min-w-0 items-center text-[11px] text-secondary">
       <span
-        className={'min-w-[24px] shrink-0 whitespace-nowrap text-secondary' + (labelScrub ? ' cursor-ew-resize touch-none select-none' : '')}
+        className={'shrink-0 whitespace-nowrap text-secondary' + (labelScrub ? ' cursor-ew-resize touch-none select-none' : '')}
         data-scrub-label={labelScrub ? '' : undefined}
         {...labelScrub}
-      >{label}</span>
+      >{caption ?? label}</span>
       <input
         aria-describedby={textMetricHintId(entry.statusId) + ' ' + entry.statusId}
         aria-invalid={invalid || undefined}
+        aria-label={label}
         aria-valuemax={max}
         aria-valuemin={min}
-        className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
+        className="numeric h-full w-0 min-w-0 flex-1 bg-transparent pl-1 pr-2 text-right text-[12px] tabular-nums text-primary outline-none disabled:text-[var(--button-disabled-text)]"
         data-draft-active={drafting ? 'true' : undefined}
         defaultValue={value}
         disabled={disabled}
@@ -74,5 +77,6 @@ export function TextMetricField({ field, label, value, min, max, step, disabled,
         type="text"
       />
     </label>
+    </InspectorMetricCell>
   );
 }
