@@ -412,3 +412,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2087 | [Draft ADR: a handle under the pointer is larger and tinted](2087-draft-adr-a-handle-under-the-pointer-is-larger-and-tinted.md) |
 | 2088 | [Draft ADR: a sheet that changes the photo does not cover it](2088-draft-adr-a-sheet-that-changes-the-photo-does-not-cover-it.md) |
 | 2089 | [Draft ADR: deleting a layer asks nothing and offers Undo](2089-draft-adr-deleting-a-layer-asks-nothing-and-offers-undo.md) |
+| 2090 | [The Mac app says why it will not run a tool, and runs the copy it checked](2090-the-mac-app-says-why-it-will-not-run-a-tool-and-runs-the.md) |

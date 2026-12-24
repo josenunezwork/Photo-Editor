@@ -1,4 +1,4 @@
-# ADR draft: The Mac app says why it will not run a tool, and runs the copy it checked
+# ADR 2090 — The Mac app says why it will not run a tool, and runs the copy it checked
 
 - Status: accepted
 - Date: 2026-12-24
