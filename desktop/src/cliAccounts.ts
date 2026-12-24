@@ -16,17 +16,19 @@
 //   The folder is removed after 10 minutes or at quit. Nothing of the login is read back: the next probe tells.
 
 import { execFile } from 'node:child_process';
+import { existsSync, lstatSync, statSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import {
   DESKTOP_ACCOUNT_CLIS,
+  isRefusedAt,
   type DesktopAccountCli,
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, canRunCli, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
+import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -80,6 +82,8 @@ export interface CliAccountsDeps {
   readonly home: string;
   /** Kind and mode of the file at `path`, following links; null when absent or not allowed to run (`canRunCli`). */
   readonly stat: (path: string) => Promise<{ readonly isFile: boolean; readonly mode: number } | null>;
+  /** What `accountRefusal` answers for this home; asked only for a CLI with no copy that may run. */
+  readonly refusedAt: (id: DesktopAccountCliId) => string | null;
   /** `<file> --version`: no shell, scrubbed env, 5 s. Resolves stdout; rejects on any failure. */
   readonly version: (file: string) => Promise<string>;
   /** Runs `file args` under the status sandbox (network denied, our data unreadable), empty cwd, scrubbed env, 5 s. */
@@ -105,13 +109,45 @@ interface Found {
 /** The candidate executables per id: the catalogue's for claude, codex and agy; the same folders for gemini. */
 export function accountCandidates(home: string): Readonly<Record<DesktopAccountCliId, readonly string[]>> {
   const catalogue = candidatePaths(home);
-  const dirs = catalogue.agy.map(path => nodePath.dirname(path));
   return Object.freeze({
     claude: catalogue.claude,
     codex: catalogue.codex,
-    gemini: Object.freeze([...dirs.map(dir => nodePath.join(dir, 'gemini')), ...versionManagerPaths(home, 'gemini')]),
+    gemini: Object.freeze([...fixedCliFolders(home).map(folder => nodePath.join(folder, 'gemini')), ...versionManagerPaths(home, 'gemini')]),
     agy: catalogue.agy,
   });
+}
+
+/**
+ * `entry` with the home folder written `~`. The home is known by the folder itself, not its name: a link can spell it
+ * through `/System/Volumes/Data` or in other letter case. A name elsewhere that holds the account name becomes an ellipsis.
+ */
+function withoutAccountName(entry: string, home: string): string {
+  const account = nodePath.basename(home).toLowerCase();
+  const hidden = (rest: string) => rest.split('/').map(name => (account !== '' && name.toLowerCase().includes(account) ? '\u2026' : name)).join('/');
+  try {
+    const own = statSync(home, { bigint: true });
+    for (let at = entry; at !== '/'; at = nodePath.dirname(at)) {
+      const info = lstatSync(at, { bigint: true });
+      if (info.dev === own.dev && info.ino === own.ino) return `~${hidden(entry.slice(at.length))}`;
+    }
+  } catch { /* Gone meanwhile: no home to find. */ }
+  const prefix = ['/opt/homebrew', '/usr/local'].find(brew => entry === brew || entry.startsWith(`${brew}/`)) ?? '';
+  return prefix + hidden(entry.slice(prefix.length));
+}
+
+/**
+ * What keeps the app from running a copy of `id` that is there: the first folder, link or file on the way to it that
+ * another account can change, with the home folder written `~`. Null when there is no such copy.
+ */
+export function accountRefusal(id: DesktopAccountCliId, home: string): string | null {
+  const copies = [...fixedCliFolders(home).map(folder => nodePath.join(folder, id)), ...(id === 'agy' ? [] : versionManagerPaths(home, id, undefined, existsSync))];
+  for (const copy of copies) {
+    const entry = refusedAt(copy);
+    if (entry === null) continue;
+    const shown = withoutAccountName(entry, home);
+    if (isRefusedAt(shown)) return shown;
+  }
+  return null;
 }
 
 /** Whether `claude auth --help` output is the auth command's own help listing both `status` and `login`. */
@@ -172,7 +208,10 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
 
   const describe = async (id: DesktopAccountCliId): Promise<DesktopAccountCli> => {
     const found = await find(id);
-    if (found === null) return { id, installed: false, signedIn: 'unknown' };
+    if (found === null) {
+      const entry = deps.refusedAt(id);
+      return { id, installed: false, signedIn: 'unknown', ...(entry === null ? {} : { refusedAt: entry }) };
+    }
     const status = STATUS_ARGV[id];
     let signedIn: DesktopAccountCli['signedIn'] = 'unknown';
     if (status !== null && found.authCommands) {
@@ -244,6 +283,7 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
   const profile = statusSandboxProfile(denyRead);
   return {
     home: homedir(),
+    refusedAt: id => accountRefusal(id, homedir()),
     stat: statCli,
     version: async (file) => {
       if (!canRunCli(file)) throw new Error('version failed');

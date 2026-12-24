@@ -325,9 +325,11 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
   it('gives an unrelated failure on the same warm server no time from an earlier refusal\u2019s line', async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-limit-test-')), path = join(root, 'agy-stand-in');
     const line = (wait: string) => ({ stderr: `error: Individual quota reached for this model family. Resets in ${wait}`, notice: `\u26A0 Individual quota reached. Resets in ${wait}.` });
-    // The real warm runner around a stand-in agy: each prompt takes the next step.
+    // The real warm runner around a stand-in agy: each prompt takes the next step. The count outlives the process, because
+    // an unrelated failure is tried once more on a fresh one.
     await writeFile(path, `#!${process.execPath}
       const steps = ${JSON.stringify([line('4h27m19s'), line('3h57m19s'), { error: 'internal failure' }])};
+      const fs = require('node:fs'), log = ${JSON.stringify(join(root, 'prompts'))};
       let sessions = 0;
       const send = frame => console.log(JSON.stringify({ jsonrpc: '2.0', ...frame }));
       require('node:readline').createInterface({ input: process.stdin }).on('line', text => {
@@ -335,7 +337,8 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
         if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
         if (method === 'session/new') return send({ id, result: { sessionId: 's-' + ++sessions, configOptions: [] } });
         if (method !== 'session/prompt') { if (id !== undefined) send({ id, result: {} }); return; }
-        const step = steps.shift();
+        fs.appendFileSync(log, '.');
+        const step = steps[Math.min(fs.statSync(log).size, steps.length) - 1];
         if (step.error) return send({ id, error: { code: -32603, message: step.error } });
         process.stderr.write(step.stderr + '\\n', () => setTimeout(() => {
           send({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: step.notice } } } });
@@ -357,7 +360,9 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       vi.setSystemTime(NOW + 5 * HOUR);
       const later = await failure();
       expect(later.detail).toContain('internal failure');
-      expect(later.problem?.until).toBeUndefined();
+      expect(later.problem ?? null).toBeNull();
+      expect(later.refusalCause ?? null).toBeNull();
+      expect((await stat(join(root, 'prompts'))).size).toBe(4);
       expect((await provider.status(signal())).providerState?.until).toBeUndefined();
     } finally {
       vi.useRealTimers();
