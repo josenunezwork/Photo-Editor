@@ -157,6 +157,7 @@ import { recordSavedRevertFile } from './savedRevertSource';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
+import { returningTabView } from './returningTabView';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
@@ -1556,15 +1557,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     useEditorStore.getState().restoreDocumentSession(tab.session, undefined, transitionToken);
-    // The box may have changed while the tab was away: Projects covers a larger one, and a panel may have opened.
-    const { viewport, viewportBox, viewportFollowsCanvas } = tab.session;
-    const { canvasSize } = useEditorStore.getState();
+    const { viewport, viewportFollowsCanvas } = tab.session;
     if (viewportFollowsCanvas) {
-      if (hasMeasuredCanvas(canvasSize)) useEditorStore.getState().fitToWindow();
-    } else if (viewportBox && hasMeasuredCanvas(viewportBox) && hasMeasuredCanvas(canvasSize)) {
-      const moveX = Math.round((canvasSize.width - viewportBox.width) / 2);
-      const moveY = Math.round((canvasSize.height - viewportBox.height) / 2);
-      if (moveX || moveY) useEditorStore.getState().setViewport({ panX: viewport.panX + moveX, panY: viewport.panY + moveY });
+      if (hasMeasuredCanvas(useEditorStore.getState().canvasSize)) useEditorStore.getState().fitToWindow();
+    } else {
+      const { panX, panY } = returningTabView(tab.session);
+      if (panX !== viewport.panX || panY !== viewport.panY) useEditorStore.getState().setViewport({ panX, panY });
     }
     compositorRef.current?.invalidate();
     dirtyRef.current = true;
@@ -2371,10 +2369,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           epoch: useEditorStore.getState().documentReplacementEpoch + 1,
         } }));
         const captured = captureLiveDocumentTab(currentTabId);
-        if (targetTab.preview && targetTab.session?.document) {
-          const target = targetTab.session;
-          setHubOpenTransitionFrame({ src: targetTab.preview, width: target.document!.width,
-            height: target.document!.height, viewport: target.viewport });
+        const arriving = targetTab.session?.document;
+        // A picture older than the photo's last change would show the old version first, then the new one.
+        if (targetTab.preview && arriving && (targetTab.previewRevision ?? arriving.revision) === arriving.revision) {
+          setHubOpenTransitionFrame({ src: targetTab.preview, width: arriving.width, height: arriving.height,
+            viewport: returningTabView(targetTab.session!), documentId: arriving.id });
         }
         await pageSourceForTransition(captured);
         if (targetTab.session?.document) await hydratePagedDocument(targetTab.session.document);

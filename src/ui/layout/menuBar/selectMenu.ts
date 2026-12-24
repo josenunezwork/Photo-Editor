@@ -38,8 +38,6 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
     actions, activeLayer, canReselect, colorRangeCommand, document, hasDocument, hasSavedSelection, hasSelection,
     invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
   } = context;
-  // The compiler narrows activeLayer through this only while it is declared here, not when it is passed in.
-  const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
   const noSavedSelectionReason = hasDocument ? MENU_BAR_SELECTION_COPY.noSavedSelection : noDocumentReason;
 
@@ -234,11 +232,9 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         label: BACKGROUND_REPLACEMENT_COPY.menu,
         sideEffect: 'reversible-edit',
         opensDialog: true,
-        disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
-        disabledReason: !hasDocument ? noDocumentReason
-          : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
-          : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
-          : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
+        // It finds the photo's own layer, so any layer may be selected.
+        disabled: !hasDocument,
+        disabledReason: noDocumentReason,
         onSelect: () => actions?.openBackgroundReplacement(),
       },
     ],
