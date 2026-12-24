@@ -436,3 +436,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2111 | [Draft ADR: light an object threw beside itself may stay after a paid removal](2111-draft-adr-light-an-object-threw-beside-itself-may-stay-after.md) |
 | 2112 | [Draft ADR — The Blur and Sharpen brushes follow the photo's size, not GIMP's 3×3 kernel](2112-draft-adr-the-blur-and-sharpen-brushes-follow-the-photo-s.md) |
 | 2113 | [Draft ADR — A masked layer widens with the pixels moved out of it](2113-draft-adr-a-masked-layer-widens-with-the-pixels-moved-out-of.md) |
+| 2114 | [Draft ADR — An arrow is a line whose stroke carries heads](2114-draft-adr-an-arrow-is-a-line-whose-stroke-carries-heads.md) |

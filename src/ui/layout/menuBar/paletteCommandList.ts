@@ -195,6 +195,20 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     },
   });
 
+  paletteCommands.push({
+    id: 'human:tool-options:arrow',
+    title: 'Draw Arrow',
+    group: 'Tool Options',
+    keywords: 'arrow add arrow pointer arrowhead line callout point at shape',
+    humanOnly: true,
+    enabled: hasDocument,
+    ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+    run: () => {
+      setActiveTool('shape');
+      updateToolOptions({ shapeKind: 'line', shapeLineHeads: 'end' });
+    },
+  });
+
   paletteCommands.push(...cropPresetCommands(actions?.startCropPreview, hasDocument, commandAliasKeywords ?? undefined));
 
   for (const option of pickerPaletteOptions) {
