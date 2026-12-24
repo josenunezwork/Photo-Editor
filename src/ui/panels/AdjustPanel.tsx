@@ -203,7 +203,7 @@ import { EffectStackSearch } from './adjust/EffectStackSearch';
 import { SelectedEffectToolbar } from './adjust/SelectedEffectToolbar';
 import { EffectAreaRows } from './adjust/EffectAreaRows';
 import { SelectedEffectStateControls } from './adjust/SelectedEffectStateControls';
-import { EFFECT_WORKSPACE_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, effectWorkspaceActionLabel, effectWorkspaceEditorLabel, effectWorkspaceToggleLabel, unavailableAdjustmentHelp, unavailableAdjustmentTooltip } from './adjust/effectWorkspaceCopy';
+import { ADJUSTMENT_LIST_COPY, effectSectionCountLabel, effectSectionSummary, effectStackPositionText, adjustmentListActionLabel, adjustmentListEditorLabel, adjustmentListToggleLabel, unavailableAdjustmentHelp, unavailableAdjustmentTooltip } from './adjust/adjustmentListCopy';
 import {
   ADJUSTMENT_PICKER_ACTIVE_OPTION_ID,
   LAYER_STYLE_PICKER_ACTIVE_OPTION_ID,
@@ -1327,7 +1327,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         <div className="flex min-h-9 flex-wrap items-center gap-x-2 py-1 pl-3 pr-2" data-inspector-effects-header="true">
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
           <div className="flex min-w-0 flex-auto items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
-            <span className="shrink-0 text-[12px] font-semibold text-primary">{EFFECT_WORKSPACE_COPY.sectionTitle}</span>
+            <span className="shrink-0 text-[12px] font-semibold text-primary">{ADJUSTMENT_LIST_COPY.sectionTitle}</span>
             {effectCount === 0
               ? <span className="sr-only">{effectSectionSummary(effectCount)}</span>
               : <span className="numeric shrink-0 self-center rounded-full bg-hover px-1.5 text-[11px] leading-4 text-secondary" data-effect-count-chip="true">
@@ -1374,7 +1374,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
               >
                 <ShowOnlyThis aria-hidden="true" className="h-4 w-4" />
               </button>
-            </Tooltip></> : <div aria-label={EFFECT_WORKSPACE_COPY.emptyLead} className="flex" data-effect-quick-adds="true" role="group">
+            </Tooltip></> : <div aria-label={ADJUSTMENT_LIST_COPY.emptyLead} className="flex" data-effect-quick-adds="true" role="group">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => {
                 const Glyph = QUICK_ADJUSTMENT_GLYPHS[option.type] ?? Plus;
                 return (
@@ -1541,7 +1541,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
           <>
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
-              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type)}
+              aria-label={adjustmentListEditorLabel(hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type)}
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
@@ -1600,7 +1600,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             : 'sr-only'}
           id={EFFECT_SOLO_HELP_ID}
         >
-          {EFFECT_WORKSPACE_COPY.soloHelp}
+          {ADJUSTMENT_LIST_COPY.soloHelp}
         </p>
         {effectCount > 0 ? <EffectStackSearch
           activeAnnouncement={effectBrowser.activeAnnouncement}
@@ -1614,7 +1614,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         {activeLayer.effects.length === 0 ? null : (
           <div className="relative isolate space-y-0.5 py-1" ref={effectListRef}>
             <ListMotion of={effectListRef} order={effectBrowser.rows.map(({ node }) => node.id)} />
-            {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{EFFECT_WORKSPACE_COPY.noMatches}</p> : null}
+            {effectBrowser.rows.length === 0 ? <p className="px-3 py-4 text-[12px] text-secondary">{ADJUSTMENT_LIST_COPY.noMatches}</p> : null}
             {effectBrowser.rows.map(({ node, index, known, label, meta }) => (
               <EffectRow
                 atDefaults={!known || node.type === '3d-lut' || effectAtDefaults(node)}
@@ -3796,9 +3796,9 @@ function EffectRowAction({ children, label, onClick, tooltip }: { children: Reac
 }
 
 function EffectRow({ active, atDefaults, browsing, dragging, dropIndicator, index, known, label, layerId, meta, node, onDragEnd, onDragLeave, onDragOver, onDragStart, onDelete, onDrop, onReset, onSelect, onToggle, reorderDisabled, soloing, total }: EffectRowProps) {
-  const selectLabel = effectWorkspaceActionLabel('select', label);
+  const selectLabel = adjustmentListActionLabel('select', label);
   const unavailable = adjustmentUnavailable(node);
-  const toggleLabel = effectWorkspaceToggleLabel(label, node.enabled, unavailable);
+  const toggleLabel = adjustmentListToggleLabel(label, node.enabled, unavailable);
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
   const positionId = 'inspector-effect-position-' + node.id;
   // The open adjustment's own menu has Reset and Delete too; the place keeps a row's buttons from sharing their names.
@@ -3842,14 +3842,14 @@ function EffectRow({ active, atDefaults, browsing, dragging, dropIndicator, inde
         <button aria-describedby={positionId} aria-current={active ? 'true' : undefined} aria-label={selectLabel} className={clsx('focus-ring min-w-0 rounded px-1 text-left [@media(pointer:coarse)]:min-h-11', !node.enabled && 'opacity-50')} data-effect-select-id={node.id} type="button">
           <span className="sr-only" id={positionId}>{effectStackPositionText(index + 1, total)}</span>
           <span className="block truncate text-[12px] font-medium text-primary">{label}</span>
-          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{node.area ? ' · ' + EFFECT_WORKSPACE_COPY.selectedArea : ''}{soloing ? ' · ' + EFFECT_WORKSPACE_COPY.solo : ''}</span>
+          <span className="block truncate text-[11px] text-secondary"><LiveEffectRowMeta known={known} layerId={layerId} meta={meta} node={node} />{node.area ? ' · ' + ADJUSTMENT_LIST_COPY.selectedArea : ''}{soloing ? ' · ' + ADJUSTMENT_LIST_COPY.solo : ''}</span>
         </button>
       <div className="relative flex items-center justify-end pr-0.5">
         <span aria-hidden="true" className="numeric pointer-events-none absolute right-2 text-[11px] text-muted transition-opacity duration-150 ease-pro group-focus-within/effect:opacity-0 group-hover/effect:opacity-0 [@media(pointer:coarse)]:opacity-0">{index + 1}</span>
-        {atDefaults ? null : <EffectRowAction label={EFFECT_WORKSPACE_COPY.reset + ' ' + label + ', ' + place} onClick={onReset} tooltip={EFFECT_WORKSPACE_COPY.resetDefaults}>
+        {atDefaults ? null : <EffectRowAction label={ADJUSTMENT_LIST_COPY.reset + ' ' + label + ', ' + place} onClick={onReset} tooltip={ADJUSTMENT_LIST_COPY.resetDefaults}>
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
         </EffectRowAction>}
-        <EffectRowAction label={EFFECT_WORKSPACE_COPY.delete + ' ' + label + ', ' + place} onClick={onDelete} tooltip={EFFECT_WORKSPACE_COPY.delete}>
+        <EffectRowAction label={ADJUSTMENT_LIST_COPY.delete + ' ' + label + ', ' + place} onClick={onDelete} tooltip={ADJUSTMENT_LIST_COPY.delete}>
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
         </EffectRowAction>
       </div>
@@ -3889,7 +3889,7 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
   const percentGesture = mapEffectGesture(createGesture, (next: number) => next / 100);
   return <>
     <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-      <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={EFFECT_WORKSPACE_COPY.strength}
+      <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={ADJUSTMENT_LIST_COPY.strength}
         scrub={STRENGTH_SCRUB} value={opacityPercent} />
       <EffectNumberInput createGesture={percentGesture} flush inline
         label="Effect strength percent" max={100} min={0}
@@ -3914,7 +3914,7 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
 /** Strength beside the closed "More settings" heading, so a faded adjustment says so; nothing at full strength. */
 function EffectStrengthSummary({ layerId, nodeId }: { layerId: string; nodeId: string }) {
   const opacityPercent = effectOpacityPercent({ opacity: useLiveEffectOpacity(layerId, nodeId) ?? 1 });
-  return opacityPercent === 100 ? null : <>{EFFECT_WORKSPACE_COPY.strength} {opacityPercent}%</>;
+  return opacityPercent === 100 ? null : <>{ADJUSTMENT_LIST_COPY.strength} {opacityPercent}%</>;
 }
 
 function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
@@ -3922,9 +3922,9 @@ function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undef
   const asset = assetId && lutAssets && Object.prototype.hasOwnProperty.call(lutAssets, assetId) ? lutAssets[assetId] : undefined;
   return (
     <div className="flex items-baseline justify-between gap-2 py-1 text-[11px]">
-      <span className="shrink-0 text-muted">{EFFECT_WORKSPACE_COPY.lutFile}</span>
+      <span className="shrink-0 text-muted">{ADJUSTMENT_LIST_COPY.lutFile}</span>
       <span className="min-w-0 truncate text-secondary" title={asset?.title ?? undefined}>
-        {asset?.title || EFFECT_WORKSPACE_COPY.lutUntitled}
+        {asset?.title || ADJUSTMENT_LIST_COPY.lutUntitled}
       </span>
     </div>
   );
@@ -3974,7 +3974,7 @@ function NodeEditor({
           <LutFileLine lutAssets={lutAssets} node={node} />
         ) : definition.params.length === 0 ? (
           <p className="py-2 text-[11px] text-secondary">
-            {EFFECT_WORKSPACE_COPY.noSettings}
+            {ADJUSTMENT_LIST_COPY.noSettings}
           </p>
         ) : rangeLayout ? (
           <RangeAdjustmentEditor admit={admit} createGesture={gestures.parameter} histogram={histogram}

@@ -1,7 +1,7 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-export const EFFECT_WORKSPACE_COPY = {
+export const ADJUSTMENT_LIST_COPY = {
   /** The Inspector's adjustment section header: a title, a count chip, then Solo and Add. */
   sectionTitle: 'Adjustments',
   sectionEmpty: 'None yet',
@@ -69,7 +69,7 @@ export const EFFECT_WORKSPACE_COPY = {
 
 /** "None yet", or the bare count for the chip beside the section title. */
 export function effectSectionSummary(count: number): string {
-  return count === 0 ? EFFECT_WORKSPACE_COPY.sectionEmpty : count.toString();
+  return count === 0 ? ADJUSTMENT_LIST_COPY.sectionEmpty : count.toString();
 }
 
 /** The chip's spoken form: "1 adjustment", "2 adjustments". */
@@ -77,7 +77,7 @@ export function effectSectionCountLabel(count: number): string {
   return countNoun(count, 'adjustment');
 }
 
-export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
+export function adjustmentListActionLabel(action: 'select' | 'duplicate' | 'delete' | 'up' | 'down' | 'reset' | 'strength', label: string): string {
   if (action === 'up' || action === 'down') return 'Move ' + label + ' ' + action;
   if (action === 'reset') return 'Reset ' + label + ' to defaults';
   if (action === 'strength') return 'Reset ' + label + ' strength to 100%';
@@ -85,14 +85,14 @@ export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'del
 }
 
 export function unavailableAdjustmentHelp(node: AdjustmentNode): string {
-  return node.disabledReason === 'missing-area' ? EFFECT_WORKSPACE_COPY.missingAreaHelp : EFFECT_WORKSPACE_COPY.missingLutHelp;
+  return node.disabledReason === 'missing-area' ? ADJUSTMENT_LIST_COPY.missingAreaHelp : ADJUSTMENT_LIST_COPY.missingLutHelp;
 }
 
 export function unavailableAdjustmentTooltip(node: AdjustmentNode): string {
-  return node.disabledReason === 'missing-area' ? EFFECT_WORKSPACE_COPY.missingAreaTooltip : EFFECT_WORKSPACE_COPY.lutUnavailableTooltip;
+  return node.disabledReason === 'missing-area' ? ADJUSTMENT_LIST_COPY.missingAreaTooltip : ADJUSTMENT_LIST_COPY.lutUnavailableTooltip;
 }
 
-export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
+export function adjustmentListToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
   return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Hide ' : 'Show ') + label + ' adjustment';
 }
 
@@ -131,6 +131,6 @@ export function selectedEffectCompareTooltip(label: string, enabled: boolean): s
   return enabled ? 'Hide ' + label + ' to compare' : 'Show ' + label;
 }
 
-export function effectWorkspaceEditorLabel(label: string): string {
+export function adjustmentListEditorLabel(label: string): string {
   return label + ' adjustment editor';
 }

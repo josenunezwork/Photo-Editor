@@ -9,7 +9,7 @@ import type { Command } from '@/state/history';
 import { stackMoveTarget } from '@/ui/panels/stackReorder';
 import { effectStackResults } from './effectStackBrowserModel';
 import { effectStackDragContextMatches, effectStackDragDestination, effectStackDragOwnsState, type EffectStackDragDestination, type EffectStackDragOwner } from './effectStackDragModel';
-import { EFFECT_WORKSPACE_COPY, effectDragCompletedText, effectStackResultText, effectWorkspaceActionLabel, selectedEffectToggleOutcomeLabel, unavailableAdjustmentHelp } from './effectWorkspaceCopy';
+import { ADJUSTMENT_LIST_COPY, effectDragCompletedText, effectStackResultText, adjustmentListActionLabel, selectedEffectToggleOutcomeLabel, unavailableAdjustmentHelp } from './adjustmentListCopy';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
 import type { GradientRamp } from '@/model/AdjustmentNode';
 import { boundedGradientRamp, gradientRampContextMatches, gradientRampOwnsState, gradientRampsEqual, type GradientRampApplyResult, type GradientRampReviewOwner } from './gradientRampReviewOwner';
@@ -154,7 +154,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
   const admit = useCallback(() => {
     if (!currentOwner()) return false;
     if (!undo.settle()) {
-      setMessage(EFFECT_WORKSPACE_COPY.finishAdjustment);
+      setMessage(ADJUSTMENT_LIST_COPY.finishAdjustment);
       return false;
     }
     if (!currentOwner()) return false;
@@ -188,14 +188,14 @@ export function useEffectStackBrowser(context: BrowserContext) {
     if (selectedToggle) {
       if (!selectedIntent || gestureMatches.length !== 1 || gestureOwner?.state.selectedEffectId !== nodeId
         || contextRef.current.selectedNodeId !== nodeId) {
-        setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+        setMessage(ADJUSTMENT_LIST_COPY.selectedTargetUnavailable);
         return;
       }
       try {
         if (!admit()) return;
       } catch {
         undo.retire();
-        setMessage(EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed);
+        setMessage(ADJUSTMENT_LIST_COPY.selectedToggleUnconfirmed);
         return;
       }
     } else if (!admit()) return;
@@ -203,7 +203,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     if (!owner?.state.document) {
       if (selectedToggle) {
         undo.retire();
-        setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+        setMessage(ADJUSTMENT_LIST_COPY.selectedTargetUnavailable);
       }
       return;
     }
@@ -215,7 +215,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
       || contextRef.current.selectedNodeId !== selectedIntent.nodeId
       || owner.layer.effects.filter((effect) => effect.id === nodeId).length !== 1)) {
       undo.retire();
-      setMessage(EFFECT_WORKSPACE_COPY.selectedTargetUnavailable);
+      setMessage(ADJUSTMENT_LIST_COPY.selectedTargetUnavailable);
       return;
     }
     if (!node || (action !== 'toggle' && !ownRow && owner.state.selectedEffectId !== nodeId)) return;
@@ -226,18 +226,18 @@ export function useEffectStackBrowser(context: BrowserContext) {
         return;
       }
       if (!hasOp(node.type)) {
-        setMessage(EFFECT_WORKSPACE_COPY.selectedOperationUnavailable);
+        setMessage(ADJUSTMENT_LIST_COPY.selectedOperationUnavailable);
         return;
       }
     }
     if ((action === 'reset' || action === 'duplicate') && !hasOp(node.type)) {
-      setMessage(EFFECT_WORKSPACE_COPY.unavailableHelp);
+      setMessage(ADJUSTMENT_LIST_COPY.unavailableHelp);
       return;
     }
     if (action === 'strength' && (node.opacity ?? 1) === 1) return;
     if (action === 'toggle' && adjustmentUnavailable(node)) return;
     if ((action === 'up' || action === 'down') && queryRef.current.length > 0) {
-      setMessage(EFFECT_WORKSPACE_COPY.reorderHelp);
+      setMessage(ADJUSTMENT_LIST_COPY.reorderHelp);
       return;
     }
     const move = action === 'up' || action === 'down'
@@ -251,7 +251,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     const label = hasOp(node.type) ? effectStackResults([node], '')[0]?.label ?? node.type : node.type;
     const presentation = action === 'selected-toggle' ? selectedEffectToggleOutcomeLabel(label, node.enabled)
       : action === 'toggle' ? (node.enabled ? 'Hide ' : 'Show ') + label
-        : effectWorkspaceActionLabel(action, label);
+        : adjustmentListActionLabel(action, label);
     let selectedDispatched = false;
     let selectedRefusal: string | null = null;
     try {
@@ -265,7 +265,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
             || liveOwner.state !== live || live.selectedEffectId !== selectedIntent.nodeId || contextRef.current.selectedNodeId !== selectedIntent.nodeId
             || !liveNode || liveNode.enabled !== selectedIntent.enabled
             || liveOwner.layer.effects.filter((effect) => effect.id === nodeId).length !== 1) {
-            selectedRefusal = EFFECT_WORKSPACE_COPY.selectedTargetUnavailable;
+            selectedRefusal = ADJUSTMENT_LIST_COPY.selectedTargetUnavailable;
             return;
           }
           if (adjustmentUnavailable(liveNode)) {
@@ -273,7 +273,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
             return;
           }
           if (!liveNode.enabled && !hasOp(liveNode.type)) {
-            selectedRefusal = EFFECT_WORKSPACE_COPY.selectedOperationUnavailable;
+            selectedRefusal = ADJUSTMENT_LIST_COPY.selectedOperationUnavailable;
             return;
           }
           selectedDispatched = true;
@@ -301,7 +301,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
           || after.state.selectedEffectId !== selectedIntent.nodeId || contextRef.current.selectedNodeId !== selectedIntent.nodeId
           || matches.length !== 1 || matches[0]?.enabled !== !selectedIntent.enabled) {
           undo.retire();
-          setMessage(selectedRefusal ?? EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed);
+          setMessage(selectedRefusal ?? ADJUSTMENT_LIST_COPY.selectedToggleUnconfirmed);
         }
         return;
       }
@@ -316,7 +316,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
       requestFocus({ documentId: expectedDocumentId, layerId: expectedLayerId, nodeId: nextId, destination: nextId ? 'survivor' : 'add', source, epoch });
     } catch {
       undo.retire();
-      setMessage(selectedToggle ? EFFECT_WORKSPACE_COPY.selectedToggleUnconfirmed : EFFECT_WORKSPACE_COPY.actionFailed);
+      setMessage(selectedToggle ? ADJUSTMENT_LIST_COPY.selectedToggleUnconfirmed : ADJUSTMENT_LIST_COPY.actionFailed);
     }
   }, [admit, currentOwner, requestFocus, setMessage, undo]);
 
@@ -325,7 +325,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     const target = effectStackDragDestination(owner, before, destination.nodeId, destination.position);
     const layer = findLayerById(before.document?.layers, owner.layerId);
     if (queryRef.current.length > 0 || !presented() || !target || target.index !== destination.index || !layer) {
-      setMessage(EFFECT_WORKSPACE_COPY.dragUnavailable);
+      setMessage(ADJUSTMENT_LIST_COPY.dragUnavailable);
       return;
     }
     const expected = [...layer.effects];
@@ -345,7 +345,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
         if (interrupted || queryRef.current.length > 0 || !presented() || !effectStackDragOwnsState(owner, live)) return;
         dispatched = true;
         live.reorderEffect(owner.layerId, owner.sourceId, target.nodeId, target.position);
-      }, EFFECT_WORKSPACE_COPY.reorderAction);
+      }, ADJUSTMENT_LIST_COPY.reorderAction);
       const after = useEditorStore.getState();
       const effects = findLayerById(after.document?.layers, owner.layerId)?.effects;
       const command = commandPublishedForDocument(after.document);
@@ -362,13 +362,13 @@ export function useEffectStackBrowser(context: BrowserContext) {
         setMessageState(effectDragCompletedText(label, target.index + 1, expected.length));
       } else {
         undo.retire();
-        setMessage(!dispatched ? EFFECT_WORKSPACE_COPY.dragUnavailable
+        setMessage(!dispatched ? ADJUSTMENT_LIST_COPY.dragUnavailable
           : !interrupted && after.document === before.document && after.history === before.history
-            ? EFFECT_WORKSPACE_COPY.dragRefused : EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+            ? ADJUSTMENT_LIST_COPY.dragRefused : ADJUSTMENT_LIST_COPY.dragUnconfirmed);
       }
     } catch {
       undo.retire();
-      setMessage(EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+      setMessage(ADJUSTMENT_LIST_COPY.dragUnconfirmed);
     } finally {
       unsubscribe();
     }
@@ -561,7 +561,7 @@ export function useEffectStackBrowser(context: BrowserContext) {
     try {
       undo.undo();
     } catch {
-      setMessage(EFFECT_WORKSPACE_COPY.actionFailed);
+      setMessage(ADJUSTMENT_LIST_COPY.actionFailed);
     }
   };
 

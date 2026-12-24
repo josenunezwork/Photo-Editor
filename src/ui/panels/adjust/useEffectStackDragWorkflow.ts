@@ -8,7 +8,7 @@ import {
   captureEffectStackDrag, effectStackDragDestination, effectStackDragOwnsState,
   type EffectStackDragDestination, type EffectStackDragOwner,
 } from './effectStackDragModel';
-import { EFFECT_WORKSPACE_COPY, effectDragDestinationText } from './effectWorkspaceCopy';
+import { ADJUSTMENT_LIST_COPY, effectDragDestinationText } from './adjustmentListCopy';
 
 const EFFECT_DRAG_MIME = 'application/x-gimpshop-owned-effect-drag';
 type EditorState = ReturnType<typeof useEditorStore.getState>;
@@ -138,7 +138,7 @@ export function useEffectStackDragWorkflow(context: DragContext) {
     observation?.stop();
   }, []);
 
-  const retire = useCallback((message: string = EFFECT_WORKSPACE_COPY.dragRetired) => {
+  const retire = useCallback((message: string = ADJUSTMENT_LIST_COPY.dragRetired) => {
     if (!gestureRef.current) return;
     gestureRef.current.departed = true;
     gestureRef.current = null;
@@ -195,7 +195,7 @@ export function useEffectStackDragWorkflow(context: DragContext) {
 
   const start = useCallback((event: DragEvent<HTMLElement>, sourceId: string) => {
     if (observationRef.current && !gestureRef.current) { event.preventDefault(); return; }
-    retire(EFFECT_WORKSPACE_COPY.dragCanceled);
+    retire(ADJUSTMENT_LIST_COPY.dragCanceled);
     const before = contextRef.current;
     const beforeState = useEditorStore.getState();
     if (!before.active || before.query.length > 0 || beforeState.document?.id !== before.documentId
@@ -217,14 +217,14 @@ export function useEffectStackDragWorkflow(context: DragContext) {
         || !drawerVisible(panel.closest('[data-narrow-panel-sheet]'))) {
         event.preventDefault();
         setPresentation(EMPTY_PRESENTATION);
-        current.reportDrag(EFFECT_WORKSPACE_COPY.dragUnavailable);
+        current.reportDrag(ADJUSTMENT_LIST_COPY.dragUnavailable);
         return;
       }
       const gesture: Gesture = {
         owner, panel: new WeakRef(panel), source: new WeakRef(event.currentTarget), selectedNodeId: current.selectedNodeId, departed: false,
       };
       gestureRef.current = gesture;
-      const cancel = () => { gesture.departed = true; retire(EFFECT_WORKSPACE_COPY.dragCanceled); };
+      const cancel = () => { gesture.departed = true; retire(ADJUSTMENT_LIST_COPY.dragCanceled); };
       const keydown = (native: globalThis.KeyboardEvent) => { if (native.key === 'Escape') cancel(); };
       const visibility = () => { if (globalThis.document.visibilityState !== 'visible') cancel(); };
       const leaveWindow = (native: globalThis.DragEvent) => {
@@ -266,9 +266,9 @@ export function useEffectStackDragWorkflow(context: DragContext) {
       setPresentation({ ...EMPTY_PRESENTATION, sourceId });
     } catch {
       event.preventDefault();
-      retire(EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+      retire(ADJUSTMENT_LIST_COPY.dragUnconfirmed);
       setPresentation(EMPTY_PRESENTATION);
-      contextRef.current.reportDrag(EFFECT_WORKSPACE_COPY.dragUnconfirmed);
+      contextRef.current.reportDrag(ADJUSTMENT_LIST_COPY.dragUnconfirmed);
     }
   }, [currentGesture, observeDrawer, presented, retire, stopObservation]);
 
@@ -302,7 +302,7 @@ export function useEffectStackDragWorkflow(context: DragContext) {
     let owned = false;
     try { owned = hasPayload(event.dataTransfer) && event.dataTransfer.getData(EFFECT_DRAG_MIME) === gesture.owner.token; } catch { /* Unreadable payload grants no reorder. */ }
     if (!owned || !panel || !rowOwned(panel, event.currentTarget, targetId)) {
-      retire(EFFECT_WORKSPACE_COPY.dragUnavailable);
+      retire(ADJUSTMENT_LIST_COPY.dragUnavailable);
       return;
     }
     event.preventDefault();
@@ -325,5 +325,5 @@ export function useEffectStackDragWorkflow(context: DragContext) {
       ? { ...previous, destination: null, message: '' } : previous);
   }, [currentGesture]);
 
-  return { ...presentation, start, over, drop, leave, end: () => retire(EFFECT_WORKSPACE_COPY.dragCanceled) };
+  return { ...presentation, start, over, drop, leave, end: () => retire(ADJUSTMENT_LIST_COPY.dragCanceled) };
 }

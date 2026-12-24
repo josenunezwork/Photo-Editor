@@ -2,7 +2,7 @@ import { Eye, EyeOff } from 'lucide-react';
 
 import { adjustmentUnavailable, type AdjustmentNode } from '@/model/AdjustmentNode';
 import { TooltipIconButton } from '@/ui/primitives';
-import { EFFECT_WORKSPACE_COPY, selectedEffectCompareTooltip, selectedEffectToggleLabel, unavailableAdjustmentHelp } from './effectWorkspaceCopy';
+import { ADJUSTMENT_LIST_COPY, selectedEffectCompareTooltip, selectedEffectToggleLabel, unavailableAdjustmentHelp } from './adjustmentListCopy';
 
 interface SelectedEffectStateControlsProps {
   readonly node: AdjustmentNode;
@@ -18,9 +18,9 @@ interface SelectedEffectStateControlsProps {
  * It changes stored enablement; Solo stays a separate, compositor-only preview.
  */
 export function SelectedEffectStateControls({ node, label, eligible, known, onToggle }: SelectedEffectStateControlsProps) {
-  const refusal = !eligible ? EFFECT_WORKSPACE_COPY.selectedTargetUnavailable
+  const refusal = !eligible ? ADJUSTMENT_LIST_COPY.selectedTargetUnavailable
     : adjustmentUnavailable(node) ? unavailableAdjustmentHelp(node)
-      : !node.enabled && !known ? EFFECT_WORKSPACE_COPY.selectedOperationUnavailable : null;
+      : !node.enabled && !known ? ADJUSTMENT_LIST_COPY.selectedOperationUnavailable : null;
   const name = selectedEffectToggleLabel(label, node.enabled);
   const Icon = node.enabled ? Eye : EyeOff;
   return (

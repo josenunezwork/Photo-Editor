@@ -2,7 +2,7 @@ import type { KeyboardEvent, Ref } from 'react';
 
 import { SearchInput } from '@/ui/primitives';
 
-import { EFFECT_WORKSPACE_COPY, effectStackCountText } from './effectWorkspaceCopy';
+import { ADJUSTMENT_LIST_COPY, effectStackCountText } from './adjustmentListCopy';
 
 interface EffectStackSearchProps {
   readonly activeAnnouncement: string;
@@ -19,15 +19,15 @@ export function EffectStackSearch({ activeAnnouncement, inputRef, matching, onCh
   const filtering = value.trim() !== '';
   return (
     // Stays mounted while hidden so the browser hook's ref and shortcuts keep a target; a short stack needs no search box.
-    <div className="space-y-1 border-b border-border px-3 py-2" hidden={total < 6 && !value} title={EFFECT_WORKSPACE_COPY.orderHelp}>
+    <div className="space-y-1 border-b border-border px-3 py-2" hidden={total < 6 && !value} title={ADJUSTMENT_LIST_COPY.orderHelp}>
       <SearchInput
         aria-describedby="inspector-effect-stack-results"
         inputRef={inputRef}
-        label={EFFECT_WORKSPACE_COPY.searchLabel}
+        label={ADJUSTMENT_LIST_COPY.searchLabel}
         onChange={onChange}
         onClear={() => onChange('')}
         onKeyDown={onKeyDown}
-        placeholder={EFFECT_WORKSPACE_COPY.searchPlaceholder}
+        placeholder={ADJUSTMENT_LIST_COPY.searchPlaceholder}
         value={value}
       />
       <p className={filtering ? 'text-[11px] leading-4 text-secondary' : 'sr-only'} id="inspector-effect-stack-results">{effectStackCountText(matching, total)}</p>
