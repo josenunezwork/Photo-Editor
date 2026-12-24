@@ -30,17 +30,28 @@ key for planning also allowed it for paid pictures.
 - **A yes for one job is not a yes for the other.** Paying for Thinking saves what makes pictures now, or Off. Turning a
   provider on for one job clears the other job's old, switched-off choice of it. A key that neither job uses is switched
   off.
-- **The engine restarts by itself only when nothing can be lost.** The same click restarts it if what it runs with
-  changed, this window is connected to it, and no task runs. Otherwise the choice waits for the next start and the screen
-  says so. Ask hands the host the restart (`engine.windowRestart`), because only Ask knows whether a task runs. If Ask has
-  not loaded, for example after a reload, nobody can say, so nothing restarts.
-- Forgetting a key that was in use restarts the engine under the same rule, since the running engine still holds it.
+- **The engine restarts by itself only when it says nothing is open.** If what it runs with changed, the same click asks the
+  engine (`POST /v1/restart-hold`, `restartHold.ts`). It says yes only with no request being served (a Method being written
+  is one), no live task (one waiting for an answer is live), no open set, no paid call still settling, and no request in the
+  last five minutes, since a batch works on the device between two requests. A yes also makes it refuse new work for 15
+  seconds, so nothing can be sent between the answer and the stop. A no, an engine too old for the question, silence, or a
+  window that is not connected all mean no restart: the choice is used at the next start and the screen says so.
+- Ask hands the host the restart (`engine.windowRestart`), because the screen may not import Ask. Until Ask has loaded
+  nothing restarts.
+- **A forgotten key stays with the engine until it restarts, and the screen says so.** The shell reports which providers'
+  keys the running engine was started with (`keysInUse`, never a key). Forgetting one offers a restart under the same
+  rule; it does not take one.
+- Picking the source an older setup already used saves it. If that stops another key, the question before spending says so.
+- With a saved choice the settings file also names `credential-source: environment`, so an engine that finds keys of its own
+  on this computer still uses only the ones this app hands it.
 
 ## Consequences
 
 - An older app reading a newer preferences file ignores `pictures` and goes back to the switches. Those are on only for
   keys the person allowed, but such an app could use a key allowed for Thinking to make pictures.
-- "A task runs" means a task in Ask's task panel, the signal the Restart button already uses. Work the engine does for a
-  project's Method does not count yet; the engine's own drain on stop is what protects it.
-- After a choice waits for a task, nothing restarts the engine when the task ends. It is used at the next start.
-- Ask's own "Allow paid images" and the spending limits still apply on top of this choice.
+- Stopping the engine is not a safe way to wait for it: its drain covers paid picture calls that were already sent, and
+  everything else, a Method being written included, is aborted. That is why the restart asks first.
+- A set that was never stopped or cleared keeps the engine in use, so after one the choice waits for the next start.
+- After a choice waits, nothing restarts the engine when the work ends.
+- Ask's own "Allow paid images" and the spending limits still apply on top of this choice. While that switch is off, the
+  Pictures card says so.

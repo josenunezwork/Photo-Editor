@@ -255,17 +255,18 @@ export const desktopEngineStart: DesktopEngineStart = createDesktopEngineStart({
 });
 
 /**
- * Restarts for a choice just saved on the Power screen, unless work could be lost. `working` is false both when no task
- * runs and when the connection was lost under one, so it counts only while this window is connected.
+ * Restarts for a choice just saved on the Power screen, only once the engine itself agreed that nothing is open
+ * (`holdForRestart`). This page's own `working` covers Ask's task panel alone, so it can say no but never yes.
  */
 export async function restartEngineForChoice(
   click: PersonClick, store: DesktopEngineStart = desktopEngineStart,
-  connection: Pick<typeof generalImageConnection, 'get' | 'discover'> = generalImageConnection,
+  connection: Pick<typeof generalImageConnection, 'get' | 'discover' | 'holdForRestart'> = generalImageConnection,
 ): Promise<EngineRestartOutcome> {
   const { phase, working } = connection.get();
-  if (working === true) return 'task-running';
-  const before = store.get();
-  if (phase !== 'connected' || before.pending || before.stopping || click?.type !== 'click') return 'next-start';
+  const moving = () => store.get().pending || store.get().stopping;
+  if (working === true || phase !== 'connected' || moving() || click?.type !== 'click') return 'next-start';
+  // A Start or Restart pressed while the engine answered has its own way to go.
+  if (!await connection.holdForRestart() || moving()) return 'next-start';
   await store.restart(click, () => void connection.discover());
   // `restart` resolves once the start was asked for; the engine then still has to run and pair.
   await new Promise<void>(resolve => {

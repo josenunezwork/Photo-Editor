@@ -53,6 +53,20 @@ it('discovers without obtaining a credential and exchanges it only through Conne
   expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['discover', 'discover', 'connect']);
   expect(status).toHaveBeenCalledTimes(1);
 });
+it('[R1-3] holds the engine for a restart only on its own yes', async () => {
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  const answer = vi.fn(async () => new Response('{"held":true}'));
+  vi.stubGlobal('fetch', answer);
+  expect(await connection.holdForRestart()).toBe(false);
+  expect(answer).not.toHaveBeenCalled();
+  setup.offer('c'.repeat(64));
+  expect(await connection.holdForRestart()).toBe(true);
+  // Busy, an engine from before the question existed, and silence.
+  for (const status of [409, 404, 503]) { answer.mockResolvedValueOnce(new Response('{}', { status })); expect(await connection.holdForRestart(), String(status)).toBe(false); }
+  answer.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  expect(await connection.holdForRestart()).toBe(false);
+});
 it('reports an absent worker and drops an expired connection without assuming consent', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => { throw Error('offline'); }));
   const { generalImageConnection: connection } = await import('./generalImageConnection');

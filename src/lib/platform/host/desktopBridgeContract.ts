@@ -191,6 +191,9 @@ export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-co
  * switches alone decide as before. `chosen` is what the next start uses: null when nothing can make pictures and nobody
  * chose that, which includes a saved key that is gone or switched off. `choices` lists every source this shell can run,
  * ready or not.
+ *
+ * `keysInUse`: the providers whose key the running engine was started with, empty when none runs. A key switched off or
+ * forgotten since is still in it, until the engine restarts. Absent from an older main process.
  */
 export interface DesktopEngineSetup {
   readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
@@ -198,6 +201,7 @@ export interface DesktopEngineSetup {
   readonly planner: { readonly chosen: DesktopEnginePlanner | null; readonly choices: readonly DesktopEnginePlanner[]; readonly saved?: DesktopEnginePlanner | null };
   readonly pictures?: { readonly chosen: DesktopEnginePictures | null; readonly choices: readonly DesktopEnginePictures[]; readonly saved: DesktopEnginePictures | null };
   readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
+  readonly keysInUse?: readonly DesktopKeyProvider[];
   readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
 }
 /**
@@ -489,7 +493,7 @@ const accountList: Parse<DesktopAccountList> = input => {
 };
 
 const engineSetup: Parse<DesktopEngineSetup> = input => {
-  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures'])) return undefined;
+  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse'])) return undefined;
   const { runtime, sandbox, planner, keyUse, nativeModels } = input;
   if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
   if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
@@ -505,11 +509,15 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   const hasPictures = Object.prototype.hasOwnProperty.call(input, 'pictures');
   const pictures = hasPictures ? parseEnginePictures(input.pictures, switches) : undefined;
   if (hasPictures && pictures === undefined) return undefined;
+  const inUse = input.keysInUse;
+  const hasInUse = Object.prototype.hasOwnProperty.call(input, 'keysInUse');
+  if (hasInUse && !(arrayOf(inUse, DESKTOP_KEY_PROVIDERS.length, isKeyProvider) && new Set(inUse).size === inUse.length)) return undefined;
   return {
     runtime, sandbox, nativeModels,
     planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
     ...(pictures === undefined ? {} : { pictures }),
     keyUse: switches,
+    ...(hasInUse ? { keysInUse: [...inUse as DesktopKeyProvider[]] } : {}),
   };
 };
 

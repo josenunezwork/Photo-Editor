@@ -50,9 +50,9 @@ export interface PlatformFoldersSection {
   onChanged(listener: (change: DesktopEventTable['folders.changed']) => void): Unsubscribe;
 }
 
-/** What a restart for a changed choice came to. Only `restarted` is in use now; the others wait for the next start. */
-export type EngineRestartOutcome = 'restarted' | 'task-running' | 'next-start' | 'failed';
-/** Restarts the running engine for a person's click and connects this window to it again; refuses while a task runs. */
+/** What a restart for a changed choice came to. Only after `restarted` is the choice in use; `next-start` means nothing was stopped. */
+export type EngineRestartOutcome = 'restarted' | 'next-start' | 'failed';
+/** Restarts the running engine for a person's click and connects this window to it again; only if the engine says nothing is open. */
 export type EngineWindowRestart = (click: { readonly type: string }) => Promise<EngineRestartOutcome>;
 
 /** The local image engine, supervised by the shell. `start` and `stop` answer a person's click only. */
@@ -66,7 +66,7 @@ export interface PlatformEngineSection {
   readonly configure: Call<'engine.configure'>;
   readonly startSandbox: Call<'engine.startSandbox'>;
   /**
-   * Filled by Ask once it loads, since only Ask knows whether a task runs and how to connect this window again. Null means
+   * Filled by Ask once it loads, since only Ask can ask the engine whether it is idle and connect this window again. Null means
    * nobody can say, so nothing may restart the engine. Page-only: nothing here crosses the bridge.
    */
   readonly windowRestart?: { current: EngineWindowRestart | null };

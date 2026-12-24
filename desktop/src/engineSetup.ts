@@ -322,7 +322,11 @@ export function engineSettingsFor(detail: SetupDetail): Record<string, string> |
   if (detail.socket !== null) settings['docker-socket'] = detail.socket;
   if (detail.reply.sandbox === 'ready') settings['qualified-python-tools'] = 'installed';
   // Only a saved choice names a provider; without one the engine picks from the keys it is given, as before.
-  if (detail.preferences.pictures !== undefined) settings['image-provider'] = detail.reply.pictures?.chosen ?? 'none';
+  if (detail.preferences.pictures !== undefined) {
+    settings['image-provider'] = detail.reply.pictures?.chosen ?? 'none';
+    // The engine can also take keys from a session file on this computer; a choice made here is about this app's own keys.
+    settings['credential-source'] = 'environment';
+  }
   return settings;
 }
 
@@ -338,7 +342,7 @@ function keyForStart(provider: DesktopKeyProvider, detail: SetupDetail): boolean
  * Before each bundled start: writes `<userData>/engine-settings.json` and returns the key variables for the fork's
  * environment (`keyForStart`, and only a stored key). Null when there is no planner: no fork.
  */
-export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>> } | null> {
+export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[] } | null> {
   const detail = await engineSetup(deps);
   const settings = engineSettingsFor(detail);
   if (settings === null) return null;
@@ -353,7 +357,7 @@ export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ read
   const pictures = settings['image-provider'];
   if (isKeyProvider(pictures) && env[ENGINE_KEY_ENV[pictures]] === undefined) settings['image-provider'] = 'none';
   await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
-  return { env };
+  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined) };
 }
 
 /**

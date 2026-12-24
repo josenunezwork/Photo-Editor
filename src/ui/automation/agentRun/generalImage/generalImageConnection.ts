@@ -228,6 +228,16 @@ export const generalImageConnection = {
     generalImageSessionSetup.offerForReview();
     return this.connect();
   },
+  /**
+   * True only when the engine itself says nothing is open, and from then on it refuses new work for a few seconds. An
+   * engine that is busy, too old to know the question, or silent is a no.
+   */
+  async holdForRestart(): Promise<boolean> {
+    const token = heldLink();
+    if (token === null) return false;
+    const answer = await probeEngineConnection({ kind: 'restart-hold', token });
+    return answer?.kind === 'response' && answer.status === 200;
+  },
   setWorking(working: boolean) { if (current.working !== working) publish({ ...current, working }); },
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   discover(): Promise<void> {

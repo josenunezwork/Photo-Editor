@@ -33,11 +33,12 @@ import type {
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
   ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, HELPER_STATE_COPY, KEY_NAMES, KEY_TEST_COPY, PICTURE_SOURCES, PROVIDER_NAMES, SOURCE_STATE_COPY,
-  THINKING_SOURCES, accountState, canChoose, cantTellNextStep, engineInputs, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
+  THINKING_SOURCES, accountState, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
   thinkingRequest, type AccountFacts, type KeyTestResult, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
@@ -73,7 +74,7 @@ function Mark({ account, large = false, lit = false }: Readonly<{ account: Sourc
 }
 
 const STATE_DOT: Record<SourceState, string> = {
-  ready: 'bg-success', unconfirmed: 'bg-warn', 'not-signed-in': 'bg-warn', 'key-refused': 'bg-danger',
+  ready: 'bg-success', unconfirmed: 'bg-warn', 'not-signed-in': 'bg-warn', 'key-refused': 'bg-danger', unreadable: 'bg-warn',
   'not-installed': 'bg-[var(--control-edge)]', 'no-key': 'bg-[var(--control-edge)]', checking: 'bg-[var(--control-edge)]',
 };
 /** A dot and its words together: the colour never says anything the words do not. */
@@ -100,7 +101,7 @@ export interface DesktopAccountsDialogProps {
 }
 
 const OUTCOME_COPY: Partial<Record<RestartOutcome, string>> = {
-  'task-running': COPY.afterTask, 'next-start': COPY.nextStart, failed: COPY.restartFailed,
+  'next-start': COPY.nextStart, failed: COPY.restartFailed,
 };
 
 /** One save at a time, then the restart that puts it to use. `phase` names the cards that show it. */
@@ -115,12 +116,13 @@ function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | n
     setApplying({ jobs, phase: 'restarting' });
     const outcome = await actions.restartEngine(click);
     setNote(outcome === REFUSED ? null : OUTCOME_COPY[outcome] ?? null);
+    return outcome === 'restarted' || outcome === 'idle';
   };
-  /** Restarts for a change that is already saved (a forgotten key the engine was using). */
-  const useNow = async (click: Click, jobs: readonly Job[]) => {
-    if (pending.current) { setNote(COPY.nextStart); return; }
-    pending.current = true;
-    try { await restart(click, jobs); } finally { pending.current = false; setApplying(null); }
+  /** The restart alone, for a key the running engine still holds. True once no engine holds it. */
+  const restartNow = async (click: Click): Promise<boolean> => {
+    if (pending.current) return false;
+    pending.current = true; setNote(null);
+    try { return await restart(click, []); } finally { pending.current = false; setApplying(null); }
   };
   /** True once the choice is saved; the restart goes on behind it. */
   const save = async (click: Click, request: DesktopEngineConfigure): Promise<boolean> => {
@@ -136,7 +138,7 @@ function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | n
     else void restart(click, jobs).finally(done);
     return true;
   };
-  return { applying, note, save, useNow };
+  return { applying, note, save, restartNow };
 }
 
 export function DesktopAccountsDialog({
@@ -157,9 +159,24 @@ export function DesktopAccountsDialog({
     });
   }, []);
   const setup = state.setup;
+  // How often each key was saved here, so its tile drops what Test said about the one before, and the keys saved while
+  // the running engine held an earlier one.
+  const [saves, setSaves] = useState<Partial<Record<DesktopKeyProvider, number>>>({});
+  const [outdated, setOutdated] = useState<ReadonlySet<DesktopKeyProvider>>(new Set());
+  const onReplaced = async (provider: DesktopKeyProvider) => {
+    if (setup?.keysInUse?.includes(provider)) setOutdated(current => new Set([...current, provider]));
+    await reloadKeys();
+    setSaves(current => ({ ...current, [provider]: (current[provider] ?? 0) + 1 }));
+  };
+  const restartNow = async (click: Click) => {
+    const gone = await apply.restartNow(click);
+    if (gone) { setOutdated(new Set()); await reloadKeys(); }
+    return gone;
+  };
+  const paidImagesOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
   const apply = useApply(actions, setup, setSetup);
   const [choosing, setChoosing] = useState<Job | null>(null);
-  useEffect(() => { if (!open) setChoosing(null); }, [open]);
+  useEffect(() => { if (!open) { setChoosing(null); setOutdated(new Set()); } }, [open]);
   const cards: Record<Job, RefObject<HTMLButtonElement>> = { thinking: useRef<HTMLButtonElement>(null), pictures: useRef<HTMLButtonElement>(null) };
   // The dialog opens on its content (never the close button); once the first reads settle, focus moves to the first
   // useful control, unless the person has already moved it.
@@ -176,7 +193,7 @@ export function DesktopAccountsDialog({
   }, [open, state.loaded]);
   if (!hasDesktopAccounts(host)) return null;
   const clis = state.clis === null ? (host.accounts === null ? null : undefined) : state.clis === 'unreadable' ? null : state.clis.clis;
-  const facts: AccountFacts = { clis, savedKeys: state.keys?.saved ?? null, keyTests };
+  const facts: AccountFacts = { clis, savedKeys: host.keys === null ? null : state.keys?.saved ?? (state.keys === null ? undefined : null), keyTests };
   const readiness = setup === null ? null : plannerReadiness(setup.planner, clis, keyTests);
   // Built only from settled reads, so it never flashes up and changes under the pointer.
   const suggestion = setup === null || !state.loaded || apply.applying !== null ? null : powerSuggestion(setup, facts);
@@ -226,19 +243,25 @@ export function DesktopAccountsDialog({
             <PowerCard job="thinking" cardRef={cards.thinking} open={choosing === 'thinking'} phase={phase('thinking')} onToggle={() => toggle('thinking')}
               source={thinking ?? null} {...thinkingLine(thinking, readiness)} />
             {pictures !== undefined ? <PowerCard job="pictures" cardRef={cards.pictures} open={choosing === 'pictures'} phase={phase('pictures')}
-              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts)} /> : null}
+              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff)} /> : null}
           </div>
           {choosing === 'thinking' ? <ChoiceList key="thinking" job="thinking" sources={THINKING_SOURCES} current={setup.planner.chosen}
-            request={id => thinkingRequest(id, setup)} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList} checking={state.checkingClis}
-            onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} /> : null}
+            settled={setup.planner.saved === undefined || setup.planner.saved === setup.planner.chosen} setup={setup} request={id => thinkingRequest(id, setup)} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList} checking={state.checkingClis}
+            onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
           {choosing === 'pictures' && pictures !== undefined ? <ChoiceList key="pictures" job="pictures" sources={pictures.choices.map(id => PICTURE_SOURCES[id])}
-            current={pictures.chosen} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
-            checking={state.checkingClis} onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} /> : null}
+            current={pictures.chosen} settled={pictures.saved === pictures.chosen} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
+            checking={state.checkingClis} onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
         </div> : null}
+        {/* Worth hearing about from anywhere on the screen, so it is not inside the card, which is a button. */}
+        <p role="status" className="sr-only">{apply.applying?.phase === 'restarting' ? COPY.restarting : ''}</p>
         {apply.note !== null ? <p role="status" data-power-note className="-mt-2 text-primary">{apply.note}</p> : null}
         {/* Seen first, reached after the cards: the cards are what the screen is for, the suggestion a shortcut to them. */}
-        {suggestion !== null ? <Suggestion suggestion={suggestion} onUse={click => void apply.save(click, suggestion.request)} /> : null}
-        {readiness !== null && suggestion === null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
+        {suggestion !== null ? <Suggestion suggestion={suggestion} onUse={click => {
+          // The button goes as soon as it is pressed; the card it fills is where its result shows.
+          cards[suggestion.request.planner !== undefined ? 'thinking' : 'pictures'].current?.focus();
+          void apply.save(click, suggestion.request);
+        }} /> : null}
+        {readiness !== null && suggestion?.request.planner === undefined ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
           checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null}
         <Section heading={COPY.accountsHeading} id="accounts-tiles">
           {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
@@ -251,7 +274,8 @@ export function DesktopAccountsDialog({
             {host.keys !== null ? KEY_TILES.map(provider => <KeyTile key={provider} provider={provider} jobs={drives({ key: provider })}
               saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
               loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'}
-              actions={actions} store={keyStore} onStored={reloadKeys} onSetup={setSetup} onTested={onTested} onReleased={apply.useNow} />) : null}
+              actions={actions} store={keyStore} onStored={reloadKeys} onSetup={setSetup} onTested={onTested} saves={saves[provider] ?? 0}
+              outdated={outdated.has(provider)} onReplaced={onReplaced} restarting={apply.applying !== null} onRestart={restartNow} />) : null}
           </div>
         </Section>
         {setup !== null ? <Section heading={COPY.macHeading} id="accounts-mac">
@@ -286,12 +310,14 @@ function picturesSource(pictures: Pictures): PowerSource<DesktopEnginePictures> 
   const id = pictures.chosen ?? pictures.saved;
   return id === null ? null : PICTURE_SOURCES[id];
 }
-function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts): { readonly line: string; readonly warn: boolean } {
+function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImagesOff: boolean): { readonly line: string; readonly warn: boolean } {
   const pictures = setup.pictures;
   const source = pictures === undefined ? null : picturesSource(pictures);
   if (pictures === undefined || source === null) return { line: '', warn: false };
-  if (pictures.chosen === null) return { line: accountState(source.account, facts) === 'no-key' ? COPY.picturesNoKey : COPY.picturesNotAllowed, warn: true };
-  if (accountState(source.account, facts) === 'key-refused') return { line: SOURCE_STATE_COPY['key-refused'], warn: true };
+  const state = accountState(source.account, facts);
+  if (state === 'key-refused' || state === 'unreadable') return { line: SOURCE_STATE_COPY[state], warn: true };
+  if (pictures.chosen === null) return { line: state === 'no-key' ? COPY.picturesNoKey : COPY.picturesNotAllowed, warn: true };
+  if (paidImagesOff && source.account !== null) return { line: COPY.paidImagesOff, warn: true };
   // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI. Both can spend, so both are named.
   const backup = pictures.saved === null && pictures.chosen === 'gemini' && setup.keyUse.openai && facts.savedKeys?.has('openai');
   return { line: backup ? `${source.cost} · ${COPY.backup(KEY_NAMES.openai)}` : source.cost, warn: false };
@@ -327,33 +353,36 @@ function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: 
             : <span className={clsx(BUTTON_PRIMARY, 'mt-1.5 w-fit')}>{COPY.choose}</span>}
       </span>
     </span>
-    {/* A restart is worth hearing about from anywhere on the screen. */}
-    <span role="status" className="sr-only">{phase === 'restarting' ? COPY.restarting : ''}</span>
   </button>;
 }
 
 const CHOICE_ROW = 'flex min-h-12 w-full min-w-0 items-center gap-3 rounded px-3 py-2 text-left';
 
-function ChoiceList<Id extends string>({ job, sources, current, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored }: Readonly<{
-  job: Job; sources: readonly PowerSource<Id>[]; current: Id | null; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
+function ChoiceList<Id extends string>({ job, sources, current, settled, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
+  job: Job; sources: readonly PowerSource<Id>[]; current: Id | null;
+  /** False while `current` is only what the app would use and nobody chose it: picking it then saves it. */
+  settled: boolean; setup: DesktopEngineSetup; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
   choose: (click: Click, request: DesktopEngineConfigure) => Promise<void>; close: () => void; checking: boolean; onCheck: () => Promise<void>;
-  actions: DesktopAccountsActions; store: AccountsKeyStore; onStored: () => Promise<void>;
+  actions: DesktopAccountsActions; store: AccountsKeyStore; onStored: () => Promise<void>; onReplaced: (provider: DesktopKeyProvider) => Promise<void>;
 }>) {
   const headingId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   // The key source waiting for its spending yes, and the one whose key is being pasted here.
   const [asking, setAsking] = useState<Id | null>(null);
   const [adding, setAdding] = useState<Id | null>(null);
-  const focusRow = (id: Id | null) => {
-    const row = id === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-power-choice="${id}"] button`);
+  // The row to focus once it is drawn: closing a question or a key field swaps the row's controls, so focusing in the
+  // handler would land on one that is about to go. It starts on what is used now.
+  const [focusOn, setFocusOn] = useState<{ readonly id: Id | null } | null>({ id: current });
+  useEffect(() => {
+    if (focusOn === null) return;
+    const row = focusOn.id === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-power-choice="${focusOn.id}"] button`);
     (row ?? listRef.current?.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
-  };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the list opens
-  useEffect(() => { focusRow(current); }, []);
+    setFocusOn(null);
+  }, [focusOn]);
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation();
-    if (asking !== null || adding !== null) { const row = asking ?? adding; setAsking(null); setAdding(null); focusRow(row); return; }
+    if (asking !== null || adding !== null) { setFocusOn({ id: asking ?? adding }); setAsking(null); setAdding(null); return; }
     close();
   };
   return <div ref={listRef} role="group" aria-labelledby={headingId} data-power-choices={job} onKeyDown={onKeyDown}
@@ -373,7 +402,7 @@ function ChoiceList<Id extends string>({ job, sources, current, request, facts, 
       return <div key={source.id} data-power-choice={source.id} data-power-ready={canChoose(state) ? 'true' : 'false'}>
         {canChoose(state) ? <button type="button" aria-pressed={isCurrent} {...OWNS_ESCAPE} className={clsx(CHOICE_ROW, choiceCard(isCurrent), !isCurrent && 'bg-transparent')}
           {...busyRefusal(busy, (click: Click) => {
-            if (isCurrent) { close(); return; }
+            if (isCurrent && settled) { close(); return; }
             setAdding(null);
             // The row stays where it is under the question, so the second click of a double click cannot answer it.
             if (spends) { setAsking(source.id); return; }
@@ -384,25 +413,25 @@ function ChoiceList<Id extends string>({ job, sources, current, request, facts, 
         </button> : <div className={CHOICE_ROW}>
           <span className="flex min-w-0 flex-1 items-center gap-3 opacity-dim">{words}</span>
           <StateWords state={state} />
-          <NextStep account={source.account} state={state} checking={checking} actions={actions} onCheck={onCheck} ownsEscape
+          <NextStep account={source.account} state={state} checking={checking} actions={actions} onCheck={onCheck} onReadKeys={onStored} ownsEscape
             onAddKey={adding === source.id ? undefined : () => { setAsking(null); setAdding(source.id); }} />
         </div>}
         {!canChoose(state) && adding === source.id && source.account !== null && 'key' in source.account ? <div className="px-3 pb-2 pl-[52px]">
           <KeyForm provider={source.account.key} store={store} autoFocus disabled={false} ownsEscape
-            onDone={async saved => { await onStored(); if (saved) { setAdding(null); focusRow(source.id); } }} />
+            onDone={async (saved, provider) => { await (saved ? onReplaced(provider) : onStored()); if (saved) { setAdding(null); setFocusOn({ id: source.id }); } }} />
         </div> : null}
-        {canChoose(state) && asking === source.id ? <SpendQuestion job={job} busy={busy} onYes={click => void choose(click, request(source.id))}
-          onNo={() => { setAsking(null); focusRow(source.id); }} /> : null}
+        {canChoose(state) && asking === source.id ? <SpendQuestion job={job} busy={busy} stops={keysStopped(request(source.id), setup, facts)} onYes={click => void choose(click, request(source.id))}
+          onNo={() => { setAsking(null); setFocusOn({ id: source.id }); }} /> : null}
       </div>;
     })}
   </div>;
 }
 
 /** The one question before a key may be spent. Focus lands on the answer that spends nothing. */
-function SpendQuestion({ job, busy, onYes, onNo }: Readonly<{ job: Job; busy: boolean; onYes: (click: Click) => void; onNo: () => void }>) {
+function SpendQuestion({ job, busy, stops, onYes, onNo }: Readonly<{ job: Job; busy: boolean; stops: readonly DesktopKeyProvider[]; onYes: (click: Click) => void; onNo: () => void }>) {
   const no = useRef<HTMLButtonElement>(null);
   useEffect(() => { no.current?.focus(); }, []);
-  const line = job === 'thinking' ? COPY.thinkingSpend : COPY.picturesSpend;
+  const line = [job === 'thinking' ? COPY.thinkingSpend : COPY.picturesSpend, ...stops.map(key => COPY.otherKeyStops(KEY_NAMES[key]))].join(' ');
   return <div role="group" aria-label={line} data-power-spend={job} className="flex animate-fade-in flex-wrap items-center gap-2 px-3 pb-2 pl-[52px]">
     <span className="min-w-0 flex-1 text-primary">{line}</span>
     <button ref={no} type="button" className={BUTTON_GHOST} {...OWNS_ESCAPE} onClick={onNo}>{COPY.notNow}</button>
@@ -411,12 +440,17 @@ function SpendQuestion({ job, busy, onYes, onNo }: Readonly<{ job: Job; busy: bo
 }
 
 /** The one thing to do about a source that is not ready, or nothing. Shared by the lists and the account tiles. */
-function NextStep({ account, state, checking, actions, onCheck, onAddKey, ownsEscape = false }: Readonly<{
-  account: SourceAccount; state: SourceState; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>; onAddKey?: () => void; ownsEscape?: boolean;
+function NextStep({ account, state, checking, actions, onCheck, onReadKeys, onAddKey, ownsEscape = false }: Readonly<{
+  account: SourceAccount; state: SourceState; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
+  onReadKeys?: () => Promise<void>; onAddKey?: () => void; ownsEscape?: boolean;
 }>) {
   const escape = ownsEscape ? OWNS_ESCAPE : {};
   if (account === null) return null;
-  if ('key' in account) return state === 'no-key' && onAddKey ? <button type="button" className={BUTTON_SECONDARY} {...escape} onClick={onAddKey}>{COPY.addKey}</button> : null;
+  if ('key' in account) {
+    if (state === 'unreadable' && onReadKeys) return <button type="button" className={BUTTON_SECONDARY} {...escape} onClick={() => void onReadKeys()}>{COPY.checkAgain}</button>;
+    return (state === 'no-key' || state === 'key-refused') && onAddKey
+      ? <button type="button" className={BUTTON_SECONDARY} {...escape} onClick={onAddKey}>{state === 'no-key' ? COPY.addKey : COPY.replaceKey}</button> : null;
+  }
   if (state === 'not-signed-in') return <SignIn id={account.cli} actions={actions} ownsEscape={ownsEscape} />;
   if (state === 'unconfirmed' || state === 'not-installed') return <button type="button" className={BUTTON_SECONDARY} {...escape} {...busyRefusal(checking, () => void onCheck())}>
     <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button>;
@@ -447,7 +481,7 @@ function SignIn({ id, actions, ownsEscape = false }: Readonly<{ id: DesktopAccou
 
 /** The only place a key is typed. The field empties at once, whatever the outcome, so the key is in the page only while it is typed. */
 function KeyForm({ provider, store, disabled, onDone, fieldRef, autoFocus = false, ownsEscape = false }: Readonly<{
-  provider: DesktopKeyProvider; store: AccountsKeyStore; disabled: boolean; onDone: (saved: boolean) => Promise<void>;
+  provider: DesktopKeyProvider; store: AccountsKeyStore; disabled: boolean; onDone: (saved: boolean, provider: DesktopKeyProvider) => Promise<void>;
   fieldRef?: RefObject<HTMLInputElement>; autoFocus?: boolean; ownsEscape?: boolean;
 }>) {
   const fieldId = useId();
@@ -467,7 +501,7 @@ function KeyForm({ provider, store, disabled, onDone, fieldRef, autoFocus = fals
     setSaving(true); setFailed(false);
     let ok = true;
     try { await store.set(provider, value.trim()); } catch { ok = false; setFailed(true); }
-    await onDone(ok);
+    await onDone(ok, provider);
     setSaving(false);
     if (!ok) field.current?.focus();
   };
@@ -477,7 +511,7 @@ function KeyForm({ provider, store, disabled, onDone, fieldRef, autoFocus = fals
       <label htmlFor={fieldId} className="sr-only">{COPY.keyField(PROVIDER_NAMES[provider])}</label>
       <input ref={field} id={fieldId} type="password" className={clsx(FIELD_CLASS.panel, 'w-0 flex-1')} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
         {...(ownsEscape ? OWNS_ESCAPE : {})} disabled={disabled} readOnly={saving} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
-      <button type="submit" className={BUTTON_SECONDARY} aria-disabled={idle || undefined}><SteadyLabel busy={saving} rest={COPY.save} working={COPY.saving} /></button>
+      <button type="submit" className={BUTTON_SECONDARY} {...(ownsEscape ? OWNS_ESCAPE : {})} aria-disabled={idle || undefined}><SteadyLabel busy={saving} rest={COPY.save} working={COPY.saving} /></button>
     </span>
     {failed ? <span role="status">{COPY.saveFailed}</span> : null}
   </form>;
@@ -512,13 +546,19 @@ function CliTile({ cli, jobs, checking, actions, onCheck }: Readonly<{
 
 type TileFocus = 'field' | 'test' | 'more' | 'keep';
 
-function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineConfigurable, actions, store, onStored, onSetup, onTested, onReleased }: Readonly<{
+function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineConfigurable, actions, store, onStored, onSetup, onTested, saves, outdated, onReplaced, restarting, onRestart }: Readonly<{
   provider: DesktopKeyProvider; jobs: readonly Job[]; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
   engineConfigurable: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
   onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
   onTested: (provider: DesktopKeyProvider, result: KeyTestResult | null) => void;
-  /** The key was forgotten while the engine may still hold it. */
-  onReleased: (click: Click, jobs: readonly Job[]) => Promise<void>;
+  /** How many times this key was saved while the dialog was open. */
+  saves: number;
+  /** Saved again while the running engine held the one before. */
+  outdated: boolean;
+  onReplaced: (provider: DesktopKeyProvider) => Promise<void>;
+  restarting: boolean;
+  /** Restarts the engine if it is idle; true once the engine that held the key is gone. */
+  onRestart: (click: Click) => Promise<boolean>;
 }>) {
   const name = PROVIDER_NAMES[provider];
   const [busy, setBusy] = useState<'test' | 'forget' | null>(null);
@@ -542,7 +582,11 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
   const [switchStillOn, setSwitchStillOn] = useState(false);
   useEffect(() => { if (setup !== null && !setup.keyUse[provider]) setSwitchStillOn(false); }, [setup, provider]);
   // A different stored key (saved, forgotten) drops the last test's answer.
-  useEffect(() => { setTested(null); setConfirming(false); }, [saved, hint]);
+  useEffect(() => { setTested(null); setConfirming(false); }, [saved, hint, saves]);
+  // The running engine keeps the key it was started with, whatever is saved here since.
+  const held = setup?.keysInUse?.includes(provider) === true && listed && (!saved || outdated);
+  // The offer goes with the engine that held the key, so focus moves to the tile's own control.
+  const restart = async (event: Click) => { if (await onRestart(event)) setFocusNext(saved ? 'test' : 'field'); };
   useEffect(() => { onTested(provider, tested); }, [onTested, provider, tested]);
 
   const test = async (event: Click) => {
@@ -558,7 +602,6 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
     keep();
   };
   const forget = async (event: Click) => {
-    const wasUsed = setup?.keyUse[provider] === true;
     setConfirming(false);
     setBusy('forget'); setNote(null);
     // The switch goes off first, whatever the cached value says: a key forgotten with its switch on would start the
@@ -578,8 +621,6 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
     // Forgotten: the key field, to paste another. Failed: back on the menu that holds Forget.
     setFocusNext(gone ? 'field' : 'more');
     setBusy(null);
-    // A running engine still holds the key it was started with; it leaves with a restart.
-    if (wasUsed && !switchOnAfter) void onReleased(event, jobs);
   };
   const state: SourceState = !loaded ? 'checking' : !saved ? 'no-key' : tested === 'rejected' ? 'key-refused' : 'ready';
 
@@ -599,8 +640,12 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
       <div className="mt-auto">{saved ? <button ref={testButton} type="button" className={BUTTON_SECONDARY} {...busyRefusal(busy !== null, (event: Click) => void test(event))}>
         <SteadyLabel busy={busy === 'test'} rest={COPY.test} working={COPY.testing} /></button>
         : <KeyForm provider={provider} store={store} fieldRef={field} disabled={!loaded || busy !== null}
-          onDone={async ok => { setNote(null); await onStored(); if (ok) setFocusNext('test'); }} />}</div>
+          onDone={async ok => { setNote(null); await (ok ? onReplaced(provider) : onStored()); if (ok) setFocusNext('test'); }} />}</div>
     </>}
+    {held ? <div role="group" aria-label={COPY.keyHeld} data-key-held={provider} className="grid justify-items-start gap-1.5">
+      <p role="status">{saved ? COPY.oldKeyHeld : COPY.keyHeld}</p>
+      <button type="button" className={BUTTON_SECONDARY} {...busyRefusal(restarting, (event: Click) => void restart(event))}>{COPY.restartEngine}</button>
+    </div> : null}
     {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
   </Tile>;

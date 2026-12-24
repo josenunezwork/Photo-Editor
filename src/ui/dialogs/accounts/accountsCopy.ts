@@ -1,4 +1,4 @@
-// Words and pure decisions for the desktop Power screen (docs/adr/draft-pw-powerscreen.md; opened by the Accounts… buttons).
+// Words and pure decisions for the desktop Power screen (docs/adr/draft-pw-powerscreen.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
 import type {
@@ -20,20 +20,27 @@ export const ACCOUNTS_COPY = Object.freeze({
   choose: 'Choose…',
   inUse: 'In use',
   addKey: 'Add a Key',
+  replaceKey: 'Replace Key',
   /** The one question before a key may be spent, said for the job it would pay for. */
   thinkingSpend: 'Thinking will be paid for with this key, every time you ask.',
   picturesSpend: 'Pictures will be paid for with this key.',
+  /** Said with that question when the same save stops another key from being used. */
+  otherKeyStops: (name: string) => `The ${name} will no longer be used.`,
   useKey: 'Use This Key',
   notNow: 'Not Now',
   useSetup: 'Use This Setup',
   choiceFailed: 'Couldn’t save this choice. Try again.',
   savingChoice: 'Saving…',
   restarting: 'Restarting…',
-  afterTask: 'Saved. Takes effect when this task finishes and the image engine next starts.',
-  nextStart: 'Saved. Takes effect the next time the image engine starts.',
+  nextStart: 'Takes effect the next time the engine starts.',
+  keyHeld: 'The engine keeps using this key until it restarts.',
+  oldKeyHeld: 'The engine keeps using the old key until it restarts.',
+  restartEngine: 'Restart Engine',
   restartFailed: 'Saved, but the image engine didn’t restart. Turn it on again from Ask.',
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
+  /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
+  paidImagesOff: 'Paid images are off in Preferences',
   backup: (name: string) => `${name} if it fails`,
   more: (name: string) => `More for ${name}`,
   keyRefusedNext: 'Forget it from the … menu, then paste a new one.',
@@ -56,6 +63,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   forgetFailed: 'Couldn’t forget this key. Try again.',
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keysUnreadable: 'Couldn’t read the saved keys.',
+  keyUnreadable: 'Couldn’t read this key',
   installed: 'Installed',
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',
@@ -206,7 +214,7 @@ export const PICTURE_SOURCES = Object.freeze({
   none: { id: 'none', name: 'Off', cost: 'Only free tools on this Mac', account: null },
 } satisfies { readonly [Id in DesktopEnginePictures]: PowerSource<Id> });
 
-export type SourceState = 'ready' | 'unconfirmed' | 'not-signed-in' | 'not-installed' | 'no-key' | 'key-refused' | 'checking';
+export type SourceState = 'ready' | 'unconfirmed' | 'not-signed-in' | 'not-installed' | 'no-key' | 'key-refused' | 'unreadable' | 'checking';
 export const SOURCE_STATE_COPY = Object.freeze({
   ready: ACCOUNTS_COPY.ready,
   unconfirmed: ACCOUNTS_COPY.cantTell,
@@ -214,6 +222,7 @@ export const SOURCE_STATE_COPY = Object.freeze({
   'not-installed': ACCOUNTS_COPY.notInstalled,
   'no-key': ACCOUNTS_COPY.notSaved,
   'key-refused': ACCOUNTS_COPY.keyRefused,
+  unreadable: ACCOUNTS_COPY.keyUnreadable,
   checking: ACCOUNTS_COPY.checking,
 } satisfies Record<SourceState, string>);
 /** Only these may be chosen; every other state shows its one next step instead. */
@@ -222,15 +231,15 @@ export const canChoose = (state: SourceState): boolean => state === 'ready' || s
 export interface AccountFacts {
   /** Undefined while loading; null when the host has no tool list or could not read it. */
   readonly clis: readonly CliState[] | null | undefined;
-  /** Null while loading, or when the key list could not be read. */
-  readonly savedKeys: ReadonlySet<DesktopKeyProvider> | null;
+  /** Undefined while loading; null when the key list could not be read. */
+  readonly savedKeys: ReadonlySet<DesktopKeyProvider> | null | undefined;
   readonly keyTests: Readonly<Partial<Record<DesktopKeyProvider, KeyTestResult>>>;
 }
 
 export function accountState(account: SourceAccount, facts: AccountFacts): SourceState {
   if (account === null) return 'ready';
   if ('key' in account) {
-    if (facts.savedKeys === null) return 'checking';
+    if (facts.savedKeys == null) return facts.savedKeys === null ? 'unreadable' : 'checking';
     return !facts.savedKeys.has(account.key) ? 'no-key' : facts.keyTests[account.key] === 'rejected' ? 'key-refused' : 'ready';
   }
   if (facts.clis === undefined) return 'checking';
@@ -255,6 +264,14 @@ export function thinkingRequest(id: DesktopEnginePlanner, setup: DesktopEngineSe
 export function picturesRequest(id: DesktopEnginePictures): DesktopEngineConfigure {
   const account: SourceAccount = PICTURE_SOURCES[id].account;
   return { pictures: id, ...(account !== null && 'key' in account ? { keyUse: { provider: account.key, allowed: true } } : {}) };
+}
+
+/** The saved keys that `request` stops from being used: allowed now, and paying for neither job after it (as the shell's `nextPreferences`). */
+export function keysStopped(request: DesktopEngineConfigure, setup: DesktopEngineSetup, facts: AccountFacts): readonly DesktopKeyProvider[] {
+  const planner = request.planner ?? setup.planner.saved ?? null;
+  const pictures = request.pictures ?? setup.pictures?.saved ?? null;
+  if (pictures === null) return [];
+  return (['gemini', 'openai'] as const).filter(key => setup.keyUse[key] && facts.savedKeys?.has(key) && planner !== key && pictures !== key);
 }
 
 /** What the engine would run with; a save that leaves this the same needs no restart. */

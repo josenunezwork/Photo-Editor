@@ -33,7 +33,7 @@ export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
-  /** What lives behind Accounts…, said beside the button on the same row. */
+  /** What lives behind Power…, said beside the button on the same row. */
   description: 'What does the thinking, what makes pictures, and your accounts.',
-  open: 'Accounts…',
+  open: 'Power…',
 });

@@ -32,7 +32,7 @@ export function engineRestartNote(problem: GeneralImageEngineProblem | null | un
 }
 
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
-const ACCOUNTS = arrowText('Preferences', 'Accounts…');
+const ACCOUNTS = arrowText('Preferences', 'Power…');
 const RESTART = 'choose Restart Image Engine';
 
 /** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Image Engine button. */

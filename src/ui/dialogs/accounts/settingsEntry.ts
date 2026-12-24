@@ -46,12 +46,12 @@ export function displayMenuItems<T extends { label?: string; shortcut?: string }
   ));
 }
 
-/** The Keyboard Shortcuts row for Cmd+, on desktop names the dialog the key opens there: Accounts, not Preferences. */
+/** The Keyboard Shortcuts row for Cmd+, on desktop names the screen the key opens there: Power, not Preferences. */
 export function displayShortcutSections<T extends { rows: readonly { action: string }[] }>(sections: T[], desktop: boolean): T[] {
   if (!desktop) return sections;
   return sections.map(section => (
     section.rows.some(row => row.action === 'Preferences')
-      ? { ...section, rows: section.rows.map(row => (row.action === 'Preferences' ? { ...row, action: 'Accounts' } : row)) }
+      ? { ...section, rows: section.rows.map(row => (row.action === 'Preferences' ? { ...row, action: 'Power' } : row)) }
       : section
   ));
 }

@@ -1,7 +1,7 @@
 // The only renderer callers of the shell channels that act for a person: a $0 key test (`keys.test`), opening a CLI's
 // sign-in in Terminal (`accounts.signIn`), what drives the engine (`engine.configure`) and starting the sandbox
 // (`engine.startSandbox`). Restarting a running engine for a changed choice goes through the restart
-// Ask hands the host (`windowRestart`), which knows whether a task runs. Each takes the person's own event and refuses anything else, like
+// Ask hands the host (`windowRestart`), which asks the engine whether it is idle. Each takes the person's own event and refuses anything else, like
 // `desktopEngineStart.ts`: a missing event, another event type, or one a script made (`isTrusted` false). A source-pin
 // test keeps these calls in this file only.
 
@@ -74,7 +74,7 @@ export async function startEngineSandbox(click: PersonClick, host: PlatformHost)
 /** What became of a saved choice; `idle` = no engine runs, so there is nothing to restart. */
 export type RestartOutcome = EngineRestartOutcome | 'idle';
 
-/** Restarts a running engine so it uses what the same click just saved. Never while a task runs, or while nobody can tell. */
+/** Restarts a running engine so it uses what the same click just saved. Never unless the engine says it is idle. */
 export async function restartEngineForChoice(click: PersonClick, host: PlatformHost): Promise<RestartOutcome | Refused> {
   if (!personEvent(click, CLICK)) return REFUSED;
   const engine = host.engine;
