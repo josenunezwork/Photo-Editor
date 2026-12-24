@@ -327,6 +327,10 @@
       "reason": "Lists the temporary output folders its own cases write."
     },
     {
+      "test": "scripts/quality/openFiles.test.ts",
+      "reason": "Lists only this process’s open file descriptors and its own temporary folder."
+    },
+    {
       "test": "scripts/run/runContract.test.ts",
       "reason": "Lists the temporary output folders its own cases write."
     },
