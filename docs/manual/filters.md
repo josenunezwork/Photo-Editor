@@ -112,7 +112,7 @@ Whole Layer** in the effect's **Adjustment actions** menu. See
 ### The 62-operation catalog
 
 For the 61 searchable operations, descriptions below are the text the app itself shows under each
-entry in the **Add** popover. The 3D LUT sentence is its `opSearch.ts` metadata; the popover exposes
+entry in the **Add** popover. The 3D LUT sentence is its `adjustmentSearch.ts` metadata; the popover exposes
 that node through **Import 3D LUT…** rather than a search row. Parameter names are the labels in the
 node editor; the value in parentheses is the default.
 

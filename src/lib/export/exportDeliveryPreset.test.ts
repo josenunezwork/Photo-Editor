@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseExportDeliveryPreset } from './exportDeliveryPreset';
-import { createExportWorkspacePreset, type ExportWorkspacePreset } from './workspace';
+import { createExportWorkspacePreset, type ExportWorkspacePreset } from './exportSizePresets';
 
 const preset: ExportWorkspacePreset = {
   name: 'Delivery', format: 'jpeg', background: 'white', previewBackdrop: 'transparent', quality: 0.82,

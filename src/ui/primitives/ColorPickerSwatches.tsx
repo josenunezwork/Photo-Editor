@@ -6,8 +6,8 @@ import { nextGridIndex } from '@/lib/shell/gridRoving';
 
 import { Tooltip } from './Tooltip';
 
-/** 20px swatches with 6px gaps fill the picker's 232px. */
-const COLUMNS = 9;
+/** Twelve 19px swatches with 4px gaps fill the picker's 272px. */
+const COLUMNS = 12;
 
 export interface PickerSwatchColor {
   hex: string;
@@ -35,14 +35,14 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
   return (
     <div aria-label={label} className="grid gap-1.5" data-color-picker-swatches={name} role="group">
       <span aria-hidden="true" className="text-[11px] text-secondary">{label}</span>
-      <div className="flex flex-wrap gap-1.5" ref={row}>
+      <div className="grid grid-cols-12 gap-1" ref={row}>
         {colors.map((color, index) => (
           <Tooltip content={<>{color.source ? `${color.source} ` : null}<span className="numeric font-mono uppercase">{color.hex}</span></>} key={color.hex} side="top">
             <button
               aria-label={SWATCHES_COPY.pick(color)}
               aria-pressed={color.hex === current}
               className={clsx(
-                'focus-ring h-5 w-5 rounded-sm transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
+                'focus-ring h-[19px] w-full rounded-sm transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
                 color.hex === current ? 'shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--hairline)]',
               )}
               onClick={() => onPick(color.hex)}

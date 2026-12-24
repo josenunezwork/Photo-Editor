@@ -1,5 +1,5 @@
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 
 /**
  * Registered menu label → the plainer words the menu row shows. The registered title and id never change (saved
@@ -10,7 +10,7 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   // Start's own name for the same action; the dialog, tab strip and shortcut list say it too.
   'New…': 'New Canvas…',
   'Adaptive Equalize (CLAHE)…': 'Local Contrast…',
-  [DENOISE_PHOTO_ACTION_COPY.title + '…']: 'Denoise…',
+  [DENOISE_FILTER_COPY.title + '…']: 'Denoise…',
   'Retinex (MSRCR)…': 'Even Out Lighting…',
   'Edge-Preserving Smooth (Anisotropic)…': 'Edge-Preserving Smooth…',
   'Total Variation Denoise…': 'Flatten Noise…',

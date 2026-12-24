@@ -10,7 +10,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';

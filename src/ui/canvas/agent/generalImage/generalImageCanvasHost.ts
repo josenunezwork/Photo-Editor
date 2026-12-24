@@ -97,6 +97,7 @@ import {
   areaCaptures, denseAreaCandidateBytesAsync, emitKeepProgress, MAX_SCALED_PREVIEW_EDGE, sameRgbaBytesFast, scaledCaptures, scaledChangePlans, yieldCanvasHostSlice,
 } from './generalImageLivePreview';
 import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImageOverlayPixelsAreSparseAsync, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
+import { isActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Capture Records and Keep Progress       — Source witness state and History labels.
@@ -949,6 +950,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         nativeRect: cropRect,
       };
     },
+    isMarkedNow: async (region: CanonicalApprovedRegion) => isActiveAskArea(useEditorStore.getState().document, region),
     // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;

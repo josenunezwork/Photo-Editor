@@ -44,7 +44,8 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', ()
   GeneralImageConnectionStatus: () => null,
 }));
 // The card's own markup is ps-m6-ui's; this test only proves the runtime draws it in place of the set's prompt.
-vi.mock('./GroupEngineCard', () => ({
+vi.mock('./GroupEngineCard', async importOriginal => ({
+  ...await importOriginal<typeof import('./GroupEngineCard')>(),
   GroupEngineCard: (props: { readonly view: { readonly members: readonly unknown[] }; readonly onNotNow: () => void }) =>
     <div data-testid="group-engine-card"><span data-testid="group-engine-members">{props.view.members.length}</span><button type="button" onClick={props.onNotNow}>Not Now</button></div>,
 }));

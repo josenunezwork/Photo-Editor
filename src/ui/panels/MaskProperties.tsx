@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, Link2, Unlink2, X } from 'lucide-react';
-import { SlidersHorizontal } from '@/ui/icons/startupIcons';
+import { ChevronDown, X } from 'lucide-react';
+import { CopyMask, InvertMask, Mask, MaskLinked, MaskOff, MaskUnlinked, ViewMaskOverlay, ViewPhoto } from '@/ui/icons/glyphs/mask';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
@@ -11,7 +11,7 @@ import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { maskCopyDestinations } from '@/ui/dialogs/maskCommandStore';
 import { shortenName } from '@/lib/shell/copyFormat';
-import { BUTTON_SELECT } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
@@ -19,9 +19,10 @@ import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { FillBar } from './properties/custom/FillBar';
-import { RadiusGlyph } from './properties/custom/RadiusGlyph';
-import type { EffectGesture } from './properties/useEffectDraftGesture';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
+import { FillBar } from './adjust/custom/FillBar';
+import { RadiusGlyph } from './adjust/custom/RadiusGlyph';
+import type { EffectGesture } from './adjust/useEffectDraftGesture';
 
 /** React 18 passes `inert` through only as a string attribute. */
 const INERT = { inert: '' } as Record<string, string>;
@@ -257,7 +258,6 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const [copyResult, setCopyResult] = useState<string | null>(null);
   const destinations = document ? maskCopyDestinations(document, layer.id) : [];
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
-  const toggleButton = 'focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[pressed=true]:bg-accent-surface aria-[pressed=true]:text-primary';
   const actionButton = 'btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
   const viewMode = view.documentId === documentId && view.layerId === layer.id && view.mode ? view.mode : 'photo';
   const changeView = (next: string) => {
@@ -281,8 +281,8 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   };
   return <Popover.Root onOpenChange={() => setCopyResult(null)}>
     <Popover.Trigger asChild>
-      <button type="button" className={BUTTON_SELECT + ' max-w-full text-left'}>
-        <span className="shrink-0">{COPY.properties}</span>
+      <button type="button" aria-label={COPY.properties + ', ' + target} className={BUTTON_GHOST + ' max-w-full !px-1.5 text-left'}>
+        <Mask aria-hidden="true" className="h-4 w-4 shrink-0" />
         <span role="status" className="min-w-0 truncate text-[11px] font-normal">{target}</span>
         <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
       </button>
@@ -292,7 +292,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
         className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]">
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">
-            <DialogIconTile icon={SlidersHorizontal} tone="tool" />
+            <DialogIconTile icon={Mask} tone="tool" />
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className={DIALOG_RICH_TITLE_CLASS}>{COPY.properties}</span>
               <span className={DIALOG_SUBTITLE_CLASS}>{maskActive ? COPY.maskTarget : COPY.pixelTarget}</span>
@@ -306,12 +306,25 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
         </div>
         <div className="min-h-0 space-y-3.5 overflow-y-auto px-4 pb-4 pt-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] font-medium text-primary">{COPY.viewLabel}</span>
             <ToggleGroup label={COPY.view} value={viewMode} onValueChange={changeView} items={[
-              { value: 'photo', label: COPY.photo },
-              { value: 'alone', label: COPY.alone, tooltip: COPY.aloneHint },
-              { value: 'overlay', label: COPY.overlay, tooltip: COPY.overlayHint },
+              { value: 'photo', label: COPY.photo, icon: <ViewPhoto className="h-4 w-4" />, iconOnly: true, tooltip: COPY.photoHint },
+              { value: 'alone', label: COPY.alone, icon: <Mask className="h-4 w-4" />, iconOnly: true, tooltip: COPY.aloneHint },
+              { value: 'overlay', label: COPY.overlay, icon: <ViewMaskOverlay className="h-4 w-4" />, iconOnly: true, tooltip: COPY.overlayHint },
             ]} />
+            <div aria-describedby={lockedReason ? lockedId : undefined} aria-label={COPY.actions} role="group"
+              className={'flex items-center gap-0.5' + (lockedReason ? ' opacity-dim' : '')} {...(lockedReason ? INERT : {})}>
+              <TooltipIconButton active={layer.maskProperties?.inverted ?? false} label={COPY.invert} side="bottom" size="sm" tooltip={COPY.invert}
+                onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>
+                <InvertMask aria-hidden="true" className="h-4 w-4" />
+              </TooltipIconButton>
+              <TooltipIconButton label={linkLabel} onClick={() => toggleLinked(layer.id)} side="bottom" size="sm" tooltip={linkLabel}>
+                {layer.maskLinked ? <MaskLinked aria-hidden="true" className="h-4 w-4" /> : <MaskUnlinked aria-hidden="true" className="h-4 w-4" />}
+              </TooltipIconButton>
+              <TooltipIconButton active={!layer.maskEnabled} label={COPY.turnOff} side="bottom" size="sm" tooltip={layer.maskEnabled ? COPY.turnOff : COPY.enable}
+                onClick={() => useEditorStore.getState().toggleLayerMaskEnabled(layer.id)}>
+                <MaskOff aria-hidden="true" className="h-4 w-4" />
+              </TooltipIconButton>
+            </div>
           </div>
           {lockedReason || !layer.maskEnabled ? <div className="flex min-h-8 items-center justify-between gap-2 rounded bg-control-fill px-2.5 py-1" data-mask-properties-notice="">
             <p id={lockedId} className="text-[12px] text-primary">{lockedReason ?? COPY.off}</p>
@@ -323,23 +336,6 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
           </div> : null}
           <div aria-describedby={lockedReason ? lockedId : undefined} role="group" aria-label={COPY.edits}
             className={'space-y-3.5' + (lockedReason ? ' opacity-dim' : '')} {...(lockedReason ? INERT : {})}>
-            <div className="flex items-center gap-1.5">
-              <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
-                onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>
-              <IconButton
-                active={layer.maskLinked}
-                activeMarkOutside
-                className={layer.maskLinked
-                  ? 'bg-accent-surface !text-primary hover:bg-accent-surface-strong'
-                  : 'bg-control-fill text-primary hover:bg-control-fill-hover'}
-                label={linkLabel}
-                onClick={() => toggleLinked(layer.id)}
-                size="sm"
-                title={linkLabel}
-              >
-                {layer.maskLinked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
-              </IconButton>
-            </div>
             <MaskNumber key={layer.id + ':feather'} layerId={layer.id} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
             <MaskNumber key={layer.id + ':density'} layerId={layer.id} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
           </div>
@@ -347,7 +343,9 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             <div className="flex items-center gap-1.5">
               <Select className="min-w-0 flex-1" label={COPY.copyTo} value={destinationId} onChange={value => { setCopyTarget(value); setCopyResult(null); }}
                 options={destinations.map((candidate, index) => ({ value: candidate.id, label: `${index + 1}. ${shortenName(candidate.name)}`, title: candidate.name }))} />
-              <button className={actionButton} type="button" onClick={copyMask}>{COPY.copy}</button>
+              <TooltipIconButton label={COPY.copy} onClick={copyMask} side="bottom" size="sm" tooltip={COPY.copy}>
+                <CopyMask aria-hidden="true" className="h-4 w-4" />
+              </TooltipIconButton>
             </div>
             {copyResult ? <p role="status" data-mask-copy-result="" className="mt-1.5 text-[12px] text-primary">{copyResult}</p> : null}
             <p className="mt-1.5 text-[11px] leading-4 text-muted">{COPY.copyHint}</p>

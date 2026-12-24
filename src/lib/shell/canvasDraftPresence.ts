@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
  * draft through this, only notice that one is showing.
  */
 let present = false;
+let passingPreview = false;
 const listeners = new Set<() => void>();
 
 export function publishCanvasDraftPresence(next: boolean): void {
@@ -19,14 +20,27 @@ export function publishCanvasDraftPresence(next: boolean): void {
   }
 
   present = next;
+  tellListeners();
+}
 
+/**
+ * Says that what is on the photo is a hover preview: it waits for no Keep, so nothing should light up or step aside
+ * for it. Hold it for as long as the preview shows, and until the canvas has published that it ended.
+ */
+export function holdPassingPreview(next: boolean): void {
+  if (passingPreview === next) return;
+  passingPreview = next;
+  if (present) tellListeners();
+}
+
+function tellListeners(): void {
   for (const listener of [...listeners]) {
     listener();
   }
 }
 
 export function canvasDraftPresent(): boolean {
-  return present;
+  return present && !passingPreview;
 }
 
 export function subscribeCanvasDraftPresence(listener: () => void): () => void {

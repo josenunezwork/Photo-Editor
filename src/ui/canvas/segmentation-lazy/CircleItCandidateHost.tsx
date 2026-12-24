@@ -23,7 +23,7 @@ import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { PointShape, Selection } from '@/model/Selection';
 
-import { SELECTION_HUD_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
+import { SELECTION_BAR_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 
 import {
   CIRCLE_IT_ACCEPT_LABEL,
@@ -163,7 +163,7 @@ const MASK_THUMB_MAX_SIDE = 32;
  *   `0px` when no strip is on screen), which an inline style cannot pair with a
  *   coarse-pointer media query.
  */
-const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
+const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_BAR_BOTTOM_INSET_CLASS;
 
 const SECONDARY_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary ` +

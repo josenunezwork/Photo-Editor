@@ -9,7 +9,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -31,7 +31,7 @@ import {
   recordedSelectionPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
+import { createWorkspaceSlice, type PanelDockFocusRequest, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
@@ -140,7 +140,7 @@ import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDispl
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
-import type { PanelDockFocusRequest } from './slices/workspaceSlice';
+import { mergeEditorStoreSlices, type EditorStoreCore } from './editorStoreSlices';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Homography } from '@/lib/homography';
@@ -193,6 +193,7 @@ import {
   type LayerFitTarget,
 } from '@/lib/layer/layerAlign';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
+import { rememberPresetAddedStyles, stylesWithPresetAdded } from '@/lib/layer/presetAddedStyles';
 import { normalizeHexColor } from '@/lib/color/color';
 import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
@@ -1104,6 +1105,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   rotateDocument: (clockwise: boolean | 'half') => void;
   duplicateLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
+  /** A person choosing a preset: it takes the place of the styles the last preset added. Recipes use `applyLayerStylePreset`, which only adds. */
+  swapLayerStylePreset: (presetId: string) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
@@ -4255,7 +4258,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
   };
 
-  const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions) => {
+  const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions, swap = false) => {
     if (preset.styles.length === 0) return;
     const target = activeLayerOf(get().document);
     const refusal = target ? layerStyleTargetRefusal(target) : null;
@@ -4264,11 +4267,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
     const styles = instantiateStylePreset(preset);
+    rememberPresetAddedStyles(styles);
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
       return !layer || layer.type !== 'raster'
         ? document
-        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: stylesWithPresetAdded(current.styles, styles, swap) }));
     }, undefined, undefined, undefined, undefined, options);
   };
 
@@ -4825,7 +4829,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
   };
 
-  const state: Partial<EditorState> = {
+  const state: EditorStoreCore = {
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
     documentReplacementEpoch: 0,
@@ -7735,6 +7739,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
             const keptY = request.layout?.y;
+            if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, document.layers, finalText, request.layout);
             if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';
@@ -8454,7 +8459,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
+  return mergeEditorStoreSlices(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
@@ -8577,14 +8582,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get,
       createId,
       customPresetLabel,
-      applyLayerStylePreset: (preset, options) => applyLayerStylePresetDefinition(preset, options as DocumentMutationOptions),
+      applyLayerStylePreset: (preset, options, swap) => applyLayerStylePresetDefinition(preset, options as DocumentMutationOptions, swap),
     }), createTextStylePresetSlice({
       set,
       get,
       createId,
       customPresetLabel,
       applyTextStylePreset: (preset, options) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions),
-    })) as EditorState;
+    }));
 });
 
 // A parked tab document (ADR 0258 phase 2) published by any path other than restore still reads a valid selection

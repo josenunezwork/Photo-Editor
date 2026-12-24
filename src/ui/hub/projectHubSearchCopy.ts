@@ -1,4 +1,4 @@
-import { recentFileKindLabel } from '@/lib/recent/recent';
+import { recentFileKindLabel } from '@/lib/recent/recentFiles';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 /** One word per kind, shared by the filter chips, the group headings and the empty-kind sentence. */

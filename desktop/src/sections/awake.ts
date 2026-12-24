@@ -67,6 +67,7 @@ export function createSection(_context: SectionContext, deps?: AwakeDeps): Deskt
     handlers: {
       'awake.hold': hold,
       'awake.release': ({ id }) => release(id),
+      'awake.status': () => ({ held: holds.size > 0 }),
     },
     stop: releaseAll,
     keepsAppAlive: () => (holds.size > 0 ? 'work' : null),

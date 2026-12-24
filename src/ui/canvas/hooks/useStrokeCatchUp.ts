@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject, type PointerEvent } from 'react';
 
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { BrushHud } from '@/ui/canvas/overlay/brushRing';
+import type { BrushRingState } from '@/ui/canvas/overlay/brushRing';
 
 /** The part of a pointer event a stroke reads for one sample. */
 type StrokeSampleEvent = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'pointerType' | 'pressure' | 'shiftKey'>;
@@ -31,7 +31,7 @@ const SETTLED_PX = 0.5;
  * publishes where it has reached so the overlay can draw the leash. With Smoothing
  * at 0 nothing runs and strokes are unchanged.
  */
-export function useStrokeCatchUp(ports: StrokeCatchUpPorts, brushHudRef: MutableRefObject<BrushHud | null>): (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => void {
+export function useStrokeCatchUp(ports: StrokeCatchUpPorts, brushRingStateRef: MutableRefObject<BrushRingState | null>): (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => void {
   const portsRef = useRef(ports);
   portsRef.current = ports;
   const runRef = useRef<{ frame: number; moved: boolean; event: StrokeSampleEvent; docPoint: LocalPoint } | null>(null);
@@ -43,7 +43,7 @@ export function useStrokeCatchUp(ports: StrokeCatchUpPorts, brushHudRef: Mutable
     let stroke = read();
     if (stroke?.pointerId !== run.event.pointerId) {
       runRef.current = null;
-      brushHudRef.current = null;
+      brushRingStateRef.current = null;
       return;
     }
     if (!run.moved && Math.hypot(stroke.pointer.x - stroke.at.x, stroke.pointer.y - stroke.at.y) * zoom > SETTLED_PX) {
@@ -51,10 +51,10 @@ export function useStrokeCatchUp(ports: StrokeCatchUpPorts, brushHudRef: Mutable
       stroke = read();
     }
     run.moved = false;
-    const shown = brushHudRef.current?.trail;
-    if (stroke && (shown?.x !== stroke.at.x || shown.y !== stroke.at.y)) brushHudRef.current = { adjusting: null, trail: stroke.at };
+    const shown = brushRingStateRef.current?.trail;
+    if (stroke && (shown?.x !== stroke.at.x || shown.y !== stroke.at.y)) brushRingStateRef.current = { adjusting: null, trail: stroke.at };
     run.frame = window.requestAnimationFrame(tick);
-  }, [brushHudRef]);
+  }, [brushRingStateRef]);
 
   useEffect(() => () => {
     if (runRef.current) window.cancelAnimationFrame(runRef.current.frame);

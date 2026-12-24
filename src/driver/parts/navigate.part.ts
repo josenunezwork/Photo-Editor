@@ -11,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openProjectPhotoWithGuard } from '@/ui/projects/openProjectPhotoGuard';
+import { openProjectPhotoTab } from '@/ui/projects/openProjectPhotoTab';
 import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import type { DriverGotoOptions, DriverPart, DriverScreen } from '@/driver/driverApi';
@@ -59,7 +60,12 @@ async function openProjectPhoto(projectId: string, refId: string | null): Promis
     : project.documents.find((doc) => doc.id === refId);
   if (!ref) throw new Error(`Driver goto: project ${projectId} has no photo ${refId ?? '(any)'}.`);
   const actions = requireCanvasActions();
-  // The same guarded open a project tile uses for a stored photo.
+  // As a project tile does: the photo's open tab when it has one, otherwise the same guarded open.
+  const openTab = openProjectPhotoTab(project, ref.id, actions);
+  if (openTab) {
+    if (!(await openTab.show()).shown) throw new Error('Driver goto: the photo is open, but its tab could not be shown.');
+    return;
+  }
   const result = await openProjectPhotoWithGuard({
     project,
     ref,

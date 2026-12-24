@@ -58,6 +58,28 @@ function setup() {
 }
 
 describe('accounts section', () => {
+  it('says where a tool was refused only to a page that asks, so an older page can still read the list', async () => {
+    const s = setup();
+    const refused: DesktopAccountList = { clis: signedOut.clis.map(cli => (cli.id === 'gemini' ? { ...cli, refusedAt: '~/shared' } : cli)) };
+    s.setState(refused);
+    s.section.start?.();
+    expect(await s.call('accounts.list', {})).toEqual({ ok: true, value: signedOut });
+    await s.call('accounts.signIn', { id: 'claude' });
+    await s.focus();
+    expect(s.emitted).toEqual([]);
+    s.setState({ clis: refused.clis.map(cli => (cli.id === 'claude' ? { ...cli, signedIn: 'yes' as const } : cli)) });
+    await s.focus();
+    expect(s.emitted.splice(0)).toEqual([['accounts.changed', signedIn]]);
+    s.setState(refused);
+    expect(await s.call('accounts.refresh', { refusals: true })).toEqual({ ok: true, value: refused });
+    s.setState(signedOut);
+    await s.focus();
+    s.setState(refused);
+    await s.focus();
+    expect(s.emitted.map(([, payload]) => payload)).toEqual([signedOut, refused]);
+    expect(await s.call('accounts.refresh', {})).toEqual({ ok: true, value: signedOut });
+  });
+
   it('list probes once and then answers the last probe; refresh probes again', async () => {
     const s = setup();
     expect(await s.call('accounts.list', {})).toEqual({ ok: true, value: signedOut });

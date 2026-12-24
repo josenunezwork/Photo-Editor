@@ -174,3 +174,13 @@ export function planPointTextPlacementV1(
   }
   return { ...sized, x, y };
 }
+
+/**
+ * An applied draft at the place it was dragged to. Click-made text is as big as its words, so moving or scaling it up or
+ * left starts it before its own pixels, where an ordinary text update may not put it; the source plan then grows that way.
+ */
+export function pointTextAtDraftOriginV1(layer: Layer, layers: readonly Layer[], text: TextContent, draft: Partial<Pick<TextContent, 'x' | 'y'>>): TextContent {
+  if (!layer.text || !pointTextGrowthEligibleV1(layer, text, pointTextHasClippedDependentsV1(layer, layers))) return text;
+  const moved = (to: number | undefined, from: number, admitted: number) => (to !== undefined && to !== from && Number.isFinite(to) ? Math.round(to) : admitted);
+  return { ...text, x: moved(draft.x, layer.text.x, text.x), y: moved(draft.y, layer.text.y, text.y) };
+}

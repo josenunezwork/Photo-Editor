@@ -620,7 +620,7 @@ top of this section cannot be probed synthetically anyway.
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
 existed. That search was wrong: it swept `src/lib/shell/keymap.ts` and the `src/ui` panels by key name and
 concluded the only Arrow handlers were element-scoped (`NavigatorPanel.tsx:34`,
-`ColorPanel.tsx:995`, `PropertiesPanel.tsx:713`). The real consumer lives in
+`ColorPanel.tsx:995`, `AdjustPanel.tsx:713`). The real consumer lives in
 `src/ui/canvas/hooks/`, its key check sits ~200 lines above its `window.addEventListener`, and
 neither is near anything named like a shortcut. **Search for the registration, not the key** —
 `grep -rn "addEventListener('keydown'" src` — and read outward from there. That is the sweep above,

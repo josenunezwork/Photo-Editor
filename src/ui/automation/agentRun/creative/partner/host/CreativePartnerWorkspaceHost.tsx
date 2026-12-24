@@ -582,6 +582,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (engineProviderReady && engineProviderWasReady.current === false) engineFailFastGuard.clear();
     engineProviderWasReady.current = engineProviderReady;
   }, [engineProviderReady]);
+  // The guard also hears what the connected engine says of its plan: another tab's request may have used it up.
+  const connectedEngine = connection.phase === 'connected' ? connection.worker : null;
+  useEffect(() => { if (connectedEngine) engineFailFastGuard.hearStatus(connectedEngine.workerId, connectedEngine.providerState ?? null); }, [connectedEngine]);
   // The review sheet covers the canvas; the desktop column already shows the photo and needs no second capture.
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   useEffect(() => {

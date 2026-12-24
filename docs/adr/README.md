@@ -403,3 +403,30 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2078 | [Draft: folders Chromium blocks in the Mac app, and Apply after the model question](2078-draft-folders-chromium-blocks-in-the-mac-app-and-apply-after.md) |
 | 2079 | [ADR draft (mb-er-speed-batchstart): batch workers run from built files on a clean checkout](2079-adr-draft-mb-er-speed-batchstart-batch-workers-run-from.md) |
 | 2080 | [Draft ADR: The Mac app runs the command line's folder batch in its own processes](2080-draft-adr-the-mac-app-runs-the-command-line-s-folder-batch.md) |
+| 2081 | [Draft ADR: finding AI command-line tools installed with a version manager](2081-draft-adr-finding-ai-command-line-tools-installed-with-a.md) |
+| 2082 | [Draft ADR: One screen says what drives the Mac app](2082-draft-adr-one-screen-says-what-drives-the-mac-app.md) |
+| 2083 | [Draft ADR: one light may outlast 240 ms](2083-draft-adr-one-light-may-outlast-240-ms.md) |
+| 2084 | [Draft ADR: Image edits through the person's own agy sign-in](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in.md) |
+| 2085 | [Draft ADR: the brush starts at Flow 100%](2085-draft-adr-the-brush-starts-at-flow-100.md) |
+| 2086 | [Draft ADR: Crop starts its frame when it is picked](2086-draft-adr-crop-starts-its-frame-when-it-is-picked.md) |
+| 2087 | [Draft ADR: a handle under the pointer is larger and tinted](2087-draft-adr-a-handle-under-the-pointer-is-larger-and-tinted.md) |
+| 2088 | [Draft ADR: a sheet that changes the photo does not cover it](2088-draft-adr-a-sheet-that-changes-the-photo-does-not-cover-it.md) |
+| 2089 | [Draft ADR: deleting a layer asks nothing and offers Undo](2089-draft-adr-deleting-a-layer-asks-nothing-and-offers-undo.md) |
+| 2090 | [The Mac app says why it will not run a tool, and runs the copy it checked](2090-the-mac-app-says-why-it-will-not-run-a-tool-and-runs-the.md) |
+| 2091 | [Draft ADR: a whole photo goes to Gemini at 2K in its own shape](2091-draft-adr-a-whole-photo-goes-to-gemini-at-2k-in-its-own.md) |
+| 2092 | [Drift correction stops at the darkest tone the surround shows](2092-drift-correction-stops-at-the-darkest-tone-the-surround.md) |
+| 2093 | [Draft ADR: Pictures for the paid image services are resized with a sharper filter](2093-draft-adr-pictures-for-the-paid-image-services-are-resized.md) |
+| 2094 | [Draft ADR: dialogs move, and never blur the photo](2094-draft-adr-dialogs-move-and-never-blur-the-photo.md) |
+| 2095 | [Menus arrive from their edge, filter as you type, and say why a row is off](2095-menus-arrive-from-their-edge-filter-as-you-type-and-say-why.md) |
+| 2096 | [Draft ADR — The first result can be judged and corrected before a second yes sends the rest](2096-draft-adr-the-first-result-can-be-judged-and-corrected.md) |
+| 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
+| 2098 | [Options few people touch rest in More](2098-options-few-people-touch-rest-in-more.md) |
+| 2099 | [Every value is direct: the slider and the number field](2099-every-value-is-direct-the-slider-and-the-number-field.md) |
+| 2100 | [Draft ADR: after a Keep, a request uses the area marked now](2100-draft-adr-after-a-keep-a-request-uses-the-area-marked-now.md) |
+| 2101 | [Filters are set on the photo](2101-filters-are-set-on-the-photo.md) |
+| 2102 | [Draft: the Pro tool rail is one column of shared slots](2102-draft-the-pro-tool-rail-is-one-column-of-shared-slots.md) |
+| 2103 | [The install JavaScript ceiling is 2,650 kB](2103-the-install-javascript-ceiling-is-2-650-kb.md) |
+| 2104 | [The slider is drawn: a capsule, a track that says what it measures, a plate while dragging](2104-the-slider-is-drawn-a-capsule-a-track-that-says-what-it.md) |
+| 2105 | [The giant canvas and menu files are split into named parts](2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md) |
+| 2106 | [Draft ADR — The canvas is resized on the photo](2106-draft-adr-the-canvas-is-resized-on-the-photo.md) |
+| 2107 | [Draft ADR: a removal's second paid try says what was wrong with the first](2107-draft-adr-a-removal-s-second-paid-try-says-what-was-wrong.md) |

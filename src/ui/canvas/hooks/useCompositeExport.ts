@@ -6,7 +6,7 @@ import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { NotificationPolicy } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
 

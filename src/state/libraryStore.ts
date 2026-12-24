@@ -84,7 +84,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
-import { clearProjectChanges, recordedWrite } from './projectChangeOrder';
+import { clearProjectChanges, recordedWrite } from './projectUndoStack';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)

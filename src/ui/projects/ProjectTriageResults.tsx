@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { PHOTO_TRIAGE_COPY as COPY } from '@/lib/library/projectPhotoTriage';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { projectChangeUndone, useProjectChanges } from '@/state/projectChangeOrder';
+import { projectChangeUndone, useProjectChanges } from '@/state/projectUndoStack';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectUndoButton } from './ProjectUndoButton';
 import { clearProjectTriage, flagProjectTriage, reviewProjectPhotosAgain } from './projectTriageActions';

@@ -18,7 +18,7 @@ vi.mock('node:fs', async (importOriginal) => {
 // A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
 // The lander runs this file with GIMPSHOP_LANDER=1, GATE_SCOPE=scoped and GATE_PINS_ONLY=generated; no case may inherit
 // those switches, so every child process starts from `gateFreeEnv()` and sets only what the case wants.
-const GATE_CONTROL = /^(?:GATE_\w+|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|UPDATE_EDITOR_STORE_SURFACE|VITE_NODE_DEBUG_DUMP)$/;
+const GATE_CONTROL = /^(?:GATE_\w+|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|VITE_NODE_DEBUG_DUMP)$/;
 function gateFreeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !GATE_CONTROL.test(key))), ...extra };
 }
@@ -429,7 +429,6 @@ it('pins mandatory safety families independently of the production table', () =>
     'scripts/campaignEditions/core/installation.contract.test.ts',
     'scripts/source-closure.test.ts',
     'src/lib/automation/recipe/recipes.surfacePin.test.ts',
-    'src/state/editorStore.publicSurface.test.ts',
     'src/ui/displayNumber.contract.test.ts',
     'src/ui/dialogs/dialogTitles.contract.test.ts',
     'src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts',

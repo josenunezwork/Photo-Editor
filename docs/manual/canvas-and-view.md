@@ -23,10 +23,10 @@ behavior later in this chapter.
 | Surface | What it is | Reaches exported pixels? |
 | --- | --- | --- |
 | The WebGL2 composite | Your actual document, composited on the GPU | Yes — this *is* the image |
-| The overlay canvas | Marching ants, crop box, transform handles, brush cursor, symmetry axes, guides, pixel grid | No |
+| The overlay canvas | Marching ants, crop box, transform handles, brush ring, symmetry axes, guides, pixel grid | No |
 | Ruler strips | The top and left rulers, drawn as panel chrome | No |
 | Annotation pins | DOM buttons anchored to document coordinates | No |
-| HUDs and readouts | Zoom bar, zoom readout, selection HUD, comparison labels, notifications | No |
+| HUDs and readouts | Zoom bar, zoom readout, selection bar, comparison labels, notifications | No |
 
 The pixel-output boundary in the code takes compositor bytes only. Exports, clipboard copies,
 flattened images, snapshots, history thumbnails, and agent preview captures are all fed from that
@@ -175,7 +175,7 @@ When a command cannot run it stays visible and explains itself:
 
 Three more routes to the same framing:
 
-- The **selection HUD**, visible whenever a selection exists, has a **Fit selection in view** button.
+- The **selection bar**, visible whenever a selection exists, has a **Fit selection in view** button.
   It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
 - The Navigator panel has **Fit Selection** and **Fit Layer** buttons for the same two targets.
 - **Fit layer in view** in a Layers-panel row's context menu frames that layer.
@@ -280,7 +280,7 @@ change to them is an undoable history entry.
 | Route | How |
 | --- | --- |
 | Drag from a ruler | Drag down from the top ruler for a **horizontal** guide, or right from the left ruler for a **vertical** guide. Rulers must be visible; if guides are hidden, the pull shows them again. |
-| **View ▸ Guides ▸ New Guide…** | A dialog with **Vertical**, **Horizontal** and **Grid**. One guide takes an **X position** / **Y position** in pixels or as a share (`50%`), with a line reading e.g. `Vertical at x = 800 px`. **Grid** takes columns, rows, a margin and a gutter, and **Add Guides** adds them all as one History step. |
+| **View ▸ Guides ▸ New Guide…** | A dialog with **Vertical**, **Horizontal** and **Grid**. One guide takes an **X position** / **Y position** in pixels or as a share (`50%`), with a line reading e.g. `Vertical at x = 800 px`. The guides show on the photo as you type. **Grid** takes columns, rows, a margin and a gutter, and **Add Guides** adds them all as one History step. |
 
 The **New Guide** dialog stays open and explains a rejection rather than closing:
 
@@ -325,8 +325,8 @@ Choose **Guides** (the ruler icon) at the end of the zoom bar to inspect existin
 offscreen and overlapping ones. Filter by orientation and choose a row to review its coordinate.
 Choosing a row leaves the canvas and document unchanged.
 
-Enter an exact position and choose **Move Guide**, or confirm **Delete This Guide**. Each changed
-guide is its own Undo step. **Locate on Canvas** changes the view at the current zoom; hidden guides
+Enter an exact position and choose **Move Guide**, or **Delete…** and then **Delete Guide**. Each changed
+guide is its own Undo step. **Locate** changes the view at the current zoom; hidden guides
 have a separate **Show Guides** action. It does not move the guide itself.
 
 If the document or editing context changes, the review retains its draft without allowing a stale

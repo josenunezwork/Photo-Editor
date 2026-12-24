@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { layerOpacityWitness, ownsLayerOpacityDraft, type LayerOpacityResult, type LayerOpacityToken } from '@/state/layerOpacityDraft';
@@ -13,6 +13,38 @@ interface RecoveryIntent {
 interface RecoveryFeedback {
   token: LayerOpacityToken;
   witness: ReturnType<typeof layerOpacityWitness>;
+}
+
+const CONTROL_SELECTOR = '[data-layer-opacity-control]';
+const inControl = (target: EventTarget | null): boolean => target instanceof Element && target.closest(CONTROL_SELECTOR) !== null;
+
+/**
+ * True while a pointer is down on the opacity control or focus is inside it. The change is then the person's own, still
+ * in hand, and ends by itself on release or blur. The release is heard on the window: it can land anywhere.
+ */
+function useOpacityControlHeld(): boolean {
+  const [pointer, setPointer] = useState<number | null>(null);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const press = (event: PointerEvent) => { if (event.button === 0 && inControl(event.target)) setPointer(event.pointerId); };
+    const release = (event: PointerEvent) => { setPointer(current => current === event.pointerId ? null : current); };
+    const focus = (event: FocusEvent) => { setFocused(inControl(event.target)); };
+    const blur = (event: FocusEvent) => { setFocused(inControl(event.relatedTarget)); };
+    setFocused(inControl(document.activeElement));
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('focusin', focus, true);
+    window.addEventListener('focusout', blur, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('focusin', focus, true);
+      window.removeEventListener('focusout', blur, true);
+    };
+  }, []);
+  return pointer !== null || focused;
 }
 
 export function LayerOpacityRecovery() {
@@ -114,11 +146,14 @@ export function LayerOpacityRecovery() {
     }
   };
   const conflict = draft?.phase === 'conflict';
+  // Only a change nobody is holding needs its buttons; during a drag the box covered the rows being judged.
+  const held = useOpacityControlHeld();
+  const boxed = conflict || (draft !== null && !held);
   const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
   return <section data-layer-opacity-recovery="true" ref={sectionRef} tabIndex={-1}
-    className={draft ? conflict ? 'absolute inset-x-0 top-full z-page space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-page space-y-2 rounded bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-page rounded bg-panel p-2 text-[12px] text-secondary' : 'sr-only'}
+    className={boxed ? conflict ? 'absolute inset-x-0 top-full z-page space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-page space-y-2 rounded bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-page rounded bg-panel p-2 text-[12px] text-secondary' : 'sr-only'}
     aria-label={conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.recoveryTitle}>
-    {draft ? <>
+    {boxed ? <>
       <h3 className={conflict ? 'text-[12px] font-medium text-primary' : 'sr-only'}>{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.activeTitle}</h3>
       <p className="text-[12px] leading-4 text-secondary">{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictBody : LAYER_OPACITY_DRAFT_COPY.activeBody}</p>
       <div className="flex flex-wrap gap-2">

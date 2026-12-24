@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /** What a drag shows before the drop: how many items, and the type when there is only one. */
 export interface WindowFileDrag { readonly count: number; readonly type: string }
@@ -49,7 +50,7 @@ export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFil
     window.addEventListener('drop', drop);
     window.addEventListener('dragend', reset);
     window.addEventListener('blur', reset);
-    window.addEventListener('keydown', key);
+    const removeKey = addCanvasKeyListener(window, 'keydown', key, { runsBehindHub: 'Escape hides the file-drop hint' });
     return () => {
       window.removeEventListener('dragenter', enter);
       window.removeEventListener('dragover', over);
@@ -58,7 +59,7 @@ export function useWindowFileDrop(onDrop: (event: DragEvent) => void): WindowFil
       window.removeEventListener('drop', drop);
       window.removeEventListener('dragend', reset);
       window.removeEventListener('blur', reset);
-      window.removeEventListener('keydown', key);
+      removeKey();
     };
   }, [onDrop]);
   return active;

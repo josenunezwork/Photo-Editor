@@ -6,6 +6,7 @@ import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { LAYER_DRAG_COPY, layerDragActionText, layerDragDestinationText } from './layerDragCopy';
+import { setLayerDragGhost } from './layerDragGhost';
 import type { SpringOpenGroups } from './useSpringOpenGroups';
 import { captureLayerMoveOwner, layerMoveOwnerIsCurrent, performLayerDuplicate, performLayerMove, type LayerMoveOwner } from './layerMoveWorkflow';
 
@@ -40,13 +41,15 @@ interface DragPresentation {
   /** Alt is held: the drop leaves the layers where they are and puts copies here. */
   readonly copies: boolean;
   readonly feedback: string;
+  /** The row that cannot take the drop; it says why where the line would be. */
+  readonly refusedLayerId: string | null;
   readonly hoverKey: string | null;
   /** The footer button the layers would be dropped on. */
   readonly action: LayerDropAction | null;
   readonly announcementMarker: boolean;
 }
 
-const EMPTY_PRESENTATION: DragPresentation = { ids: [], indicator: null, copies: false, feedback: '', hoverKey: null, action: null, announcementMarker: false };
+const EMPTY_PRESENTATION: DragPresentation = { ids: [], indicator: null, copies: false, feedback: '', refusedLayerId: null, hoverKey: null, action: null, announcementMarker: false };
 
 function panelVisit(state: EditorState): PanelVisit {
   return {
@@ -239,7 +242,7 @@ export function useLayerDragWorkflow(
   const clearHover = useCallback(() => {
     hoverSpring(null);
     setPresentation((current) => current.indicator === null && current.feedback === ''
-      ? current : { ...current, indicator: null, feedback: '', hoverKey: null, action: null });
+      ? current : { ...current, indicator: null, feedback: '', refusedLayerId: null, hoverKey: null, action: null });
   }, [hoverSpring]);
   const rest = useCallback(() => { closeSpring(); setPresentation(EMPTY_PRESENTATION); }, [closeSpring]);
   const retire = useCallback((notice: string | null = LAYER_DRAG_COPY.cancelled) => {
@@ -317,6 +320,7 @@ export function useLayerDragWorkflow(
       return;
     }
     publishNotice(null);
+    setLayerDragGhost(event, document?.layers.find((layer) => layer.id === layerId)?.name ?? '', owner.selectedLayerIds.length);
     setPresentation({ ...EMPTY_PRESENTATION, ids: owner.selectedLayerIds });
   };
 
@@ -334,7 +338,7 @@ export function useLayerDragWorkflow(
       : layerDragDestinationText(owner.selectedLayerIds.length, layer.name, position, copies);
     setPresentation((current) => current.feedback === feedback && current.hoverKey === hoverKey
       ? current : { ids: owner.selectedLayerIds, indicator: invalid ? null : { layerId: layer.id, position },
-        copies, feedback, hoverKey, action: null, announcementMarker: !current.announcementMarker });
+        copies, feedback, refusedLayerId: invalid ? layer.id : null, hoverKey, action: null, announcementMarker: !current.announcementMarker });
   };
 
   const over = (event: DragEvent<HTMLElement>, layer: Layer) => {
@@ -378,7 +382,7 @@ export function useLayerDragWorkflow(
     const name = document?.layers.find((layer) => layer.id === owner.sourceId)?.name ?? '';
     const feedback = layerDragActionText(action, owner.selectedLayerIds.length, name);
     setPresentation((current) => current.action === action && current.feedback === feedback
-      ? current : { ids: owner.selectedLayerIds, indicator: null, copies: false, feedback, hoverKey: null, action,
+      ? current : { ids: owner.selectedLayerIds, indicator: null, copies: false, feedback, refusedLayerId: null, hoverKey: null, action,
         announcementMarker: !current.announcementMarker });
   };
   /** The dragged layers are already the selection, so the button's own command acts on them. */
@@ -394,7 +398,8 @@ export function useLayerDragWorkflow(
 
   // Identically named destinations still announce a change; stationary pointer movement retains the same state.
   const dragFeedback = presentation.feedback + (presentation.feedback && presentation.announcementMarker ? '\u200B' : '');
-  return { draggingLayerIds: presentation.ids, dropIndicator: presentation.indicator, dropCopies: presentation.copies, dragFeedback,
+  return { draggingLayerIds: presentation.ids, dropIndicator: presentation.indicator, dropCopies: presentation.copies,
+    dropRefusedLayerId: presentation.refusedLayerId, dragFeedback,
     dropAction: presentation.action,
     startLayerDrag: start, overLayerDrag: over, dropLayerDrag: drop, overLayerListEnd: overEnd, dropLayerListEnd: dropEnd,
     overLayerDropAction: overAction, dropOnLayerAction: dropAction,

@@ -29,7 +29,7 @@ below to find the chapter that now owns the topic.
 | Local Region Treatment | [AI & Automation](manual/ai-and-automation.md#mark-regions-locally--local-region-treatment) |
 | Full Project Request | [AI & Automation](manual/ai-and-automation.md#full-project-request--planning-only-always) |
 | Document Tabs | [Documents, tabs, and file formats](manual/documents-and-files.md#document-tabs) |
-| Search Commands | [Shortcuts and Search Commands](manual/shortcuts-and-command-palette.md) · [Preferences and the shell](manual/preferences-and-shell.md#the-essentials-contextual-action-bar) |
+| Search Commands | [Shortcuts and Search Commands](manual/shortcuts-and-command-palette.md) · [Preferences and the shell](manual/preferences-and-shell.md#the-essentials-next-steps-strip) |
 | AI Edit And Automation | [Automation, recipes, and batches](manual/automation-recipes.md#ai-edit-deterministic-local-mock-only) |
 | Canvas Navigation | [Canvas and view](manual/canvas-and-view.md) |
 | Layers (stack, multi-selection, blend modes, groups) | [Layers, groups, and masks](manual/layers.md) |

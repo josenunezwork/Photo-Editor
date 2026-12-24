@@ -34,7 +34,23 @@ export interface PaidPatchPromptOptions {
    * focusWindowFrameCutSides): a neighbour cut there cannot be framed whole or left out, so removal briefs name it.
    */
   readonly frameEdges?: readonly PaidFrameEdge[];
+  /** Why the app dropped this removal's first paid try; set on its second try only, never on a first request. */
+  readonly secondTry?: PaidSecondTryReason;
 }
+
+/**
+ * What the app's own check found wrong with a removal's first paid try, and the one fixed sentence its second request
+ * adds for it. The words come from this list alone, never from a model's reply or the person's request.
+ */
+const SECOND_TRY_SENTENCES = {
+  'still-there': ['An earlier try left it there; remove all of it.', 'Remove all of it.'],
+  'neighbour-changed': ['An earlier try changed other details; keep them.', 'Keep all other details.'],
+  'something-new': ['An earlier try drew something new; add nothing.', 'Add nothing new.'],
+  'tone-changed': ['An earlier try changed the tones; match them.', 'Match the tones.'],
+  'shadow-left': ['An earlier try left a shadow; remove it too.', 'Remove its shadow too.'],
+} as const satisfies Readonly<Record<string, readonly [whole: string, short: string]>>;
+export type PaidSecondTryReason = keyof typeof SECOND_TRY_SENTENCES;
+export const PAID_SECOND_TRY_REASONS = Object.freeze(Object.keys(SECOND_TRY_SENTENCES) as PaidSecondTryReason[]);
 
 export const PAID_FRAME_EDGES = ['top', 'right', 'bottom', 'left'] as const;
 export type PaidFrameEdge = (typeof PAID_FRAME_EDGES)[number];
@@ -104,6 +120,14 @@ function readFrameEdges(text: string): Readonly<{ body: string; edges: readonly 
   const found = FRAME_EDGE_RE.exec(text);
   if (!found) return { body: text, edges: [] };
   return { body: text.slice(0, found.index), edges: PAID_FRAME_EDGES.filter(side => found[1]!.includes(side)) };
+}
+
+/** The second-try sentence at the end of a removal request, once its frame-edge sentence is off. */
+function readSecondTry(text: string): Readonly<{ body: string; reason?: PaidSecondTryReason }> {
+  for (const reason of PAID_SECOND_TRY_REASONS) for (const sentence of SECOND_TRY_SENTENCES[reason]) {
+    if (text.endsWith(` ${sentence}`)) return { body: text.slice(0, -sentence.length - 1), reason };
+  }
+  return { body: text };
 }
 
 const TONE_ANCHOR = 'Match the unmasked surround’s brightness, contrast, and white balance.';
@@ -263,11 +287,12 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
 
   const { body, edges } = readFrameEdges(text.slice(lead[0].length));
   const frameEdges = edges.length > 0 ? { frameEdges: edges } : {};
-  const removal = REMOVAL_REQUEST_RE.exec(body);
+  const { body: request, reason: secondTry } = readSecondTry(body);
+  const removal = REMOVAL_REQUEST_RE.exec(request);
   if (removal) {
     const [, target, kept, surface] = removal;
     const detail = `${surface ?? SURROUND} continuing unbroken where ${target!} was${kept ? `, and ${kept} left intact` : ''}`;
-    return { kind: 'remove', ...promptDimensions(lead), detail, ...frameEdges };
+    return { kind: 'remove', ...promptDimensions(lead), detail, ...frameEdges, ...(secondTry ? { secondTry } : {}) };
   }
   for (const kind of PAID_PATCH_KINDS) {
     for (const template of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
@@ -411,26 +436,35 @@ function removalParts(detail: string): RemovalParts {
 /**
  * The removal request as plain instructions: the object by name, what to fill the space with, what to leave. When it is
  * too long the neighbours go first, then the described surface; the name is only shortened, never dropped.
+ *
+ * `reason` adds a second try's sentence, which never costs a name or the surface that request has without it: the filler
+ * goes first, then the sentence is shortened, then left out.
  */
-function removalRequest(detail: string, available: number): string {
+function removalRequest(detail: string, available: number, reason?: PaidSecondTryReason): string {
   const { target, keep, surface } = removalParts(detail);
   const own = surface?.replace(/^(?:the\s+)?surrounding\s+/iu, '') || null;
-  const build = (name: string | null, kept: readonly string[], fill: string | null): string => {
-    const what = name ? `the ${name}${/\bshadows?\b/iu.test(name) ? '' : ANY_SHADOW}` : UNNAMED_TARGET;
+  const build = (name: string | null, kept: readonly string[], fill: string | null, anyShadow = ANY_SHADOW, around = SURFACE_AROUND): string => {
+    const what = name ? `the ${name}${/\bshadows?\b/iu.test(name) ? '' : anyShadow}` : UNNAMED_TARGET;
     const list = kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept.at(-1)!}` : kept[0];
-    const ground = fill === null ? SURROUND + SURFACE_AROUND
-      : /[,;]|\b(?:around|surrounding|visible)\b/iu.test(fill) ? fill : `${/^(?:the|an?)\s/iu.test(fill) ? fill : `the ${fill}`}${SURFACE_AROUND}`;
+    const ground = fill === null ? SURROUND + around
+      : /[,;]|\b(?:around|surrounding|visible)\b/iu.test(fill) ? fill : `${/^(?:the|an?)\s/iu.test(fill) ? fill : `the ${fill}`}${around}`;
     return `${REMOVAL_LEAD}${what}${list ? `, leaving ${list} untouched` : ''}. Fill the space with ${ground}${REMOVAL_CLOSE}`;
+  };
+  const say = (name: string | null, kept: readonly string[], fill: string | null): string => {
+    if (reason) for (const sentence of SECOND_TRY_SENTENCES[reason]) for (const filler of [[], [ANY_SHADOW, ''], ['', '']] as const) {
+      const text = `${build(name, kept, fill, ...filler)} ${sentence}`;
+      if (text.length <= available) return text;
+    }
+    return build(name, kept, fill);
   };
   const name = target && shortenRemovalTarget(target);
   for (const fill of own === null ? [null] : [own, null]) {
     for (let count = keep.length; count >= 0; count -= 1) {
-      const text = build(name, keep.slice(0, count), fill);
-      if (text.length <= available) return text;
+      if (build(name, keep.slice(0, count), fill).length <= available) return say(name, keep.slice(0, count), fill);
     }
   }
   const over = build(name, [], null).length - available;
-  return build(name && shortenRemovalTarget(name, Math.max(1, name.length - over)), [], null);
+  return say(name && shortenRemovalTarget(name, Math.max(1, name.length - over)), [], null);
 }
 
 function concreteSubject(subject: string): boolean {
@@ -464,7 +498,7 @@ export function paidPatchPrompt(
   if (kind === 'remove' && !merged.taskClass && !parsed?.classed) {
     const edges = frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges);
     const asked = parsed?.kind === kind ? parsed.detail ?? '' : parsed ? '' : raw;
-    return `${lead} ${removalRequest(asked, PAID_PATCH_PROMPT_LIMIT - lead.length - 1 - edges.length)}${edges}`;
+    return `${lead} ${removalRequest(asked, PAID_PATCH_PROMPT_LIMIT - lead.length - 1 - edges.length, merged.secondTry ?? parsed?.secondTry)}${edges}`;
   }
   const { target, slot, match, preserve } = TEMPLATES[kind];
   const prefix = `${lead} ${target}`;

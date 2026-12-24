@@ -101,7 +101,7 @@ function buildCanvasTable(oneK: readonly Canvas[], twoK: readonly Canvas[]): Can
   return Object.freeze({
     oneK, twoK,
     focus2K: twoK.filter(canvas => FOCUS_1K_RATIOS.has(canvas.ratio)),
-    // The only 2K carrier automatic full-photo sizing may choose (unchanged from before all ten 2K ratios).
+    // The 2K carrier automatic sizing uses for a window around an edit, and for a whole photo `autoWholePhoto2K` does not reshape.
     autoFullFrame2K: twoK.find(canvas => canvas.ratio === '3:2')!,
   });
 }
@@ -116,6 +116,15 @@ function fullFrameCanvasFor(width: number, height: number, imageSize: '1K' | '2K
   const candidates = canvases.filter(canvas => createGeminiFrameMapping(width, height, canvas.width, canvas.height) !== null);
   candidates.sort((a, b) => Math.abs(Math.log(a.width / a.height / (width / height))) - Math.abs(Math.log(b.width / b.height / (width / height))) || a.width * a.height - b.width * b.height);
   return candidates[0] ?? null;
+}
+/**
+ * The 2K canvas automatic sizing sends a whole photo on, or null to stay at 1K. Nano Banana 3 takes the shape closest to a
+ * photo over 1024 px, so square and tall photos get 2K too. Nano Banana 2.1 and photos up to 1024 px keep the 3:2 canvas.
+ */
+function autoWholePhoto2K(width: number, height: number, canvasModel: GeminiCanvasModel): Canvas | null {
+  if (canvasModel === REVIEWED_MODEL && Math.max(width, height) > 1024) return fullFrameCanvasFor(width, height, '2K', canvasModel);
+  const canvas = canvasTable(canvasModel).autoFullFrame2K;
+  return createGeminiFrameMapping(width, height, canvas.width, canvas.height) ? canvas : null;
 }
 /** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
 export function geminiMaskBox(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): Readonly<{ x: number; y: number; width: number; height: number }> | null {
@@ -220,9 +229,10 @@ export type IsCrop = (window: Readonly<{ x: number; y: number; width: number; he
 
 /**
  * Selects the full-frame or focus-window carrier and effective size ('1K' | '2K').
- * Under imageSize 'auto', uses the 3:2 '2K' canvas (2528x1696 on 2.1, 2496x1664 on Nano Banana 3) whenever the padded focus crop or unmasked frame has
- * max(width, height) > 1024 or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K'
- * otherwise. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
+ * Under imageSize 'auto', uses a '2K' canvas whenever the padded focus crop or the whole frame has max(width, height) > 1024
+ * or upscale detail mode is active (when admitted by mapping aspect tolerance), and '1K' otherwise. A focus crop goes on
+ * the 3:2 canvas (2528x1696 on 2.1, 2496x1664 on Nano Banana 3), a whole frame on the one
+ * `autoWholePhoto2K` names. Fixed '1K' and '2K' modes preserve exact historical carrier selection.
  */
 export function selectGeminiFullFramePlan(
   width: number,
@@ -302,8 +312,7 @@ export function selectGeminiFullFramePlan(
   const fullFrame1K = fullFrameCanvasFor(width, height, '1K', canvasModel);
   const upscaleDetail = isGeminiUpscaleDetailPrompt(prompt);
   if (mask !== null && focusMode === 'auto') {
-    // Automatic sizing of a full-photo request keeps the historical 3:2-only 2K carrier, so it never sends more of the photo
-    // than before; the other 2K ratios serve regional crops and explicit 2K requests.
+    // A window around an edit keeps the 3:2-only 2K carrier: another shape could make the window show more of the photo.
     const focus2K = !lite ? planGeminiFocusWindow(mask, width, height, AUTO_FULL_FRAME_2K.width, AUTO_FULL_FRAME_2K.height, fullFrame1K ?? undefined) : null;
     if (focus2K && (Math.max(focus2K.width, focus2K.height) > 1024 || upscaleDetail) && focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus2K)) {
       return { imageSize: '2K', canvas: AUTO_FULL_FRAME_2K, focus: focus2K, mapping: focus2K.mapping };
@@ -330,7 +339,7 @@ export function selectGeminiFullFramePlan(
     }
   }
   if (!lite && (Math.max(width, height) > 1024 || upscaleDetail)) {
-    const canvas2K = createGeminiFrameMapping(width, height, AUTO_FULL_FRAME_2K.width, AUTO_FULL_FRAME_2K.height) ? AUTO_FULL_FRAME_2K : null;
+    const canvas2K = autoWholePhoto2K(width, height, canvasModel);
     if (canvas2K) {
       const mapping2K = createGeminiFrameMapping(width, height, canvas2K.width, canvas2K.height);
       if (mapping2K) return { imageSize: '2K', canvas: canvas2K, focus: null, mapping: mapping2K };

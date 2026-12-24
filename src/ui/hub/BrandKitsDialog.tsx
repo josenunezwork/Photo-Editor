@@ -1,7 +1,8 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Palette, X } from 'lucide-react';
+import { ChevronDown, Download, X } from 'lucide-react';
+import { BrandKit } from '@/ui/icons/glyphs/file';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import {
   BRAND_KIT_LIMITS,
@@ -30,13 +31,13 @@ import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ConfirmDialog, Dialog, Dropdown, Select, Tooltip } from '@/ui/primitives';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
-import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { BrandKitColors } from './BrandKitColors';
 import { BrandKitLogoField, logoDraftOf, LogoPicture, useLogoUrl, type LogoDraft } from './BrandKitLogo';
@@ -157,7 +158,7 @@ function KitTile({ kit, logos }: { readonly kit: BrandKitV1; readonly logos: Bra
   const { url, missing } = useLogoUrl(logoDraftOf(logo), logos);
   const shown = logo !== undefined && !missing;
   if (!shown && !swatches.length) return <span aria-hidden="true" className="flex h-11 w-16 items-center justify-center rounded bg-inset text-muted ring-1 ring-inset ring-hairline">
-    <Palette className="h-4 w-4" />
+    <BrandKit className="h-4 w-4" />
   </span>;
   const label = [shown ? COPY.kitLogo(kit.name) : null, swatches.length ? COPY.kitColors(swatches) : null].filter(Boolean).join('. ');
   return <span aria-label={label} className="relative flex h-11 w-16 flex-col overflow-hidden rounded after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-hairline"
@@ -578,13 +579,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy && form) { if (formStart.current && formChanged(form, formStart.current)) setDiscarding(true); else closeForm(); } }} type="button">{COPY.cancel}</button>
     <button aria-disabled={busy || readingLogo || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
   </Fragment> : <Fragment key="list">
-    <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
+    <button className={BUTTON_GHOST_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
     </Fragment>}
   </>;
 
   return <>
-    <Dialog description={form ? COPY.formDescription : COPY.description} dismissable={!busy} footer={footer} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={formTitle ?? COPY.title}>
+    <Dialog description={form ? COPY.formDescription : COPY.description} dismissable={!busy} footer={footer} icon={BrandKit} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={formTitle ?? COPY.title}>
       <div className="mt-4 grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
@@ -603,7 +604,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos 
               </div>
               <div className="flex items-center gap-1">
                 {onPlaceLogo ? <PlaceLogo kit={kit} onPlace={(from, logo) => void placeLogo(from, logo)} /> : null}
-                <button aria-label={`${COPY.edit} ${kit.name}`} className={SECONDARY} data-brand-kit-edit="true" onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
+                <button aria-label={`${COPY.edit} ${kit.name}`} className={GHOST} data-brand-kit-edit="true" onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
                 <Tooltip content={COPY.saveToFile} side="top"><button aria-label={`${COPY.saveToFile} ${kit.name}`} className={ICON_GHOST} onClick={() => saveToFile(kit)} type="button">
                   <Download aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip>
                 <Tooltip content={COPY.delete} side="top"><button aria-label={`${COPY.delete} ${kit.name}`} className={ICON_GHOST} onClick={() => setDeleting(kit)} type="button">

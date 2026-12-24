@@ -47,7 +47,7 @@ forces isolation where it must, and round-trips through PSD in both directions.
 | `setLayerOpacity` uses `runDocumentCommand` + `operationLayerIdsForRequestedLayer(..., 'property')`, and has a **three-phase drag draft**: `beginLayerOpacityChange` / `previewLayerOpacity` / commit | `src/state/editorStore.ts:4922,4936,4959` | The precedent to copy exactly. Multi-select comes free; the draft is what keeps a slider drag at **one** history entry |
 | Project manifest version is a **"highest honest claim"**: `PROJECT_VERSION=2`, `RICH_TEXT=3`, `PARAGRAPH_TEXT=4`, chosen by inspecting what the document actually carries | `src/lib/project/gimpshop.ts:41,64,83,357` | Add `BLEND_IF_PROJECT_VERSION = 5`, claimed only when a layer carries non-default Blend If |
 | `INSPECTOR_DISCLOSURE_IDS` is a `as const` tuple; prefs are rebuilt by reducing over it | `src/lib/panelDock.ts:41,54,233` | Adding `'blend-if'` needs no storage migration — the reduce backfills |
-| `LayerStylesSection({ layer })` reads store actions via `useEditorStore((s) => s.x)` inside an `InspectorDisclosure` | `src/ui/panels/PropertiesPanel.tsx:3459,1296` | The section shape to copy |
+| `LayerStylesSection({ layer })` reads store actions via `useEditorStore((s) => s.x)` inside an `InspectorDisclosure` | `src/ui/panels/AdjustPanel.tsx:3459,1296` | The section shape to copy |
 | ag-psd v31 **reads and writes** `layer.blendingRanges` | `node_modules/ag-psd/dist/psd.d.ts:1476`, `psdReader.js:439`, `psdWriter.js:425` | PSD round-trip in both directions is available |
 
 ### ag-psd's shape (note the upstream typo — use it verbatim)

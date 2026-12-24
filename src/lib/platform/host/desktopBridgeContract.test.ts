@@ -31,6 +31,18 @@ describe('accounts channels', () => {
     expect(reply(channel, { clis: [], value: 'abc' })).toBe(false);
   });
 
+  it('says where a tool was refused only for one that is not installed, and only when asked', () => {
+    const at = (refusedAt: unknown, installed = false) => ({ clis: [{ id: 'agy', installed, signedIn: 'unknown', refusedAt }] });
+    for (const channel of ['accounts.list', 'accounts.refresh'] as const) {
+      expect(request(channel, { refusals: true })).toBe(true);
+      expect(request(channel, { refusals: false })).toBe(false);
+      expect(parseResponse(channel, { ok: true, value: at('~/shared') })).toEqual({ ok: true, value: at('~/shared') });
+      expect(reply(channel, at('/opt/homebrew/bin'))).toBe(true);
+      expect(reply(channel, at('~/shared', true))).toBe(false);
+      for (const bad of ['', 'shared', '~other/x', '/a\nb', `/${'x'.repeat(1024)}`, null]) expect(reply(channel, at(bad)), String(bad)).toBe(false);
+    }
+  });
+
   it('accounts.signIn takes one closed id and answers nothing', () => {
     expect(request('accounts.signIn', { id: 'gemini' })).toBe(true);
     for (const bad of [{}, { id: 'cursor' }, { id: 'gemini', args: [] }, { id: 1 }, null]) expect(request('accounts.signIn', bad)).toBe(false);

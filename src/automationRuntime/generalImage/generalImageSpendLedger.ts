@@ -1,7 +1,8 @@
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
+import { imageProviderRefusalOfReason } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
-import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { nearMissSlotFits, paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurnSlotKind } from '@/lib/automation/generalImage/paidTurnCalls';
@@ -16,6 +17,7 @@ import type {
   GeneralImageTaskView,
   GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
+import { wholePhotoMayTakeSlot } from './imageRouteAvailability';
 import { WholePhotoConsentRequiredError } from './wholePhotoStop';
 
 interface SpendLedgerPorts {
@@ -64,6 +66,8 @@ export function ledgerAdmitsSecondTry(ledger: GeneralImageSpendLedgerSnapshot | 
       && (billIsKnown(call) || call.usageStatus === 'no-charge-reported' || call.usageStatus === 'not-billed-provider-docs'));
 }
 
+/** Refusals that end this request's image calls: another try would name the same file, could leave unchecked again, or was made several times already. */
+const ENDS_IMAGE_CALLS: ReadonlySet<GeneralImageServiceFailureReason> = new Set(['names-local-file', 'unchecked-send', 'agy-no-picture']);
 /** The service's reasons for refusing a picture it did receive: the paid reply arrived and failed a check. */
 const REFUSED_PICTURE_REASONS: ReadonlySet<string> = new Set(['overlay-structure-changed', 'boundary-spill-rejected', 'misaligned-candidate', 'protected-product-check-failed']);
 
@@ -639,7 +643,7 @@ export function createGeneralImageSpendLedger(
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
     // A removal's marked second try has its own rule (`secondTrySlot`); every other call never sees the near-miss slot.
-    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit ? null
+    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit || request.cropOnly !== true && !wholePhotoMayTakeSlot(request.imageService, state.turnFirstFree) ? null
       : run.nearMiss === true ? secondTrySlot(reserved)
         : paidTurnSlotFor(turnSlots(), reserved);
     if (freeSlot === null) {
@@ -811,13 +815,14 @@ export function createGeneralImageSpendLedger(
           state.assignmentSettled += reserved;
         }
         recomputeAssignmentReserved();
-        const refusal = classified?.imageProviderRefusal;
-        if (classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable')) {
+        const refusal = classified?.imageProviderRefusal ?? imageProviderRefusalOfReason(classified?.reason);
+        if (classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable'
+          || (classified.reason !== undefined && ENDS_IMAGE_CALLS.has(classified.reason)))) {
           state.imageServiceBlocked = classified.kind;
         }
         if (refusal) {
           state.imageServiceBlocked = 'billing';
-          const text = `${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)} ${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}`;
+          const text = `${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)} ${refusal.reason === 'no-room' ? GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.tryLater : GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}`;
           ports.journal(text, 'failure');
           ports.set({
             imageCostMicros: state.assignmentReserved,
@@ -844,7 +849,10 @@ export function createGeneralImageSpendLedger(
           if (errReceipt.chargedMicros > 0) {
             Object.defineProperty(unavailable, 'replyCharged', { value: true });
             // A provider refusal is never a fault of the print itself, whatever reason rides with it.
-            if (classified.reason && !refusal) Object.defineProperty(unavailable, 'replyRefusal', { value: classified.reason });
+            if (classified.reason && !refusal) {
+              Object.defineProperty(unavailable, 'replyRefusal', { value: classified.reason });
+              if (classified.detail) Object.defineProperty(unavailable, 'replyDetail', { value: classified.detail });
+            }
           }
           throw unavailable;
         }

@@ -35,6 +35,7 @@ const PROVIDER_DISPLAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
   'claude-cli': 'Claude',
   'codex-cli': 'Codex',
   'agy-cli': 'Antigravity',
+  agy: 'Google, through your Antigravity sign-in',
 });
 
 function lookupModelDisplayName(model: string): string | null {

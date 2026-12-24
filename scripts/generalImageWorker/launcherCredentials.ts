@@ -96,12 +96,13 @@ export async function generalImageLauncherCredentials(
   if (configuration.criticProvider && !generalImagePlannerUsesCli(configuration.criticProvider) && !aliases.includes(configuration.criticProvider)) {
     aliases.push(configuration.criticProvider);
   }
-  if (aliases.length === 0 && configuration.imageCost === null) return Object.freeze({});
   if (configuration.imageCost !== null) {
     for (const provider of configuration.imageProviders ?? [configuration.imageProvider]) {
-      if (!aliases.includes(provider)) aliases.push(provider);
+      // agy signs in on its own, like a CLI planner.
+      if (provider !== 'agy' && !aliases.includes(provider)) aliases.push(provider);
     }
   }
+  if (aliases.length === 0) return Object.freeze({});
   const protocolError = new Error(launcherCredentialErrors.protocol);
   try {
     const client = await loadClient();

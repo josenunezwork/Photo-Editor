@@ -72,25 +72,6 @@ export function selectPreviewAllowsFocus(inputModality: string | null): boolean 
   return inputModality !== 'touch';
 }
 
-export function selectPreviewFooterLabel(
-  previewValue: string | null,
-  currentValue: string,
-  options: SelectMetaOption[] = [],
-  groups: SelectMetaOptionGroup[] = [],
-): string {
-  if (previewValue === null) {
-    return 'Move to preview · Enter/Space applies · Esc restores';
-  }
-
-  const previewLabel = selectDisplayLabel(previewValue, options, groups);
-
-  if (previewValue === currentValue) {
-    return previewLabel + ' applied · Move to preview';
-  }
-
-  return 'Previewing ' + previewLabel + ' · Enter/Space applies · Esc restores';
-}
-
 export function selectPreviewAnnouncement(
   previewValue: string | null,
   currentValue: string,

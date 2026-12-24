@@ -494,6 +494,11 @@ field, and the committed value is clamped into the field's own
 minimum and maximum. The other figures and the result already follow while you type. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
+- While the dialog is open the new edges are drawn on the photo, which stands clear of the dialog with room round it.
+  Pull an edge or a corner and the figures follow; type a figure and the edges follow. While the anchor is **Center**,
+  opposite edges move together. An edge the anchor holds has no grip once the opposite edge has moved. **Shift** keeps the proportions,
+  an edge catches on the photo's own edge (**Alt** lets go), and **Escape** during a pull puts the edge back. The wheel
+  still zooms the photo. Closing the dialog puts the view back.
 - **Canvas size** sets the new **Width** and **Height**, from 1 px to 16,384 px, or this device's own limit when
   that is lower. A larger figure is set to the limit, and the dialog says so. The link button keeps the photo's
   proportions; it starts off.
@@ -513,9 +518,9 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame. The pad is one Tab stop; the arrow keys move the choice.
-- A small picture of the photo in its new frame, with the new size and what each side gains or loses, for
-  example `1600 × 1000 → 2000 × 1400 px` and `Adds 200 px on every side`. A size that cuts into the
-  photo is marked with a warning.
+- Beside it, the new size and what each side gains or loses, for example `2000 × 1400 px` and
+  `Adds 200 px on every side`. A size that cuts into the photo is marked with a warning, and the part that goes is
+  dark on the photo.
 - Under it, the uncompressed size in megabytes and the print size at the document's resolution. They appear
   only when the values would change the size.
 

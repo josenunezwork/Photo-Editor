@@ -1,21 +1,25 @@
 import { measureTextInkBounds } from '@/lib/text/text';
 import { textToSelection } from '@/lib/text/textSelection';
+import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import type { TextContent } from '@/model/Layer';
 
 type Bounds = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 
-/** Actions follow the draft's ink rather than the placeholder or last committed caption. */
+/** What the editor paints for a draft: its words, or the placeholder in their style while there are none. */
+export function draftTextShown(text: TextContent, placeholder: string): TextContent {
+  return text.content === '' && placeholder ? { ...text, content: placeholder, runs: undefined, paragraphs: undefined } : text;
+}
+
+/** The strip of actions sits by the frame round the draft, not by its ink, which the frame reaches past. */
 export function inlineTextDraftBounds(text: TextContent, opened: Bounds, openedText: Pick<TextContent, 'x' | 'y'> = text): Bounds {
-  // Emptied text has no ink to measure: the bounds it opened with stand in, carried along if the draft was moved.
+  // Emptied text has no lines to measure: the bounds it opened with stand in, carried along if the draft was moved.
   const fallback = { ...opened, x: opened.x + text.x - openedText.x, y: opened.y + text.y - openedText.y };
-  const measured = measureTextInkBounds(text);
-  const ink = measured && measured.right > measured.left && measured.bottom > measured.top ? measured : null;
-  const x = text.boxWidth ? text.x : ink?.left ?? fallback.x;
-  const y = text.boxWidth ? text.y : ink?.top ?? fallback.y;
+  const frame = text.content.trim() ? textFrameBox(text, measureTextEditingLayout(text)) : null;
   return {
-    x, y,
-    w: text.boxWidth ?? (ink ? ink.right - x : fallback.w),
-    h: text.boxHeight ?? (ink ? ink.bottom - y : fallback.h),
+    x: text.boxWidth ? text.x : frame ? text.x + frame.x : fallback.x,
+    y: text.boxWidth || frame ? text.y : fallback.y,
+    w: text.boxWidth ?? frame?.w ?? fallback.w,
+    h: text.boxHeight ?? frame?.h ?? fallback.h,
   };
 }
 

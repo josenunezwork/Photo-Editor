@@ -10,7 +10,7 @@ import { photoShotId, newProductId, productRows, readProductSheet, type ProductR
 import { productCoverage, suggestShot } from '@/lib/library/products-lazy/productShots';
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useProjectChanges } from '@/state/projectChangeOrder';
+import { useProjectChanges } from '@/state/projectUndoStack';
 import { SearchInput } from '@/ui/primitives';
 import { BUTTON_CHIP_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { documentFileName } from '@/ui/projects/browserModel';

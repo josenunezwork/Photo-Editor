@@ -16,6 +16,7 @@ import { measureTextInkBounds, renderTextToPixels } from '@/lib/text/text';
 import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type TextContent } from '@/model/Layer';
+import { canvasThingAt } from '@/ui/canvas/canvasThing';
 
 import { layersAtDocumentPoint, lockedTextLayerAtDocumentPoint, moveHistoryLabel, movePressAt, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, textLayerAtDocumentPoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
 
@@ -445,5 +446,21 @@ describe('picking a painted layer', () => {
     } finally {
       setLayerPixelBoundsReader(null);
     }
+  });
+});
+
+describe('canvasThingAt', () => {
+  const below = createRasterLayer({ id: 'below', name: 'Below', width: 32, height: 32 });
+  const above = createRasterLayer({ id: 'above', name: 'Above', width: 32, height: 32 });
+  const document = { ...createDocument({ name: 'Doc', width: 32, height: 32 }), layers: [below, above], activeLayerId: 'below' };
+  const ask = { document, point: { x: 5, y: 5 }, autoSelect: 'layer', selectedLayerIds: ['below'], keepLayer: false, guidesLive: false, zoom: 1 } as const;
+
+  it('makes the layer under the pointer current for Move, so Delete Layer deletes the one the menu names', () => {
+    expect(canvasThingAt({ ...ask, tool: 'move' })).toMatchObject({ thing: { kind: 'layer', layerId: 'above' }, activate: 'above' });
+  });
+
+  it('leaves the current layer alone with a brush in hand or a mask being edited', () => {
+    expect(canvasThingAt({ ...ask, tool: 'brush' })).toMatchObject({ thing: { kind: 'layer', layerId: 'below' }, activate: null });
+    expect(canvasThingAt({ ...ask, tool: 'move', keepLayer: true })).toMatchObject({ thing: { layerId: 'below' }, activate: null });
   });
 });

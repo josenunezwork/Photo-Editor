@@ -152,9 +152,9 @@ that is a falsified premise: report it.
 
 **Why it matters.** A node carrying `levels: {value:null, red:null, …}` passes admission and reaches
 a deterministic null dereference in the renderer (`src/engine/ops/executor.ts:567`) and inspector
-(`src/ui/panels/properties/ToneWidgets.tsx:61`). An unknown operation string also survives admission
+(`src/ui/panels/adjust/LevelsAndCurves.tsx:61`). An unknown operation string also survives admission
 and makes `getOpDefinition` throw (`src/engine/ops/registry.ts:787`,
-`src/ui/panels/PropertiesPanel.tsx:3678`). This is malformed-file robustness, **not** established
+`src/ui/panels/AdjustPanel.tsx:3678`). This is malformed-file robustness, **not** established
 arbitrary-code execution — do not describe it as the latter in commits or docs.
 
 **Suggested design.** Make `isLevelsMap` require non-null channel records with finite numbers and
@@ -168,7 +168,7 @@ the unsafe admission cast, not to wrap it in a guard and keep it.
 the file is rejected or the node dropped with a user-visible reason — not that it throws.
 
 **Owns:** `src/lib/project/gimpshop.ts`, the guard functions in `src/engine/ops/registry.ts`, the
-unknown-op guard in `src/ui/panels/PropertiesPanel.tsx`, `src/ui/panels/properties/ToneWidgets.tsx`,
+unknown-op guard in `src/ui/panels/AdjustPanel.tsx`, `src/ui/panels/adjust/LevelsAndCurves.tsx`,
 and your new tests. **Must not** change the op registry's closed operation map or executor dispatch.
 
 ## Lane C — Diagnostic sanitization and notification focus

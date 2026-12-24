@@ -11,11 +11,11 @@ export function SizeFacts({ dpi, size, source, unit }: {
   unit?: SizeUnit;
 }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px] leading-4">
+    <dl className="flex justify-between gap-x-3 text-[11px] leading-4">
       {sizeResultFacts(source, size, unit, dpi).map((fact) => (
-        <div className="contents" key={fact.label}>
-          <dt className="text-secondary">{fact.label}</dt>
-          <dd className="numeric text-primary">{fact.value}</dd>
+        <div className="min-w-0" key={fact.label}>
+          <dt className="text-muted">{fact.label}</dt>
+          <dd className="numeric whitespace-nowrap text-primary">{fact.value}</dd>
         </div>
       ))}
     </dl>

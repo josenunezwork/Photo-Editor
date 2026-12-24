@@ -4,7 +4,7 @@ import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
 type Size = { width: number; height: number };
 
 /**
- * The resampling half of `encodePixelsToBlob` (encoding.ts), split out so the export preview can
+ * The resampling half of `encodePixelsToBlob` (exportEncoders.ts), split out so the export preview can
  * resample a large photo once per size and encode each Quality or format from those pixels.
  * `plan.options` encode the resampled pixels to the same bytes the source pixels give with the
  * original options: the resize is already done, and a square only pads (its fit is done too).

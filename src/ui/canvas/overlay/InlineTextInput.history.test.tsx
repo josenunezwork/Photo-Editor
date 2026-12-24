@@ -46,7 +46,7 @@ function Draft({ content }: { readonly content: string }) {
   return <InlineTextInput
     ariaLabel="Edit text"
     inputRef={inputRef}
-    onCancel={vi.fn()}
+    onEscape={vi.fn()}
     onCommit={vi.fn()}
     onHistoryIntent={box.stepHistory}
     onInputMutation={(mutation) => {
@@ -61,7 +61,7 @@ function Draft({ content }: { readonly content: string }) {
     restoreSelection={edit.restoreSelection}
     value={edit.draft}
   >
-    <InlineTextEditor fallbackHeight={24} text={edit.currentText} value={edit.draft} zoom={1} />
+    <InlineTextEditor text={edit.currentText} value={edit.draft} zoom={1} />
   </InlineTextInput>;
 }
 

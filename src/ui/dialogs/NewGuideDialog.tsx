@@ -1,4 +1,5 @@
 import { useId, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Grid3x3, Ruler, SeparatorHorizontal, SeparatorVertical, TriangleAlert } from 'lucide-react';
 
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
@@ -7,8 +8,10 @@ import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { DialogButtons, Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import type { GuideOrientation } from '@/model/Guide';
+import { useEditorStore } from '@/state/editorStore';
 
 import { NEW_GUIDE_DIALOG_COPY, NEW_GUIDE_ERROR_COPY, axisClampedNoticeText } from './newGuideDialogCopy';
+import { PHOTO_RULER_LEFT, PHOTO_RULER_TOP, PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 
 const PREVIEW_BOX_W = 56;
 const PREVIEW_BOX_H = 40;
@@ -78,6 +81,35 @@ const LAYOUT_FIELDS = [
   { key: 'gutter', label: 'Gutter', max: 16_384, min: 0, unit: 'px' },
 ] as const;
 
+/** The guides being set, on the photo itself, where and as the canvas will draw them once added. */
+function GuidesOnPhoto({ documentHeight, documentWidth, lines }: { documentHeight: number; documentWidth: number; lines: readonly GuideLine[] }) {
+  const viewport = useEditorStore((state) => state.viewport);
+  const showRulers = useEditorStore((state) => state.showRulers);
+  const workspace = globalThis.document.getElementById('canvas-workspace');
+  if (!workspace) return null;
+  const left = showRulers ? PHOTO_RULER_LEFT : 0;
+  const top = showRulers ? PHOTO_RULER_TOP : 0;
+  return createPortal(
+    <div aria-hidden="true" className="pointer-events-none absolute z-[6] overflow-hidden" data-new-guide-on-photo="" style={{ bottom: 0, left, right: 0, top }}>
+      <div
+        className="absolute overflow-hidden"
+        style={{ height: documentHeight * viewport.zoom, left: viewport.panX - left, top: viewport.panY - top, width: documentWidth * viewport.zoom }}
+      >
+        {lines.map(({ orientation, position }) => (
+          <div
+            className="absolute bg-[var(--canvas-ink)] shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
+            key={orientation + position.toString()}
+            style={orientation === 'vertical'
+              ? { height: '100%', left: Math.round(position * viewport.zoom) - 0.5, top: 0, width: 2 }
+              : { height: 2, left: 0, top: Math.round(position * viewport.zoom) - 0.5, width: '100%' }}
+          />
+        ))}
+      </div>
+    </div>,
+    workspace,
+  );
+}
+
 const guideCountText = (count: number) => count.toLocaleString('en-US') + (count === 1 ? ' guide' : ' guides');
 
 /** "50%" is halfway across; anything else is sums in pixels. */
@@ -144,6 +176,7 @@ export function NewGuideDialog({
   position: number;
 }) {
   const positionId = useId();
+  const sheetStyle = usePhotoSheetStyle(open);
   const maximum = orientation === 'vertical' ? documentWidth : documentHeight;
   const axisLabel = orientation === 'vertical' ? 'X position' : 'Y position';
   const positionInputRef = useRef<HTMLInputElement>(null);
@@ -187,27 +220,31 @@ export function NewGuideDialog({
   const disabledReason = maximum === null ? NEW_GUIDE_DIALOG_COPY.noDocumentReason
     : !layoutOpen ? null : lines === null ? NEW_GUIDE_ERROR_COPY.layoutRoom : lines.length === 0 ? NEW_GUIDE_DIALOG_COPY.layoutEmpty : null;
 
+  const shownLines = layoutOpen ? lines ?? [] : [{ orientation, position: shown }];
+
   return (
+    <>
     <Dialog
       icon={Ruler}
       initialFocusRef={positionInputRef}
       onOpenChange={handleOpenChange}
       open={open}
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       subtitle={subtitle}
+      surfaceStyle={sheetStyle}
+      surfaceWidthClass="w-[min(340px,calc(100vw-24px))]"
       title="New Guide"
       tone="tool"
     >
       <form
-        className="space-y-4"
+        className="-mt-3 space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
           if (disabledReason !== null) return;
           submit(position);
         }}
       >
-        <div className="grid grid-cols-[84px_1fr] items-center gap-2" data-new-guide-row="orientation">
-          <span className="text-[12px] text-secondary">Orientation</span>
-          <div className="flex items-center">
+        <div className="flex flex-col" data-new-guide-row="orientation">
             <ToggleGroup
               coarse="floor"
               items={[
@@ -256,7 +293,6 @@ export function NewGuideDialog({
               }}
               value={layoutOpen ? 'layout' : orientation}
             />
-          </div>
         </div>
         {layoutOpen ? <GuideLayoutFields layout={layout} onChange={(next) => { setError(null); setLayout(next); }} /> : (
         <div className="space-y-1.5">
@@ -311,7 +347,7 @@ export function NewGuideDialog({
           <GuidePreviewSchematic
             documentHeight={documentHeight}
             documentWidth={documentWidth}
-            lines={layoutOpen ? lines ?? [] : [{ orientation, position: shown }]}
+            lines={shownLines}
           />
           <div className="min-w-0 flex-1">
             <div className="numeric text-[12px] font-medium tabular-nums text-primary">
@@ -341,5 +377,8 @@ export function NewGuideDialog({
         />
       </form>
     </Dialog>
+    {open && documentWidth !== null && documentHeight !== null
+      ? <GuidesOnPhoto documentHeight={documentHeight} documentWidth={documentWidth} lines={shownLines} /> : null}
+    </>
   );
 }

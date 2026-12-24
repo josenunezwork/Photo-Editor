@@ -202,8 +202,8 @@ export async function blobMatchesExportFormat(blob: Blob, format: ExportFormat):
 /** Detect whether the browser can encode AVIF from a canvas. */
 export async function isAvifExportSupported(): Promise<boolean> {
   try {
-    const encoding = await import('./encoding');
-    return await encoding.isAvifExportSupported();
+    const encoders = await import('./exportEncoders');
+    return await encoders.isAvifExportSupported();
   } catch {
     return false;
   }
@@ -243,10 +243,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     return signal ? encodeCancelableInWorker({ width, height, data }, capturedOptions, signal, transferOwnedPixels)
       : encodeInWorker({ width, height, data }, capturedOptions, transferOwnedPixels);
   }
-  const encoding = await import('./encoding');
+  const encoders = await import('./exportEncoders');
   // No MozJPEG here: high-compression JPEG runs in exportEncode.worker.ts, which registers it (mozjpegRegister.ts).
   // Importing it from this shared file would inline the glue into every IIFE worker that reaches encode.ts.
-  return encoding.encodePixelsToBlob({ width, height, data }, capturedOptions);
+  return encoders.encodePixelsToBlob({ width, height, data }, capturedOptions);
 }
 
 /**
@@ -282,8 +282,8 @@ export async function encodeDeepPixelsToBlob(
     const { encodeDeepInWorker } = await import('./encoderWorker');
     return encodeDeepInWorker({ width, height, data }, capturedOptions, signal);
   }
-  const encoding = await import('./encoding');
-  return encoding.encodeDeepPixelsToBlob(
+  const encoders = await import('./exportEncoders');
+  return encoders.encodeDeepPixelsToBlob(
     { width, height, data },
     capturedOptions,
   );
@@ -330,8 +330,8 @@ export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
-  const encoding = await import('./encoding');
-  return encoding.decodeBlobToImageData(blob, options);
+  const encoders = await import('./exportEncoders');
+  return encoders.decodeBlobToImageData(blob, options);
 }
 
 export function maskDataToPixels(width: number, height: number, data: Float32Array): PixelBuffer {

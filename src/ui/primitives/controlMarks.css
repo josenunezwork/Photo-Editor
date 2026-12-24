@@ -1,0 +1,47 @@
+/* The drawn marks of the small controls (`controlMarks.tsx`). A mark's motion is a transition, never an animation, so a
+   control that is already on when its dialog opens stands still. */
+.control-mark{position:relative;display:inline-grid;flex:none}
+/* The baseline's own ::before mark is for bare inputs; here the drawing beside the input replaces it. */
+.control-mark>input::before{content:none}
+/* The box takes its new ink at once and only the mark moves: two inks fading through each other hid the mark midway. */
+.control-mark>input{transition:none}
+.control-mark>svg{position:absolute;inset:0;pointer-events:none}
+.control-mark>input:is(:disabled,[aria-disabled=true])~svg{opacity:var(--dim-opacity)}
+.control-mark>input:not(:checked,:indeterminate,:disabled,[aria-disabled=true]):active{background-color:var(--control-track)}
+
+/* The tick is written in two strokes: the press makes the short one, the release the long one. The offset past 1 keeps
+   the round cap of an undrawn line from showing as a dot. */
+.mark-line{stroke:var(--text-secondary);stroke-dasharray:1 2;stroke-dashoffset:1.2;transition:stroke-dashoffset var(--mo-exit) var(--ease-out)}
+input:is(:checked,:indeterminate)~svg .mark-line{stroke:var(--on-accent)}
+input:checked:not(:indeterminate)~svg .mark-tick,input:indeterminate~svg .mark-dash{stroke-dashoffset:0;transition-duration:var(--mo-move)}
+input:not(:indeterminate,:disabled,[aria-disabled=true]):active~svg .mark-tick{stroke-dashoffset:.67;transition-duration:var(--mo-press)}
+
+.mark-dot{fill:var(--text-secondary);transform:scale(0);transform-origin:8px 8px;transition:transform var(--mo-exit) var(--ease-out)}
+input:not(:disabled,[aria-disabled=true]):active~svg .mark-dot{transform:scale(.5);transition-duration:var(--mo-press)}
+input:checked~svg .mark-dot{fill:var(--on-accent);transform:none;transition-duration:var(--mo-move)}
+
+/* While pressed the knob reaches toward the side it is about to travel to; the release carries it there. */
+.mark-knob{x:4px;y:4px;width:12px;height:10px;rx:5px;fill:var(--text-secondary);transition:x var(--mo-move) var(--ease-out),y var(--mo-move) var(--ease-out),width var(--mo-move) var(--ease-out),height var(--mo-move) var(--ease-out),rx var(--mo-move) var(--ease-out)}
+input:hover~svg .mark-knob,button:hover .mark-knob{fill:var(--text-primary)}
+:is(input:checked~svg,svg[data-on]) .mark-knob{x:12px;y:2px;width:16px;height:14px;rx:7px;fill:var(--on-accent)}
+:is(input:not(:disabled,[aria-disabled=true]):active~svg,button:not(:disabled,[aria-disabled=true]):active svg) .mark-knob{width:17px;transition-duration:var(--mo-press)}
+:is(input:checked:not(:disabled,[aria-disabled=true]):active~svg,button:not(:disabled,[aria-disabled=true]):active svg[data-on]) .mark-knob{x:7px;width:21px}
+
+.mark-fold{transition:transform var(--mo-move) var(--ease-out)}
+.mark-fold[data-open],details[open]>summary .mark-fold{transform:rotate(90deg)}
+
+/* A figure that can be scrubbed shows, under the pointer, where it sits between its ends. */
+@property --range-ink{syntax:'<percentage>';inherits:false;initial-value:0%}
+input.number-range{--range-on:color-mix(in srgb,var(--text-primary) var(--range-ink),transparent);--range-off:color-mix(in srgb,var(--text-primary) calc(var(--range-ink)*.2),transparent);background-image:linear-gradient(90deg,var(--range-off) var(--range-from),var(--range-on) var(--range-from) max(var(--range-to),var(--range-from) + 2px),var(--range-off) 0);background-repeat:no-repeat;background-size:calc(100% - 16px) 2px;background-position:8px calc(100% - 4px);transition:background-color var(--mo-hover) var(--ease-out),color var(--mo-hover) var(--ease-out),--range-ink var(--mo-hover) var(--ease-out)}
+input.number-range:hover:not(:focus){--range-ink:60%}
+input.number-range[data-scrubbing]{--range-ink:100%}
+
+/* The notches of a Stepper. */
+.step-notch{position:relative;flex:1;height:4px;border-radius:2px;background:var(--slider-track);overflow:hidden}
+.step-notch::before,.step-notch::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--accent)}
+.step-notch::before{opacity:0}
+.step-notch[data-aim]::before{opacity:.35}
+.step-notch::after{opacity:.75;transform:scaleX(0);transform-origin:0 50%;transition:transform var(--mo-exit) var(--ease-out)}
+.step-notch[data-on]::after{transform:none;transition-duration:var(--mo-move)}
+:is(:hover,:focus)>*>.step-notch::after{opacity:1}
+[data-mo-keys] .step-notch::after{transition:none}

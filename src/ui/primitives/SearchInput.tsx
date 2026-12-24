@@ -38,7 +38,7 @@ interface SearchInputProps extends Pick<InputHTMLAttributes<HTMLInputElement>,
  * `bg-input` / `border-control` well override in `src/index.css`.
  */
 const searchInputFrameBaseClassName =
-  'control-field focus-ring-within flex h-7 items-center gap-1 rounded bg-control-fill px-2 text-secondary transition-[background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
+  'group/search control-field focus-ring-within [@media(prefers-contrast:no-preference)]:focus-within:!outline-1 [@media(prefers-contrast:no-preference)]:focus-within:!-outline-offset-1 focus-within:bg-control-fill-hover flex h-7 items-center gap-1 rounded bg-control-fill pl-2 text-secondary transition-[background-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
 const searchInputCountClassName = 'numeric min-w-10 shrink-0 pl-1 text-right text-[11px] text-muted';
 
@@ -82,10 +82,11 @@ export function SearchInput({
     if (typeof inputRef === 'function') inputRef(node);
     else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = node;
   }, [inputRef]);
+  const empty = useCallback(() => { if (onClear) onClear(); else onChange(''); }, [onChange, onClear]);
   const clear = useCallback(() => {
     try { ownInputRef.current?.focus({ preventScroll: true }); } catch { /* Clearing still runs if focus is refused. */ }
-    onClear?.();
-  }, [onClear]);
+    empty();
+  }, [empty]);
 
   // Escape clears first and blurs on the second press, like a pro editor's filter field. A caller that
   // already claimed the key (`preventDefault` or `stopPropagation`) keeps it, and an IME candidate
@@ -95,14 +96,14 @@ export function SearchInput({
     if (event.key !== 'Escape' || event.defaultPrevented || event.isPropagationStopped()
       || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    if (event.currentTarget.value && onClear) {
+    if (event.currentTarget.value) {
       event.preventDefault();
       event.stopPropagation();
-      onClear();
+      empty();
     } else {
       event.currentTarget.blur();
     }
-  }, [onClear, onKeyDown]);
+  }, [empty, onKeyDown]);
 
   if (disabled && disabledTooltip) {
     return (
@@ -128,7 +129,7 @@ export function SearchInput({
   // a <div role="searchbox"> — there is no control for a label to point at.
   return (
     <label className={enabledFrameClassName}>
-      <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+      <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted group-focus-within/search:text-primary" />
       <input
         aria-activedescendant={activeDescendant}
         aria-autocomplete={autoComplete}
@@ -147,18 +148,6 @@ export function SearchInput({
         type="search"
         value={value}
       />
-      {value && onClear ? (
-        <Tooltip content={clearLabel} side={tooltipSide}>
-          <button
-            aria-label={clearLabel}
-            className={BUTTON_ICON_SMALL}
-            onClick={clear}
-            type="button"
-          >
-            <X aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-      ) : null}
       {countLabel && countTooltip ? (
         <Tooltip content={countTooltip} side={tooltipSide}>
           <span className={searchInputCountClassName + ' rounded'}>
@@ -168,6 +157,19 @@ export function SearchInput({
       ) : countLabel ? (
         <span className={searchInputCountClassName}>{countLabel}</span>
       ) : null}
+      {/* Last, so it is always in the same place, whatever the count beside it says. */}
+      {value ? (
+        <Tooltip content={clearLabel} side={tooltipSide}>
+          <button
+            aria-label={clearLabel}
+            className={BUTTON_ICON_SMALL + ' mr-0.5'}
+            onClick={clear}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+      ) : <span aria-hidden="true" className="w-1 shrink-0" />}
     </label>
   );
 }

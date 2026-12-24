@@ -14,6 +14,8 @@ const REFERENCE_WORDS: Record<LayerArrangeReference, string> = { canvas: 'canvas
 
 export const moveArrangeCopy = {
   caption: 'Align to',
+  menu: 'Align',
+  menuLabel: 'Align and distribute',
   names: NAMES,
   references: { canvas: 'Canvas', selection: 'Selection', layers: 'Each other' } satisfies Record<LayerArrangeReference, string>,
   tooltip: (kind: LayerArrangeKind, reference: LayerArrangeReference) => (

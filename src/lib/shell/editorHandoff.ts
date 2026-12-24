@@ -10,7 +10,7 @@ import { historySummaryPayload } from '@/lib/history/historySummary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { navigatorViewCopyPayload } from './navigator';
-import { selectionStatusCopyText } from '@/lib/selection/selectionHud';
+import { selectionStatusCopyText } from '@/lib/selection/selectionBarCopy';
 import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspaceSummary';
 
 export interface EditorHandoffPayloadInput {

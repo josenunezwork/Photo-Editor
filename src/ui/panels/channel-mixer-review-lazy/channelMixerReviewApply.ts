@@ -6,7 +6,7 @@ import { ownsEffectDraft, type ActiveEffectDraft } from '@/state/effectDraft';
 import { authoredChannelMixerWeight, captureChannelMixerRecipe, CHANNEL_MIXER_FIELDS, CHANNEL_MIXER_WEIGHTS,
   channelMixerContextMatches, channelMixerOwnsState, channelMixerRecipesEqual, sameChannelMixerFields,
   type ChannelMixerApplyResult, type ChannelMixerEditorState, type ChannelMixerRecipe, type ChannelMixerReviewOwner,
-} from '@/ui/panels/properties/channelMixerReviewOwner';
+} from '@/ui/panels/adjust/channelMixerReviewOwner';
 
 export type ChannelMixerApply = (owner: ChannelMixerReviewOwner, candidate: ChannelMixerRecipe, presented: () => boolean) => ChannelMixerApplyResult;
 

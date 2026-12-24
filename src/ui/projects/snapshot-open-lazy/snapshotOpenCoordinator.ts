@@ -102,6 +102,9 @@ function publicationWitness() {
   };
 }
 
+/** Admits the one tab switch the queue asked for, which a null observer would read as someone leaving the review. */
+const TAB_SWITCH_OBSERVER: SnapshotPublicationObserver = { editor: () => {}, tabs: () => {} };
+
 export async function runSnapshotOpenQueue(initialRows: readonly SnapshotOpenRow[], ports: SnapshotOpenRunPorts): Promise<readonly SnapshotOpenRow[]> {
   const rows = [...initialRows];
   for (let index = 0; index < rows.length; index += 1) {
@@ -112,12 +115,22 @@ export async function runSnapshotOpenQueue(initialRows: readonly SnapshotOpenRow
       rows[index] = { target, status: 'refused', reason: COPY.busy };
       ports.publish(rows); break;
     }
-    ports.observe(witness.observer);
+    const openTab = ports.openTab(target);
+    ports.observe(openTab ? TAB_SWITCH_OBSERVER : witness.observer);
     rows[index] = { target, status: 'opening' };
     ports.publish(rows);
     try {
       if (!ports.current() || ports.stopped() || !ports.sourcesCurrent()) {
         rows[index] = { target, status: 'not-started' }; break;
+      }
+      if (openTab) {
+        const result = await openTab.show();
+        if (!result.shown) {
+          rows[index] = { target, status: 'refused', reason: result.busy ? COPY.busy : COPY.refused }; break;
+        }
+        // Not linked again: the tab's own link says which edits are unsaved.
+        rows[index] = { target, status: 'opened', tabId: openTab.tabId, documentId: openTab.documentId };
+        continue;
       }
       const result = await ports.open(target);
       const attribution = witness.result();

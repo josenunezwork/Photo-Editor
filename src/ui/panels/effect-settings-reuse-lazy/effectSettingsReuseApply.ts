@@ -6,7 +6,7 @@ import { setEffectParamValue } from '@/state/effectStateHelpers';
 import { ownsEffectDraft, type ActiveEffectDraft } from '@/state/effectDraft';
 import { reuseContextMatches, reuseOwnsState, sameReuseFields,
   type EffectSettingsReuseResult, type EffectSettingsReuseState, type EffectSettingsReuseOwner,
-} from '@/ui/panels/properties/effectSettingsReuseOwner';
+} from '@/ui/panels/adjust/effectSettingsReuseOwner';
 import { captureReuseValues, reusePatch, reuseSourceCurrent, reuseValueEqual, reuseValuesEqual,
   type ReuseRequest, type ReuseValues } from './effectSettingsReuseModel';
 

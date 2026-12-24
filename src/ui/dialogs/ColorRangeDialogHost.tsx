@@ -1,12 +1,15 @@
 import { colorRangeSelectionFromPixels } from './colorRangeSelection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { rgbaToHex } from '@/lib/color/color';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { combineSelectionsOwned, type Selection } from '@/model/Selection';
 import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
+import { samplePixels } from '@/ui/canvas/pixelOps/coverage';
 import { ColorRangeDialog } from '@/ui/dialogs/ColorRangeDialog';
 import {
   COLOR_RANGE_COMPUTE_ERROR,
@@ -17,9 +20,12 @@ import {
 import {
   useColorRangeDialogStore,
 } from '@/ui/dialogs/colorRangeDialogStore';
+import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt } from '@/ui/dialogs/photoSheet';
 
 /** Live-preview debounce; a full-document by-colour scan is CPU work. */
-const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
+const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 80;
+/** Twice the dialog preview's width, for a 2x screen. */
+const PREVIEW_PHOTO_EDGE = 640;
 
 type EditorDocument = NonNullable<ReturnType<typeof useEditorStore.getState>['document']>;
 
@@ -70,6 +76,10 @@ export function ColorRangeDialogHost() {
   // Mirrors submitAbortRef for rendering: Select Colors is refused while a submit computes.
   const [submitting, setSubmitting] = useState(false);
   const [showOverlay, setShowOverlay] = useState(true);
+  // Follows the ref when a match arrives, so "nothing matches" is never said of a color still being looked for.
+  const touchedRef = useRef(false);
+  const [untouched, setUntouched] = useState(true);
+  const [photo, setPhoto] = useState<PixelBuffer | null>(null);
   const hostActiveRef = useRef(false);
   // The scan reads only these fields; Combine is applied at commit, so changing it keeps the scan.
   const { antialias, color, criterion, feather, threshold } = settings;
@@ -93,28 +103,31 @@ export function ColorRangeDialogHost() {
     previewAbortRef.current = null;
   }, []);
 
-  const computeSelection = useCallback((nextSettings: ColorRangeSettings): Selection | null => {
+  const readPhoto = useCallback((): PixelBuffer | null => {
     const document = useEditorStore.getState().document;
     if (!document) {
       return null;
     }
-
     const cached = pixelsRef.current?.document === document ? pixelsRef.current.pixels : null;
     const pixels = cached ?? sampleMergedPixels?.() ?? null;
-
-    if (!pixels) {
-      return null;
+    if (pixels) {
+      pixelsRef.current = { document, pixels };
     }
-
-    pixelsRef.current = { document, pixels };
-    return colorRangeSelectionFromPixels(pixels, nextSettings);
+    return pixels;
   }, [sampleMergedPixels]);
+
+  const computeSelection = useCallback((nextSettings: ColorRangeSettings): Selection | null => {
+    const pixels = readPhoto();
+    return pixels ? colorRangeSelectionFromPixels(pixels, nextSettings) : null;
+  }, [readPhoto]);
 
   useEffect(() => {
     pixelsRef.current = null;
     latestPreviewRef.current = null;
     setPreviewState({ ready: false, selection: null });
     setShowOverlay(true);
+    touchedRef.current = false;
+    setUntouched(true);
     cancelPendingPreview();
     abortSubmit();
   }, [abortSubmit, cancelPendingPreview, open, session]);
@@ -133,8 +146,80 @@ export function ColorRangeDialogHost() {
   const handleSettingsChange = useCallback((patch: Partial<ColorRangeSettings>) => {
     abortSubmit();
     setSubmitError(null);
+    touchedRef.current = true;
     updateSettings(patch);
   }, [abortSubmit, updateSettings]);
+
+  /** The color at a document point becomes the reference, averaged as the Eyedropper is set to. */
+  const pickColor = useCallback((x: number, y: number) => {
+    const pixels = readPhoto();
+    const color = pixels && samplePixels(pixels, x, y, useEditorStore.getState().toolOptions.pickerSampleSize);
+    if (!color || color.a <= 0) {
+      return;
+    }
+    const hex = rgbaToHex(color);
+    if (hex !== useColorRangeDialogStore.getState().settings.color) {
+      handleSettingsChange({ color: hex });
+    }
+  }, [handleSettingsChange, readPhoto]);
+
+  // A press or drag on the photo chooses the color. The modal's clear backdrop covers the canvas, so these listen ahead
+  // of it: stopping the press here is also what keeps the dialog from reading it as a press outside and closing.
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    let picking = false;
+    const pickUnder = (event: PointerEvent) => {
+      const point = photoPointAt(event.clientX, event.clientY);
+      if (point) {
+        pickColor(point.x, point.y);
+      }
+    };
+    const press = (event: PointerEvent) => {
+      if (!isPhotoSheetBackdrop(event.target) || !isOverCanvas(event.clientX, event.clientY)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.button === 0) {
+        picking = true;
+        pickUnder(event);
+      }
+    };
+    const move = (event: PointerEvent) => {
+      if (picking) {
+        pickUnder(event);
+      }
+      if (isPhotoSheetBackdrop(event.target)) {
+        event.target.style.cursor = photoPointAt(event.clientX, event.clientY)
+          ? canvasCursor('cursor-picker-tool', { tool: 'picker' }) ?? 'crosshair' : '';
+      }
+    };
+    const release = () => { picking = false; };
+    // Keeps focus, and any number being typed, in the sheet.
+    const keepFocus = (event: MouseEvent) => {
+      if (isPhotoSheetBackdrop(event.target) && isOverCanvas(event.clientX, event.clientY)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('mousedown', keepFocus, true);
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('mousedown', keepFocus, true);
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
+  }, [open, pickColor]);
+
+  useEffect(() => {
+    setPhoto(open && liveDocument ? sampleMergedPixels?.(PREVIEW_PHOTO_EDGE) ?? null : null);
+  }, [liveDocument, open, sampleMergedPixels]);
 
   // Presentation-only canvas preview. document.selection and History move
   // exactly once, when the operator submits.
@@ -151,6 +236,7 @@ export function ColorRangeDialogHost() {
         const selection = computeSelection(scanSettings);
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
+        setUntouched(!touchedRef.current);
       }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
 
       return () => window.clearTimeout(timer);
@@ -187,6 +273,7 @@ export function ColorRangeDialogHost() {
         }
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
+        setUntouched(!touchedRef.current);
       }).catch(() => {
         // A failed preview leaves the last overlay; OK recomputes and reports.
       });
@@ -347,16 +434,19 @@ export function ColorRangeDialogHost() {
       documentName={documentName}
       documentWidth={documentWidth}
       onOpenChange={handleOpenChange}
+      onPickColor={pickColor}
       onSettingsChange={handleSettingsChange}
       onShowOverlayChange={setShowOverlay}
       onSubmit={submit}
       open={open}
+      photo={photo}
       previewBounds={previewBounds}
       previewReady={open && previewState.ready}
       previewSelection={open ? previewState.selection : null}
       settings={settings}
       showOverlay={showOverlay}
       submitting={open && submitting}
+      untouched={untouched}
       submitError={open && submitError?.session === session ? submitError.message : null}
     />
   );

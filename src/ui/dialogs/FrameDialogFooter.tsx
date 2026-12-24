@@ -1,6 +1,6 @@
 import { useId } from 'react';
 
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
 
 /** Reset, Cancel and the action of Canvas Size and Trim. The action stays focusable while refused, and says why. */
 export function FrameDialogFooter({ actionLabel, atStart, disabledReason, formId, onCancel, onReset }: {
@@ -21,7 +21,7 @@ export function FrameDialogFooter({ actionLabel, atStart, disabledReason, formId
       <button
         aria-describedby={disabledReason ? reasonId : undefined}
         aria-disabled={disabledReason ? 'true' : undefined}
-        className={DIALOG_SUBMIT_BUTTON_CLASS}
+        className={disabledReason ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
         form={formId}
         onClick={disabledReason ? (event) => event.preventDefault() : undefined}
         title={disabledReason ?? undefined}

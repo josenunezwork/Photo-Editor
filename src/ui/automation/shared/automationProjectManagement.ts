@@ -10,7 +10,7 @@ import { materializeProjectDocuments, withAutomationRuntimeSession } from '@/lib
 import { parseProjectManagementRequest, projectPhotoSourceKind, type ProjectPhotoSourceKind, type ProjectLookCommand, type ProjectLookCommandResults, type ProjectManagementCommand, type ProjectManagementPanelCommand, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectChangeOrder';
+import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';

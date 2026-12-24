@@ -502,7 +502,7 @@ describe('preview resampling kept between encodes', () => {
   ];
 
   it.each(cases)('encodes the kept pixels to the bytes the source gives: %s', async (_name, options) => {
-    const { encodePixelsToBlob } = await import('./encoding');
+    const { encodePixelsToBlob } = await import('./exportEncoders');
     const { exportResamplePlan, resampleExportPixels } = await import('./exportResample');
     const source = options.preset === 'web' ? photo(2100, 9) : photo(64, 41);
     const expected = new Uint8Array(await (await encodePixelsToBlob(source, options)).arrayBuffer());
@@ -520,7 +520,7 @@ describe('preview resampling kept between encodes', () => {
   });
 
   it('runs the worker keepResampled branch: same file bytes, resampled pixels returned once', async () => {
-    const { encodePixelsToBlob } = await import('./encoding');
+    const { encodePixelsToBlob } = await import('./exportEncoders');
     const posted: Array<{ id: number; blob?: Blob; error?: string; resampled?: { width: number; height: number; data: Uint8Array } }> = [];
     const originalOnMessage = (globalThis as { onmessage?: unknown }).onmessage;
     const originalPostMessage = (globalThis as { postMessage?: unknown }).postMessage;

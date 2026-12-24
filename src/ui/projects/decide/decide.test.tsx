@@ -8,7 +8,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectUndoStack';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { recordAskSetHeldFix, undoAskSetHeldFix } from '@/ui/automation/agentRun/creative/partner/askSetHeldFix';
 import { NEED_YOU_COPY } from '@/ui/projects/catalogue-flow/needYouCopy';

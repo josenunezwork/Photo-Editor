@@ -18,9 +18,9 @@ describe('a full device', () => {
     expect(retireNotificationCondition(both, 'autosave-protection', { kind: 'document', documentId: 'a' })).toEqual([]);
   });
 
-  it('leaves a second photo’s notice alone, and a save refused alone timed', () => {
+  it('leaves a second photo’s notice alone, and a save refused alone standing until it is dismissed', () => {
     const current = appendActiveNotification([make(1, 'Recovery refused', recoveryStorageFullPolicy('a'))], make(2, 'Save refused', saveStorageFullPolicy('b')));
     expect(current).toHaveLength(2);
-    expect(notificationAutoDismissDelay(current[1]!)).toBeGreaterThan(0);
+    expect(notificationAutoDismissDelay(current[1]!)).toBeNull();
   });
 });

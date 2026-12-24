@@ -26,4 +26,9 @@ export const COLOR_RANGE_COPY = {
   action: 'Select Colors',
   noDocumentReason: 'Open a photo first',
   selecting: 'Selecting colors…',
+  /** Said while nothing matches and nothing has been set yet: what to do, not what failed. */
+  pick: 'Click a color in the photo to select it',
+  previewAria: 'Matched pixels. Click a color to choose it.',
+  noMatch: 'No matching pixels',
+  noMatchDetail: 'Raise Threshold or pick another color',
 } as const;

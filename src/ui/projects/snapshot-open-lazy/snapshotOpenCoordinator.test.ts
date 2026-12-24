@@ -3,6 +3,7 @@ import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { makeSingleLayerDocument } from '@/test/factories';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
+import { PROJECT_SNAPSHOT_OPEN_COPY } from '@/ui/projects/projectSnapshotOpenCopy';
 import { runSnapshotOpenQueue } from './snapshotOpenCoordinator';
 import type { SnapshotOpenRow, SnapshotOpenRunPorts, SnapshotPublicationObserver } from './snapshotOpenModel';
 
@@ -14,7 +15,7 @@ const rows: SnapshotOpenRow[] = ['first', 'second'].map(id => ({ status: 'not-st
 let disconnect = () => {};
 function ports(open: SnapshotOpenRunPorts['open']): SnapshotOpenRunPorts {
   return { current: () => true, sourcesCurrent: () => true, stopped: () => false,
-    publish: vi.fn(), open, linked: vi.fn(async () => {}),
+    publish: vi.fn(), openTab: () => null, open, linked: vi.fn(async () => {}),
     observe: (observer: SnapshotPublicationObserver | null) => {
       disconnect();
       disconnect = () => {};
@@ -102,5 +103,29 @@ describe('selected snapshot exact publication', () => {
     expect((await runSnapshotOpenQueue(rows, runtime)).map(row => row.status)).toEqual(['refused', 'not-started']);
     expect(open).not.toHaveBeenCalled();
     expect(runtime.linked).not.toHaveBeenCalled();
+  });
+
+  it('shows a photo that is already open in its own tab, keeps its link, and goes on to the next photo', async () => {
+    const open = vi.fn<SnapshotOpenRunPorts['open']>().mockImplementation(async () => {
+      publishEmptyTabOpen();
+      return { opened: true, fidelity: 'editable' };
+    });
+    const show = vi.fn(async () => ({ shown: true as const }));
+    const runtime: SnapshotOpenRunPorts = { ...ports(open),
+      openTab: target => target.id === 'first' ? { tabId: 'edited', documentId: 'edited-doc', show } : null };
+    const result = await runSnapshotOpenQueue(rows, runtime);
+    expect(result[0]).toMatchObject({ status: 'opened', tabId: 'edited', documentId: 'edited-doc' });
+    expect(result[1].status).toBe('opened');
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledExactlyOnceWith(rows[1].target);
+    expect(runtime.linked).toHaveBeenCalledExactlyOnceWith(rows[1].target, expect.any(String));
+  });
+
+  it('stops with the reason when an open photo\'s tab cannot be shown', async () => {
+    const open = vi.fn<SnapshotOpenRunPorts['open']>();
+    const result = await runSnapshotOpenQueue(rows, { ...ports(open),
+      openTab: () => ({ tabId: 'edited', documentId: 'edited-doc', show: async () => ({ shown: false, busy: true }) }) });
+    expect(result.map(row => [row.status, row.reason])).toEqual([['refused', PROJECT_SNAPSHOT_OPEN_COPY.busy], ['not-started', undefined]]);
+    expect(open).not.toHaveBeenCalled();
   });
 });

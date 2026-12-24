@@ -6,7 +6,7 @@ import { runWorkerRaster } from './computePool';
  */
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
+import { generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageMissingCommandProblem, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelReceipt, type GeneralImageModelRoute, type GeneralImageModelRoutingPolicy, type GeneralImageModelUsage } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
@@ -14,7 +14,7 @@ import { ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
 import { admitCodexStream, CODEX_CLI_DEFAULT_MODEL, projectCodexRequest, type CodexCliStreamDiagnostic } from './codexCliProtocol';
-import { PlannerExecutableProfileError } from './claudeCliProcess';
+import { currentPlannerState, PlannerExecutableProfileError, plannerUsageLimit } from './claudeCliProcess';
 import { CODEX_APP_SERVER_PROFILE, CodexAppServerRunner, codexAppServerAuthFile, codexAppServerCanFallBack, codexAppServerRefusalCause, type CodexAppServerReceipt, type CodexAppServerResult } from './codexAppServerProcess';
 import {
   CodexCliCleanupUncertainError, CODEX_CLI_DEFAULT_EXECUTABLE, CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_INACTIVITY_TIMEOUT_MS, CODEX_CLI_MIN_RETRY_WINDOW_MS, CODEX_CLI_PROFILE, CODEX_CLI_SERVICE_TIERS, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable,
@@ -151,7 +151,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { if (error instanceof CodexCliCleanupUncertainError) halt(); verified = null; missing = generalImageMissingCommandProblem(error, CODEX_CLI_PLANNER_PROVIDER); reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
       // A failed executable check is the doctor's problem; a remembered quota or rate limit would hide it.
-      const state: GeneralImageProviderState | null = halted ? { kind: 'halted', since: haltedSince } : (providerState = currentGeneralImageProviderState(providerState, Date.now())) && providerReady ? providerState : null;
+      const state: GeneralImageProviderState | null = halted ? { kind: 'halted', since: haltedSince } : (providerState = currentPlannerState(providerState, Date.now())) && providerReady ? providerState : null;
       return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CODEX_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null, ...(missing ? { engineProblem: missing } : {}), ...(state ? { providerState: state } : {}) };
     },
     async propose(request, signal, deadlineAt) {
@@ -254,7 +254,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
             if (result.usageLimited && reported !== CODEX_CLI_USAGE_LIMIT) { reported = CODEX_CLI_USAGE_LIMIT; options.onUnavailable?.(CODEX_CLI_USAGE_LIMIT); }
             const cause = 'transport' in process ? codexAppServerRefusalCause({ ...result, receipt: process }) : codexProcessRefusalCause({ ...result, receipt: process });
             const stateKind = generalImageProviderStateKindForCause(cause);
-            if (stateKind) providerState = { kind: stateKind, since: Date.now() };
+            const usedUp = stateKind === 'quota' ? plannerUsageLimit(CODEX_CLI_PLANNER_PROVIDER, 'quotaResetsAtMs' in result ? result.quotaResetsAtMs : null, Date.now()) : null;
+            if (stateKind) providerState = usedUp?.state ?? { kind: stateKind, since: Date.now() };
             const detail = 'transport' in process ? process.protocolFailure : null;
             const execSchemaRejected = !('transport' in process) && 'schemaRejected' in result && result.schemaRejected === true;
             const execHttpStatus = !('transport' in process) && 'providerHttpStatus' in result ? result.providerHttpStatus : undefined;
@@ -264,7 +265,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
               : [process.failure ?? 'exit', detail?.serverError, detail?.httpStatus].filter(value => value !== undefined);
             // A refusal proven to happen before dispatch releases its hold instead of leaving it unconfirmed.
             const Refusal = dispatched ? GeneralImageModelTurnError : UnsentModelTurnError;
-            throw new Refusal('provider-refused', dispatched ? hold : null, `codex-cli:process:${tags.join(':')}`, cause);
+            throw new Refusal('provider-refused', dispatched ? hold : null, `codex-cli:process:${tags.join(':')}`, cause, undefined, usedUp?.problem);
           }
           stage = 'admission';
           const admission = admitCodexStream(result.stdout, result.lastMessage, request, { execReconnectNotices: useExec });

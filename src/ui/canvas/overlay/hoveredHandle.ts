@@ -20,7 +20,7 @@ import {
   type TransformHandleKind,
 } from '@/ui/canvas/geometry/rectTransform';
 
-/** The handle a press would take hold of right now, which the overlay draws a size up. */
+/** The handle a press would take hold of right now, which the overlay draws larger and tinted. */
 export type HoveredHandle =
   | { readonly kind: Exclude<TransformHandleKind, 'body'>; readonly index: number }
   | { readonly kind: 'crop'; readonly grip: RectDragKind }

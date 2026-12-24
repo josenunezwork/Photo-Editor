@@ -16,18 +16,22 @@ export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 45;
 // The stack can use 83% for whole layer rows while the Inspector retains its header and a control row.
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 83;
-// A Pro panel header is 37 px with its rule; 64 px below one is a usable control row.
-export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 37;
+// A Pro panel header is 33 px with its rule; 64 px below one is a usable control row.
+export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 33;
+// An open Layers panel never gets less: its header, its controls and a first row. `Panel` holds the same number as a class.
+export const PRO_PANEL_DOCK_LAYERS_MIN_PX = 212;
 export const PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 export const PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX = 6 * PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 // The default adjustment offer covers the Inspector header and the primary tone controls
 // through the Levels output fields. Curves keeps its graph visible in the same space.
 // One number for every adjustment keeps the divider still between them.
 export const PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 320;
-// From this dock height a selected adjustment leaves Layers four whole rows instead of two.
-// 1280 × 720 gives a 612 px dock and 1440 × 900 a 792 px one.
+// Below this dock height Layers takes its everyday rows and Adjust the rest, so the divider stays put from layer to layer;
+// from it, Layers may grow to eight rows. 1280 × 720 gives a 612 px dock and 1440 × 900 a 792 px one.
 export const PRO_PANEL_DOCK_TALL_HEIGHT_PX = 760;
-// An open History and the Layers list each keep this many whole rows on a default desktop split.
+// Layers shows this many whole rows on a desktop dock, with or without an adjustment selected.
+export const PRO_PANEL_DOCK_LAYER_ROWS = 5;
+// An open History and the Layers list beside it each keep this many whole rows on a default desktop split.
 export const PRO_PANEL_DOCK_STACK_MIN_ROWS = 3;
 
 const PANEL_DOCK_WIDTH_KEY = 'gimpshop:panelDockWidth';
@@ -403,7 +407,7 @@ export function wholeLayerListHeight(available: number, rowHeight: number): numb
 }
 
 export function desktopProPanelDockRows(available: number, chrome: number, row: number, layerCount: number): { ceiling: number; rows: number; rowsWithin: (limit: number) => number; } {
-  // Layer rows come first on a desktop-height dock, to eight. `chrome` is everything in the stack
+  // Layer rows come first on a desktop-height dock: to eight in a tall one, to the everyday five in a short one. `chrome` is everything in the stack
   // group that is not a layer row, including the History and Color panels that keep their own
   // headers in view. The Inspector group keeps all six of its headers and a control row when the
   // rows leave that much; otherwise it keeps its own header and control row and scrolls to the
@@ -412,7 +416,7 @@ export function desktopProPanelDockRows(available: number, chrome: number, row: 
     available - PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
     available * (PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.49) / 100
   ));
-  const wanted = Math.min(8, layerCount);
+  const wanted = Math.min(available + 24 < PRO_PANEL_DOCK_TALL_HEIGHT_PX ? PRO_PANEL_DOCK_LAYER_ROWS : 8, layerCount);
   const rowsWithin = (limit: number) => Math.min(wanted, row > 0 ? wholeLayerListHeight(limit - chrome, row) / row : 0);
   const rows = rowsWithin(available - PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX) >= wanted ? wanted : rowsWithin(ceiling);
   return { ceiling, rows, rowsWithin };

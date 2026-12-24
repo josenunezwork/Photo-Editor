@@ -424,6 +424,9 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(run.paid).toHaveLength(2);
     expect(run.paid[0]!.roi).toEqual(paddedBox(run.box, 1));
     expect(run.paid[1]!.roi).toEqual(paddedBox(run.box, 2));
+    // One line for each picture that was not used.
+    expect(run.journal.filter(text => text.includes('so it was not used'))).toHaveLength(2);
+    expect(run.journal.filter(text => text.includes('for this removal'))).toHaveLength(1);
   });
 });
 

@@ -1,11 +1,11 @@
 import * as Popover from '@radix-ui/react-popover';
-import { HardDrive } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { formatBytes } from '@/lib/document/documentStats';
 import { projectsInView } from '@/lib/library/projectLifecycle';
 import { estimateBrowserStorage, LIBRARY_STORAGE_COPY, storageMeterMeta, type BrowserStorageEstimate } from '@/lib/library/storageUsage';
 import type { LibraryProject } from '@/lib/library/types';
+import { DeviceStorage } from '@/ui/icons/glyphs/extra-slim-hub';
 import { Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -35,7 +35,7 @@ export function HubStorageButton(props: HubStorageButtonProps) {
     <Tooltip content={open ? null : COPY.open} side="bottom">
       <Popover.Trigger asChild>
         <button aria-label={COPY.open} className={BUTTON_ICON} data-hub-storage-open="true" type="button">
-          <HardDrive aria-hidden="true" className="h-4 w-4" />
+          <DeviceStorage className="h-4 w-4" />
         </button>
       </Popover.Trigger>
     </Tooltip>

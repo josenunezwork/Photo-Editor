@@ -1,5 +1,5 @@
-import { Palette } from 'lucide-react';
 import { Suspense, useState } from 'react';
+import { BrandKit } from '@/ui/icons/glyphs/file';
 import { Tooltip } from '@/ui/primitives';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
@@ -23,7 +23,7 @@ export function BrandKitsButton() {
       onClick={() => { setMounted(true); setOpen(true); }}
       type="button"
     >
-      <Palette aria-hidden="true" className="h-4 w-4" />
+      <BrandKit className="h-4 w-4" />
     </button></Tooltip>
     {mounted ? <Suspense fallback={null}><BrandKitsDialogLazy onOpenChange={setOpen} open={open} /></Suspense> : null}
   </>;

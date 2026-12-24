@@ -78,12 +78,21 @@ export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor
  * before the image service sees 90% of the photo or more, whatever it costs and however it is sent (`wholePhotoStop.ts`).
  * For an area the engine found, only a call that holds more than was shown asks: `asks-first` is said when that holds for
  * every call of the run, so the call must also cost more than an extra slot of the turn holds (`paidTurnCalls.ts`).
+ * agy holds next to nothing, so it asks beside every area.
  */
 export type WholePhotoRoute = 'never' | 'asks-first' | 'sent-without-asking';
 export function wholePhotoRoute(service: ImageServiceDescriptor, engineArea = false): WholePhotoRoute {
-  if (!engineArea) return 'asks-first';
+  if (!engineArea || service.provider === 'agy') return 'asks-first';
   if (!wholePhotoCallFitsServiceCeiling(service)) return 'never';
   return service.maxCostMicrosPerCall > Math.max(regionalImageDisclosedHoldMicros(service), PAID_REGIONAL_SLOT_HOLD_MICROS) ? 'asks-first' : 'sent-without-asking';
+}
+
+/**
+ * A Gemini whole-photo call holds too much for an extra slot of the turn, so only the turn's first call can be one. agy
+ * holds next to nothing and would fit any slot; the same rule is said outright for it.
+ */
+export function wholePhotoMayTakeSlot(service: Pick<ImageServiceDescriptor, 'provider'> | null | undefined, firstFree: boolean): boolean {
+  return service?.provider !== 'agy' || firstFree;
 }
 
 export interface ImageRouteAvailabilityInput {

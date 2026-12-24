@@ -8,7 +8,7 @@ import {
   writeFolderFile,
 } from '@/lib/export/folderConflictWriter';
 import { exportFileNamePreview } from '@/lib/export/summary';
-import { exportTargetFileName, suggestedExportSuffix } from '@/lib/export/workspace';
+import { exportTargetFileName, suggestedExportSuffix } from '@/lib/export/exportSizePresets';
 import { planUniqueExportNames, reserveExportFileName } from '@/lib/library/batchExportNames';
 import { photoshopDownloadName } from '@/lib/project/photoshop';
 

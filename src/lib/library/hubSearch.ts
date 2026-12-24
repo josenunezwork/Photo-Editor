@@ -1,5 +1,5 @@
 import { fuzzyMatch, type FuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
-import type { RecentFileEntry } from '@/lib/recent/recent';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import { foldSearchCharacter } from './searchFold';
 import type { LibraryProject } from './types';
 

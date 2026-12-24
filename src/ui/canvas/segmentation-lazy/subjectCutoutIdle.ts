@@ -1,3 +1,4 @@
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 export interface SubjectCutoutIdlePorts {
   canRun(): boolean;
   version(): unknown;
@@ -65,7 +66,7 @@ export function startSubjectCutoutIdle(ports: SubjectCutoutIdlePorts) {
   window.addEventListener('pointercancel', release, true);
   window.addEventListener('pointermove', activity, true);
   window.addEventListener('wheel', activity, { capture: true, passive: true });
-  window.addEventListener('keydown', activity, true);
+  const removeKey = addCanvasKeyListener(window, 'keydown', activity, { capture: true, runsBehindHub: 'restarts an idle timer; changes nothing' });
   window.addEventListener('blur', hide);
   document.addEventListener('visibilitychange', hide);
   schedule();
@@ -79,7 +80,7 @@ export function startSubjectCutoutIdle(ports: SubjectCutoutIdlePorts) {
       window.removeEventListener('pointercancel', release, true);
       window.removeEventListener('pointermove', activity, true);
       window.removeEventListener('wheel', activity, true);
-      window.removeEventListener('keydown', activity, true);
+      removeKey();
       window.removeEventListener('blur', hide);
       document.removeEventListener('visibilitychange', hide);
     },

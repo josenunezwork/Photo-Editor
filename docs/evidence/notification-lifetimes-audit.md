@@ -41,7 +41,7 @@ AST scan of non-test TypeScript under src: **561 calls**. Line numbers refer to 
 | src/ui/panels/LayersPanel.tsx | 9 | 1655, 1664, 1677, 1679, 1838, 1845, 1847, 1855, 1857 |
 | src/ui/panels/NavigatorPanel.tsx | 3 | 335, 344, 346 |
 | src/ui/panels/ProjectPanel.tsx | 11 | 203, 233, 235, 260, 263, 275, 280, 291, 299, 320, 340 |
-| src/ui/panels/PropertiesPanel.tsx | 8 | 459, 461, 1678, 1680, 2253, 2314, 2342, 2344 |
+| src/ui/panels/AdjustPanel.tsx | 8 | 459, 461, 1678, 1680, 2253, 2314, 2342, 2344 |
 | src/ui/panels/ScopesPanel.tsx | 2 | 150, 154 |
 | src/ui/projects/CullMode.tsx | 1 | 389 |
 | src/ui/projects/ProjectCard.tsx | 2 | 101, 104 |

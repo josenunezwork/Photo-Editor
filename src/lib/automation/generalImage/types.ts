@@ -114,7 +114,7 @@ export interface GeneralImageJournalEntry { readonly sequence: number; readonly 
 export type GeneralImagePace = 'until-accepted' | 'until-complete' | 'each-candidate';
 export type GeneralImageHoldPoint = 'before-planner' | 'before-critic' | 'before-image-edit';
 export type GeneralImageActiveRequest = Readonly<{ kind: 'worker-status' | 'retire' | 'planner' | 'critic' | 'experiment' | 'image-edit' | 'image-variants-select' | 'image-variants-finish' | 'region' | 'compose' | 'capture' | 'publish'; startedAt: number; candidateId?: string; reservedMicros?: number }>;
-export type GeneralImageActivityEvent = 'task-started' | 'worker-checked' | 'plan' | 'inspect' | 'region' | 'compose' | 'experiment-started' | 'candidate' | 'observation' | 'refused' | 'image-edit-reserved' | 'image-edit-skipped' | 'verdict' | 'question' | 'answer' | 'correction' | 'direction-queued' | 'direction-replaced' | 'direction-delivered' | 'hold' | 'resume' | 'finish' | 'failure' | 'stop' | 'expired' | 'late-result-ignored' | 'publish' | 'continue' | 'refusal' | 'no-change' | 'repeat' | 'incumbent' | 'proceed';
+export type GeneralImageActivityEvent = 'task-started' | 'worker-checked' | 'plan' | 'inspect' | 'region' | 'compose' | 'experiment-started' | 'candidate' | 'observation' | 'refused' | 'image-edit-reserved' | 'image-edit-skipped' | 'image-edit-unused' | 'verdict' | 'question' | 'answer' | 'correction' | 'direction-queued' | 'direction-replaced' | 'direction-delivered' | 'hold' | 'resume' | 'finish' | 'failure' | 'stop' | 'expired' | 'late-result-ignored' | 'publish' | 'continue' | 'refusal' | 'no-change' | 'repeat' | 'incumbent' | 'proceed';
 export interface GeneralImageTaskJournalEntry extends GeneralImageJournalEntry { readonly at: number; readonly event: GeneralImageActivityEvent; readonly taskId: string; readonly step: number; readonly requirementIds?: readonly string[] }
 /** Closed cause for a task's terminal phase; the phase says what happened, the reason says why. */
 export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'stalled-no-progress' | 'people-unchecked' | 'relaxed-accepted' | 'provider-unavailable' | 'invalid-proposal' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'glass-pane-limit' | 'needs-input' | 'stopped' | 'source-changed' | 'internal';
@@ -514,7 +514,7 @@ export interface GeneralImageImageEditDispatch {
   readonly rect: GeneralImageInspectionRect;
   readonly sentWidth: number;
   readonly sentHeight: number;
-  readonly provider: 'openai' | 'gemini';
+  readonly provider: 'openai' | 'gemini' | 'agy';
   readonly scope: 'area' | 'whole-photo';
 }
 export type GeneralImageImageEditDispatchListener = (dispatch: GeneralImageImageEditDispatch) => void;
@@ -595,6 +595,8 @@ export interface GeneralImageCanvasPort {
   /** Reads local native pixels in the bound source grid, relative to the crop for an area capture. */
   readOperationCrop?(binding: GeneralImageSourceBinding, crop: import('./areaEdit').AreaEditRect, signal: AbortSignal): Promise<Uint8Array | null>;
   readAreaWriteScope?(binding: GeneralImageSourceBinding, signal: AbortSignal): Promise<Readonly<{ alpha: Uint8Array; size: { width: number; height: number }; nativeRect?: import('./areaEdit').AreaEditRect }> | null>;
+  /** Whether `region` is what the person has marked on the open photo now. A later turn can still carry an earlier turn's area. */
+  isMarkedNow?(region: import('./pixelLock').CanonicalApprovedRegion): Promise<boolean>;
   publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; frameKeep?: import('./framing').GeneralImageFrameKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; onUndo?: () => void; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   registerCanonicalRegion?(input: Readonly<{ binding: GeneralImageSourceBinding; region: import('./pixelLock').CanonicalApprovedRegion; baseRegionKey?: string | null; origin?: import('./editScope').GeneralImageAreaOrigin; workingCoordinates?: boolean; isCurrent?: () => boolean }>): Promise<string | null>;
   deferCanonicalRegion?(binding: GeneralImageSourceBinding, key: string): Promise<GeneralImageDeferredResource | null>;

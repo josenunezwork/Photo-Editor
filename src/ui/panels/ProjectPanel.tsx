@@ -330,7 +330,7 @@ export function ProjectPanel() {
     }
 
     if (ref.source.kind === 'placeholder') {
-      actions.showToast('This document is on another device. Download its cloud backup first.', 'error');
+      actions.showToast('This document is on another device. Download its cloud backup first.', 'refused');
       return;
     }
 
@@ -346,7 +346,7 @@ export function ProjectPanel() {
         return;
       }
       if (!actions.canAddDocumentTab) {
-        actions.showToast(documentTabLimitMessage(), 'error');
+        actions.showToast(documentTabLimitMessage(), 'refused');
         return;
       }
       const guarded = await openProjectPhotoWithGuard({

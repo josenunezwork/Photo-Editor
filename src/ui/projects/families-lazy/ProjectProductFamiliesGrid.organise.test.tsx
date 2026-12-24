@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectUndoStack';
 import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { ProjectProductFamiliesGrid } from './ProjectProductFamiliesGrid';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';

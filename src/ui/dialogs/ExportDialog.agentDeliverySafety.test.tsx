@@ -302,6 +302,7 @@ async function fillExportQueue(user: ReturnType<typeof userEvent.setup>, count: 
 beforeEach(() => {
   // These suites pin the full form, which is what Pro opens; ExportDialog.essentials.test.tsx covers the simple form.
   useEditorStore.setState({ experienceMode: 'pro' });
+  localStorage.setItem('gimpshop:exportMoreOptions', 'true');
   encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
   encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
     data: new Uint8ClampedArray(8),
@@ -328,7 +329,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     await user.click(screen.getByRole('button', { name: /Author and copyright/ }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Local author');
     await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata }), 'strip-all');
-    await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await user.click(screen.getByRole('button', { name: /^Export (?:PNG|JPEG|WebP|TIFF)(?:$|,| —)/u }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     const submission = onSubmit.mock.calls[0]![0] as ExportSubmission;
     expect(submission.metadata).toBeUndefined();
@@ -343,7 +344,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for PNG/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Example Author');
     await selectValue(user, 'Export format', 'webp');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: /^Export (?:PNG|JPEG|WebP|TIFF)(?:$|,| —)/u }));
     const webp = onSubmit.mock.calls[0]![0];
     expect(webp.format).toBe('webp');
     expect(webp.metadata).toBeUndefined();
@@ -351,7 +352,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.exportAgain }));
     await selectValue(user, 'Export format', 'png');
     expect((screen.getByRole('textbox', { name: 'Author' }) as HTMLInputElement).value).toBe('Example Author');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: /^Export (?:PNG|JPEG|WebP|TIFF)(?:$|,| —)/u }));
     const png = onSubmit.mock.calls[1]![0];
     expect(png.metadata).toEqual({ author: 'Example Author' });
     expect(png.targets[0]).toEqual(expect.objectContaining({ fileName: 'campaign.png', format: 'png', metadata: { author: 'Example Author' } }));
@@ -370,7 +371,7 @@ describe('Export delivery safety across changing settings and recovery', () => {
     await user.click(screen.getByRole('button', { name: /Author and copyright.*Available for TIFF/u }));
     await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Artist');
     await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledWith(expect.objectContaining({ scope: 'selection' })));
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: /^Export (?:PNG|JPEG|WebP|TIFF)(?:$|,| —)/u }));
     const request = onSubmit.mock.calls[0]![0];
     expect(request).toEqual(expect.objectContaining({ scope: 'selection', format: 'tiff', bitDepth: 16, metadata: { author: 'Artist' } }));
     expect(request.targets).toEqual([expect.objectContaining({ fileName: 'campaign.tif', width: 320, height: 240, scale: 1, bitDepth: 16, metadata: { author: 'Artist' } })]);

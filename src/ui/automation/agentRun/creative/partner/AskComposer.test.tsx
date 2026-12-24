@@ -936,7 +936,7 @@ describe('AskComposer quiet box', () => {
   }
   const field = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer]')!;
 
-  it('puts a letter typed on the photo into the box, caret after it, and keeps it from the editor tool keys', () => {
+  it('leaves a letter pressed on the photo to the editor tool keys, and takes the caret on /', () => {
     const toolKeys = vi.fn();
     window.addEventListener('keydown', toolKeys);
     try {
@@ -944,14 +944,12 @@ describe('AskComposer quiet box', () => {
       const photo = document.getElementById('canvas-workspace')!;
       photo.focus();
       fireEvent.keyDown(photo, { key: 'w' });
-      expect(field().value).toBe('w');
-      expect(document.activeElement).toBe(field());
-      expect(field().selectionStart).toBe(1);
-      expect(toolKeys).not.toHaveBeenCalled();
-      // Elsewhere in the editor a letter keeps its own meaning.
       fireEvent.keyDown(screen.getByRole('button', { name: 'Layer' }), { key: 'b' });
-      expect(field().value).toBe('w');
-      expect(toolKeys).toHaveBeenCalledOnce();
+      expect(toolKeys).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(photo);
+      fireEvent.keyDown(photo, { key: '/' });
+      expect(document.activeElement).toBe(field());
+      expect(field().value).toBe('');
     } finally { window.removeEventListener('keydown', toolKeys); }
   });
 
@@ -962,8 +960,6 @@ describe('AskComposer quiet box', () => {
     fireEvent.keyDown(photo, { key: 'k' });
     fireEvent.keyDown(photo, { key: ']' });
     expect(field().value).toBe('');
-    fireEvent.keyDown(photo, { key: 'a' });
-    expect(field().value).toBe('a');
   });
 
   it('keeps the draft on Enter in the empty box, and never sends an empty request', () => {

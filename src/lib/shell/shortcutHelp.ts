@@ -291,6 +291,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
       { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
       { action: 'Resize the brush on the photo; drag up or down for hardness', shortcut: SHORTCUTS.brushAdjustDrag },
+      { action: 'Fine crosshair in place of the brush ring', shortcut: 'Caps Lock' },
       { action: 'Swap colors', shortcut: SHORTCUTS.swapColors },
       { action: 'Reset colors', shortcut: SHORTCUTS.defaultColors },
     ],

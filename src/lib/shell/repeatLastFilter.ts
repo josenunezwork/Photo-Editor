@@ -41,6 +41,7 @@ type PhotoActionRunner = (options: undefined, params: EditorCommandParameters, s
 
 export const REPEAT_LAST_FILTER_COPY = {
   idle: 'Repeat Last Filter',
+  recent: 'Recent',
   noFilter: 'Apply a filter first; this repeats it with the same settings',
   noLayer: 'Pick a layer that is not a group',
   noPhotoLayer: 'Pick an unlocked photo layer',
@@ -52,7 +53,9 @@ export function repeatLastFilterLabel(last: LastAppliedFilterV1 | null): string 
 
 type EditorSnapshot = ReturnType<typeof useEditorStore.getState>;
 
-let last: LastAppliedFilterV1 | null = null;
+/** One entry per filter, newest first: the one Repeat repeats, then the three the Filter menu lists under it. */
+const RECENT_FILTER_LIMIT = 4;
+let recent: readonly LastAppliedFilterV1[] = [];
 let tracking = false;
 const listeners = new Set<() => void>();
 
@@ -78,8 +81,13 @@ function changedFilter(before: Document | null, after: Document | null): Adjustm
   return found;
 }
 
+function filterKey(filter: LastAppliedFilterV1): string {
+  return filter.kind === 'effect' ? 'effect:' + filter.type : 'photo-action:' + filter.method;
+}
+
 function remember(filter: LastAppliedFilterV1): void {
-  last = Object.freeze(filter);
+  const key = filterKey(filter);
+  recent = [Object.freeze(filter), ...recent.filter((other) => filterKey(other) !== key)].slice(0, RECENT_FILTER_LIMIT);
   listeners.forEach((listener) => listener());
 }
 
@@ -119,8 +127,12 @@ function track(): void {
 }
 
 export function getLastAppliedFilter(): LastAppliedFilterV1 | null {
+  return getRecentFilters()[0] ?? null;
+}
+
+export function getRecentFilters(): readonly LastAppliedFilterV1[] {
   track();
-  return last;
+  return recent;
 }
 
 export function subscribeLastAppliedFilter(listener: () => void): () => void {
@@ -129,15 +141,17 @@ export function subscribeLastAppliedFilter(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-export function useLastAppliedFilter(): LastAppliedFilterV1 | null {
-  return useSyncExternalStore(subscribeLastAppliedFilter, getLastAppliedFilter, getLastAppliedFilter);
+export function useRecentFilters(): readonly LastAppliedFilterV1[] {
+  return useSyncExternalStore(subscribeLastAppliedFilter, getRecentFilters, getRecentFilters);
 }
 
 /** Why Repeat cannot run now, or null when it can. */
-export function repeatLastFilterBlockReason(state: EditorSnapshot = useEditorStore.getState()): string | null {
+export function repeatLastFilterBlockReason(
+  state: EditorSnapshot = useEditorStore.getState(),
+  filter: LastAppliedFilterV1 | null = getLastAppliedFilter(),
+): string | null {
   const layer = activeLayerOf(state.document);
   if (!state.document) return 'Open or create a document first';
-  const filter = getLastAppliedFilter();
   if (filter?.kind === 'photo-action') {
     // The canvas itself refuses a live text, vector or smart-object layer, with the words that say what to do.
     return layer?.type === 'raster' && !layer.locked ? null : REPEAT_LAST_FILTER_COPY.noPhotoLayer;
@@ -150,13 +164,12 @@ export function repeatLastFilterBlockReason(state: EditorSnapshot = useEditorSto
 /**
  * Filter ▸ Repeat and Cmd/Ctrl+F: a fresh copy of the last filter, same settings and opacity, on the
  * active layer as one History step. A filter dialog's last Apply runs again with its settings, inside the selection
- * where that filter can be. Returns false (with a toast when it can) when nothing was started.
+ * where that filter can be. The Filter menu's recent rows pass the older `filter` they name. Returns false (with a toast when it can) when nothing was started.
  */
-export function repeatLastFilter(actions?: RepeatFilterCanvasActions): boolean {
+export function repeatLastFilter(actions?: RepeatFilterCanvasActions, filter: LastAppliedFilterV1 | null = getLastAppliedFilter()): boolean {
   const showToast = actions?.showToast;
   const state = useEditorStore.getState();
-  const reason = repeatLastFilterBlockReason(state);
-  const filter = getLastAppliedFilter();
+  const reason = repeatLastFilterBlockReason(state, filter);
   if (reason || !filter) {
     if (reason && showToast) showToast(reason, 'info');
     return false;

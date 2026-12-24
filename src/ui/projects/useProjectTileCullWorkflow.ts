@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } fr
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore, type SingleMarkResult } from '@/state/libraryStore';
-import { useProjectChanges } from '@/state/projectChangeOrder';
+import { useProjectChanges } from '@/state/projectUndoStack';
 import { documentFlag, documentRating } from './browserModel';
 import { cycleDocumentFlag, nextRatingForStarClick } from './detailModel';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';

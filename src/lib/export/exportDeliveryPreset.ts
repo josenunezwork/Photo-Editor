@@ -1,7 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import type { ExportFormat } from './encode';
 import type { ExportBackground } from './summary';
-import { MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset } from './workspace';
+import { MAX_EXPORT_QUEUE_ITEMS, type ExportWorkspacePreset } from './exportSizePresets';
 
 export type ExportDeliveryCompanion = 'png' | 'jpeg' | 'webp';
 export interface ExportDeliveryPreset {

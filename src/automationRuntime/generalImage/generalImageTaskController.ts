@@ -74,12 +74,12 @@ import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
+import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros, wholePhotoMayTakeSlot } from './imageRouteAvailability';
 import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImageProgramDrafts';
 import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
-import { carriedMark, createWholePhotoConsent } from './wholePhotoStop';
+import { assetsAsMarkedNow, carriedMark, createWholePhotoConsent, startedForMarkedArea } from './wholePhotoStop';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -370,7 +370,7 @@ export function createGeneralImageTaskController(
    * at dispatch to ask the person under the true amount, and the ledger refuses it until they agree.
    */
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
-    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
+    && (forNextTurn || !status?.imageService || (regional || wholePhotoMayTakeSlot(status.imageService, spend.turnSlots().firstFree)) && mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
   /** Whether the near-miss second call may be sent now: the service is available and the turn's own near-miss slot is free. */
   const nearMissCapacity = () => !isLocalFrameTask() && serviceAvailability(true, false) === 'available' && status?.imageService != null
@@ -981,6 +981,7 @@ export function createGeneralImageTaskController(
         await spend.syncFromWorkerLedger();
         if (disposed || lifecycle.transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
       }
+      const carriedAssets = startedForMarkedArea(input) ? await assetsAsMarkedNow(input, canvas) : input.assets;
       const active = beginRequest('capture');
       let capture: Awaited<ReturnType<GeneralImageCanvasPort['capture']>>;
       try {
@@ -1032,8 +1033,8 @@ export function createGeneralImageTaskController(
             return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
           })();
       const continuationAssets = stripCarriedArea
-        ? input.assets.filter(asset => asset.role !== 'mask').map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset))
-        : input.assets.map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset));
+        ? carriedAssets.filter(asset => asset.role !== 'mask').map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset))
+        : carriedAssets.map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset));
       assignmentTasks += 1;
       const {
         canonicalRegionKey: _oldKey,
@@ -1408,6 +1409,7 @@ export function createGeneralImageTaskController(
           return;
         }
         const current = () => !disposed && lifecycle.transition === starting && lifecycle.epoch === startEpoch && !startAbort.signal.aborted;
+        const assets = nextInput.startedFromMarkedArea ? await assetsAsMarkedNow(nextInput, canvas) : nextInput.assets;
         const selected = await loadGeneralImageTaskMethods(nextInput, worker, makeTaskId, geometry !== null, startAbort.signal, current);
         if (!selected || !current()) return;
         if ('error' in selected) {
@@ -1418,7 +1420,7 @@ export function createGeneralImageTaskController(
         input = Object.freeze({
           ...nextInput,
           goal: nextInput.goal.trim(),
-          assets: Object.freeze(nextInput.assets.map(detachAsset)),
+          assets: Object.freeze(assets.map(detachAsset)),
           binding: nextInput.binding,
         });
         clickScope.clear();

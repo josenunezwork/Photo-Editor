@@ -166,13 +166,26 @@ export interface DesktopAccountCli {
   readonly installed: boolean;
   readonly version?: string;
   readonly signedIn: (typeof DESKTOP_ACCOUNT_SIGNED_IN)[number];
+  /**
+   * Only with `installed: false`: a copy is there, and the app will not run it because another account can change this
+   * folder, link or file on the way to it. The home folder is written `~`. Absent from an older shell.
+   */
+  readonly refusedAt?: string;
 }
+/** `refusals` asks for `refusedAt`, which an older page could not read. An older shell answers `bad-request` to it: ask again with `{}`. */
+export interface DesktopAccountListRequest { readonly refusals?: true }
 export interface DesktopAccountList { readonly clis: readonly DesktopAccountCli[] }
 /** Outcome of a $0 key test; never carries the key or the provider's message. */
 export const DESKTOP_KEY_TEST_RESULTS = Object.freeze(['ok', 'rejected', 'rate-limited', 'unreachable', 'failed'] as const);
 export interface DesktopKeyHint { readonly provider: DesktopKeyProvider; readonly hint: string }
 export const DESKTOP_ENGINE_PLANNERS = Object.freeze(['claude-cli', 'codex-cli', 'agy-cli', 'openai', 'gemini'] as const);
 export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
+/**
+ * What may make pictures for the engine, in the order the Power screen lists them; `none` keeps only the free tools on
+ * this Mac. A new source is one entry here plus its words in `PICTURE_SOURCES` (accountsCopy.ts).
+ */
+export const DESKTOP_ENGINE_PICTURES = Object.freeze(['gemini', 'openai', 'none'] as const);
+export type DesktopEnginePictures = (typeof DESKTOP_ENGINE_PICTURES)[number];
 export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
 export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
 export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-configured'] as const);
@@ -180,16 +193,31 @@ export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-co
  * `planner.chosen: null` is the needs-account state. `planner.saved` is the person's saved choice (null when none,
  * absent from an older main process); it may name a planner no longer in `choices`. `chosen !== saved` means an
  * automatic pick, which the desktop makes only for a CLI whose sign-in is confirmed.
+ *
+ * `pictures` (absent from an older main process): `saved` is the person's choice, null until they make one, when the key
+ * switches alone decide as before. `chosen` is what the next start uses: null when nothing can make pictures and nobody
+ * chose that, which includes a saved key that is gone or switched off. `choices` lists every source this shell can run,
+ * ready or not.
+ *
+ * `keysInUse`: the providers whose key the running engine was started with, empty when none runs. A key switched off or
+ * forgotten since is still in it, until the engine restarts. Absent from an older main process.
  */
 export interface DesktopEngineSetup {
   readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
   readonly sandbox: (typeof DESKTOP_ENGINE_SANDBOXES)[number];
   readonly planner: { readonly chosen: DesktopEnginePlanner | null; readonly choices: readonly DesktopEnginePlanner[]; readonly saved?: DesktopEnginePlanner | null };
+  readonly pictures?: { readonly chosen: DesktopEnginePictures | null; readonly choices: readonly DesktopEnginePictures[]; readonly saved: DesktopEnginePictures | null };
   readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
+  readonly keysInUse?: readonly DesktopKeyProvider[];
   readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
 }
+/**
+ * One save. With `pictures`, or once a pictures choice is saved, the shell turns off the key switch of every provider that
+ * neither job uses any more; it never turns one on unless `keyUse` asks.
+ */
 export interface DesktopEngineConfigure {
   readonly planner?: DesktopEnginePlanner;
+  readonly pictures?: DesktopEnginePictures;
   readonly keyUse?: { readonly provider: DesktopKeyProvider; readonly allowed: boolean };
 }
 
@@ -426,10 +454,16 @@ const ACCOUNT_VERSION = /^\d{1,4}(?:\.\d{1,6}){0,3}(?:[+-][0-9A-Za-z.]{1,16})?$/
 const KEY_HINT = /^[A-Za-z0-9_-]{4}$/u;
 const hasKey = (value: Rec, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
+/** An absolute path, or one in the home folder written `~`. */
+export function isRefusedAt(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= DESKTOP_MAX_PATH_LENGTH && /^(?:\/|~(?:\/|$))/u.test(value) && !CONTROL_OR_FORMAT.test(value);
+}
+
 function isAccountCli(value: unknown): value is DesktopAccountCli {
-  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
+  return hasExactKeys(value, ['id', 'installed', 'signedIn'], ['version', 'refusedAt']) && isOneOf(DESKTOP_ACCOUNT_CLIS, value.id)
     && typeof value.installed === 'boolean' && isOneOf(DESKTOP_ACCOUNT_SIGNED_IN, value.signedIn)
     && (!hasKey(value, 'version') || (typeof value.version === 'string' && ACCOUNT_VERSION.test(value.version)))
+    && (!hasKey(value, 'refusedAt') || (value.installed === false && isRefusedAt(value.refusedAt)))
     // A CLI that is not installed cannot be signed in, and has no version to report.
     && (value.installed === true || (value.signedIn !== 'yes' && !hasKey(value, 'version')));
 }
@@ -443,6 +477,21 @@ function isEnginePlanner(value: unknown): value is DesktopEnginePlanner {
   return isOneOf(DESKTOP_ENGINE_PLANNERS, value);
 }
 
+function isEnginePictures(value: unknown): value is DesktopEnginePictures {
+  return isOneOf(DESKTOP_ENGINE_PICTURES, value);
+}
+
+/** Undefined when malformed: `chosen` must be a listed choice, and a key may be chosen only while its switch is on. */
+function parseEnginePictures(value: unknown, keyUse: DesktopEngineSetup['keyUse']): DesktopEngineSetup['pictures'] {
+  if (!hasExactKeys(value, ['chosen', 'choices', 'saved'])) return undefined;
+  const { chosen, choices, saved } = value;
+  if (!(chosen === null || isEnginePictures(chosen)) || !(saved === null || isEnginePictures(saved))) return undefined;
+  if (!arrayOf(choices, DESKTOP_ENGINE_PICTURES.length, isEnginePictures) || new Set(choices).size !== choices.length) return undefined;
+  if (chosen !== null && !choices.includes(chosen)) return undefined;
+  if (isKeyProvider(chosen) && !keyUse[chosen]) return undefined;
+  return { chosen, choices: [...choices], saved };
+}
+
 const accountList: Parse<DesktopAccountList> = input => {
   if (!hasExactKeys(input, ['clis'])) return undefined;
   const clis = input.clis;
@@ -452,12 +501,17 @@ const accountList: Parse<DesktopAccountList> = input => {
       id: cli.id, installed: cli.installed,
       ...(cli.version === undefined ? {} : { version: cli.version }),
       signedIn: cli.signedIn,
+      ...(cli.refusedAt === undefined ? {} : { refusedAt: cli.refusedAt }),
     })),
   };
 };
 
+const accountListRequest: Parse<DesktopAccountListRequest> = input => (
+  !hasExactKeys(input, [], ['refusals']) || (hasKey(input, 'refusals') && input.refusals !== true) ? undefined : hasKey(input, 'refusals') ? { refusals: true } : {}
+);
+
 const engineSetup: Parse<DesktopEngineSetup> = input => {
-  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'])) return undefined;
+  if (!hasExactKeys(input, ['runtime', 'sandbox', 'planner', 'keyUse', 'nativeModels'], ['pictures', 'keysInUse'])) return undefined;
   const { runtime, sandbox, planner, keyUse, nativeModels } = input;
   if (!isOneOf(DESKTOP_ENGINE_RUNTIMES, runtime) || !isOneOf(DESKTOP_ENGINE_SANDBOXES, sandbox)) return undefined;
   if (!isOneOf(DESKTOP_ENGINE_NATIVE_MODELS, nativeModels)) return undefined;
@@ -469,10 +523,19 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   // The chosen planner is one of the choices, and a key-backed planner needs its key switch on.
   if (planner.chosen !== null && !planner.choices.includes(planner.chosen)) return undefined;
   if ((planner.chosen === 'openai' && !keyUse.openai) || (planner.chosen === 'gemini' && !keyUse.gemini)) return undefined;
+  const switches = { openai: keyUse.openai, gemini: keyUse.gemini };
+  const hasPictures = Object.prototype.hasOwnProperty.call(input, 'pictures');
+  const pictures = hasPictures ? parseEnginePictures(input.pictures, switches) : undefined;
+  if (hasPictures && pictures === undefined) return undefined;
+  const inUse = input.keysInUse;
+  const hasInUse = Object.prototype.hasOwnProperty.call(input, 'keysInUse');
+  if (hasInUse && !(arrayOf(inUse, DESKTOP_KEY_PROVIDERS.length, isKeyProvider) && new Set(inUse).size === inUse.length)) return undefined;
   return {
     runtime, sandbox, nativeModels,
     planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
-    keyUse: { openai: keyUse.openai, gemini: keyUse.gemini },
+    ...(pictures === undefined ? {} : { pictures }),
+    keyUse: switches,
+    ...(hasInUse ? { keysInUse: [...inUse as DesktopKeyProvider[]] } : {}),
   };
 };
 
@@ -625,6 +688,14 @@ export const DESKTOP_CHANNELS = Object.freeze({
       hasExactKeys(input, ['id']) && isGrantId(input.id) ? { id: input.id } : undefined
     ),
     response: nothing,
+  },
+  // Whether any window holds a run open: a project's Method, a batch or an export takes a hold for as long as it works.
+  'awake.status': {
+    section: 'awake',
+    request: empty,
+    response: (input: unknown): { readonly held: boolean } | undefined => (
+      hasExactKeys(input, ['held']) && typeof input.held === 'boolean' ? { held: input.held } : undefined
+    ),
   },
   'image.decodeHeic': {
     section: 'image',
@@ -827,8 +898,8 @@ export const DESKTOP_CHANNELS = Object.freeze({
         : undefined
     ),
   },
-  'accounts.list': { section: 'accounts', request: empty, response: accountList },
-  'accounts.refresh': { section: 'accounts', request: empty, response: accountList },
+  'accounts.list': { section: 'accounts', request: accountListRequest, response: accountList },
+  'accounts.refresh': { section: 'accounts', request: accountListRequest, response: accountList },
   // Opens the CLI's own login in Terminal; a person's click only. Errors: `not-found`, `unavailable`.
   'accounts.signIn': {
     section: 'accounts',
@@ -860,14 +931,16 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'engine.configure': {
     section: 'engine',
     request: (input: unknown): DesktopEngineConfigure | undefined => {
-      if (!hasExactKeys(input, [], ['planner', 'keyUse'])) return undefined;
-      const hasPlanner = hasKey(input, 'planner'), hasKeyUse = hasKey(input, 'keyUse');
-      if (!hasPlanner && !hasKeyUse) return undefined;
+      if (!hasExactKeys(input, [], ['planner', 'pictures', 'keyUse'])) return undefined;
+      const hasPlanner = hasKey(input, 'planner'), hasPictures = hasKey(input, 'pictures'), hasKeyUse = hasKey(input, 'keyUse');
+      if (!hasPlanner && !hasPictures && !hasKeyUse) return undefined;
       if (hasPlanner && !isEnginePlanner(input.planner)) return undefined;
+      if (hasPictures && !isEnginePictures(input.pictures)) return undefined;
       const keyUse = input.keyUse;
       if (hasKeyUse && !(hasExactKeys(keyUse, ['provider', 'allowed']) && isKeyProvider(keyUse.provider) && typeof keyUse.allowed === 'boolean')) return undefined;
       return {
         ...(hasPlanner ? { planner: input.planner as DesktopEnginePlanner } : {}),
+        ...(hasPictures ? { pictures: input.pictures as DesktopEnginePictures } : {}),
         ...(hasKeyUse ? { keyUse: { provider: (keyUse as Rec).provider as DesktopKeyProvider, allowed: (keyUse as Rec).allowed as boolean } } : {}),
       };
     },

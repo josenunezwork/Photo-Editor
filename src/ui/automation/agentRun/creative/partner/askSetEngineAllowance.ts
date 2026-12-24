@@ -1,6 +1,7 @@
 import type { GeneralImageSpendLedgerSnapshot, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
+import { askSetEngineConsentMoney } from './askSetEngineConsent';
 
 /**
  * A set's image engine allowance after a call whose charge is not known. The worker sends nothing more on that
@@ -23,10 +24,24 @@ export interface AskSetEngineAssignment {
 }
 
 /** What one photo needs free of the allowance before it is sent, as the set's own sends hold it. */
-export function askSetEnginePhotoHold(setup: GeneralImageSessionSetup, status: GeneralImageWorkerStatus): AskSetEngineLimits {
+export function askSetEnginePhotoHold(setup: Pick<GeneralImageSessionSetup, 'allowImageServices'>,
+  status: Pick<GeneralImageWorkerStatus, 'modelRouting' | 'imageService'>): AskSetEngineLimits {
   const modelMicros = status.modelRouting.routine.maxCostMicrosPerCall;
   const imageMicros = setup.allowImageServices ? status.imageService?.maxCostMicrosPerCall ?? 0 : 0;
   return { modelMicros, imageMicros, totalMicros: modelMicros + imageMicros };
+}
+
+/** The limits an allowance is opened for. The set keeps the one it has while these stay the same, whatever else the consent key binds. */
+export function askSetEngineLimitsKey(setup: Pick<GeneralImageSessionSetup, 'allowImageServices' | 'maxModelCostMicros' | 'maxImageCostMicros'>): string {
+  return `${setup.maxModelCostMicros.toString()}:${(setup.allowImageServices ? setup.maxImageCostMicros : 0).toString()}`;
+}
+
+/** The limits a consent key was confirmed for and what one photo holds under it; null for text that is no consent key. */
+export function askSetEngineTerms(consentKey: string): { readonly limits: string; readonly photoHold: AskSetEngineLimits } | null {
+  try {
+    const { setup, status } = askSetEngineConsentMoney(consentKey);
+    return { limits: askSetEngineLimitsKey(setup), photoHold: askSetEnginePhotoHold(setup, status) };
+  } catch { return null; }
 }
 
 const covers = (left: AskSetEngineLimits, hold: AskSetEngineLimits): boolean =>

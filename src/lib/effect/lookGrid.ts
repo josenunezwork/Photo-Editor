@@ -1,4 +1,4 @@
-export const LOOK_GRID_COLUMNS = 2;
+export const LOOK_GRID_COLUMNS = 3;
 
 export interface LookGroup<Preset> {
   readonly id: 'favorites' | 'saved' | 'built-in';

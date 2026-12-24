@@ -56,8 +56,11 @@ function typeInto(input: HTMLInputElement, text: string): void {
  * commit is. That is why it is offered only to fields that commit once when
  * they lose focus (one History step per drag): a field that commits on every
  * keystroke would write one step per pointer move, and must not opt in.
+ *
+ * With `onField` the handlers go on the input itself: the press focuses it as
+ * ever, a drag from there scrubs, and once it has focus a drag selects text.
  */
-export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enabled: boolean): LabelScrubHandlers | undefined {
+export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enabled: boolean, onField = false): LabelScrubHandlers | undefined {
   const dragRef = useRef<LabelScrubDrag | null>(null);
   const suppressClickRef = useRef(false);
   useEffect(() => () => { dragRef.current?.retire?.(); dragRef.current = null; }, []);
@@ -99,8 +102,13 @@ export function useLabelScrub(inputRef: RefObject<HTMLInputElement | null>, enab
       if (event.button !== 0 || dragRef.current || !input || input.disabled || input.readOnly) return;
       const startValue = fieldNumber(input);
       if (!Number.isFinite(startValue)) return;
-      // Keeps the press from selecting the label text; the click still reaches the label.
-      event.preventDefault();
+      if (onField) {
+        // A finger on the field scrolls the panel or places the caret.
+        if (event.pointerType === 'touch' || input.ownerDocument.activeElement === input) return;
+      } else {
+        // Keeps the press from selecting the label text; the click still reaches the label.
+        event.preventDefault();
+      }
       event.currentTarget.setPointerCapture?.(event.pointerId);
       dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startValue, startText: input.value, scrubbing: false };
     },

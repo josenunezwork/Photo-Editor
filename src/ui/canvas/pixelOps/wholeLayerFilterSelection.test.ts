@@ -8,7 +8,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
-import { menuPhotoActionCommand } from '@/ui/layout/menuPhotoActionCommand';
+import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
 import { createWholeLayerFilterActions } from './wholeLayerFilterActions';
 import type { WholeLayerFilterMethod } from './wholeLayerFilterCatalog';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
@@ -344,7 +344,7 @@ describe('keeping a whole-layer filter inside the selection', () => {
     const parsed = parseEditorCommandParameters(WHOLE_LAYER_FILTER_PARAMS.oilPaintImage.params, defaults);
     if (!parsed.ok) throw new Error('Invalid fixture.');
     const harness = createLivePixelFilterHarness(src, width, height, layer, selection);
-    const command = menuPhotoActionCommand(harness.actions, vi.fn(), 'oilPaintImage', 'Painterly');
+    const command = menuFilterCommand(harness.actions, vi.fn(), 'oilPaintImage', 'Painterly');
 
     await command(parsed.value);
     expect(harness.getPixels()).toEqual(mainPixels);

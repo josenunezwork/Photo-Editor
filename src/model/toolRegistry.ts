@@ -93,6 +93,9 @@ export type ToolShortcut =
       chord: string;
     };
 
+/** What a tool is for, as the rail and the More list group it. Order only; behaviour reads `ToolFamily`. */
+export type ToolRailFamily = 'arrange' | 'select' | 'crop' | 'paint' | 'fill' | 'retouch' | 'draw' | 'view';
+
 export interface ToolDefinition {
   readonly id: string;
   /** Canonical display name: menus, command palette, tooltips, shortcut help. */
@@ -103,6 +106,10 @@ export interface ToolDefinition {
   readonly shortcutHelpLabel?: string;
   readonly shortcut: ToolShortcut | null;
   readonly toolbarGroup: 'essentials' | 'more';
+  /** Tools of one family stand together in `TOOL_DEFINITIONS`: the Pro rail parts them, the More list heads them. */
+  readonly railFamily: ToolRailFamily;
+  /** Shares the Pro rail slot of the tool declared before it; without it a tool has a slot of its own. */
+  readonly sharesSlot?: true;
   readonly families: readonly ToolFamily[];
 }
 
@@ -113,6 +120,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Move',
     shortcut: { kind: 'key', key: 'v' },
     toolbarGroup: 'essentials',
+    railFamily: 'arrange',
     families: [],
   },
   {
@@ -121,6 +129,8 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Free transform',
     shortcut: { kind: 'chord', chord: 'Cmd+T' },
     toolbarGroup: 'essentials',
+    railFamily: 'arrange',
+    sharesSlot: true,
     families: ['direct-manipulation', 'essentials-group-end'],
   },
   {
@@ -129,6 +139,7 @@ export const TOOL_DEFINITIONS = [
     // Re-pressing M with Marquee active swaps rectangle/ellipse rather than re-selecting the tool.
     shortcut: { kind: 'key', key: 'm', cyclesOption: 'marqueeShape' },
     toolbarGroup: 'essentials',
+    railFamily: 'select',
     families: ['selection'],
   },
   {
@@ -136,6 +147,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Lasso',
     shortcut: { kind: 'key', key: 'l' },
     toolbarGroup: 'more',
+    railFamily: 'select',
     families: ['selection'],
   },
   {
@@ -144,6 +156,8 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Magnetic lasso',
     shortcut: { kind: 'key', key: 'w', shift: true },
     toolbarGroup: 'more',
+    railFamily: 'select',
+    sharesSlot: true,
     families: [],
   },
   {
@@ -152,6 +166,7 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Magic wand',
     shortcut: { kind: 'key', key: 'w' },
     toolbarGroup: 'more',
+    railFamily: 'select',
     families: ['selection'],
   },
   {
@@ -161,6 +176,8 @@ export const TOOL_DEFINITIONS = [
     // Shift+Q is Quick Mask.
     shortcut: { kind: 'key', key: 'q', exactShift: true },
     toolbarGroup: 'more',
+    railFamily: 'select',
+    sharesSlot: true,
     families: ['selection', 'brush-cursor'],
   },
   {
@@ -168,6 +185,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Crop',
     shortcut: { kind: 'key', key: 'c' },
     toolbarGroup: 'essentials',
+    railFamily: 'crop',
     families: ['direct-manipulation', 'essentials-group-end'],
   },
   {
@@ -175,6 +193,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Brush',
     shortcut: { kind: 'key', key: 'b' },
     toolbarGroup: 'essentials',
+    railFamily: 'paint',
     families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
@@ -182,6 +201,8 @@ export const TOOL_DEFINITIONS = [
     label: 'Pencil',
     shortcut: { kind: 'key', key: 'n' },
     toolbarGroup: 'more',
+    railFamily: 'paint',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
@@ -189,6 +210,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Eraser',
     shortcut: { kind: 'key', key: 'e' },
     toolbarGroup: 'essentials',
+    railFamily: 'paint',
     families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
@@ -197,6 +219,7 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Bucket fill',
     shortcut: { kind: 'key', key: 'g', shift: true },
     toolbarGroup: 'essentials',
+    railFamily: 'fill',
     families: ['quick-mask-paused', 'channel-restricted'],
   },
   {
@@ -204,6 +227,8 @@ export const TOOL_DEFINITIONS = [
     label: 'Gradient',
     shortcut: { kind: 'key', key: 'g' },
     toolbarGroup: 'essentials',
+    railFamily: 'fill',
+    sharesSlot: true,
     families: ['quick-mask-paused', 'channel-unrestricted', 'essentials-group-end'],
   },
   {
@@ -213,6 +238,7 @@ export const TOOL_DEFINITIONS = [
     // Written `key === 's' && !shiftKey` since M4: Shift+S is deliberately unbound.
     shortcut: { kind: 'key', key: 's', exactShift: true },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
     families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
@@ -222,6 +248,8 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Healing brush',
     shortcut: { kind: 'key', key: 'j' },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
@@ -229,6 +257,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Dodge / Burn',
     shortcut: { kind: 'key', key: 'o' },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
     families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted', 'layer-pixels-only'],
   },
   {
@@ -236,6 +265,8 @@ export const TOOL_DEFINITIONS = [
     label: 'Sponge',
     shortcut: { kind: 'key', key: 'o', shift: true },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted', 'layer-pixels-only'],
   },
   {
@@ -243,6 +274,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Blur / Sharpen',
     shortcut: { kind: 'key', key: 'u', shift: true },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
     // Dodge/Burn and Sponge modulate pixels inside the coverage pass and stay channel-restricted;
     // these two read the drawable into an image buffer and write it back, which the mask misses.
     families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
@@ -252,6 +284,8 @@ export const TOOL_DEFINITIONS = [
     label: 'Smudge',
     shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
@@ -259,6 +293,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Liquify',
     shortcut: { kind: 'key', key: 'l', shift: true },
     toolbarGroup: 'more',
+    railFamily: 'retouch',
     // Draws a brush ring but does not lay down dabs: its own size, no hardness falloff.
     families: ['brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
@@ -267,6 +302,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Text',
     shortcut: { kind: 'key', key: 't' },
     toolbarGroup: 'essentials',
+    railFamily: 'draw',
     families: [],
   },
   {
@@ -276,6 +312,7 @@ export const TOOL_DEFINITIONS = [
     // chords stay free for the vector pair.
     shortcut: { kind: 'key', key: 'p' },
     toolbarGroup: 'more',
+    railFamily: 'draw',
     families: [],
   },
   {
@@ -285,6 +322,8 @@ export const TOOL_DEFINITIONS = [
     // Bare A is unclaimed — the `key === 'a'` branch in the keymap sits behind Cmd/Ctrl (Select All).
     shortcut: { kind: 'key', key: 'a' },
     toolbarGroup: 'more',
+    railFamily: 'draw',
+    sharesSlot: true,
     families: [],
   },
   {
@@ -292,6 +331,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Shape',
     shortcut: { kind: 'key', key: 'p', shift: true },
     toolbarGroup: 'more',
+    railFamily: 'draw',
     families: [],
   },
   {
@@ -300,6 +340,7 @@ export const TOOL_DEFINITIONS = [
     shortcutHelpLabel: 'Color picker',
     shortcut: { kind: 'key', key: 'i' },
     toolbarGroup: 'essentials',
+    railFamily: 'view',
     families: ['essentials-group-end'],
   },
   {
@@ -307,6 +348,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Zoom',
     shortcut: { kind: 'key', key: 'z' },
     toolbarGroup: 'essentials',
+    railFamily: 'view',
     families: [],
   },
   {
@@ -314,6 +356,7 @@ export const TOOL_DEFINITIONS = [
     label: 'Hand',
     shortcut: { kind: 'key', key: 'h' },
     toolbarGroup: 'essentials',
+    railFamily: 'view',
     families: [],
   },
 ] as const satisfies readonly ToolDefinition[];
@@ -352,6 +395,18 @@ for (const tool of DEFINITIONS) {
     members.add(tool.id);
     families.set(family, members);
   }
+}
+
+/** The Pro rail's slots in order: each holds one tool, or the related tools that take turns in it. */
+export function toolRailSlots(): readonly (readonly ToolId[])[] {
+  const slots: ToolId[][] = [];
+
+  for (const tool of DEFINITIONS) {
+    if (tool.sharesSlot) slots[slots.length - 1].push(tool.id);
+    else slots.push([tool.id]);
+  }
+
+  return slots;
 }
 
 /** Every tool id, in toolbar order. */

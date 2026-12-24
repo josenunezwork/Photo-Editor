@@ -25,9 +25,9 @@ import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 
-const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
+const NEXT_STEPS_STRIP_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
 // The palette registration MenuBar hands the command registry: the one place
 // a command's `group` is observable, and `group` is the top-level menu label
@@ -91,11 +91,6 @@ function capturedMenu(label: string): TestDropdownItem[] {
   }
 
   return items;
-}
-
-/** `Label ▸n` for a submenu wrapper of n children, the bare label for a leaf. */
-function menuRowShape(item: TestDropdownItem): string {
-  return item.children ? `${item.label} ▸${item.children.length}` : item.label;
 }
 
 function TestDropdown({
@@ -307,11 +302,11 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
-  CONTEXTUAL_ACTION_BAR_PORTAL_ID: CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID,
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
+  NEXT_STEPS_STRIP_PORTAL_ID: NEXT_STEPS_STRIP_PORTAL_TEST_ID,
   // The strip itself belongs to another surface; what MenuBar owns is the
   // collapsed state it hands over and the write-through when that changes.
-  ContextualActionBar: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
+  NextStepsStrip: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
     <button
       data-collapsed={collapsed ? 'true' : 'false'}
       onClick={() => onCollapsedChange(!collapsed)}
@@ -348,7 +343,7 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }
 import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
-import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { opDefinitionsByCategory } from '@/engine/ops/registry';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
@@ -360,7 +355,7 @@ import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeSt
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
-import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { BAKED_FILTER_SOURCE_COPY, DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -1561,7 +1556,7 @@ describe('menu load recovery controls', () => {
 describe('remembered suggestion-bar dismissal', () => {
   function renderEssentialsWithSuggestions(): void {
     const portal = document.createElement('div');
-    portal.id = CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID;
+    portal.id = NEXT_STEPS_STRIP_PORTAL_TEST_ID;
     document.body.appendChild(portal);
     useEditorStore.setState({
       activeTool: 'move',
@@ -1575,7 +1570,7 @@ describe('remembered suggestion-bar dismissal', () => {
 
   afterEach(() => {
     localStorage.clear();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
   });
 
   it('opens expanded on a fresh profile', () => {
@@ -1593,7 +1588,7 @@ describe('remembered suggestion-bar dismissal', () => {
     expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
 
     cleanup();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
     renderEssentialsWithSuggestions();
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
@@ -1646,20 +1641,6 @@ describe('menu bar row overflow', () => {
 });
 
 describe('menu information architecture', () => {
-  // Registry order is what `opDefinitionsByCategory()` returns and the menus
-  // read it directly, so the expectation is derived rather than transcribed: a
-  // new op joins its category's submenu without editing this test, while a
-  // category losing its grouping fails it.
-  function expectedOpRows(categories: readonly OpCategory[], extras: Partial<Record<OpCategory, number>> = {}): string[] {
-    return opDefinitionsByCategory()
-      .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
-      .filter((group) => categories.includes(group.category) && group.ops.length > 0)
-      .map((group) => {
-        const count = group.ops.length + (extras[group.category] ?? 0);
-        return count === 1 ? group.ops[0].label : `${group.category} ▸${count}`;
-      });
-  }
-
   function renderMenusWithDocument(document = createBlankDocument(64, 48, 'Menu shape')): void {
     useEditorStore.setState({
       document,
@@ -1668,19 +1649,6 @@ describe('menu information architecture', () => {
     });
     render(<MenuBar />);
   }
-
-  it('gives each multi-op registry category its own Filter submenu and keeps a single-op category inline', () => {
-    renderMenusWithDocument();
-
-    const filter = capturedMenu('Filter');
-
-    // Filter ▸ Repeat sits on top, above the one separator.
-    expect(filter[0]?.label).toMatch(/^Repeat /);
-    expect(filter[1]?.label).toBe('-');
-    expect(filter.slice(2).map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
-    // Between categories the submenu boundary is the grouping, so no separator survives.
-    expect(filter.slice(2).some((item) => item.label === '-')).toBe(false);
-  });
 
   it('gives Denoise and Dither one menu home each and keeps the other reachable from the palette', () => {
     renderMenusWithDocument();
@@ -1703,22 +1671,8 @@ describe('menu information architecture', () => {
     expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
     // The rows that left a menu still register, under their old ids, for the palette and recipes.
     const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
-    expect(byTitle(DENOISE_PHOTO_ACTION_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
+    expect(byTitle(DENOISE_FILTER_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
     expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
-  });
-
-  it('keeps Replace Background apart, just under the rows that select a subject, background or sky', () => {
-    renderMenusWithDocument();
-    const items = capturedMenu('Select');
-    const index = items.findIndex(item => item.commandId === 'editor.select.replace-background');
-    expect(items[index - 1]?.label).toBe('-');
-    expect(items[index + 1]?.label).toBe('-');
-    expect(items.findIndex(item => item.commandId === 'editor.select.sky')).toBeLessThan(index);
-    expect(items[index]).toMatchObject({
-      commandId: 'editor.select.replace-background',
-      disabled: false,
-      onSelect: expect.any(Function),
-    });
   });
 
   it('asks for an explicit flatten-and-commit before closing layered Smart Object contents', async () => {
@@ -1790,76 +1744,6 @@ describe('menu information architecture', () => {
     expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
   });
 
-  it('folds Image into short groups: Auto, the op categories, geometry in four parts, then the grouped photo actions', () => {
-    renderMenusWithDocument();
-
-    expect(capturedMenu('Image').map(menuRowShape)).toEqual([
-      'Auto Levels',
-      'Auto Color',
-      'Auto Contrast',
-      'Auto White Balance',
-      '-',
-      ...expectedOpRows(['Tone', 'Color']),
-      '-',
-      'Image Size…',
-      'Content-Aware Scale…',
-      'Canvas Size…',
-      '-',
-      'Flip Image Horizontal',
-      'Flip Image Vertical',
-      'Rotate Image 90° Right',
-      'Rotate Image 90° Left',
-      'Rotate Image 180°',
-      'Rotate Image by Angle…',
-      '-',
-      'Crop to Selection',
-      'Trim…',
-      'Reveal All',
-      '-',
-      'Flatten Image',
-      '-',
-      'Repair & Detail ▸11',
-      'Artistic ▸10',
-      // A map is not a treatment, and two rows do not earn a submenu.
-      'Canny Edges…',
-      'Normal Map…',
-    ]);
-  });
-
-  it('keeps all whole-layer photo actions and the reference picker reachable', () => {
-    renderMenusWithDocument();
-
-    const image = capturedMenu('Image');
-    const group = (label: string): string[] =>
-      (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
-
-    expect(group('Repair & Detail')).toEqual([
-      'Local Contrast…',
-      'Dehaze…',
-      MATCH_COLOR_COPY.menu,
-      'Match Color to Layer Below',
-      'Surface Blur…',
-      'Denoise…',
-      'Even Out Lighting…',
-      'Edge-Preserving Smooth…',
-      'Flatten Noise…',
-      'Remove Specks…',
-      'Equalize',
-    ]);
-    expect(group('Artistic')).toEqual([
-      'Pixel Sort…',
-      'Reduce Colors…',
-      'Cell Mosaic…',
-      'Low Poly…',
-      'Ink Sketch…',
-      'Stipple…',
-      'Painterly…',
-      'CMYK Halftone…',
-      'Crosshatch Sketch…',
-      'Pixel Art…',
-    ]);
-  });
-
   it.each<[keyof typeof BAKED_FILTER_SOURCE_COPY, Pick<Layer, 'text' | 'vector' | 'smartObject'>]>([
     ['text', { text: { ...createTextContent(64, 48), content: 'AVAILABILITY\nDELIVERIES' } }],
     ['vector', { vector: { shapes: [] } }],
@@ -1872,9 +1756,9 @@ describe('menu information architecture', () => {
 
     const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
       if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== MATCH_COLOR_COPY.menu) ?? [];
+        return item.children?.filter((child) => child.label !== '-' && child.label !== MATCH_COLOR_COPY.menu) ?? [];
       }
-      return item.label === 'Canny Edges…' || item.label === 'Normal Map…' ? [item] : [];
+      return [];
     });
     const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
       ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
@@ -1891,27 +1775,6 @@ describe('menu information architecture', () => {
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
     expect(cannyInPalette()).toMatchObject({ enabled: true });
-  });
-
-  it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
-    renderMenusWithDocument();
-    const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Merge Layers', 'Merge Visible', 'Arrange', 'Groups', 'Masks']) {
-      expect(layer.some(item => item.label === label)).toBe(true);
-    }
-    expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
-      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
-    ]);
-    expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 23 rows fit 1280×720 without scrolling (670 px tall there).
-    expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
-    expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(23);
-    expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
-      'Text', 'Smart Object', 'Vector', 'Copy as Code',
-    ]);
-    expect(layer.find(item => item.label === 'Visibility & Locking')?.children).toHaveLength(4);
-    expect(capturedMenu('View').find(item => item.label === 'Guides')?.children).toHaveLength(4);
   });
 
   it('reports two evictions from a full saved palette and lets the menu undo the exact replacement', () => {
@@ -2312,7 +2175,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
 
     // The sentence comes from the constant the other five geometry commands
     // already refuse with, so the two paths cannot drift.
-    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'refused']));
     expect(flipDocument).not.toHaveBeenCalled();
     expect(rotateDocument).not.toHaveBeenCalled();
   });

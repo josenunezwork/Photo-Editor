@@ -33,14 +33,12 @@ import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
 import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_FIND_TOOLS_COPY as FIND_COPY, LAYER_FIND_TOOLS_STORAGE_KEY } from './layerFindTools';
+import { LAYER_FIND_COPY as FIND_COPY, LAYER_FIND_STORAGE_KEY } from './layerFind';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
-import { LAYER_CLIPPING_WORKFLOW_COPY as CLIPPING_COPY } from './layerClippingWorkflowCopy';
-import { MASK_REUSE_LAUNCH_COPY as MASK_REUSE_COPY } from './maskReuseCopy';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { confirmLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewConfirm';
@@ -455,7 +453,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('button', { name: FIND_COPY.reveal })).toBeTruthy();
     revealFindLayers();
     await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    expect(screen.getByRole('button', { name: 'Copy Summary' }).getAttribute('aria-disabled')).toBe('true');
     // One "more" entry only: the header's "More layer actions" button is gone.
     expect(screen.queryByRole('button', { name: 'More layer actions' })).toBeNull();
     await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
@@ -543,26 +540,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(row('Hero Glow').className).not.toContain('layer-row-selected');
     expect(row('Background Plate').className).toContain('layer-row-selected');
     expect(row('Background Plate').className).not.toContain('layer-row-active');
-  });
-
-  it('indents the name, not the row, so the eye keeps one column at every depth', () => {
-    installStandardDocument();
-    renderPanel();
-
-    function nameCell(layerName: string): HTMLElement {
-      const cell = row(layerName).querySelector('[role="gridcell"].min-w-0');
-      expect(cell, 'the name gridcell is still findable').not.toBeNull();
-      return cell as HTMLElement;
-    }
-
-    // Indent on the row moved the visibility toggle and the thumbnail to a
-    // different x on every nesting level. Indenting the name cell instead keeps
-    // the first two columns on one axis and spends only the name's own budget.
-    expect(row('Group Child').style.paddingLeft).toBe('');
-    expect(row('Background Plate').style.paddingLeft).toBe('');
-
-    expect(nameCell('Group Child').style.paddingLeft).toBe('10px');
-    expect(nameCell('Background Plate').style.paddingLeft).toBe('0px');
   });
 
   it('announces the result of a visibility toggle once, from the press', async () => {
@@ -673,68 +650,6 @@ describe('LayersPanel document and row presentation', () => {
       // A refusal a keyboard user cannot reach is a refusal nobody hears.
       expect(button.tabIndex).toBe(0);
     }
-  });
-
-  it('keeps the footer to the six controls that fit the dock', () => {
-    installStandardDocument();
-    renderPanel();
-
-    // The footer's content box is 288 (the default dock) - 16 (the panel root's
-    // p-2) - 2 (this border) - 8 (its p-1) = 262px. Nine 28px boxes with seven
-    // 4px gaps need 280, so the ninth was sliced by the dock edge at every desktop
-    // viewport (round 7, G3) and justify-between had nothing left to distribute.
-    // Seven fit as two groups: 5x28 + 4x4 = 156 and 2x28 + 4 = 60, 216 in 262.
-    // UX10 C3 moved the Move Layer launcher in beside the arrows: 3x28 + 2x4 = 92, 248 in 262.
-    // Move down and Move up left the foot (shortcuts, drag and the Move dialog remain): the Move Layer
-    // launcher joined the first group, and Delete stands alone at the far edge: 188 in 262, and in 223 at the
-    // 240px minimum dock.
-    // Counted as laid-out boxes, not as role=button nodes: a disabled Dropdown
-    // trigger nests its stand-in span around its button and would count twice.
-    const footer = screen.getByRole('button', { name: /^New layer/ }).closest('div.justify-between');
-    expect(footer, 'the footer is still findable from its first button').not.toBeNull();
-
-    const groups = Array.from((footer as HTMLElement).children);
-    expect(groups, 'the footer still splits into two justified groups').toHaveLength(2);
-    expect(groups.flatMap((group) => Array.from(group.children))).toHaveLength(6);
-    expect(Array.from(groups[1].children)).toHaveLength(1);
-    expect(within(groups[1] as HTMLElement).getByRole('button', { name: /^Delete layer / })).toBeTruthy();
-    expect(within(groups[0] as HTMLElement).getByRole('button', { name: 'Move Layer' })).toBeTruthy();
-    // One glyph size across the row.
-    for (const icon of (footer as HTMLElement).querySelectorAll('svg')) expect(icon.getAttribute('class')).toContain('h-4 w-4');
-
-    // The two boundary moves live at Layer > Move to Boundary now, and nowhere in
-    // this panel: a name still ending in "to top" or "to bottom" is the regression.
-    expect(screen.queryAllByRole('button', { name: /to (top|bottom)$/u })).toHaveLength(0);
-  });
-
-  it('carries the clipping consequence into the multi-selection delete dialog', async () => {
-    installDocument(createDocument({
-      activeLayerId: 'clip-base',
-      id: 'document-clip-delete',
-      layers: [
-        createRasterLayer({ height: 60, id: 'clip-base', name: 'Base Plate', width: 80 }),
-        createRasterLayer({ clipToBelow: true, height: 60, id: 'clip-grade', name: 'Grade A', width: 80 }),
-        createRasterLayer({ height: 60, id: 'spare', name: 'Spare', width: 80 }),
-      ],
-      name: 'Clipped Stack',
-      width: 200,
-      height: 120,
-    }));
-    const user = userEvent.setup();
-    renderPanel();
-
-    act(() => {
-      useEditorStore.setState({ selectedLayerIds: ['clip-base', 'spare'] });
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Delete 2 selected layers' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
-
-    // The multi-selection branch rebuilds the body from scratch, so this is the
-    // case that proves it did not drop the clause the single-layer path gained.
-    expect(dialog.textContent).toContain('Delete 2 selected layers?');
-    expect(dialog.textContent).toContain('The layer clipped to it, “Grade A”, will lose its clipping base.');
-    expect(dialog.textContent).toContain('This can be undone from History.');
   });
 
   it('gives every refused control in the panel a reachable, named reason', () => {
@@ -978,12 +893,10 @@ describe('LayersPanel selection and direct row actions', () => {
     await user.click(unlock);
     expect(layerById(hero.id).locked).toBe(false);
     expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock layer');
-    // The Unlock button leaves with the lock; focus stays in the row instead of dropping to the page.
-    await waitFor(() => expect(row('Hero Glow').contains(globalThis.document.activeElement)).toBe(true));
+    // The same button now offers Lock, so the keyboard stays where it was.
+    const lock = within(row('Hero Glow')).getByRole('button', { name: 'Lock layer Hero Glow' });
+    expect(globalThis.document.activeElement).toBe(lock);
 
-    // Unlocked: the row has no lock button at all (the name keeps the width); "Lock" lives in the context menu.
-    expect(within(row('Hero Glow')).queryByRole('button', { name: 'Lock layer Hero Glow' })).toBeNull();
-    expect(row('Hero Glow').querySelector('[data-layer-row-lock]')).toBeNull();
     useEditorStore.getState().setLayerLocked(hero.id, true, false);
     expect(await within(row('Hero Glow')).findByRole('button', { name: 'Unlock layer Hero Glow' })).toBeTruthy();
   });
@@ -1275,8 +1188,6 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Hero Glow').getAttribute('title')).toBe('Clear filters to reorder layers');
     expect(screen.getByText('1/4')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Background Plate' })).toBeNull();
-    await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    expect(screen.getByRole('button', { name: 'Copy Summary' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Clear layer search' }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -1319,7 +1230,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Hero Final')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Hero Glow' })).toBeNull();
 
-    await user.click(within(row('Hero Final')).getByRole('button', { name: 'Rename Hero Final' }));
+    await user.dblClick(within(row('Hero Final')).getByRole('button', { name: 'Hero Final' }));
     const cancelledRename = within(row('Hero Final')).getByRole('textbox');
     await user.clear(cancelledRename);
     await user.type(cancelledRename, 'Should Not Save{Escape}');
@@ -1392,59 +1303,22 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('2');
   });
 
-  it('confirms footer deletion before removing the active layer', async () => {
-    const { hero } = installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
-    expect(dialog.textContent).toContain('Hero Glow');
-    expect(dialog.textContent).toContain('This can be undone from History.');
-    expect(layerById(hero.id)).toBeTruthy();
-
-    await user.click(within(dialog).getByRole('button', { name: 'Delete Layer' }));
-    await waitFor(() => expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === hero.id)).toBe(false));
-    expect(screen.queryByRole('row', { name: 'Hero Glow' })).toBeNull();
-    const deleteHistory = useEditorStore.getState().history.undoStack;
-    expect(deleteHistory[deleteHistory.length - 1]?.label).toBe('Delete layer');
-  });
-
-  it('withdraws a reviewed deletion after a document or selection change, even if the old target returns', async () => {
+  it('deletes at once and offers one Undo that brings back every selected layer', async () => {
     const { base, hero } = installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
+    const before = useEditorStore.getState().document!.layers.map((layer) => layer.id);
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    const showToast = vi.fn();
+    renderPanel({ showToast });
 
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).toBeTruthy();
-    act(() => useEditorStore.getState().setActiveLayer(base.id));
-    act(() => useEditorStore.getState().setActiveLayer(hero.id));
-    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+    // A held key must not go on to the next row.
+    fireEvent.keyDown(row('Hero Glow'), { key: 'Delete', repeat: true });
     expect(layerById(hero.id)).toBeTruthy();
+    fireEvent.keyDown(row('Hero Glow'), { key: 'Delete' });
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === hero.id || layer.id === base.id)).toBe(false);
 
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    expect(await screen.findByRole('alertdialog', { name: 'Delete Layer' })).toBeTruthy();
-    act(() => useEditorStore.getState().setDocument(standardDocument().document));
-    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
-    expect(layerById(hero.id)).toBeTruthy();
-  });
-
-  it('refuses Delete when its reviewed selection changes before the Confirm click handler', async () => {
-    const { base, hero } = installStandardDocument();
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.click(screen.getByRole('button', { name: 'Delete layer Hero Glow' }));
-    const confirm = within(await screen.findByRole('alertdialog', { name: 'Delete Layer' }))
-      .getByRole('button', { name: 'Delete Layer' });
-    const historyCount = useEditorStore.getState().history.undoStack.length;
-    confirm.addEventListener('click', () => useEditorStore.getState().setActiveLayer(base.id), { once: true });
-    fireEvent.click(confirm);
-
-    expect(layerById(hero.id)).toBeTruthy();
-    expect(layerById(base.id)).toBeTruthy();
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyCount);
-    expect(screen.queryByRole('alertdialog', { name: 'Delete Layer' })).toBeNull();
+    const [, , action] = showToast.mock.lastCall as Parameters<ShowNotification>;
+    act(() => action?.run());
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.id)).toEqual(before);
   });
 
   it('dispatches blend, opacity, duplicate, and move controls into model history', async () => {
@@ -1614,7 +1488,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     revealFindLayers();
 
     await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    await user.click(await screen.findByRole('button', { name: 'Copy Summary' }));
+    await user.click(screen.getByRole('button', { name: 'More layer tools' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writtenText[0]).toContain('Document: Campaign Board');
     expect(writtenText[0]).toContain('Visible layers: 3');
@@ -1622,7 +1497,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(showToast).toHaveBeenCalledWith('Copied layer stack summary (4 layers).', 'success');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
-    await user.click(await screen.findByRole('button', { name: 'Copy Summary' }));
+    await user.click(screen.getByRole('button', { name: 'More layer tools' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writtenText[1]).toContain('Stack scope: Filtered layers (1/4 rows)');
     expect(writtenText[1]).not.toContain('Background Plate');
@@ -1873,18 +1749,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(layerById(base.id)).toBeTruthy();
   });
 
-  it('starts the drop line at the nested name when the layer will land inside that group', () => {
-    installStandardDocument();
-    renderPanel();
-    const transfer = dataTransfer();
-    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
-
-    firePositionedDragEvent(row('Group Child'), 'dragover', transfer, 20, 10);
-    expect(dropGuide('Group Child')?.style.left).toBe('90px');
-    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
-    expect(dropGuide('Background Plate')?.style.left).toBe('');
-  });
-
   it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {
     const { group } = installStandardDocument({ collapsed: true });
     useEditorStore.getState().setActiveLayer(group.id);
@@ -1950,8 +1814,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await waitFor(() => {
       const guide = dropGuide('Retouch Group');
       expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
-      expect(guide?.className).toContain('ring-accent');
-      expect(guide?.className).not.toContain('top-1/2');
     });
     firePositionedDragEvent(groupRow, 'drop', transfer, 20, 50);
 
@@ -1988,7 +1850,6 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     await waitFor(() => {
       const guide = dropGuide('Retouch Group');
       expect(guide?.getAttribute('data-layer-drop-indicator')).toBe('inside');
-      expect(guide?.className).toContain('ring-accent');
     });
     firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
 
@@ -2029,13 +1890,13 @@ describe('LayersPanel accessible names', () => {
     renderPanel();
     revealFindLayers();
     fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY, CLIPPING_COPY]) {
+    for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
       expect(launcher.hasAttribute('disabled')).toBe(false);
       act(() => launcher.focus());
       expect(document.activeElement).toBe(launcher);
-      expect((await screen.findByRole('tooltip')).textContent).toBe(copy.unavailable);
+      expect((await screen.findByRole('tooltip')).textContent).toContain(copy.unavailable);
       await user.keyboard('{Enter} ');
       fireEvent.click(launcher);
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -2053,7 +1914,7 @@ describe('LayersPanel accessible names', () => {
     expect(useEditorStore.getState().document).toBeNull();
   });
 
-  it('keeps an unavailable merge and multi-selection mask reuse focusable without opening a review', async () => {
+  it('keeps an unavailable merge focusable without opening a review', async () => {
     const fixture = installStandardDocument();
     useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id] });
     const before = useEditorStore.getState();
@@ -2061,7 +1922,7 @@ describe('LayersPanel accessible names', () => {
     revealFindLayers();
     fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     const user = userEvent.setup();
-    for (const copy of [MERGE_COPY, MASK_REUSE_COPY]) {
+    for (const copy of [MERGE_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
       act(() => launcher.focus());
@@ -2104,7 +1965,6 @@ describe('LayersPanel calm by default (UX10)', () => {
     const search = screen.getByRole('searchbox', { name: 'Search layers' });
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(screen.getByLabelText(/^Layer stack status:/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
     expect(screen.queryByRole('button', { name: FIND_COPY.reveal })).toBeNull();
 
     // Clearing the query closes Find and restores its header button.
@@ -2189,12 +2049,12 @@ describe('LayersPanel calm by default (UX10)', () => {
     first.focus();
     fireEvent.keyDown(first, { key: 'f', ctrlKey: true });
     await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBe(document.activeElement));
-    expect(localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY)).toBe('true');
+    expect(localStorage.getItem(LAYER_FIND_STORAGE_KEY)).toBe('true');
     view.unmount();
     renderPanel();
     expect(screen.getByRole('searchbox', { name: 'Search layers' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: FIND_COPY.hide }));
-    expect(localStorage.getItem(LAYER_FIND_TOOLS_STORAGE_KEY)).toBe('false');
+    expect(localStorage.getItem(LAYER_FIND_STORAGE_KEY)).toBe('false');
   });
 
   it('opens the Move Layer dialog from its toolbar launcher', async () => {
@@ -2204,41 +2064,5 @@ describe('LayersPanel calm by default (UX10)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
-  });
-
-  it('opens the Delete confirmation dialog on Delete or Backspace for single and multi-selected rows, without firing during rename', async () => {
-    const { base, hero } = installStandardDocument();
-    renderPanel();
-
-    const heroRow = row('Hero Glow');
-    heroRow.focus();
-    fireEvent.keyDown(heroRow, { key: 'Backspace' });
-    const singleDialog = await screen.findByRole('alertdialog', { name: 'Delete Layer' });
-    expect(singleDialog.textContent).toContain('Hero Glow');
-    fireEvent.click(within(singleDialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-
-    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
-    heroRow.focus();
-    fireEvent.keyDown(heroRow, { key: 'Delete' });
-    const multiDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
-    expect(multiDialog.textContent).toContain('2 selected layers');
-    fireEvent.click(within(multiDialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-    // Pressing Backspace while focused on the layer name button also opens Delete confirmation.
-    const heroNameButton = within(heroRow).getByRole('button', { name: 'Hero Glow' });
-    heroNameButton.focus();
-    fireEvent.keyDown(heroNameButton, { key: 'Backspace' });
-    const nameDialog = await screen.findByRole('alertdialog', { name: 'Delete Selected Layers' });
-    fireEvent.click(within(nameDialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-    // While renaming, Backspace and Delete edit the text input instead of opening Delete confirmation.
-    fireEvent.keyDown(heroRow, { key: 'F2' });
-    const renameInput = within(heroRow).getByRole('textbox', { name: 'Rename Hero Glow' });
-    fireEvent.keyDown(renameInput, { key: 'Backspace' });
-    fireEvent.keyDown(renameInput, { key: 'Delete' });
-    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });

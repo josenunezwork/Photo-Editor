@@ -1,6 +1,8 @@
 export const MENU_BAR_COPY = {
   earlierMenus: 'Show earlier menus',
   laterMenus: 'Show later menus',
+  /** Layer ▸ Arrange when no other layer shares the active one's place in the stack. */
+  nothingToArrange: 'There is no other layer to move past',
   manageSavedSelections: 'Manage Saved Selections…',
 } as const;
 

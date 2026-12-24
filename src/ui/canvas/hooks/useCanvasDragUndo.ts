@@ -3,6 +3,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { refreshCanvasDraftLabels, registerCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { useEditorStore } from '@/state/editorStore';
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 interface CanvasPress {
   readonly pointerId: number;
@@ -75,7 +76,9 @@ export function useCanvasDragUndo(ports: CanvasDragUndoPorts): void {
     window.addEventListener('pointerup', onEnd, true);
     window.addEventListener('pointercancel', onEnd, true);
     window.addEventListener('blur', onBlur);
-    window.addEventListener('keydown', onOther, true);
+    const removeOther = addCanvasKeyListener(window, 'keydown', onOther, {
+      capture: true, runsBehindHub: 'renames the Undo row during a drag; changes nothing',
+    });
     const release = registerCanvasDrag({
       label: () => {
         if (!press || lastEdit() !== press.lastEdit) return null;
@@ -105,7 +108,7 @@ export function useCanvasDragUndo(ports: CanvasDragUndoPorts): void {
       window.removeEventListener('pointerup', onEnd, true);
       window.removeEventListener('pointercancel', onEnd, true);
       window.removeEventListener('blur', onBlur);
-      window.removeEventListener('keydown', onOther, true);
+      removeOther();
     };
   }, [ports.containerRef]);
 }

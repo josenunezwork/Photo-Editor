@@ -5,7 +5,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { projectMethodRunLookRefusal, type ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from '@/lib/automation/project/jobs/projectMethodKeepTestFixtures';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 import { readSavedProjectMethods, saveProvenProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 
 // Keep All Ready from the page with the real Keep and the real saved-look library; only the page's surroundings

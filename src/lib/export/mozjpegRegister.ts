@@ -1,4 +1,4 @@
-import { setMozjpegEncoder } from './encoding';
+import { setMozjpegEncoder } from './exportEncoders';
 import { encodeMozjpeg } from './mozjpegEncode';
 
 // Importing this module opts a bundle into high-compression JPEG export. Only the export page path and the

@@ -315,9 +315,10 @@ describe('box resize drags', () => {
   it('moves an open edit as one draft step, commits it with the text in one History entry, and undoes both together', () => {
     const context = harness();
     context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    typeInto(context, 'Sale');
     context.result.current.changeLayout({ x: 30, y: 10 }, 'start');
     context.result.current.changeLayout({ x: 60, y: 44 }, 'move');
-    expect(context.sessionRef.current!.past).toHaveLength(1);
+    expect(context.sessionRef.current!.past).toHaveLength(2);
     expect(commitInlineTextPlacement(context.editRef.current!, context.sessionRef.current!.current.currentText)).toBe('committed');
     const layer = useEditorStore.getState().document!.layers.find(candidate => candidate.text)!;
     expect(layer.text).toMatchObject({ x: 60, y: 44 });
@@ -340,7 +341,7 @@ it('turns Bold and Italic on and off from the keyboard, in the draft and in the 
   context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
   const { bold, italic } = context.editRef.current!.currentText;
   function Input() {
-    return <InlineTextInput ariaLabel="Edit" inputRef={{ current: null }} onCancel={() => undefined} onCommit={() => undefined}
+    return <InlineTextInput ariaLabel="Edit" inputRef={{ current: null }} onEscape={() => undefined} onCommit={() => undefined}
       onInputMutation={() => ({ ok: true })} onToggleStyle={context.result.current.toggleStyle} origin={{ x: 0, y: 0 }} value="Sale">{null}</InlineTextInput>;
   }
   render(<Input />);
@@ -364,8 +365,11 @@ describe('styling the selected letters', () => {
     document.body.append(input);
     const inputRef = { current: input as HTMLTextAreaElement | null };
     const { result } = renderHook(() => useInlineTextBox({ editRef, inputRef, sessionRef, setEdit: edit => { editRef.current = edit; } }));
-    useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, textBold: false, textContent: content, textItalic: false } });
+    useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, textBold: false, textItalic: false } });
     result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    const worded = { ...editRef.current!.currentText, content };
+    editRef.current = { ...editRef.current!, currentText: worded, draft: content };
+    sessionRef.current = createTextDraftSession(worded, { start: 0, end: content.length, direction: 'forward' });
     input.value = content;
     const text = () => editRef.current!.currentText;
     return { editRef, input, result, sessionRef, text };

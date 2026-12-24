@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { encodePixelsToBlob } from './encoding';
+import { encodePixelsToBlob } from './exportEncoders';
 import { PNG_WASM_EXPORT_MODE, PNG_WASM_PACK_MODE, PNG_WASM_SHA256, encodePngWasm, pngWasmEncodeCalls, setPngWasmSourceForTests } from './pngWasmEncode';
 import { encodeRgba8Png, encodeRgba8PngFastBytes } from './pngWriter';
 import { processPack } from './pngSizePack/process';

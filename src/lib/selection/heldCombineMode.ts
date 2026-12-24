@@ -16,13 +16,14 @@ export function publishHeldCombineMode(next: SelectionCombineMode | null): void 
   for (const listener of [...listeners]) listener();
 }
 
-function subscribe(listener: () => void): () => void {
+export function subscribeHeldCombineMode(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
-const heldCombineMode = () => held;
+/** For the canvas painters, which run outside React. */
+export const readHeldCombineMode = () => held;
 
 export function useHeldCombineMode(): SelectionCombineMode | null {
-  return useSyncExternalStore(subscribe, heldCombineMode, heldCombineMode);
+  return useSyncExternalStore(subscribeHeldCombineMode, readHeldCombineMode, readHeldCombineMode);
 }

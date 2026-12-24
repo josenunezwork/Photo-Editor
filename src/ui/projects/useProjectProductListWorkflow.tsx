@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState, type ComponentType } from 'react';
 
 import type { ProductListSaveReceipt } from '@/lib/library/organization-lazy/productListMatch';
 import type { LibraryProject } from '@/lib/library/types';
-import { useProjectChanges } from '@/state/projectChangeOrder';
+import { useProjectChanges } from '@/state/projectUndoStack';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import type { ProjectProductListSavedNoticeProps } from '@/ui/projects/organization-lazy/ProjectProductListDialog';

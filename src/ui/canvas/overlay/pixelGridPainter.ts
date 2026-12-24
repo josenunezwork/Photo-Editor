@@ -1,5 +1,5 @@
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
-import { PIXEL_GRID_MIN_ZOOM } from '@/ui/canvas/canvasHudText';
+import { PIXEL_GRID_MIN_ZOOM } from '@/ui/canvas/photoReadoutText';
 
 /**
  * One light and one dark line side by side, each a single screen pixel, on every photo pixel edge in view. A light
@@ -24,7 +24,8 @@ export function drawPixelGridLines(
   const lastX = Math.min(document.width, Math.ceil((canvasSize.width - panX) / zoom));
   const firstY = Math.max(0, Math.floor(-panY / zoom));
   const lastY = Math.min(document.height, Math.ceil((canvasSize.height - panY) / zoom));
-  const alpha = zoom >= 16 ? 0.3 : 0.18;
+  // Faint where it first shows and stronger as the pixels grow, so it comes in with the zoom and never pops.
+  const alpha = 0.1 + 0.2 * Math.min(1, (zoom - PIXEL_GRID_MIN_ZOOM) / 16);
 
   context.setLineDash([]);
   context.lineWidth = hair;

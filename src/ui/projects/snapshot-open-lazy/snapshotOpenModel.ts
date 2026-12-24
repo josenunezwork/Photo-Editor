@@ -3,6 +3,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { OpenLibrarySnapshotResult } from '@/ui/canvas/CanvasActionsContext';
 import type { DocumentTabsState } from '@/state/documentTabsStore';
 import type { useEditorStore } from '@/state/editorStore';
+import type { OpenProjectPhotoTab } from '@/ui/projects/openProjectPhotoTab';
 
 export interface SnapshotOpenTarget {
   id: string;
@@ -48,6 +49,8 @@ export interface SnapshotOpenRunPorts {
   stopped: () => boolean;
   observe: (observer: SnapshotPublicationObserver | null) => void;
   publish: (rows: readonly SnapshotOpenRow[]) => void;
+  /** The tab already holding this photo, which is shown instead of opening the photo again. */
+  openTab: (target: SnapshotOpenTarget) => OpenProjectPhotoTab | null;
   open: (target: SnapshotOpenTarget) => Promise<OpenLibrarySnapshotResult>;
   linked: (target: SnapshotOpenTarget, documentId: string) => Promise<void>;
 }

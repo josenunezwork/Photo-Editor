@@ -9,6 +9,8 @@ import { ImageServiceFailure } from './imageServiceFailure';
 export const IMAGE_ESCALATION_RECIPIENTS = Object.freeze({
   openai: 'https://api.openai.com/v1/images/edits',
   gemini: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+  /** The person's signed-in agy, which sends the picture to Google itself. */
+  agy: 'agy-cli:image-generator',
 });
 type Recipient = typeof IMAGE_ESCALATION_RECIPIENTS[keyof typeof IMAGE_ESCALATION_RECIPIENTS];
 export type ImageEscalationOutcome = 'success' | 'failure';
@@ -57,7 +59,7 @@ export async function recordImageEscalation(body: OutboundImageBody, signal: Abo
   const audit = context.getStore();
   if (audit) {
     const { provider, model, executionRevision } = audit.recipient;
-    const approved = provider === 'openai' || provider === 'gemini' ? IMAGE_ESCALATION_RECIPIENTS[provider] : null;
+    const approved = provider === 'openai' || provider === 'gemini' || provider === 'agy' ? IMAGE_ESCALATION_RECIPIENTS[provider] : null;
     if (approved !== body.recipient || model !== body.model || executionRevision !== body.executionRevision) {
       throw new ImageServiceFailure('model-unavailable', 'notSent');
     }
@@ -79,7 +81,7 @@ export function parseImageEscalationDisclosure(value: unknown): ImageEscalationD
   const { recipient, model, executionRevision, quotedMicros, requestBytes, reservationId, outcome } = entry;
   const crop = readExactDataRecord(entry.crop, { required: ['x', 'y', 'width', 'height'] });
   const consent = readExactDataRecord(entry.consent, { required: ['intentEpoch', 'editArea', 'originalReference', 'approvedReferences'] });
-  if ((recipient !== IMAGE_ESCALATION_RECIPIENTS.openai && recipient !== IMAGE_ESCALATION_RECIPIENTS.gemini)
+  if ((recipient !== IMAGE_ESCALATION_RECIPIENTS.openai && recipient !== IMAGE_ESCALATION_RECIPIENTS.gemini && recipient !== IMAGE_ESCALATION_RECIPIENTS.agy)
     || typeof model !== 'string' || !/^[\w.-]{1,128}$/.test(model)
     || typeof executionRevision !== 'string' || !/^[\w.-]{1,128}$/.test(executionRevision)
     || typeof reservationId !== 'string' || !reservationId || reservationId.length > 128

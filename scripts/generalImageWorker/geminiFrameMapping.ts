@@ -2,6 +2,8 @@
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { createGeminiFrameMapping, geminiGeometryAdmitted, GEMINI_PASTE_FEATHER_PIXELS, GEMINI_REGISTRATION_LIMITS, type GeminiFocusWindow, type GeminiFrameMapping } from '@/lib/automation/generalImage/paidFocusWindow';
 export * from '@/lib/automation/generalImage/paidFocusWindow';
+import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
+import { resampleCatmullRomWasm } from '@/lib/pixelOps/filtersWasm';
 
 const linear = Float64Array.from({ length: 256 }, (_, value) => {
   const srgb = value / 255;
@@ -15,26 +17,86 @@ function admitted(mapping: GeminiFrameMapping): void {
   const expected = createGeminiFrameMapping(mapping.sourceWidth, mapping.sourceHeight, mapping.carrierWidth, mapping.carrierHeight);
   if (!expected || expected.scaleX !== mapping.scaleX || expected.scaleY !== mapping.scaleY || expected.offsetX !== mapping.offsetX || expected.offsetY !== mapping.offsetY) throw new Error('Gemini full-frame mapping is not admitted.');
 }
-/** Bilinear filtering uses premultiplied linear light; hidden RGB cannot bleed through transparent neighbors. */
+const fround = Math.fround;
+const LINEAR_F32 = Float32Array.from(SRGB8_TO_LINEAR);
+const ENCODE_BUCKETS = 4096;
+const ENCODE_SRGB8 = Uint8Array.from({ length: ENCODE_BUCKETS + 1 }, (_, bucket) => encodeLinear(bucket / ENCODE_BUCKETS));
+
+interface CubicAxis { readonly taps: Int32Array; readonly weights: Float32Array }
+/** Four Catmull-Rom taps per output pixel; `coordinate` maps an output index to a pixel-centred input position. */
+function clampedCubicAxis(outputSize: number, inputSize: number, coordinate: (index: number) => number): CubicAxis {
+  const taps = new Int32Array(outputSize * 4), weights = new Float32Array(outputSize * 4);
+  for (let i = 0; i < outputSize; i++) {
+    const at = coordinate(i), base = Math.floor(at), t = at - base, t2 = t * t, t3 = t2 * t;
+    for (let tap = 0; tap < 4; tap++) taps[i * 4 + tap] = Math.max(0, Math.min(inputSize - 1, base + tap - 1));
+    weights[i * 4] = -0.5 * t + t2 - 0.5 * t3;
+    weights[i * 4 + 1] = 1 - 2.5 * t2 + 1.5 * t3;
+    weights[i * 4 + 2] = 0.5 * t + 2 * t2 - 1.5 * t3;
+    weights[i * 4 + 3] = -0.5 * t2 + 0.5 * t3;
+  }
+  return { taps, weights };
+}
+/** One cubic sample held between its four neighbours, so an edge cannot ring. */
+function clampedCubic(v0: number, v1: number, v2: number, v3: number, w0: number, w1: number, w2: number, w3: number): number {
+  if (v0 === v1 && v0 === v2 && v0 === v3) return v0;
+  const raw = fround(fround(fround(v0 * w0) + fround(v1 * w1)) + fround(fround(v2 * w2) + fround(v3 * w3)));
+  const lo = Math.min(v0, v1, v2, v3), hi = Math.max(v0, v1, v2, v3);
+  return raw < lo ? lo : raw > hi ? hi : raw;
+}
+/**
+ * Separable clamped Catmull-Rom in premultiplied linear light. Every step rounds to float32 in the order of
+ * `resample_catmull_rom_rgba` (native/filters-wasm), so this and the WASM path return the same bytes; the library's own
+ * plain path (`resampleRgbaCatmullRom`) can differ by one level, which would change a repeated request.
+ */
+function resampleCubic(bytes: Uint8Array, width: number, xAxis: CubicAxis, yAxis: CubicAxis): Uint8Array {
+  const outputWidth = xAxis.taps.length / 4, outputHeight = yAxis.taps.length / 4, stride = width * 4;
+  const output = new Uint8Array(outputWidth * outputHeight * 4);
+  const rows = Array.from({ length: 4 }, () => new Float32Array(stride)), held = [-1, -1, -1, -1];
+  const column = new Float32Array(stride);
+  const rowOf = (y: number): Float32Array => {
+    const slot = y & 3, row = rows[slot]!;
+    if (held[slot] === y) return row;
+    held[slot] = y;
+    for (let x = 0, at = y * stride; x < stride; x += 4, at += 4) {
+      const alpha = fround(bytes[at + 3]! / 255);
+      row[x] = LINEAR_F32[bytes[at]!]! * alpha;
+      row[x + 1] = LINEAR_F32[bytes[at + 1]!]! * alpha;
+      row[x + 2] = LINEAR_F32[bytes[at + 2]!]! * alpha;
+      row[x + 3] = alpha;
+    }
+    return row;
+  };
+  const encode = (value: number, inverse: number) =>
+    ENCODE_SRGB8[Math.trunc(fround(fround(Math.min(1, fround(value * inverse)) * ENCODE_BUCKETS) + 0.5))]!;
+  for (let y = 0; y < outputHeight; y++) {
+    const r0 = rowOf(yAxis.taps[y * 4]!), r1 = rowOf(yAxis.taps[y * 4 + 1]!), r2 = rowOf(yAxis.taps[y * 4 + 2]!), r3 = rowOf(yAxis.taps[y * 4 + 3]!);
+    const v0 = yAxis.weights[y * 4]!, v1 = yAxis.weights[y * 4 + 1]!, v2 = yAxis.weights[y * 4 + 2]!, v3 = yAxis.weights[y * 4 + 3]!;
+    for (let i = 0; i < stride; i++) column[i] = clampedCubic(r0[i]!, r1[i]!, r2[i]!, r3[i]!, v0, v1, v2, v3);
+    for (let x = 0; x < outputWidth; x++) {
+      const a = xAxis.taps[x * 4]! * 4, b = xAxis.taps[x * 4 + 1]! * 4, c = xAxis.taps[x * 4 + 2]! * 4, d = xAxis.taps[x * 4 + 3]! * 4;
+      const w0 = xAxis.weights[x * 4]!, w1 = xAxis.weights[x * 4 + 1]!, w2 = xAxis.weights[x * 4 + 2]!, w3 = xAxis.weights[x * 4 + 3]!;
+      const alpha = clampedCubic(column[a + 3]!, column[b + 3]!, column[c + 3]!, column[d + 3]!, w0, w1, w2, w3);
+      const alphaByte = Math.trunc(fround(fround(alpha * 255) + 0.5));
+      if (alphaByte === 0) continue;
+      const to = (y * outputWidth + x) * 4, inverse = fround(1 / alpha);
+      output[to] = encode(clampedCubic(column[a]!, column[b]!, column[c]!, column[d]!, w0, w1, w2, w3), inverse);
+      output[to + 1] = encode(clampedCubic(column[a + 1]!, column[b + 1]!, column[c + 1]!, column[d + 1]!, w0, w1, w2, w3), inverse);
+      output[to + 2] = encode(clampedCubic(column[a + 2]!, column[b + 2]!, column[c + 2]!, column[d + 2]!, w0, w1, w2, w3), inverse);
+      output[to + 3] = alphaByte;
+    }
+  }
+  column.fill(0);
+  for (const row of rows) row.fill(0);
+  return output;
+}
+/** Clamped Catmull-Rom in premultiplied linear light: hidden RGB cannot bleed and an edge cannot ring. */
 function resample(bytes: Uint8Array, width: number, height: number, outputWidth: number, outputHeight: number): Uint8Array {
   if (bytes.length !== width * height * 4) throw new Error('Gemini full-frame pixel dimensions are invalid.');
   if (width === outputWidth && height === outputHeight) return new Uint8Array(bytes);
-  const output = new Uint8Array(outputWidth * outputHeight * 4);
-  for (let y = 0; y < outputHeight; y++) {
-    const sy = Math.max(0, Math.min(height - 1, (y + 0.5) * height / outputHeight - 0.5));
-    const y0 = Math.floor(sy), y1 = Math.min(height - 1, y0 + 1), fy = sy - y0;
-    for (let x = 0; x < outputWidth; x++) {
-      const sx = Math.max(0, Math.min(width - 1, (x + 0.5) * width / outputWidth - 0.5));
-      const x0 = Math.floor(sx), x1 = Math.min(width - 1, x0 + 1), fx = sx - x0;
-      const a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4, c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
-      const wa = (1 - fx) * (1 - fy) * bytes[a + 3]! / 255, wb = fx * (1 - fy) * bytes[b + 3]! / 255;
-      const wc = (1 - fx) * fy * bytes[c + 3]! / 255, wd = fx * fy * bytes[d + 3]! / 255;
-      const alpha = wa + wb + wc + wd, destination = (y * outputWidth + x) * 4;
-      output[destination + 3] = Math.round(alpha * 255);
-      if (alpha > 0) for (let channel = 0; channel < 3; channel++) output[destination + channel] = srgbByte((linear[bytes[a + channel]!]! * wa + linear[bytes[b + channel]!]! * wb + linear[bytes[c + channel]!]! * wc + linear[bytes[d + channel]!]! * wd) / alpha);
-    }
-  }
-  return output;
+  return resampleCatmullRomWasm(bytes, width, height, outputWidth, outputHeight, LINEAR_F32, ENCODE_SRGB8)
+    ?? resampleCubic(bytes, width,
+      clampedCubicAxis(outputWidth, width, x => (x + 0.5) * (width / outputWidth) - 0.5),
+      clampedCubicAxis(outputHeight, height, y => (y + 0.5) * (height / outputHeight) - 0.5));
 }
 export function prepareGeminiFullFrame(source: Uint8Array, mapping: GeminiFrameMapping): Uint8Array {
   admitted(mapping);
@@ -216,7 +278,7 @@ function cropCarrierDirect(bytes: Uint8Array, width: number, height: number, tar
 }
 
 /**
- * Single-pass premultiplied linear-light bilinear resample from carrier `candidate` directly to target geometry
+ * Single-pass clamped Catmull-Rom resample, in premultiplied linear light, from carrier `candidate` directly to target geometry
  * under the exact global similarity transform `m = c + (t - c) * scale + shift` (zero rotation, zero warp).
  */
 function resampleCarrierSimilarity(
@@ -232,45 +294,12 @@ function resampleCarrierSimilarity(
   shiftY: number,
   scale: number,
 ): Uint8Array {
-  const output = new Uint8Array(targetWidth * targetHeight * 4);
-  const cx = (targetWidth - 1) / 2;
-  const cy = (targetHeight - 1) / 2;
-  const sxScale = mapping ? mapping.scaleX : 1;
-  const syScale = mapping ? mapping.scaleY : 1;
-  const sxBias = mapping ? 0.5 * sxScale - 0.5 : padX;
-  const syBias = mapping ? 0.5 * syScale - 0.5 : padY;
-  const maxX = candidateWidth - 1;
-  const maxY = candidateHeight - 1;
-  for (let ty = 0; ty < targetHeight; ty++) {
-    const my = cy + (ty - cy) * scale + shiftY;
-    const ky = Math.max(0, Math.min(maxY, my * syScale + syBias));
-    const y0 = Math.floor(ky), y1 = Math.min(maxY, y0 + 1), fy = ky - y0;
-    const row0 = y0 * candidateWidth, row1 = y1 * candidateWidth;
-    for (let tx = 0; tx < targetWidth; tx++) {
-      const mx = cx + (tx - cx) * scale + shiftX;
-      const kx = Math.max(0, Math.min(maxX, mx * sxScale + sxBias));
-      const x0 = Math.floor(kx), x1 = Math.min(maxX, x0 + 1), fx = kx - x0;
-      const a = (row0 + x0) * 4, b = (row0 + x1) * 4, c = (row1 + x0) * 4, d = (row1 + x1) * 4;
-      const wa = (1 - fx) * (1 - fy) * candidate[a + 3]! / 255;
-      const wb = fx * (1 - fy) * candidate[b + 3]! / 255;
-      const wc = (1 - fx) * fy * candidate[c + 3]! / 255;
-      const wd = fx * fy * candidate[d + 3]! / 255;
-      const alpha = wa + wb + wc + wd;
-      const dest = (ty * targetWidth + tx) * 4;
-      output[dest + 3] = Math.round(alpha * 255);
-      if (alpha > 0) {
-        for (let channel = 0; channel < 3; channel++) {
-          output[dest + channel] = srgbByte((
-            linear[candidate[a + channel]!]! * wa
-            + linear[candidate[b + channel]!]! * wb
-            + linear[candidate[c + channel]!]! * wc
-            + linear[candidate[d + channel]!]! * wd
-          ) / alpha);
-        }
-      }
-    }
-  }
-  return output;
+  const cx = (targetWidth - 1) / 2, cy = (targetHeight - 1) / 2;
+  const sxScale = mapping?.scaleX ?? 1, syScale = mapping?.scaleY ?? 1;
+  const sxBias = mapping ? 0.5 * sxScale - 0.5 : padX, syBias = mapping ? 0.5 * syScale - 0.5 : padY;
+  return resampleCubic(candidate, candidateWidth,
+    clampedCubicAxis(targetWidth, candidateWidth, x => (cx + (x - cx) * scale + shiftX) * sxScale + sxBias),
+    clampedCubicAxis(targetHeight, candidateHeight, y => (cy + (y - cy) * scale + shiftY) * syScale + syBias));
 }
 
 function cubicAxis(outputSize: number, inputSize: number, scale: number, offset: number) {
@@ -744,6 +773,26 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
   const dgBuf = new Float32Array(capacity);
   const dbBuf = new Float32Array(capacity);
 
+  // At the native size (every tagged-mask reply) nothing was resized, so the search stays as it was.
+  const resized = sxScale !== 1 || syScale !== 1;
+  const tapX = new Int32Array(4), tapY = new Int32Array(4), wx = new Float64Array(4), wy = new Float64Array(4);
+  const cubicTaps = (taps: Int32Array, weights: Float64Array, base: number, t: number, max: number, step: number): void => {
+    const t2 = t * t, t3 = t2 * t;
+    for (let tap = 0; tap < 4; tap++) taps[tap] = Math.max(0, Math.min(max, base + tap - 1)) * step;
+    weights[0] = -0.5 * t + t2 - 0.5 * t3;
+    weights[1] = 1 - 2.5 * t2 + 1.5 * t3;
+    weights[2] = 0.5 * t + 2 * t2 - 1.5 * t3;
+    weights[3] = -0.5 * t2 + 0.5 * t3;
+  };
+  const sampleCubicByte = (bytes: Uint8Array, channel: number): number => {
+    let sum = 0;
+    for (let j = 0; j < 4; j++) {
+      const row = tapY[j]! + channel;
+      sum += wy[j]! * (wx[0]! * bytes[row + tapX[0]!]! + wx[1]! * bytes[row + tapX[1]!]! + wx[2]! * bytes[row + tapX[2]!]! + wx[3]! * bytes[row + tapX[3]!]!);
+    }
+    return sum < 0 ? 0 : sum > 255 ? 255 : sum;
+  };
+
   const evalLoss = (
     dx: number,
     dy: number,
@@ -751,6 +800,7 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
     table: typeof fineAnchors,
     scaleY = scale,
     sampleCandidate: Uint8Array = candidate,
+    sharp = resized && table === fineAnchors,
   ): number => {
     const { count, ax, ay, sr, sg, sb } = table;
     let inBounds = 0, sumR = 0, sumG = 0, sumB = 0, inlierN = 0;
@@ -762,12 +812,21 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
       if (kx < 0 || kx > maxKx || ky < 0 || ky > maxKy) continue;
       const x0 = Math.floor(kx), x1 = x0 < maxKx ? x0 + 1 : maxKx, fx = kx - x0;
       const y0 = Math.floor(ky), y1 = y0 < maxKy ? y0 + 1 : maxKy, fy = ky - y0;
-      const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-      const a = (y0 * candidateWidth + x0) * 4, b = (y0 * candidateWidth + x1) * 4;
-      const c = (y1 * candidateWidth + x0) * 4, d = (y1 * candidateWidth + x1) * 4;
-      const cr = w00 * sampleCandidate[a]! + w10 * sampleCandidate[b]! + w01 * sampleCandidate[c]! + w11 * sampleCandidate[d]!;
-      const cg = w00 * sampleCandidate[a + 1]! + w10 * sampleCandidate[b + 1]! + w01 * sampleCandidate[c + 1]! + w11 * sampleCandidate[d + 1]!;
-      const cb = w00 * sampleCandidate[a + 2]! + w10 * sampleCandidate[b + 2]! + w01 * sampleCandidate[c + 2]! + w11 * sampleCandidate[d + 2]!;
+      let cr: number, cg: number, cb: number;
+      if (sharp) {
+        // The reference and the final pixels are cubic, so the fine search samples the same way: a two-tap sample
+        // would read the filter's own softness as misalignment.
+        cubicTaps(tapX, wx, x0, fx, maxKx, 4);
+        cubicTaps(tapY, wy, y0, fy, maxKy, candidateWidth * 4);
+        cr = sampleCubicByte(sampleCandidate, 0); cg = sampleCubicByte(sampleCandidate, 1); cb = sampleCubicByte(sampleCandidate, 2);
+      } else {
+        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        const a = (y0 * candidateWidth + x0) * 4, b = (y0 * candidateWidth + x1) * 4;
+        const c = (y1 * candidateWidth + x0) * 4, d = (y1 * candidateWidth + x1) * 4;
+        cr = w00 * sampleCandidate[a]! + w10 * sampleCandidate[b]! + w01 * sampleCandidate[c]! + w11 * sampleCandidate[d]!;
+        cg = w00 * sampleCandidate[a + 1]! + w10 * sampleCandidate[b + 1]! + w01 * sampleCandidate[c + 1]! + w11 * sampleCandidate[d + 1]!;
+        cb = w00 * sampleCandidate[a + 2]! + w10 * sampleCandidate[b + 2]! + w01 * sampleCandidate[c + 2]! + w11 * sampleCandidate[d + 2]!;
+      }
       const dr = cr - sr[i]!, dg = cg - sg[i]!, db = cb - sb[i]!;
       drBuf[inBounds] = dr; dgBuf[inBounds] = dg; dbBuf[inBounds] = db;
       inBounds++;
@@ -801,7 +860,7 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
     const balancedCoarseIdx = buildSectorBalancedIndices(rawAnchors, 256, centerX, centerY, halfW, halfH);
     const regionalFine = buildTable(balancedFineIdx, balancedFineIdx.length);
     const regionalCoarseSharp = buildTable(balancedCoarseIdx, balancedCoarseIdx.length);
-    const regionalIdentityLoss = evalLoss(0, 0, 1, regionalFine);
+    const regionalIdentityLoss = evalLoss(0, 0, 1, regionalFine, 1, candidate, resized);
     // Match 5x5 target-space coarse smoothing across target and carrier so narrow rims and crisp edges widen
     // into smooth capture basins; unsmoothed local probes and fine refinement preserve fine periodic textures.
     const smoothedRef = boxBlurRgb(reference, targetWidth, targetHeight, 2, 2);
@@ -813,7 +872,7 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
         regionalIdentityLoss,
         t => evalLoss(t.dx, t.dy, t.scaleX, regionalCoarseSmoothed, t.scaleY, smoothedCand),
         t => evalLoss(t.dx, t.dy, t.scaleX, regionalCoarseSharp, t.scaleY, candidate),
-        t => evalLoss(t.dx, t.dy, t.scaleX, regionalFine, t.scaleY, candidate),
+        t => evalLoss(t.dx, t.dy, t.scaleX, regionalFine, t.scaleY, candidate, resized),
       );
     } finally {
       smoothedRef.fill(0);

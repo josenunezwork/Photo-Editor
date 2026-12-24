@@ -37,7 +37,7 @@ function openSize({ height = 3000, kind = 'image' as 'content-aware' | 'image', 
 
 const input = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
 const result = () => screen.getByRole('group', { name: 'New size' });
-const action = (name = 'Resize') => screen.getByRole('button', { name }) as HTMLButtonElement;
+const action = (name: string | RegExp = /^Resize to/) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
 describe('Image Size resolution and resampling', () => {
   const RESOLUTION = 'Resolution in pixels per inch';

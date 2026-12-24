@@ -1,6 +1,9 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from 'react';
 
 import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportPreviewBackdrop } from '@/lib/export/exportSizePresets';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import type { ExportPreviewView } from './exportPreviewView';
 import type { ExportDialogVisit } from './useExportSourceReview';
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY as COPY } from './exportEncodingComparisonOwnerCopy';
 
@@ -25,11 +28,16 @@ export interface ExportEncodingComparisonProps {
   isCurrent: (publication: SettledExportEncoding) => boolean;
   restoreSettings: (publication: SettledExportEncoding) => boolean;
   exporting: boolean;
-  backdropStyle: CSSProperties;
+  backdrop: ExportPreviewBackdrop;
+  /** Shared with the preview, so the reference shows the same place at the same zoom. */
+  view: ExportPreviewView;
   ownerRef: RefObject<ExportComparisonOwner>;
   /** The preview frame; the reference is shown in the same frame, so the two switch in place. */
   children: ReactNode;
 }
+
+/** Beside the settings the picture takes the height that is left; stacked above them it keeps a fixed one. */
+export const EXPORT_PREVIEW_SEAT_CLASS = 'relative h-[min(340px,34vh)] shrink-0 md:h-auto md:min-h-0 md:flex-1';
 
 type ComparisonLoad = { phase: 'idle' | 'loading' | 'failed' }
   | { phase: 'ready'; Surface: ComponentType<ExportEncodingComparisonProps> };
@@ -90,11 +98,11 @@ export function ExportEncodingComparisonOwner({ visit, viewControls, ...props }:
     );
   };
 
-  return <div className="flex min-w-0 flex-col gap-2" ref={wrapperRef}>
-    {load.phase === 'ready' ? <load.Surface {...props} ownerRef={bodyRef} /> : children}
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2" ref={wrapperRef}>
+    {load.phase === 'ready' ? <load.Surface {...props} ownerRef={bodyRef} /> : <div className={EXPORT_PREVIEW_SEAT_CLASS}>{children}</div>}
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
       {viewControls}
-      {load.phase === 'ready' ? null : <button aria-disabled={load.phase === 'loading'} className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+      {load.phase === 'ready' ? null : <button aria-disabled={load.phase === 'loading'} className={BUTTON_SECONDARY}
         onClick={launch} ref={launcherRef} type="button">{load.phase === 'failed' ? COPY.retry : COPY.launch}</button>}
     </div>
     <p className="text-[11px] leading-4 text-secondary empty:hidden" role="status">{load.phase === 'loading' ? COPY.loading : load.phase === 'failed' ? COPY.failed : null}</p>

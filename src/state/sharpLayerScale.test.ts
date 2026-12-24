@@ -35,13 +35,18 @@ it('scales the path, its curves, its stroke and its dashes together', () => {
   });
 });
 
-it('leaves a shape to be stretched when it would be cut off, has a mask, or is not scaled evenly', () => {
+it('leaves a shape to be stretched when it would be cut off, has a mask, or has an outline and is stretched one way', () => {
   expect(shapeAtScale(shape(), scaledFrom(shape(), 6))).toBeNull();
   expect(shapeAtScale(shape({ hasMask: true }), scaledFrom(shape({ hasMask: true }), 2))).toBeNull();
   const wide = mapBetweenFrames(
     [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }], [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }],
   )!;
-  expect(shapeAtScale(shape(), mappedLayer(shape(), wide)!)).toBeNull();
+  const outlined = shape();
+  outlined.vector!.shapes[0]!.stroke.enabled = true;
+  expect(shapeAtScale(outlined, mappedLayer(outlined, wide)!)).toBeNull();
+  // Without an outline to distort, the wider shape is drawn again rather than stretched.
+  const xs = shapeAtScale(shape(), mappedLayer(shape(), wide)!)!.shapes[0]!.path.subpaths[0]!.anchors.map(({ x }) => x);
+  expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(80);
 });
 
 it('draws a shape again when its size is typed, in one Undo step', () => {

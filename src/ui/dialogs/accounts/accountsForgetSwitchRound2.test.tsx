@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -45,12 +45,17 @@ function fake(initialSaved: P[], initialUse: { openai: boolean; gemini: boolean 
       if (opts.configureFails) return null;
       if (request.keyUse) keyUse[request.keyUse.provider] = request.keyUse.allowed;
       return setupNow();
-    }), startEngineSandbox: vi.fn(async () => setupNow()),
+    }), startEngineSandbox: vi.fn(async () => setupNow()), restartEngine: vi.fn(async () => 'idle' as const),
   } satisfies DesktopAccountsActions;
   return { host, engine, store, actions, keyUse, hold: (on: boolean) => { holdSetup = on; }, release: () => { gates.splice(0).forEach(g => g()); } };
 }
 const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); });
 const row = (selector: string) => document.querySelector(selector) as HTMLElement;
+/** Forget lives in the key tile's menu; choosing it only asks. */
+const askForget = (R = '[data-key-row="openai"]') => {
+  fireEvent.keyDown(within(row(R)).getByRole('button', { name: COPY.more('OpenAI') }), { key: 'Enter' });
+  fireEvent.click(screen.getByRole('menuitem', { name: COPY.forget }));
+};
 afterEach(() => { cleanup(); });
 
 const R = '[data-key-row="openai"]';
@@ -60,7 +65,7 @@ it('G: closing and reopening the dialog keeps the switch-still-on warning before
   const ui = (open: boolean) => <DesktopAccountsDialog open={open} onOpenChange={vi.fn()} host={f.host} actions={f.actions} keyStore={f.store} />;
   const r = render(ui(true));
   await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
   await flush();
   expect(txt()).toContain(COPY.forgetSwitchKept);
   r.rerender(ui(false)); await flush();
@@ -72,7 +77,7 @@ it('H: when the key could not be forgotten the row does not say it was forgotten
   const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true, forgetFails: true });
   render(<DesktopAccountsDialog open onOpenChange={vi.fn()} host={f.host} actions={f.actions} keyStore={f.store} />);
   await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
   await flush();
   expect(row(R).getAttribute('data-key-saved')).toBe('true');
   expect(txt()).toContain(COPY.forgetFailed);

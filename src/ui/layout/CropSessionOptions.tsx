@@ -1,10 +1,13 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 
+import { Ratio } from 'lucide-react';
+
 import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
+import { cropAspectRatioValue } from '@/tools/cropPresets';
 import { useCropSession, type CropOverlay } from '@/tools/cropSession';
-import { NumberInput, Select, Tooltip } from '@/ui/primitives';
-import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
+import { NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { cropSessionOptionsCopy as WORDS } from './cropSessionOptionsCopy';
 
@@ -15,7 +18,7 @@ function formatSide(value: number): string {
   return String(Math.round(value * 100) / 100);
 }
 
-/** The Flip tooltip: which way the crop ratio runs now, from the same inputs `sessionCropRatio` reads. */
+/** The turn button's tooltip: which way the crop ratio runs now, from the same inputs `sessionCropRatio` reads. */
 export function cropOrientationLabel(
   session: { custom: boolean; width: number; height: number; flipped: boolean },
   preset: CropAspectRatioPreset,
@@ -87,9 +90,29 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
   />;
 }
 
-/** Free has no ratio to turn and equal sides read the same turned, so Flip refuses both and its tooltip says so. */
+/** Free has no ratio to turn and equal sides read the same turned, so the turn button refuses both and its tooltip says so. */
 function ratioCanFlip(session: { custom: boolean; width: number; height: number }, preset: CropAspectRatioPreset): boolean {
   return session.custom ? session.width !== session.height : preset !== 'free' && preset !== '1:1';
+}
+
+/** The frames on offer. 9:16 has no place of its own: it is the 16:9 frame standing up. */
+const SHAPES = ['free', 'original', '1:1', '4:5', '4:3', '3:2', '16:9'] as const satisfies readonly CropAspectRatioPreset[];
+const GLYPH = 14;
+
+/** A frame drawn in its own proportions; `turned` lays it on its side, or stands it up. */
+function ShapeGlyph({ ratio, kind, turned }: { ratio: number; kind: 'free' | 'photo' | 'ratio'; turned: boolean }) {
+  // The same area for every shape, so a square does not look like the biggest; a very long photo still draws as a frame.
+  const side = (value: number) => Math.min(GLYPH - 1.5, Math.max(4, 10 * value));
+  const w = side(Math.sqrt(ratio)), h = side(1 / Math.sqrt(ratio));
+  const left = -w / 2, base = h / 2;
+  return (
+    <svg aria-hidden="true" className="shrink-0" fill="none" height={GLYPH} stroke="currentColor" strokeLinejoin="round" strokeWidth={1.25} viewBox={`${-GLYPH / 2} ${-GLYPH / 2} ${GLYPH} ${GLYPH}`} width={GLYPH}>
+      <g style={{ transform: turned ? 'rotate(90deg)' : 'none', transition: 'transform var(--mo-move)' }}>
+        <rect height={h} rx={1} strokeDasharray={kind === 'free' ? '2 1.6' : undefined} width={w} x={left} y={-h / 2} />
+        {kind === 'photo' ? <path d={`M${left} ${base - 1}L${left + w * 0.36} ${base - h * 0.5}L${left + w * 0.6} ${base - h * 0.2}L${left + w * 0.74} ${base - h * 0.36}L${left + w} ${base - 1}`} strokeWidth={1} /> : null}
+      </g>
+    </svg>
+  );
 }
 
 /** Mounted only while Ratio reads Custom, so a stale out-of-range reason cannot come back with it. */
@@ -133,16 +156,52 @@ export function CropOverlaySelect() {
   );
 }
 
-/** Follows the Ratio list, whose Custom choice opens the two side fields. */
-export function CropSessionOptions({ restart }: { restart: () => void }) {
+/**
+ * The shape of the frame: every ratio drawn as itself, the button that turns it, and the two sides of a custom one.
+ * `data-crop-ratio` tells useCropPreviewEntry that a choice made here leaves the focus out of the size fields.
+ */
+export function CropSessionOptions({ choose, restart }: { choose: (preset: CropAspectRatioPreset) => void; restart: () => void }) {
   const session = useCropSession();
   const preset = useEditorStore((state) => state.toolOptions.cropAspectRatio);
+  const photoWidth = useEditorStore((state) => state.document?.width ?? 3);
+  const photoHeight = useEditorStore((state) => state.document?.height ?? 2);
   const canFlip = ratioCanFlip(session, preset);
   const update = (patch: Partial<typeof session>) => { useCropSession.setState(patch); restart(); };
-  return <div className="flex shrink-0 items-center gap-2">
+  const standing = preset === '9:16';
+  const value = session.custom ? 'custom' : standing ? '16:9' : preset;
+  const items = SHAPES.map((shape) => {
+    const turned = shape === value && canFlip && session.flipped !== standing;
+    const label = shape === 'free' ? WORDS.free : shape === 'original' ? WORDS.original : turned ? shape.split(':').reverse().join(':') : shape;
+    return {
+      value: shape,
+      label,
+      ariaLabel: shape === 'free' ? WORDS.freeName : shape === 'original' ? WORDS.originalName : shape === '1:1' ? WORDS.squareName : label,
+      tooltip: shape === 'free' ? WORDS.freeName : shape === 'original' ? WORDS.originalName : shape === '1:1' ? WORDS.squareName : undefined,
+      icon: <ShapeGlyph
+        kind={shape === 'free' ? 'free' : shape === 'original' ? 'photo' : 'ratio'}
+        ratio={shape === 'free' ? 4 / 3 : cropAspectRatioValue(shape, { width: photoWidth, height: photoHeight }) ?? 1}
+        turned={turned}
+      />,
+    };
+  });
+  return <div className="flex shrink-0 items-center gap-2" data-crop-ratio="true">
+    {/* The segments are as wide as their words: equal ones would not leave room for the rest of the row at 1280. */}
+    <div className="shrink-0 whitespace-nowrap [&>.control-segmented]:auto-cols-auto">
+      <ToggleGroup
+        items={[...items, { value: 'custom', label: COPY.custom, tooltip: WORDS.customHint }]}
+        label={WORDS.ratioLabel}
+        onValueChange={(next) => {
+          if (next === 'custom') update({ custom: true, flipped: false });
+          else choose(next as CropAspectRatioPreset);
+        }}
+        value={value}
+      />
+    </div>
     {session.custom ? <CustomAspectFields height={session.height} onCommit={update} width={session.width} /> : null}
-    <Tooltip content={cropOrientationLabel(session, preset)} side="bottom">
-      <button aria-disabled={!canFlip || undefined} aria-pressed={session.custom ? undefined : canFlip && session.flipped} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => { if (canFlip) update(session.custom ? { width: session.height, height: session.width } : { flipped: !session.flipped }); }} type="button">{COPY.flip}</button>
+    <Tooltip content={canFlip ? WORDS.turn(cropOrientationLabel(session, preset)) : cropOrientationLabel(session, preset)} side="bottom">
+      <button aria-disabled={!canFlip || undefined} aria-label={WORDS.turnLabel} className={BUTTON_ICON} onClick={() => { if (canFlip) update(session.custom ? { width: session.height, height: session.width } : { flipped: !session.flipped }); }} type="button">
+        <Ratio aria-hidden="true" className="h-4 w-4" />
+      </button>
     </Tooltip>
   </div>;
 }

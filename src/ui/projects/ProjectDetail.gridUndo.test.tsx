@@ -9,7 +9,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, newestTakenBackChange, recordedWrite } from '@/state/projectChangeOrder';
+import { newestProjectChange, newestTakenBackChange, recordedWrite } from '@/state/projectUndoStack';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';

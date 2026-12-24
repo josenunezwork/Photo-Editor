@@ -2,7 +2,7 @@ import { capturedPhotoShare } from '@/lib/automation/generalImage/capturedPhotoS
 import { isWholePhotoEngineRegionCoverage } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
-import type { GeneralImageCapture, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageCapture, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 
 type MarkInput = Pick<GeneralImageTaskInput, 'assets' | 'areaEdit' | 'areaOrigin' | 'canonicalRegion' | 'canonicalRegionKey' | 'startedFromMarkedArea'>;
 type TurnInput = MarkInput & Pick<GeneralImageTaskInput, 'binding' | 'sourceKey'>;
@@ -34,6 +34,17 @@ export function carriedMark(input: MarkInput, capture: GeneralImageCapture): Pic
     canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
   });
   return marked ? { startedFromMarkedArea: true } : {};
+}
+
+/**
+ * The pictures of a later turn on work the person marked an area for. The turn still sends that area, though the person may
+ * have cleared the mark since or marked another spot. Its mask then goes as `kept-area`, not as the canvas's `selection`,
+ * because the brief calls the area of a `selection` what the person marked (`turnBrief/markBrief.ts`).
+ */
+export async function assetsAsMarkedNow({ assets, canonicalRegion }: MarkInput, canvas: Pick<GeneralImageCanvasPort, 'isMarkedNow'>): Promise<readonly GeneralImageAsset[]> {
+  const markedNow = Boolean(canonicalRegion && await canvas.isMarkedNow?.(canonicalRegion));
+  const [from, to] = markedNow ? ['kept-area', 'selection'] : ['selection', 'kept-area'];
+  return assets.map(asset => (asset.role === 'mask' && asset.id === from ? { ...asset, id: to } : asset));
 }
 
 /** The turn, photo, mark and service a yes was given for. */
@@ -78,12 +89,15 @@ export function createWholePhotoConsent(ports: Readonly<{
     /**
      * True when this request may not leave yet: the person marked an area, and the pictures of this request together show
      * nearly the whole photo. The answer is "ask" unless an earlier yes is proven to be about this turn, photo, mark and service.
+     * agy bills nothing, so the hold that stops a Gemini call beside an area never stops it. It asks here instead, beside
+     * any area, whoever found it, and for every call that is not a crop.
      */
     needsClick(request: GeneralImageServiceRequest): boolean {
       const input = ports.input();
-      if (!input || !startedForMarkedArea(input)) return false;
+      const agy = request.imageService?.provider === 'agy';
+      if (!input || !startedForMarkedArea(agy ? { ...input, areaOrigin: 'person' } : input)) return false;
       if (agreed && sameState(agreed, stateOf(input, request.imageService, ports.turn()))) return false;
-      return isWholePhotoEngineRegionCoverage(sentPhotoShare(request, sourcePhotoShare(input)));
+      return agy && request.cropOnly !== true || isWholePhotoEngineRegionCoverage(sentPhotoShare(request, sourcePhotoShare(input)));
     },
   };
 }

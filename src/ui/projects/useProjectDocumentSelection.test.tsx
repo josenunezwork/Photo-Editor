@@ -233,7 +233,7 @@ it('rates a 1,000-photo selection in one store write and undoes it in one more',
   const { useLibraryStore } = await import('@/state/libraryStore');
   const { useEditorStore } = await import('@/state/editorStore');
   const { markedProject } = await import('@/lib/library/projectReviewMarks');
-  const { recordedWrite } = await import('@/state/projectChangeOrder');
+  const { recordedWrite } = await import('@/state/projectUndoStack');
   const documents = Array.from({ length: 1000 }, (_, index) => ({ ...photo(`p${index}`), ...(index < 10 ? { rating: 2 } : {}) }));
   const project = { id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents };
   const { setDocumentRating: rate, setDocumentsMark: mark, undoProjectChange: undo } = useLibraryStore.getState();

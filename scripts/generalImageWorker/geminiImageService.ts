@@ -137,6 +137,8 @@ export interface GeminiImageServiceOptions {
   readonly driftMode?: 'apply' | 'measure';
   /** Provider request timeout in milliseconds; Stop never cuts off an already-sent call early. */
   readonly requestTimeoutMs?: number;
+  /** Shorter limit for a regional (cropOnly) call; default 90 s. Only a transport slower than the API raises it. */
+  readonly regionalTimeoutMs?: number;
   /**
    * Regional (cropOnly) paid patches only. 'auto' (default) sends the black/white mask image only when the target is
    * spatially ambiguous or the kind needs it (see geminiRegionalMaskImageNeeded); 'always' restores the mask on every call.
@@ -1173,7 +1175,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, fu
       markPosted();
       reportImageUploadStarting();
       const upstreamAbort = new AbortController();
-      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? 90_000 : Infinity));
+      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, cropOnly ? options.regionalTimeoutMs ?? 90_000 : Infinity));
       timeoutTimer.unref?.();
       let response: Response;
       let payload: unknown;

@@ -746,6 +746,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                   checked: !item.engineDraft && !item.smallerVersionAvailable && item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
+                  // Its task ended above, so a correction can only be made from the start; left open, Send Correction would do nothing.
+                  ...(item.engineResult ? { engineResult: { ...item.engineResult, correctUntil: null } } : {}),
                   note: item.engineDraft && !keepable ? COPY.noteUndoneEngine : COPY.noteUndone,
                 }
               : item,

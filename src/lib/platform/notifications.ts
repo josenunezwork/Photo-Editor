@@ -1,6 +1,7 @@
 import type { Command } from '@/state/history';
 
-export type NotificationTone = 'error' | 'info' | 'success';
+/** The kinds of notice; `NOTICE_KINDS` says how each behaves. */
+export type NotificationTone = 'error' | 'info' | 'refused' | 'success';
 export type NotificationLifetime = 'inline-text-draft' | 'inline-text-locked-draft' | 'annotation-placement' | 'pixel-provenance-placement';
 
 export interface NotificationAction {
@@ -36,6 +37,8 @@ export interface NotificationPolicy {
   /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
   readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
+  /** Advice about using this tool (its id): the card leaves when the tool is put down. */
+  readonly tool?: string;
 }
 
 export type ShowNotification = (
@@ -46,11 +49,34 @@ export type ShowNotification = (
   policy?: NotificationLifetime | NotificationPolicy,
 ) => void;
 
+export interface NoticeKind {
+  /** How long its card stays by itself; null when it stays until dismissed. */
+  readonly delayMs: number | null;
+  /** Said with a tool in hand, it leaves when the tool is put down, and the pointer's plate may say it in place of a card. */
+  readonly leavesWithTool: boolean;
+  /** The card's mark and surface. */
+  readonly mark: 'failed' | 'note' | 'done';
+  /** A real failure: read out at once, counted on the bell, and recorded for a bug report. */
+  readonly isFailure: boolean;
+}
+
+/**
+ * How each kind of notice behaves. `refused` is "do this first" (Make a selection first): the person did nothing wrong,
+ * so it leaves by itself. Only `error`, a real failure, stays until dismissed; never send a refusal as `error`.
+ */
+export const NOTICE_KINDS = {
+  error: { delayMs: null, leavesWithTool: false, mark: 'failed', isFailure: true },
+  info: { delayMs: 5200, leavesWithTool: true, mark: 'note', isFailure: false },
+  refused: { delayMs: 5200, leavesWithTool: true, mark: 'note', isFailure: false },
+  success: { delayMs: 4200, leavesWithTool: false, mark: 'done', isFailure: false },
+} as const satisfies Record<NotificationTone, NoticeKind>;
+
 /** Operation outcomes describe an attempt, not a condition that remains true. */
 export function operationNotificationPolicy(documentId: string | null, tone: NotificationTone): NotificationPolicy {
+  const { delayMs } = NOTICE_KINDS[tone];
   return {
     subject: { kind: 'document', documentId },
-    ending: { kind: 'timed', delayMs: tone === 'error' ? 8000 : tone === 'success' ? 4200 : 5200 },
+    ending: delayMs === null ? { kind: 'dismissed' } : { kind: 'timed', delayMs },
   };
 }
 

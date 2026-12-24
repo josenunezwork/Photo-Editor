@@ -8,6 +8,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DialogWait, type DialogWaitShape } from '@/ui/primitives/Waiting';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
+import { warmAfterFirstScreen } from './useAfterFirstScreen';
 
 /**
  * Where a failure is drawn. `seat-below` and `seat-above` are for chrome too small to hold a sentence (a 52 px
@@ -250,6 +251,12 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
 interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 
 /**
+ * Surfaces whose first open waited visibly on their code (Export about 450 ms, Preferences about 150 ms on a 60 ms
+ * link), keyed by the name their opener gives them. Their code loads when the browser is idle after the first screen.
+ */
+const WARMED_AFTER_FIRST_SCREEN = new Set(['Export', 'Preferences']);
+
+/**
  * Latched surfaces stay mounted on close; only the active seat displays a failed load.
  *
  * An open dialog whose code is still loading holds its own place (`DialogWait`), so no mount site has to remember a
@@ -276,6 +283,7 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
     </LazySurfaceBoundary>;
   }
   RetryableSurface.preload = Surface.preload;
+  if (WARMED_AFTER_FIRST_SCREEN.has(name)) warmAfterFirstScreen(Surface.preload);
   return RetryableSurface;
 }
 

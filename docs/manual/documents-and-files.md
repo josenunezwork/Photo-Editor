@@ -33,7 +33,9 @@ warning (see "Opening flat images").
 
 **File ▸ New Canvas…** opens the **New Canvas** dialog. It contains:
 
-- three canvas preset buttons (see below) that fill in width and height;
+- **Recent**, the last five sizes you made a canvas at, once there are any, kept on this device;
+- five presets (see below). Recent sizes and presets are drawn as pages in their own proportions, and fill in width,
+  height and DPI;
 - **Width** and **Height** fields, with a **Swap width and height** button and, when a document of
   another size is open, **Use Open Document’s Size**;
 - **DPI**, accepting 1–1200;
@@ -53,11 +55,11 @@ The preset buttons set width, height and DPI — fill stays as you left it.
 | HD | 1920 × 1080 | 72 |
 | Letter | 2550 × 3300 (US Letter) | 300 |
 | Square | 2048 × 2048 | 72 |
+| A4 | 2480 × 3508 | 300 |
+| 4:5 | 1080 × 1350 | 72 |
 
-The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card is
-**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces these cards sit under **Without a project**, behind the **More ways to start**
-disclosure. Each tile's tooltip spells out the full setup, for example
-`Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
+The first three appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
+**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces they are in **More ways to start ▸ Blank Canvas**.
 
 ### Quick Canvas and the new-tab button
 
@@ -219,8 +221,8 @@ away from that action. Reduced-motion preferences apply to tab scrolling.
 
 **Open Documents** lists full names, original tab positions, current/unsaved state and retained
 memory. Search by name or choose **Unsaved only** to narrow the list. Filtering keeps each tab's
-original position number. Selecting a result closes the navigator only after that tab becomes
-active; a refused switch leaves the list available. The same navigator is available in the Hub.
+original position number. Selecting a result closes the list only after that tab becomes
+active; a refused switch leaves the list available. The same list is available in the Hub.
 Its **Review Recovery Copies** action also works when no document is open.
 
 You can also open the finder through **Window → Open Documents…** or Search Commands, including

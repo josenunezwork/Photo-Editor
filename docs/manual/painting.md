@@ -126,13 +126,14 @@ These single-key shortcuts are ignored while the focus is in a text field, so ty
 a brush-tip name never switches tools.
 
 **Workspace placement.** In the **Pro** workspace the toolbar shows all 27 tools directly. When the
-window is too short for one column, the rail widens to two columns, filled top to bottom (the first
-column, then the second), so with a mouse or trackpad every tool is visible at 1440 × 900 and 1280 × 720. Only if two columns
-still do not fit does a chevron appear above and below the tool list, each disabled once you reach
+window is too short for one column, the rail widens to two columns, read across and
+then down, with a hairline between families (move and transform, select, crop, paint, fill, retouch,
+type, pen and shape, and view), so with a mouse or trackpad every tool is visible at 1440 × 900. If two columns
+still do not fit, as at 1280 × 720, a chevron appears above and below the tool list, each disabled once you reach
 that end, with the cut edge faded; the rail can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
-(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Pencil, Clone, Healing
+(`…`) button at the bottom of the palette, each with its icon and key under Select, Paint, Retouch and Draw: Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Pencil, Clone, Healing
 Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Every
 Essentials tool (including Zoom, Hand, and **More tools**) fits without rail scrolling at
 1280 × 720, with the same 36 px mouse targets. Nothing
@@ -175,7 +176,7 @@ Tool options are **not** undo-tracked, so changing a slider never appears in His
 The **Pro** Status Bar shows the current recipe on wide windows, for example:
 
 ```
-Size 48 px · Hardness 80% · Opacity 100% · Flow 35% · Spacing 10%
+Size 48 px · Hardness 80% · Opacity 100% · Flow 100% · Spacing 10%
 ```
 
 It is prefixed with the tool's status label
@@ -189,7 +190,7 @@ naming the fixed behavior:
 | Pill | Shown for | Tooltip |
 | --- | --- | --- |
 | **Hard edge** | Pencil (replaces Hardness) | Pencil always paints with a hard edge; hardness is locked at 100%. |
-| **Edge comes from the tip** | Brush or Eraser with an image tip selected (replaces Hardness) | Image tips have their own edge; Hardness applies to the round tip only. |
+| **Hardness: From the tip** | Brush or Eraser with an image tip selected (replaces Hardness) | Image tips have their own edge; Hardness applies to the round tip only. |
 | **Set source** | Clone Stamp or Healing Brush | Arms the next canvas press to set the source point; releases itself once that press lands. |
 
 ### Defaults
@@ -203,7 +204,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Size (`brush-size`) | 48 px | 1–512, on the slider and on `[` / `]` alike |
 | Hardness | 80% | 0–100 |
 | Opacity (brush) | 100% | 0–100 |
-| Flow | 35% | 0–100 |
+| Flow | 100% | 0–100 |
 | Spacing | 10% | 1–200 |
 | Smoothing | 0 | 0–100 |
 | Brush tip / Eraser tip | Round | — |
@@ -246,12 +247,12 @@ layer mask is named for it: **Brush stroke on mask**.
   Shift+]).* At 100% the dab is a near-step edge; lower values widen the
   falloff bell. Pencil ignores this entirely and binarizes its dab mask, which is why the Pencil shows
   the **Hard edge** pill instead of the slider. An image brush tip also replaces this slider, with the
-  **Edge comes from the tip** pill.
+  **From the tip** in its place.
 - **Opacity** — the ceiling applied once to the whole finished stroke. Tooltip: *Caps how opaque each stroke can get.*
 - **Flow** — how quickly coverage builds while you drag. Tooltip: *How quickly the stroke builds up as you
   drag.* One dab lays down the Flow value, a single pass a little more, and going back and forth
-  over the same spot without lifting keeps building toward Opacity, never past it. At the default 35%,
-  one pass reaches about 41%, three about 56% and ten about 84%. At 100% the first pass is
+  over the same spot without lifting keeps building toward Opacity, never past it. At 35%,
+  one pass reaches about 41%, three about 56% and ten about 84%. At the default 100% the first pass is
   already full.
 - **Spacing** — distance between dabs, as a percentage of brush size. Tooltip: *Gap between dabs, as a
   share of brush size; higher leaves a dotted line.* Low values give a continuous
@@ -273,7 +274,7 @@ reports zero makes the faintest mark. The
 on-canvas brush ring draws the displayed **Size** value, so a pressure-sensitive stylus paints
 inside the ring. Healing uses a fixed footprint without pressure scaling.
 
-**The brush cursor.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
+**The brush ring.** Every tool that lays down a dab — Brush, Pencil, Eraser, Clone, Healing Brush,
 Dodge / Burn, Sponge, Blur / Sharpen and Smudge — plus Liquify, which has its own size, draws a ring
 at the pointer showing the brush footprint at the current zoom. The ring is red for the Eraser, blue
 for Clone and the Healing Brush, and near-white for every other tool that draws it. When hardness is

@@ -138,7 +138,7 @@ export function LayerSetTransformFields({ target, inline = false }: { target: La
 
   if (inline) {
     return (
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-4">
         <div className="grid w-[184px] grid-cols-2 gap-2">{positions}</div>
         <div className="w-[104px]">{angle}</div>
         {turnButtons}

@@ -14,7 +14,7 @@ async function openTab() {
     import('./editorStore'),
     import('./libraryStore'),
     import('@/lib/library/libraryDb'),
-    import('@/lib/recent/recent'),
+    import('@/lib/recent/recentFiles'),
   ]);
   return {
     remove: removeRecentFile,

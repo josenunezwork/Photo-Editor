@@ -96,6 +96,13 @@ export interface GeneralImageFollowups {
   select(step: number): void;
   strength(value: number): void | Promise<void>;
   discard(): void;
+  /**
+   * Asked before any pass that goes on from a kept photo, whichever control began it, with the words a fresh request needs
+   * (for "try again", the last request the person typed). True: those words were taken elsewhere, and this pass sends
+   * nothing. `again`: more of the same request, not a new one. Undo and strength words are not asked about, because they
+   * send nothing. Null stops asking.
+   */
+  onKeptRequest(take: ((words: string, again: boolean) => boolean) | null): void;
 }
 const sessions = new WeakMap<GeneralImageTaskController, GeneralImageFollowups>();
 export const generalImageFollowups = (controller: GeneralImageTaskController | null): GeneralImageFollowups | null => controller ? sessions.get(controller) ?? null : null;
@@ -143,6 +150,17 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   let strengthChanging = false;
   let disposed = false;
   let kept = false;
+  /** From a Keep until a later pass gives a result. `kept` ends sooner: at an Undo step, a new strength, or a pass that then fails. */
+  let sinceKeep = false;
+  /** A photo of this chat was kept, so with no step chosen (a later draft was undone) a pass starts from a kept photo again. */
+  let everKept = false;
+  let takeKeptRequest = null as ((words: string, again: boolean) => boolean) | null;
+  /** `words` null: more of the same request. */
+  const keptRequestTaken = (words: string | null): boolean => {
+    if (!(sinceKeep || everKept && selected === 0) || !takeKeptRequest) return false;
+    const again = words === null || words === COPY.tryAgainWords || classifyGeneralImageFollowup(words).kind === 'retry';
+    return takeKeptRequest(again ? lastTyped.read() || (words ?? '') : words, again);
+  };
   let stoppedByKeep = false;
   let uncertain = false;
   let invalidReceipt = false;
@@ -188,6 +206,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       const lineage = active.followupCandidateLineage?.(candidate.id) ?? null;
       const stepIsPaidImageCandidate = lineage?.isPaidImageCandidate ?? false;
       const stepIsGenerativeDerived = Boolean(lineage?.isGenerativeDerived || candidate.editScope !== undefined);
+      if (last?.owner !== active || last.candidate.id !== candidate.id) sinceKeep = false;
       if (last?.owner === active) {
         if (last.candidate.id === candidate.id) {
           last.candidate = candidate;
@@ -322,7 +341,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   function clear() {
     generation += 1; publishAbort?.abort(); publishAbort = null;
     unsubscribe(); for (const owner of owners) owner.dispose(); owners.clear();
-    sourceChanged = false; original = null; publicationBase = null; retaken = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null; sharedAssignmentId = null; sharedLedgerBacked = false;
+    sourceChanged = false; original = null; publicationBase = null; retaken = null; changedCounts = new WeakMap(); retrySource = null; steps = []; selected = 0; pending = false; kept = false; sinceKeep = false; everKept = false; stoppedByKeep = false; uncertain = false; invalidReceipt = false; keptPixels = null; keptSourceKey = null; notice = null; sharedAssignmentId = null; sharedLedgerBacked = false;
   }
   function matchesKeptCapture(capture: GeneralImageCapture | null): capture is GeneralImageCapture {
     if (!capture || capture.binding.documentId !== original?.binding?.documentId) return false;
@@ -343,6 +362,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     const action = classifyGeneralImageFollowup(words);
     if (action.kind === 'refine') lastTyped.type(words);
     if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
+    if ((action.kind === 'refine' || action.kind === 'retry') && keptRequestTaken(words)) return;
     const continuingAfterKeep = kept;
     const publishedFrame = keptFrameStep();
     if (frameRequiresFreshArea(publishedFrame)) { notice = COPY.frameAreaMoved; emit(); return; }
@@ -593,7 +613,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
             : rawResult;
           if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
           if (!disposed && ticket === generation) {
-            if (result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = step.candidate.pixels; notice = COPY.kept; }
+            if (result.status === 'published') { kept = true; sinceKeep = true; everKept = true; keptSourceKey = result.sourceKey; keptPixels = step.candidate.pixels; notice = COPY.kept; }
             if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
           }
           return result;
@@ -645,7 +665,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
                 : {}),
           signal: publishAbort.signal,
         });
-        if (!disposed && ticket === generation && result.status === 'published') { kept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }
+        if (!disposed && ticket === generation && result.status === 'published') { kept = true; sinceKeep = true; everKept = true; keptSourceKey = result.sourceKey; keptPixels = output; notice = COPY.kept; }
         if (!disposed && ticket === generation && result.status === 'invalid' && result.reason) { notice = result.reason; }
         if (result.status === 'uncertain') { uncertain = true; notice = COPY.uncertain; }
         if (result.status === 'stale') { sourceChanged = true; notice = COPY.closed; }
@@ -718,6 +738,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing) return;
       const view = active.getSnapshot();
       if (view.canContinue && ['published', 'stopped', 'expired'].includes(view.phase)) {
+        if (keptRequestTaken(text)) return;
         steps = []; selected = 0; kept = false; stoppedByKeep = false; notice = null; passes += 1;
         await active.continueAssignment(text);
         const nextSource = active.getSnapshot().source;
@@ -750,6 +771,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       if (!kept && step) step.owner.rejectReplayedProgram?.(step.candidate.id);
       controller.dispose();
     },
+    onKeptRequest(take) { takeKeptRequest = take; },
   });
   return controller;
 }

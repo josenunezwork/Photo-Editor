@@ -24,7 +24,7 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => { palette.latest = commands; return null; },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({ NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null }));
 
 const original = useEditorStore.getState();
 type EditorPatch = Partial<ReturnType<typeof useEditorStore.getState>>;

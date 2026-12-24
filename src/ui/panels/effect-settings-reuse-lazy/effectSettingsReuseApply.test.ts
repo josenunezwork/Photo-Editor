@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { captureEffectStackDrag } from '@/ui/panels/properties/effectStackDragModel';
-import { reuseOwnsState, type EffectSettingsReuseOwner } from '@/ui/panels/properties/effectSettingsReuseOwner';
+import { captureEffectStackDrag } from '@/ui/panels/adjust/effectStackDragModel';
+import { reuseOwnsState, type EffectSettingsReuseOwner } from '@/ui/panels/adjust/effectSettingsReuseOwner';
 
 import { applyEffectSettingsReuse } from './effectSettingsReuseApply';
 import { captureReuseValues, reuseSources, type ReuseRequest } from './effectSettingsReuseModel';

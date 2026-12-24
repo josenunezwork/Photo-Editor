@@ -1224,7 +1224,7 @@ describe('renderVectorToPixels stroke properties', () => {
    * The scratch canvas used to be allocated inside `paintAlignedStroke`, which
    * runs once per shape — so a sidecar with N outside-stroked shapes allocated
    * N full-document canvases sequentially on every vector edit. At 6000x4000
-   * that is roughly 96 MB of backing store each. The Properties panel says its
+   * that is roughly 96 MB of backing store each. The Adjust panel says its
    * controls "edit the first shape only", so multi-shape content is expected.
    */
   it('reuses one scratch surface across every outside-aligned stroke', () => {

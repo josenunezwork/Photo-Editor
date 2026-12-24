@@ -7,16 +7,16 @@ import {
 } from '@/lib/automation/generalImage/removalProductCover';
 import { classifyPaidRescueMembership, firstFailingOperand } from '@/lib/automation/generalImage/paidRescueApplicability';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
-import { createSecondDraftBook, type SecondDraftHost } from './secondDraftRepeat';
+import { createSecondDraftBook, secondTryPrompt, type SecondDraftHost } from './secondDraftRepeat';
 import { withStandingRemovalRefused } from './removalLeftStanding';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { boundedRepairDelta, PAID_SURGICAL_REPAIR_RUNG } from '@/lib/automation/generalImage/surgicalRepair';
-import { describeSurgicalDefect } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { describeSurgicalDefect, type PaidSecondTryReason } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { isStructuralRemovalFill } from '@/lib/automation/generalImage/structuralRemovalFill';
 import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalImage/selectiveCrop';
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
-import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel, secondTryReasonOfLoss } from '@/lib/automation/generalImage/paidRemovalBrief';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   answerLiftedLettering,
@@ -4282,6 +4282,8 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
   };
   /** The layer whose second paid draft is being dispatched now; it passes the spent check once. */
   let secondDraftLayer = null as string | null;
+  /** Why that layer's first paid draft was dropped, when a check named it; its request says so. */
+  let secondDraftReason = null as PaidSecondTryReason | null;
   const regionalRepairOffered = (active: LayerProgram | null, layerIds: readonly string[], draft: LayerProgramExecutionResult | null) =>
     active !== null && layerIds.length > 0 && layerIds.every(id => regionalRepairRefusal(active, id, draft) === null);
   /**
@@ -4576,7 +4578,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
     }
     const brief = typeof instruction === 'string' ? instruction
       : regionalRemovalInstruction(active, layer, scene, roi, atlas.workingSize);
-    const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
+    const source: PaidSource = { generative: { kind: 'remove', prompt: secondTryPrompt(regionalRepairDetail(brief), secondDraftReason), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
     });
@@ -4903,7 +4905,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
       return trace('feasibility', 'The surface needs a clean source photo.');
     }
     const brief = regionalRemovalBrief(active, layerId, scene);
-    const source: PaidSource = { generative: { kind: 'remove', prompt: regionalRepairDetail(brief), refs: [] } };
+    const source: PaidSource = { generative: { kind: 'remove', prompt: secondTryPrompt(regionalRepairDetail(brief), secondDraftReason), refs: [] } };
     const attempt: Attempt = Object.freeze({
       attemptId: nextAttemptId(), layerId, rung: 'source:generative', sourceKind: 'source:generative', outcome: 'applied', costMicros: 0,
     });
@@ -4952,14 +4954,15 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
    * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
    * another paid call: an ordinary free slot, or else the removal's one second try shown for the turn (the slot the
    * near-miss call would take after a win, `mayRefineNearMiss`); see `secondDraftRepeat.ts`. `failed` is the pending
-   * repair as it stood before `restored` put the local program back. Returns true when the second draft is now pending;
-   * the caller then runs it like the first.
+   * repair as it stood before `restored` put the local program back; `reason` is what the check found wrong with it.
+   * Returns true when the second draft is now pending; the caller then runs it like the first.
    */
-  const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
+  const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean, reason: PaidSecondTryReason | null): Promise<boolean> => {
     const layerId = failed.layer.id;
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
       || !secondDrafts.admit(layerId, failed.source)) return false;
     secondDraftLayer = layerId;
+    secondDraftReason = reason;
     try {
       program = restored;
       // A product-cover second draft follows a first that survived this pass's target confirmation (the pending check).
@@ -4970,6 +4973,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
       if (admittedPaidSource) secondDrafts.follow(admittedPaidSource, failed.source);
     } finally {
       secondDraftLayer = null;
+      secondDraftReason = null;
     }
     resumedLocalExecution = undefined;
     evaluatingRepair = wasEvaluating;
@@ -6057,9 +6061,11 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
           const failed: PendingPaidRepair = pendingPaidRepair, wasEvaluating = evaluatingRepair;
           program = restorePaidIncumbent(program, error.message, 'device-check');
           // A sibling local layer refused for covering a product says nothing about the paid draft: no second draft.
-          const siblingCover = isLocalProductRemovalRefusal(error.message) && error instanceof LayerSourceRefusedError
-            && error.layerId !== failed.layer.id;
-          if (!siblingCover && await sendSecondPaidDraft(failed, program, wasEvaluating)) onProgram?.(program);
+          const sibling = error instanceof LayerSourceRefusedError && error.layerId !== failed.layer.id;
+          const siblingCover = sibling && isLocalProductRemovalRefusal(error.message);
+          const tryReason = secondDrafts.refusalReason(failed.source);
+          if (!sibling) secondDrafts.noteLost(failed.source, tryReason);
+          if (!siblingCover && await sendSecondPaidDraft(failed, program, wasEvaluating, tryReason)) onProgram?.(program);
           else if (siblingCover) onProgram?.(program);
           continue;
         }
@@ -6234,7 +6240,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
         let { measured, mattes, postMattes } = measure(execution);
         let replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         let candidateWasPaid = pendingPaidRepair !== null;
-        const paidCandidate = pendingPaidRepair ? { route: pendingPaidRepair.regionalRoute ?? 'review-finding' as const, layerId: pendingPaidRepair.layer.id } : null;
+        const paidCandidate = pendingPaidRepair ? { route: pendingPaidRepair.regionalRoute ?? 'review-finding' as const, layerId: pendingPaidRepair.layer.id, source: pendingPaidRepair.source } : null;
         let paidWonComparison = false;
         let paidReviewerDecides = false;
         if (pendingPaidRepair) {
@@ -6395,11 +6401,14 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
             const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
               : coverCheck ?? (comparison.reason === 'no-op-on-source' ? 'The paid image came back with the object still in place.'
                 : 'The paid patch did not improve the checked removal.');
-            if ((vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
+            // A union has no second draft, so nothing is read for one.
+            const tryReason = evidence.regionalRoute === undefined ? null : secondTryReasonOfLoss({ comparison: comparison.reason, ...(coverRefusal ? { coverCheck: coverRefusal.check.check } : {}),
+              outlineKept: paidContour !== null && paidContour > MARK_CONTOUR_LIMIT, defects: coverRefusal?.check.kinds ?? readPaid()?.kinds ?? [] });
+            if (!secondDrafts.noteLost(evidence.source, tryReason, coverCheck) && (vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'refused');
             const wasEvaluating = evaluatingRepair;
             program = restorePaidIncumbent(program, reason, measured.fastFailed ? 'measured-failed' : escapedScope ? 'escaped-scope'
               : vetoed ? 'protected-detail' : coverCheck ? 'device-check' : 'comparison');
-            if (await sendSecondPaidDraft(evidence, program, wasEvaluating)) onProgram?.(program);
+            if (await sendSecondPaidDraft(evidence, program, wasEvaluating, tryReason)) onProgram?.(program);
             continue;
           }
           if (keepLocal) {
@@ -7565,6 +7574,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
           if (paidCandidate) {
             tracePaidDropped(paidCandidate, 'roll-back', measured.fastFailed ? 'measured-failed' : verdict.worsenedFindingIds?.length ? 'worsened'
               : paidWonComparison ? 'protected-detail' : 'comparison', 'The repair did not improve the reviewed draft.');
+            secondDrafts.noteLost(paidCandidate.source, null);
           }
           program = rollBackRepair(program, 'The repair did not improve the reviewed draft.', comparison !== 0);
           pendingForcedDoubt = lastRepairTargetDoubt;

@@ -1,13 +1,14 @@
 /**
  * The part of Ask's set controller the group run drives. The group run adds no sender: it reaches the image engine
- * only through this set's own `startEngine`, under the set's one assignment, spending limit and consent key.
+ * only through this set's own `startEngine`, and `correctEnginePhoto` for one more round on the first photo's open
+ * task, under the set's one assignment, spending limit and consent key.
  */
 import type { useAskSetController } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
 
 type Controller = ReturnType<typeof useAskSetController>;
 
-export type GroupEngineSetPort = Pick<Controller, 'toggleSkipTile' | 'startEngine' | 'stop' | 'inspectTile100'>
-  & { readonly view: Pick<Controller['view'], 'tiles' | 'engineRunning' | 'engineSpend' | 'projectId'> };
+export type GroupEngineSetPort = Pick<Controller, 'toggleSkipTile' | 'startEngine' | 'stop' | 'inspectTile100' | 'correctEnginePhoto' | 'enginePress' | 'enginePhotoGone' | 'enginePhotoAsShown' | 'requeueEngineTile'>
+  & { readonly view: Pick<Controller['view'], 'setKey' | 'tiles' | 'engineRunning' | 'engineSpend' | 'projectId'> };
 
 /** Where the group run reports what it sent and spent. Fire-and-forget: a sink must not throw or block a send. */
 export interface GroupEngineSendSink {

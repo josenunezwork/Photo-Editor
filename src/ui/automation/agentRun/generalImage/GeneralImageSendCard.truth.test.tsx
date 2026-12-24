@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeatheredMaskAreas, type GeneralImageSendCardReference } from './GeneralImageSendCard';
+import { imageServiceDisplayName } from './generalImageDisplayNames';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
@@ -1027,4 +1028,18 @@ it('names saved Looks and earlier edits with the Send button they go with, and i
   rerender(card({ withPreview: ['earlier-edits'], wordsOnly: ['earlier-edits'] }));
   expect(planner()).toMatch(/Also steps from earlier edits\.$/u);
   expect(container.textContent).not.toMatch(/Look/u);
+});
+
+it('never gives a picture sent through the person\'s Antigravity sign-in the name of the billed service', () => {
+  const model = 'gemini-nano-banana-3', billed = imageServiceDisplayName({ provider: 'gemini', model }), agy = imageServiceDisplayName({ provider: 'agy', model });
+  expect(agy).not.toBe(billed);
+  expect(agy).toMatch(/Google.*Antigravity/u);
+});
+
+it('says on the card that the person\'s own Antigravity rules and hooks apply, for that service only', () => {
+  const sentence = (imageProvider: string, cropFirst: boolean) => describeGeneralImageSendRecipients({ plannerLabel: null, plannerPaidLimit: null, imageServiceActive: true, serviceLabel: null, cropFirst, imageProvider }).imageServiceSentence;
+  for (const cropFirst of [true, false]) {
+    expect(sentence('agy', cropFirst)).toContain('Your own Antigravity rules and hooks apply to these calls.');
+    expect(sentence('gemini', cropFirst)).not.toContain('Antigravity');
+  }
 });

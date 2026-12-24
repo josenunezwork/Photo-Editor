@@ -5,7 +5,7 @@ import { saveProject, loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange } from '@/state/projectChangeOrder';
+import { newestProjectChange } from '@/state/projectUndoStack';
 import { useEditorStore } from '@/state/editorStore';
 import { rememberProjectDocumentLink, projectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { readProjectCollectionSaveReceipt, documentTabHasUnsavedWork } from '@/ui/projects/projectCollectionSaveState';

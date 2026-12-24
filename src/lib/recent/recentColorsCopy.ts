@@ -4,7 +4,6 @@ import {
   type RecentColorsAction,
   type RecentColorsActionMeta,
   type RecentColorsCountMeta,
-  type RecentColorSwatchMeta,
   type RecentColorTarget,
 } from '@/lib/recent/recentColors';
 
@@ -61,16 +60,13 @@ export function recentColorsCountMeta(colorCount: number): RecentColorsCountMeta
   };
 }
 
-export function recentColorSwatchMeta(color: string, index: number, target: RecentColorTarget): RecentColorSwatchMeta {
+export function recentColorSwatchLabel(color: string, index: number, target: RecentColorTarget): string {
   const targetLabel = TARGET_LABELS[target];
   const position = recentPositionLabel(index);
   const hex = formatHexForDisplay(color);
   const colorLabel = hex ?? 'invalid color';
 
-  return {
-    label: 'Use ' + position + ' ' + colorLabel + ' for ' + targetLabel,
-    tooltip: 'Apply ' + position + ' ' + colorLabel + ' to ' + targetLabel,
-  };
+  return 'Use ' + position + ' ' + colorLabel + ' for ' + targetLabel;
 }
 
 export function recentColorsActionMeta(action: RecentColorsAction, colorCount: number): RecentColorsActionMeta {

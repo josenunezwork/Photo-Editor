@@ -1,4 +1,7 @@
+import { useRef } from 'react';
+
 import { Tooltip } from '@/ui/primitives';
+import { useLabelScrub } from '@/ui/primitives/labelScrub';
 import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COLOR_ENTRY_TEXT_LIMIT, colorEntryMaximum, parseColorEntry, type ColorEntryChannel, type ColorEntryTarget } from './colorEntryModel';
 import type { ColorEntryController, useColorEntryWorkflow } from './useColorEntryWorkflow';
@@ -7,14 +10,16 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
   ariaLabel: string; label: string; tooltip: string; channel: ColorEntryChannel; target: ColorEntryTarget; value: number;
   controller: ColorEntryController; snapshot: ReturnType<typeof useColorEntryWorkflow>['snapshot'];
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const scrub = useLabelScrub(inputRef, true);
   const draft = snapshot.draft?.channel === channel && snapshot.draft.target === target ? snapshot.draft : null;
   const text = draft?.text ?? String(value);
   const parsed = draft?.composing ? null : parseColorEntry(text, channel);
   const invalid = draft !== null && snapshot.message !== null;
   return (
     <Tooltip content={tooltip} side="bottom">
-      <label className="flex min-w-0 items-center gap-2 text-[11px] text-secondary">
-        <span className="min-w-[24px] shrink-0 whitespace-nowrap text-secondary">{label}</span>
+      <label className="flex min-w-0 items-center gap-1 text-[11px] text-secondary">
+        <span className="grid h-7 min-w-4 shrink-0 cursor-ew-resize touch-none select-none place-items-center whitespace-nowrap hover:text-primary" {...scrub}>{label}</span>
         <input
           aria-describedby={invalid ? 'color-panel-entry-status' : undefined}
           aria-invalid={invalid || undefined}
@@ -25,7 +30,9 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
           aria-valuetext={text}
           className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
           inputMode="decimal"
+          max={colorEntryMaximum(channel)}
           maxLength={COLOR_ENTRY_TEXT_LIMIT}
+          min={0}
           onBlur={(event) => controller.settle(event.currentTarget, true)}
           onChange={(event) => controller.change(channel, event.currentTarget,
             'isComposing' in event.nativeEvent ? event.nativeEvent.isComposing === true : undefined)}
@@ -49,6 +56,7 @@ export function ColorChannelField({ ariaLabel, label, tooltip, channel, target, 
               controller.change(channel, event.currentTarget, false);
             }
           }}
+          ref={inputRef}
           role="spinbutton"
           spellCheck={false}
           type="text"

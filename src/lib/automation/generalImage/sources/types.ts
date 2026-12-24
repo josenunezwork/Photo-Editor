@@ -15,6 +15,8 @@ export class SourceUnavailableError extends Error {
   declare readonly replyCharged?: true;
   /** Beside `replyCharged`: the service's fixed reason for refusing that reply, when it gave one. */
   declare readonly replyRefusal?: string;
+  /** Beside `replyRefusal`: which check refused it and what it measured, when the service said. */
+  declare readonly replyDetail?: string;
 
   constructor(sourceKind: string, message: string) {
     super(message);

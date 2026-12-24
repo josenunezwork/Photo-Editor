@@ -1,7 +1,7 @@
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { PHOTO_TRIAGE_COPY, type PhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
 import { useLibraryStore } from '@/state/libraryStore';
-import { projectChangeUndone, recordedWrite } from '@/state/projectChangeOrder';
+import { projectChangeUndone, recordedWrite } from '@/state/projectUndoStack';
 import { useProjectTriageStore, type TriageFlagRefusal } from '@/state/projectTriageStore';
 
 const REFUSED = { changed: PHOTO_TRIAGE_COPY.flagFailed, unread: PHOTO_TRIAGE_COPY.flagUnread, unsaved: PHOTO_TRIAGE_COPY.flagUnsaved } as const;

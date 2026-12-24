@@ -1,5 +1,5 @@
 import { useDialogFocusRestore } from './useDialogFocusRestore';
-import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject, type UIEvent } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X, type LucideIcon } from 'lucide-react';
@@ -9,6 +9,8 @@ import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import {
   DIALOG_BODY_CLASS,
   DIALOG_HEADER_CLASS,
+  DIALOG_HEADER_GRIP_CLASS,
+  DIALOG_HEADER_LEAD_CLASS,
   DIALOG_HEADER_RICH_CLASS,
   DIALOG_OVERLAY_CLASS,
   DIALOG_PINNED_FOOTER_CLASS,
@@ -19,6 +21,7 @@ import {
   dialogSurfaceClass,
 } from './dialogLayout';
 import { DialogIconTile, type DialogTone } from './dialogParts';
+import { useDialogPlace } from './dialogPlace';
 import { escapeBelongsToActiveDraft } from './draftInput';
 import { IconButton } from './IconButton';
 import { Tooltip } from './Tooltip';
@@ -27,6 +30,8 @@ interface DialogProps {
   children: ReactNode;
   description?: ReactNode;
   descriptionClassName?: string;
+  /** Seats the description under the title, beside the tile, as a confirmation reads; the body is left out when it has nothing else. */
+  descriptionInHeader?: boolean;
   dismissable?: boolean;
   /** Whether Escape closes the dialog; defaults to `dismissable`. Outside clicks always follow `dismissable`. */
   escapeDismissable?: boolean;
@@ -113,6 +118,7 @@ function DialogSurface({
   children,
   description,
   descriptionClassName,
+  descriptionInHeader = false,
   dismissable = true,
   escapeDismissable = dismissable,
   footer,
@@ -162,6 +168,21 @@ function DialogSurface({
     }
   }, []);
   const closeTooltip = useQuietCloseTooltip(open);
+  // A confirmation comes back to the middle each time: it must be seen, and it is never one of a series.
+  const place = useDialogPlace({ name: title, remember: role === 'dialog', seat: surfaceStyle?.translate?.toString() });
+  const { bindSurface: placeSurface } = place;
+  const bindContentNode = useCallback((surface: HTMLDivElement | null) => {
+    placeSurface(surface);
+    bindSurface(surface);
+  }, [bindSurface, placeSurface]);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const markScrolled = (event: UIEvent<HTMLDivElement>) => {
+    const scrolled = event.currentTarget.scrollTop > 0 ? 'true' : 'false';
+    if (headerRef.current && headerRef.current.dataset.scrolled !== scrolled) headerRef.current.dataset.scrolled = scrolled;
+  };
+  const leadDescription = descriptionInHeader ? description : null;
+  const bodyDescription = descriptionInHeader ? null : description;
+  const hasBody = !descriptionInHeader || Boolean(children);
 
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
@@ -170,6 +191,7 @@ function DialogSurface({
           className={
             DIALOG_OVERLAY_CLASS + ' ' + (overlayClassName ?? '')
           }
+          ref={place.bindOverlay}
         />
         <DialogPrimitive.Content
           {...(description || subtitleDescribes ? {} : { 'aria-describedby': undefined })}
@@ -226,13 +248,27 @@ function DialogSurface({
               }
             }
           }}
-          ref={bindSurface}
+          ref={bindContentNode}
           role={role}
           style={surfaceStyle}
         >
-          <div className={richHeader ? DIALOG_HEADER_RICH_CLASS : DIALOG_HEADER_CLASS}>
+          <div
+            {...place.header}
+            className={`${leadDescription ? DIALOG_HEADER_LEAD_CLASS : richHeader ? DIALOG_HEADER_RICH_CLASS : DIALOG_HEADER_CLASS} ${DIALOG_HEADER_GRIP_CLASS}`}
+            ref={headerRef}
+          >
             {titleLeading ? <div className="mr-2 flex shrink-0 items-center">{titleLeading}</div> : null}
-            {richHeader ? (
+            {leadDescription ? (
+              <>
+                {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
+                {/* 6 px down puts the first line on the tile's centre. */}
+                <div className={`min-w-0 flex-1 ${icon ? 'pt-1.5' : ''}`}>
+                  <DialogPrimitive.Title className="break-words text-[15px] font-semibold leading-5">{title}</DialogPrimitive.Title>
+                  {subtitleText ? <p className={DIALOG_SUBTITLE_CLASS} title={subtitleTitle}>{subtitleText}</p> : null}
+                  <DialogPrimitive.Description className={descriptionClassName}>{leadDescription}</DialogPrimitive.Description>
+                </div>
+              </>
+            ) : richHeader ? (
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -269,22 +305,23 @@ function DialogSurface({
               </Tooltip>
             ) : null}
           </div>
-          <div
+          {hasBody ? <div
             className={scrollHint ? `${DIALOG_BODY_CLASS} dialog-scroll-hint` : DIALOG_BODY_CLASS}
+            onScroll={markScrolled}
             data-dialog-scroll-hint={scrollHint ? 'true' : undefined}
             style={scrollHint ? DIALOG_SCROLL_HINT_STYLE : undefined}
           >
-            {description ? (
+            {bodyDescription ? (
               <DialogPrimitive.Description
                 className={
                   descriptionClassName ?? 'text-[12px] leading-5 text-secondary'
                 }
               >
-                {description}
+                {bodyDescription}
               </DialogPrimitive.Description>
             ) : null}
             {children}
-          </div>
+          </div> : null}
           {footer ? <div className={DIALOG_PINNED_FOOTER_CLASS}>{footer}</div> : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

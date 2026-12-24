@@ -14,7 +14,7 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { cropGripPaths, type ScreenBox } from './geometryFramePainters';
+import { cropGripPaths, type ScreenBox } from './cropFramePainters';
 
 interface LabelSize { readonly width: number; readonly height: number }
 

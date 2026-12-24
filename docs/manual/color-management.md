@@ -286,6 +286,13 @@ eight, and each one's Remove badge is a full-size target that is always visible
 rather than appearing on hover. With a mouse or trackpad the palette is
 unchanged.
 
+**Trying a color** — resting on any swatch, with the pointer or the keyboard, shows it on the
+foreground or background square and names it ("Navy"); moving away puts the square back. Nothing is
+taken, and nothing joins Recent, until you click.
+
+**Harmony** and **Tints & Shades** share one row; the two small buttons in its header switch between
+them.
+
 **Harmony** — five swatches derived from the active color by hue rotation:
 **Complement** (180°), **Analog -30**, **Analog +30**, **Triad +120**, **Triad
 +240**. Saturation and value are preserved. The **+** saves all five to the palette;
@@ -311,8 +318,9 @@ to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 ## Selecting by color: Select ▸ Color Range
 
 **Select ▸ Color Range…** opens a dialog described as *"Selects every pixel
-close to the reference color, across all visible layers."* It is global —
-it does not care where you clicked.
+close to the reference color, across all visible layers."* It is global:
+matching pixels are selected wherever they are. It stands beside the photo, which stays sharp. Click or drag on
+the photo, or in the dialog's preview, to choose the reference color.
 
 Controls:
 

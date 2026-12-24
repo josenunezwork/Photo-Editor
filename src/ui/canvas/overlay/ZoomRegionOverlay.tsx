@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 
 import type { Viewport } from '@/model/EditorValueTypes';
 import type { ZoomRegionPreview } from '@/ui/canvas/hooks/useZoomRegionGesture';
+import { PhotoPlate } from '@/ui/canvas/overlay/PhotoPlate';
 import { zoomRegionCopy as COPY, zoomRegionPercent } from '@/ui/canvas/hooks/zoomRegionCopy';
 
 /** How long the confirmed zoom stays visible, matching the click and wheel readout. */
 export const ZOOM_REGION_DONE_VISIBLE_MS = 700;
-
-const CHIP_CLASS = 'numeric pointer-events-none absolute z-[7] rounded border border-border bg-panel px-2 py-0.5 text-[12px] leading-5 text-primary shadow-lg shadow-black/25';
 
 export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
   preview: ZoomRegionPreview;
@@ -35,16 +34,16 @@ export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
       data-zoom-region-overlay="true"
       style={{ left, top, width, height }}
     /> : null}
-    {rect && preview.zoom !== undefined ? <div
-      aria-hidden="true"
-      className={CHIP_CLASS}
+    {rect && preview.zoom !== undefined ? <PhotoPlate
+      className="absolute z-[7]"
       data-zoom-region-chip="true"
-      style={{ left: left + width, top: top + height + 4, transform: 'translateX(-100%)' }}
-    >{zoomRegionPercent(preview.zoom)}</div> : null}
-    {done && instructionsVisible && expired !== preview ? <div
-      aria-hidden="true"
-      className={CHIP_CLASS + ' left-1/2 top-3 -translate-x-1/2'}
+      style={{ left: left + width, top: top + height + 8, transform: 'translateX(-100%)' }}
+      text={zoomRegionPercent(preview.zoom)}
+    /> : null}
+    {done && instructionsVisible && expired !== preview && preview.zoom !== undefined ? <PhotoPlate
+      className="absolute left-1/2 top-9 z-[7] -translate-x-1/2"
       data-zoom-region-done="true"
-    >{preview.message}</div> : null}
+      text={zoomRegionPercent(preview.zoom)}
+    /> : null}
   </>;
 }

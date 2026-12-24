@@ -7,6 +7,14 @@ export async function runEngineHandshakeProbe(input: Exclude<EngineProbeInput, {
   if (!(typeof __AGENTIC_PROVIDERS__ !== 'undefined' && __AGENTIC_PROVIDERS__)) return null;
   try {
     const signal = AbortSignal.timeout(2500);
+    if (input.kind === 'restart-hold') {
+      const held = await fetch(`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/restart-hold`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${input.token}` }, body: '{}',
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal,
+      });
+      await held.body?.cancel();
+      return { kind: 'response', ok: held.ok, status: held.status, value: null };
+    }
     const body = input.kind === 'connect' ? JSON.stringify({ challenge: input.challenge }) : undefined;
     const response = await fetch(`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/${input.kind}`, {
       method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body,

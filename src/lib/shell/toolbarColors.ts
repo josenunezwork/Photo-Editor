@@ -16,11 +16,6 @@ export interface ColorHexInputMeta {
   tooltip: string;
 }
 
-export interface ColorSwatchSelectMeta {
-  label: string;
-  tooltip: string;
-}
-
 export const TARGET_LABELS: Record<ToolbarColorTarget, string> = {
   foreground: 'Foreground',
   background: 'Background',

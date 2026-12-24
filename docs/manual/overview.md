@@ -67,8 +67,7 @@ decoder. The worker caches each on that first load, so they keep working offline
 2. **Get an image on screen.** On **Start**, press **Choose Photos…** or drop photos anywhere. One photo
    opens in the editor; several dropped together become a project, and several chosen each open in a tab. **Import Folder…** makes a project from a folder.
    To look around before using your own photos, **Try a sample** offers one sample photo and one
-   sample project. **More ways to start** holds the rest: **New Project…**, **New Canvas…** (choose
-   size, DPI, and fill), **Paste Photo**, **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
+   sample project. **More ways to start** holds the rest: **New Project…**, **Paste Photo**, **Blank Canvas ▸ Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
    document) and **Open Sample Document**, a layered demo with groups, a mask, live effects, layer
    styles, and editable text.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
@@ -110,8 +109,8 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
 - **Recents** — recent files as thumbnail cards with one-click reopen. The list keeps your twelve
   most-recent files.
 - **Start** — the drop area with **Open File**, then New Canvas, Paste Photo and Open Sample
-  Document; folder import, quick canvas, the sample document and canvas presets under **More starting
-  options**.
+  Document; folder import, quick canvas, the sample document and canvas presets under **More ways to
+  start**.
 
 Project cards and pages show the next thing waiting and link directly to it. **Activity** appears
 when work is running or has stopped, with links back to the project or its results.
@@ -142,7 +141,7 @@ There are two presentations of the same editor.
 Picker, Zoom, and Hand directly on the toolbar; the rest stay in **More tools** with their normal
 shortcuts. Its right dock is a compact **Focus Dock** with four tabs — Layers, Adjust, History,
 Color — where only the selected panel is shown and it gets the full dock height. The status bar
-carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
+carries a short **Hint** line, and a next-steps strip over the canvas offers the best live next
 steps with a **More actions** button into Search Commands.
 
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock

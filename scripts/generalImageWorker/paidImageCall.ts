@@ -45,6 +45,8 @@ export interface AdapterSettlementEvidence {
   readonly notBilledPerProviderDocs?: boolean;
   /** A reply failed before yielding a usable provider image or valid usage. */
   readonly noChargeReported?: boolean;
+  /** The call went through the person's own subscription, which bills no call: success and failure both settle at $0. */
+  readonly subscriptionNotBilled?: boolean;
   /** Bounded, sanitized upstream failure reason captured on a not-billed error; never carries credentials or image bytes. */
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly reportedUsage?: Readonly<{
@@ -389,7 +391,7 @@ function buildSettlementInput(
         kind: 'none',
         invalidUsageFlag: evidence.invalidUsageFlag,
         usageStatus: evidence.usageStatus,
-        noChargeReported: fromFailure && evidence.noChargeReported === true,
+        noChargeReported: evidence.subscriptionNotBilled === true || fromFailure && evidence.noChargeReported === true,
         // Only failure paths can settle below the full quote; a call that returned an image never under-counts.
         ...(fromFailure && evidence.failedWithoutImage === true
           ? {

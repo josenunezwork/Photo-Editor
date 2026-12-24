@@ -14,6 +14,9 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 export const GHOST_OPTION_BUTTON_CLASS =
   'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
+/** Inside More, a control that prints its own name sets it in the row's caption column (w-20 and its gap), under the other captions. */
+export const MORE_OWN_LABEL_CLASS = '[[data-options-more-content]_&]:-ml-[92px] [[data-options-more-content]_&]:w-[84px] [[data-options-more-content]_&]:pl-0 [[data-options-more-content]_&]:text-left';
+
 /** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
 function altModifierWord(platform?: string): 'Option' | 'Alt' {
   return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';
@@ -49,14 +52,37 @@ export const toolOptionsBarCopy = {
     { value: 'off', label: 'Off' },
   ],
   /**
-   * More rows whose control prints its own name (a SliderField, a CompactNumber, or the Reverse and Dither
-   * buttons): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
+   * More rows whose control prints its own name (a SliderField, a CompactNumber or an on/off switch): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
-    'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
+    'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
-    'gradient-reverse', 'gradient-dither', 'move-align',
+    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align',
   ]),
+  /** What each new shape or path color is, and which tool-rail swatch it shares. */
+  vectorColors: {
+    fill: { label: 'Fill color', tooltip: 'Fill for new shapes and paths, shared with the foreground color' },
+    stroke: { label: 'Stroke color', tooltip: 'Stroke for new shapes and paths, shared with the background color' },
+  },
+  /** With a shape in its frame the same controls change that shape. The steps read as the Adjust panel's do. */
+  framedShape: {
+    fill: { label: 'Fill', tooltip: 'Fill this shape' },
+    fillColor: 'Fill for this shape and the next one',
+    radiusTooltip: 'Corner radius of this shape, in pixels',
+    stroke: { label: 'Stroke', tooltip: 'Outline this shape' },
+    strokeColor: 'Stroke for this shape and the next one',
+    widthTooltip: 'Stroke width of this shape, in pixels',
+    steps: {
+      cornerRadius: 'Edit corner radius',
+      fillColor: 'Edit vector fill color',
+      fillOff: 'Disable vector fill',
+      fillOn: 'Enable vector fill',
+      strokeColor: 'Edit vector stroke color',
+      strokeOff: 'Disable vector stroke',
+      strokeOn: 'Enable vector stroke',
+      strokeWidth: 'Edit vector stroke width',
+    },
+  },
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
     'paint-guide': 'Summary',
@@ -65,13 +91,16 @@ export const toolOptionsBarCopy = {
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',
     'paint-symmetry': 'Symmetry',
+    'paint-tip-angle': 'Angle',
+    'paint-source-alignment': 'Source',
+    'paint-sample-source': 'Sample',
     'paint-retouch-layer': 'Retouch',
     'paint-blend-mode': 'Mode',
     'paint-flow': 'Flow',
     'paint-opacity': 'Opacity',
     'paint-hardness': 'Hardness',
     'text-guide': 'Summary',
-    'text-placeholder': 'Placeholder text',
+    'text-placeholder': 'Placeholder',
     'text-tracking': 'Letter spacing',
     'text-line-height': 'Line height',
     'text-style-preset': 'Style',
@@ -93,7 +122,7 @@ export const toolOptionsBarCopy = {
     'selection-feather': 'Feather',
     'selection-subject': 'Select',
     'magnetic-edge-source': 'Sample',
-    'marquee-size': 'Size',
+    'marquee-exact': 'By numbers',
     'bucket-guide': 'Summary',
     'bucket-edge': 'Edge',
     'bucket-sample-source': 'Sample',
@@ -104,7 +133,6 @@ export const toolOptionsBarCopy = {
     'gradient-reverse': 'Reverse',
     'gradient-blend-space': 'Space',
     'vector-guide': 'Summary',
-    'vector-colors': 'Colors',
     'picker-guide': 'Summary',
     'picker-sample-size': 'Sample size',
     'move-align': 'Align to',
@@ -119,18 +147,28 @@ export const toolOptionsBarCopy = {
   gradientReverseTooltip: 'Swap the start and end colors',
   gradientDitherLabel: 'Dither',
   gradientDitherTooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
-  moveAutoSelectTooltips: {
-    off: 'Drag anywhere to move the selected layer',
-    layer: 'Pick up the layer under the pointer',
-    group: 'Pick up the whole group under the pointer',
+  moveAutoSelect: {
+    caption: 'Auto-select',
+    label: 'Move auto-select',
+    turnOn: 'A drag moves the selected layer, wherever it starts',
+    turnOff: 'A drag picks up what is under the pointer',
+    targets: [
+      { value: 'layer', label: 'Layer', tooltip: 'Pick up the layer under the pointer' },
+      { value: 'group', label: 'Group', tooltip: 'Pick up the whole group under the pointer' },
+    ],
   },
-  cropAspectRatio: 'Crop aspect ratio',
-  cropStartCaption: 'Start from',
-  cropStartCanvas: 'Whole photo',
-  cropStartCanvasAria: 'Start from whole photo',
-  cropStartSelection: 'Selection',
+  marqueeSizeCaption: 'Size',
+  marqueeSizeLabel: 'Marquee size or ratio',
+  marqueeFixedSize: 'Fixed size',
+  gradientShapes: [
+    { value: 'linear', label: 'Linear' },
+    { value: 'radial', label: 'Radial' },
+    { value: 'conical', label: 'Conical' },
+    { value: 'reflected', label: 'Reflected' },
+  ],
+  cropStartCanvasAria: 'Reset the crop frame',
   cropStartSelectionAria: 'Start from selection',
-  cropStartCanvasHint: 'Frame the whole photo, or as much as the ratio allows',
+  cropStartCanvasHint: 'Back to the whole photo, or as much as the ratio allows, and straight',
   cropStartSelectionHint: 'Frame the box around the selection; the selection itself stays unchanged until Apply',
   cropSelectionUnavailableHint: 'Make a selection to frame the box around it',
   cropEntryUnavailableHint: 'Return to an available canvas to start a crop preview',
@@ -162,7 +200,7 @@ export const toolOptionsBarCopy = {
   cloneTargetNeeded: 'Choose an unlocked pixel layer',
   retouchLayerName: 'Retouch',
   retouchLayerAction: 'New layer',
-  retouchLayerTooltip: 'Retouch on a new empty layer, sampling all layers, so the photo stays untouched',
+  retouchLayerTooltip: 'Retouch on a new empty layer, so the photo stays untouched',
   cloneMaskTarget: 'Select the layer’s pixels to clone',
 
 
@@ -205,13 +243,16 @@ export const toolOptionsBarCopy = {
     { value: 'twirl', label: 'Twirl', tooltip: `Turn pixels counterclockwise; hold ${altModifierWord(platform)} to turn clockwise` },
   ],
   /** Holds the Hardness slot while an image tip is chosen. */
-  tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
+  tipEdgePill: { label: 'From the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
   pickerGuide: `Color Picker: click fills the selected swatch; ${altModifierWord()} fills the opposite swatch, using the selected source and sample area.`,
 
 
   healModeLabel: 'Healing mode',
+  healEdge: { label: 'Always firm', tooltip: 'Spot Healing keeps a firm edge; switch to Sampled to set Hardness' },
   healAutomaticLabel: 'Spot Healing',
+  healAutomaticTooltip: 'Finds matching texture around the spot by itself',
   healSampledLabel: 'Sampled',
+  healSampledTooltip: 'Copies texture from a source you set',
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to set a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 
   /**
@@ -224,7 +265,7 @@ export const toolOptionsBarCopy = {
   liquifyStrengthTooltip: 'How strongly each pass warps the pixels',
   quickSelectSizeTooltip: 'Diameter of the selection brush, in pixels',
   /** Stands where the color swatches would be, so the refusal is on screen before the drag. */
-  shapeNeedsPaint: 'Turn on Fill or Stroke to draw',
+  shapeNeedsPaint: 'Needs Fill or Stroke',
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
   vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
   brushTipsHeading: 'Brush tips',

@@ -4,9 +4,9 @@ import { X } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { ChannelMixerMatrix, type ChannelMixerCell } from '@/ui/panels/properties/custom/ChannelMixerMatrix';
-import { CHANNEL_MIXER_EDITOR_COPY as COPY } from '@/ui/panels/properties/channelMixerEditorCopy';
-import { CHANNEL_MIXER_WEIGHTS, type ChannelMixerApplyResult, type ChannelMixerRecipe, type ChannelMixerReviewOwner, type ChannelMixerWeight } from '@/ui/panels/properties/channelMixerReviewOwner';
+import { ChannelMixerMatrix, type ChannelMixerCell } from '@/ui/panels/adjust/custom/ChannelMixerMatrix';
+import { CHANNEL_MIXER_EDITOR_COPY as COPY } from '@/ui/panels/adjust/channelMixerEditorCopy';
+import { CHANNEL_MIXER_WEIGHTS, type ChannelMixerApplyResult, type ChannelMixerRecipe, type ChannelMixerReviewOwner, type ChannelMixerWeight } from '@/ui/panels/adjust/channelMixerReviewOwner';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import {

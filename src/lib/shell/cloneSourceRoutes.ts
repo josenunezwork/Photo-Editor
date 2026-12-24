@@ -6,11 +6,11 @@
  * hardware does not emit. The Tool Options “Set source” toggle is the pointer route.
  *
  * This is a leaf module on purpose. Three surfaces need the fragment — the tool hints
- * (`toolHints.ts`), the guide pills (`toolStatus.ts`) and the Tool Options refusals and
+ * (`statusHints.ts`), the guide pills (`toolOptionControls.ts`) and the Tool Options refusals and
  * recipes (`@/ui/layout/toolOptionsBarCopy`) — and they sit in two layers that may not
  * import each other (`src/lib` must not reach into `src/ui`; see
  * `eslint.config.js`). Hanging the constants off either shell module instead
- * puts `toolStatus` and `toolHints` in an import cycle, which leaves `SHORTCUTS`
+ * puts `toolStatus` and `statusHints` in an import cycle, which leaves `SHORTCUTS`
  * undefined at module-evaluation time. Importing nothing, this file can be read by all
  * three, so no surface can go back to naming one hand.
  */
@@ -19,8 +19,8 @@ import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabe
 
 /**
  * The modifier key as the keyboard prints it: Option on a Mac, Alt elsewhere.
- * Same answer as `altKeyName` in `toolHints.ts`, kept here because `toolStatus.ts`
- * cannot import `toolHints.ts` (keymap -> toolStatus cycle).
+ * Same answer as `altKeyName` in `statusHints.ts`, kept here because `toolOptionControls.ts`
+ * cannot import `statusHints.ts` (keymap -> toolStatus cycle).
  */
 export function altKeyLabel(platform = currentPlatformLabel()): string {
   return shortcutPlatform(platform) === 'mac' ? 'Option' : 'Alt';

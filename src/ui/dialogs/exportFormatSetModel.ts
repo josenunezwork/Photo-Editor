@@ -6,7 +6,7 @@ import type { ExportBackground } from '@/lib/export/summary';
 import {
   exportTargetDimensions, exportTargetFileName, MAX_EXPORT_QUEUE_ITEMS,
   type ExportDownloadTarget, type ExportSizeTarget,
-} from '@/lib/export/workspace';
+} from '@/lib/export/exportSizePresets';
 import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 
 export const EXPORT_COMPANION_FORMATS = ['png', 'jpeg', 'webp'] as const;

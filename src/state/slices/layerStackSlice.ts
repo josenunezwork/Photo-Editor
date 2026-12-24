@@ -62,7 +62,7 @@ export interface LayerStackSlice {
   setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean | readonly string[]) => void;
   isolateLayerVisibility: (layerId: string) => void;
   showAllLayers: () => void;
-  setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
+  setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean | readonly string[]) => void;
   setLayerName: (layerId: string, name: string) => void;
   setLayerNames: (request: LayerBatchNamingRequest) => void;
   setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
@@ -523,13 +523,13 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
     },
     setLayerLocked: (layerId, locked, includeSelection = true) => {
       runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) => {
-        const layerIds = operationLayerIdsForRequestedLayer(
+        const layerIds = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
           document,
           get().selectedLayerIds,
           layerId,
           'property',
           includeSelection,
-        );
+        ) : includeSelection;
         return updateLayerSet(document, layerIds, (layer) => (
           layer.locked === locked ? layer : { ...layer, locked }
         ));

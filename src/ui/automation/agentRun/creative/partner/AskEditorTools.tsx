@@ -5,7 +5,7 @@ import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHe
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
-import { useInspectorEffectUndo } from '@/ui/panels/properties/useInspectorEffectUndo';
+import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUndo';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 

@@ -79,9 +79,6 @@ describe('ColorPanel save active color names an evicted saved color', () => {
     expect(actions.showToast).toHaveBeenCalledWith(EVICTED_TOAST, 'success');
 
     const undo = screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label });
-    // The rotate-ccw glyph reads as Undo in History; the saved-palette Undo draws the undo arrow.
-    expect(undo.querySelector('svg')?.getAttribute('class')).toMatch(/lucide-undo-?2/);
-    expect(undo.querySelector('svg')?.getAttribute('class')).not.toMatch(/rotate-ccw/);
     await user.click(undo);
     expect(useEditorStore.getState().savedColors).toEqual(FULL);
   });

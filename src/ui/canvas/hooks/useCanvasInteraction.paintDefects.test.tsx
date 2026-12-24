@@ -2235,7 +2235,7 @@ describe('how a stroke feels under the hand', () => {
     });
     expect(env.pixelOf('layer', 'photo', 138, 100)).toEqual(GRAY);
     act(() => { vi.advanceTimersByTime(17 * 2); });
-    const lagging = hook.result.current.state.brushHudRef.current?.trail;
+    const lagging = hook.result.current.state.brushRingStateRef.current?.trail;
     expect(lagging!.x).toBeGreaterThan(40);
     expect(lagging!.x).toBeLessThan(120);
     act(() => { vi.advanceTimersByTime(17 * 80); });
@@ -2246,7 +2246,7 @@ describe('how a stroke feels under the hand', () => {
       vi.advanceTimersByTime(17 * 2);
     });
     expect(labels()).toEqual(['Brush stroke']);
-    expect(hook.result.current.state.brushHudRef.current).toBeNull();
+    expect(hook.result.current.state.brushRingStateRef.current).toBeNull();
     hook.unmount();
   });
 
@@ -2301,7 +2301,7 @@ describe('how a stroke feels under the hand', () => {
     });
     expect(size()).toBe(36);
     expect(hook.result.current.state.brushCursorRef.current).toEqual({ x: 100, y: 100 });
-    expect(hook.result.current.state.brushHudRef.current?.adjusting?.label).toBe('36 px');
+    expect(hook.result.current.state.brushRingStateRef.current?.adjusting?.label).toBe('36 px');
     const menu = { clientX: 100, clientY: 100, preventDefault: vi.fn() };
     act(() => hook.result.current.interaction.onCanvasContextMenu(menu as never));
     expect(menu.preventDefault).toHaveBeenCalled();
@@ -2319,7 +2319,7 @@ describe('how a stroke feels under the hand', () => {
     });
     expect(useEditorStore.getState().toolOptions.brushHardness).toBe(70);
     expect(size()).toBe(16);
-    expect(hook.result.current.state.brushHudRef.current).toBeNull();
+    expect(hook.result.current.state.brushRingStateRef.current).toBeNull();
     expect(hook.result.current.state.brushCursorRef.current).toEqual({ x: 102, y: 120 });
     expect(labels()).toEqual([]);
     expect(env.pixelOf('layer', 'photo', 100, 100)).toEqual(GRAY);

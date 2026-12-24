@@ -434,6 +434,24 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     await provider.propose(request, signal());
     expect(await provider.status(signal())).not.toHaveProperty('providerState');
   });
+  it('names a used-up plan with the reset Codex gave, and drops it from the status at that time', async () => {
+    const NOW = Date.UTC(2026, 11, 1), until = NOW + 3_600_000;
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    vi.mocked(codexAppServerAuthFile).mockResolvedValue('/fixture/auth.json');
+    const limited = warmFailure({ dispatched: true, protocolFailure: { category: 'error', serverError: 'usageLimitExceeded' } });
+    const run = vi.spyOn(CodexAppServerRunner.prototype, 'run').mockResolvedValue({ ...limited, usageLimited: true, quotaExhausted: true, quotaResetsAtMs: until });
+    const provider = backend({ executableProfile: CODEX_APP_SERVER_PROFILE });
+    try {
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ refusalCause: 'provider-quota', problem: { kind: 'usage-limit', tool: 'codex-cli', until } });
+      expect((await provider.status(signal())).providerState).toEqual({ kind: 'quota', since: NOW, until });
+      vi.setSystemTime(until);
+      expect(await provider.status(signal())).not.toHaveProperty('providerState');
+      // The same notice after its time says nothing about when the plan comes back.
+      const error = await provider.propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+      expect(error.problem).toEqual({ kind: 'usage-limit', tool: 'codex-cli' });
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); await provider.close?.(); }
+  });
   it('does not pair an earlier quota with a status made unready by a failed executable check', async () => {
     vi.mocked(runCodexCliProcess)
       .mockResolvedValueOnce({ stdout: new Uint8Array(), lastMessage: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, usageLimited: true as const })

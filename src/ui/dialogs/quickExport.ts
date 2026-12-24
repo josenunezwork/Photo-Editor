@@ -43,6 +43,6 @@ export async function runQuickExport(actions: CanvasActions, openSettings: () =>
         actions.showToast(message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
       } else actions.showToast(message, 'error');
     }
-  } catch { actions.showToast(controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : QUICK_EXPORT_COPY.failed, 'error');
+  } catch { actions.showToast(controller.signal.aborted ? QUICK_EXPORT_COPY.canceled : QUICK_EXPORT_COPY.failed, controller.signal.aborted ? 'info' : 'error');
   } finally { window.clearTimeout(timer); active = false; }
 }

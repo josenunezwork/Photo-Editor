@@ -2,13 +2,13 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { mintHistoryRecipeV1, type HistoryRecipeMintResultV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import type { Command } from '@/state/history';
-import type { HistoryRecipeWorkflow } from '@/ui/panels/useHistoryRecipeWorkflow';
+import type { SaveStepsWorkflow } from '@/ui/panels/useSaveSteps';
 
 interface Endpoint { readonly command: WeakRef<Command> }
 export interface HistoryRecorderRow { readonly index: number; readonly label: string }
 
 /** Only weak endpoint identities and scalar rows survive the native stack read. */
-export function useHistoryRecorderRange(workflow: HistoryRecipeWorkflow, name: string, description: string) {
+export function useHistoryRecorderRange(workflow: SaveStepsWorkflow, name: string, description: string) {
   const endpointsRef = useRef<{ from: Endpoint | null; through: Endpoint | null }>({ from: null, through: null });
   const defaultedVisitRef = useRef<object | null>(null);
   const [from, setFrom] = useState<number | null>(null);

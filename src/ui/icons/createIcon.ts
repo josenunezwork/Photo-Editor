@@ -11,9 +11,10 @@ export const SOLID = { fill: 'currentColor', stroke: 'none' } as const;
  * An icon drawn for this app on the 16-unit grid, for the places where the library drawing turns to mud at 14 and
  * 16 px or looks like its neighbour. It takes the library's props and carries its `lucide lucide-<name>` classes, so
  * the weight rule in `index.css` and every caller treat both kinds alike. It imports only types from the library:
- * a runtime import here would make `startupIconFiles` give up and preload every icon in the app.
+ * a runtime import here would make `startupIconFiles` give up and preload every icon in the app. The mark on the
+ * function lets the build drop a drawing nobody uses.
  */
-export function createIcon(name: string, nodes: IconNode): LucideIcon {
+export /*#__NO_SIDE_EFFECTS__*/ function createIcon(name: string, nodes: IconNode): LucideIcon {
   const Icon = forwardRef<SVGSVGElement, LucideProps>(function Icon(
     { size = 24, color = 'currentColor', className, strokeWidth: _, absoluteStrokeWidth: __, children, ...props }, ref,
   ) {

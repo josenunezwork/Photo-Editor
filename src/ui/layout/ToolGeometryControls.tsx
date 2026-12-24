@@ -1,15 +1,16 @@
 import { useEditorStore } from '@/state/editorStore';
-import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayerSetTransformFields } from './LayerSetTransformFields';
 import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
-import { geometryControlMeta } from '@/lib/shell/toolStatus';
+import { geometryControlMeta } from '@/lib/shell/geometryControlMeta';
 import { layerContentPosition } from '@/lib/layer/layerContentGeometry';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
+import { GlyphSegment } from './OptionGlyphControls';
+import { TRANSFORM_GLYPHS } from './optionGlyphs';
 import { toolGeometryDraftCopy } from './toolGeometryDraftCopy';
 import { shownGeometry, useToolGeometryDraft } from './useToolGeometryDraft';
 
@@ -39,16 +40,7 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
 
   return (
     <>
-      {tool === 'transform' ? (
-        <ToggleGroup
-          items={[{ label: transformGeometryCopy.scale, value: 'scale' }, { label: transformGeometryCopy.distort, value: 'distort' }]}
-          label={transformGeometryCopy.mode}
-          onValueChange={(value) => updateToolOptions({ transformMode: value === 'distort' ? 'distort' : 'scale' })}
-          value={mode}
-        />
-      ) : null}
       <div className="flex items-center gap-2">
-        {tool === 'move' ? <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span> : null}
         <div data-geometry-position-field="true" className={`w-[88px] max-[1180px]:w-[80px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('x', shownGeometry(position?.x ?? 0))}
@@ -93,6 +85,15 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
             unit="°"
           />
         </div>
+      ) : null}
+      {tool === 'transform' ? (
+        <GlyphSegment
+          glyphs={TRANSFORM_GLYPHS}
+          items={[{ label: transformGeometryCopy.scale, tooltip: 'Resize from the edges and corners', value: 'scale' }, { label: transformGeometryCopy.distort, tooltip: 'Pull each corner on its own', value: 'distort' }]}
+          label={transformGeometryCopy.mode}
+          onValueChange={(value) => updateToolOptions({ transformMode: value === 'distort' ? 'distort' : 'scale' })}
+          value={mode}
+        />
       ) : null}
       {tool === 'transform' && layer ? <LayerTransformFields key={layer.id} layer={layer} inline /> : null}
       <span aria-atomic="true" className="sr-only" id={workflow.noticeId} role="status">{workflow.notice}</span>

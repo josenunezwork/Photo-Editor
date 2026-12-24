@@ -1,6 +1,6 @@
 import type { RegionReviewControllerV1, RegionReviewViewV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
-import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
-import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import { RadiusGlyph } from '@/ui/panels/adjust/custom/RadiusGlyph';
+import type { EffectGesture } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
 const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';

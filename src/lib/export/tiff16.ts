@@ -204,6 +204,6 @@ export async function encodeDeepTiffToBlob(
   }
 
   const bytes = encodeTiff16(pixels, { colorProfile, metadata, resolution: options.resolution });
-  // The encoder's own array goes straight in: no second full-file copy (as encoding.ts does for 8-bit).
+  // The encoder's own array goes straight in: no second full-file copy (as exportEncoders.ts does for 8-bit).
   return new Blob([bytes as BlobPart], { type: 'image/tiff' });
 }

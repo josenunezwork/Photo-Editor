@@ -65,11 +65,11 @@ function uncompressedText(width: number, height: number): string {
   return formatBytes(width * height * 4);
 }
 
-/** "22.22 × 14.82 in at 72 ppi": how large `size` prints at `dpi`, in centimeters when the dialog counts in them. */
+/** "22.22 × 14.82 in": how large `size` prints at `dpi`, in centimeters when the dialog counts in them. */
 export function printSizeText(size: FrameSize, dpi: number, unit: SizeUnit): string {
   const paper = unit === 'cm' ? 'cm' : 'in';
   const perUnit = pixelsPerUnit(paper, 1, dpi);
-  return `${dimensionText(numberText(size.width / perUnit), numberText(size.height / perUnit), '')} ${paper} at ${formatDpi(dpi)} ppi`;
+  return `${dimensionText(numberText(size.width / perUnit), numberText(size.height / perUnit), '')} ${paper}`;
 }
 
 /** What the new size comes to. `dpi` is the resolution it will have, the photo's own unless the dialog changes it. */
@@ -78,7 +78,7 @@ export function sizeResultFacts(source: SizeSource, size: FrameSize, unit: SizeU
   return [
     { label: 'Megapixels', value: change(formatMegapixels(source.width * source.height), formatMegapixels(size.width * size.height)) },
     { label: 'Uncompressed', value: change(uncompressedText(source.width, source.height), uncompressedText(size.width, size.height)) },
-    { label: 'Print size', value: printSizeText(size, dpi, unit) },
+    { label: `Print at ${formatDpi(dpi)} ppi`, value: printSizeText(size, dpi, unit) },
   ];
 }
 

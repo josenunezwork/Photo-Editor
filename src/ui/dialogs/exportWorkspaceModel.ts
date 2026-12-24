@@ -9,7 +9,7 @@ import {
   clampExportScale, exportTargetDimensions, exportTargetFileName, exportTargetValidationError,
   MAX_EXPORT_QUEUE_ITEMS, suggestedExportSuffix, withExportSizeScale,
   type ExportSizeTarget,
-} from '@/lib/export/workspace';
+} from '@/lib/export/exportSizePresets';
 import type { ExportSizeLimits } from '@/lib/export/exportSizeLimits';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
 import type { ExportRemainingRevisionPlan } from './exportRemainingRevisionModel';

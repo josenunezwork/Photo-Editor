@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_NAMING_WORKFLOW_COPY = {
   launcher: 'Rename Selected Layers…',
-  tooltip: 'Rename every selected layer, including hidden ones and ones in closed groups',
+  tooltip: 'Name each one, or number them all',
   unavailable: 'Open or create a document to rename selected layers',
   loading: 'Loading the layer naming review…',
   loadFailed: 'Rename Selected Layers could not load. Check your connection, then close this and try again.',

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { defaultEngineImageService } from './engineSettings';
+import { generalImageLauncherCredentials } from './launcherCredentials';
 import { createGeneralImageLauncherBackend, FOLLOWS_INSTALL_PREFIX, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -60,6 +62,32 @@ describe('General Image launcher recipient configuration', () => {
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'gemini', imageCost: 1500000 });
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--image-provider', 'none'])).toMatchObject({ plannerProvider: 'agy-cli', imageCost: null });
     expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--image-provider', 'none', '--image-cost-micros', '500000'])).toThrow();
+  });
+
+  it('turns agy images on only by name, without a price, a key or a network call', async () => {
+    const alone = generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', '--image-provider', 'agy', '--image-cost-micros', '1500000']);
+    expect(alone).toMatchObject({ imageProvider: 'agy', imageCost: 1 });
+    expect(generalImageLauncherBackendConfiguration(['--image-providers', 'agy,gemini', '--image-cost-micros', '1500000'])).toMatchObject({ imageProviders: ['agy', 'gemini'], imageCost: 1_500_000 });
+    expect(generalImageLauncherBackendConfiguration(['--image-providers', 'agy,gemini'])).toMatchObject({ imageCost: null });
+    const environment = { get OPENAI_API_KEY(): never { throw new Error('Unselected credential accessed.'); }, get GEMINI_API_KEY(): never { throw new Error('Unselected credential accessed.'); }, get GOOGLE_API_KEY(): never { throw new Error('Unselected credential accessed.'); } };
+    const fetcher = vi.fn<typeof fetch>();
+    const backend = createGeneralImageLauncherBackend({ ...alone, plannerProvider: 'agy-cli', plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher);
+    expect((await backend.status(new AbortController().signal)).imageService).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('never picks agy images by itself, and starts them with no key session', async () => {
+    const saved = ['--planner-provider', 'agy-cli'];
+    const none = defaultEngineImageService(saved, { hasGeminiKey: false, hasOpenAIKey: false });
+    expect(none).toEqual([...saved, '--image-provider', 'none']);
+    expect(defaultEngineImageService(saved, { hasGeminiKey: true, hasOpenAIKey: true })).toEqual([...saved, '--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']);
+    const agy = [...saved, '--image-provider', 'agy'];
+    expect(defaultEngineImageService(agy, { hasGeminiKey: true, hasOpenAIKey: true })).toEqual(agy);
+    expect(defaultEngineImageService([...saved, '--image-providers', 'agy,gemini'], { hasGeminiKey: true, hasOpenAIKey: false })).toEqual([...saved, '--image-providers', 'agy,gemini', '--image-cost-micros', '1500000']);
+    const loadClient = vi.fn(async () => ({ SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1', getCachedSessionCredentials: ({ aliases }: { aliases: string[] }) => Object.fromEntries(aliases.map(alias => [alias, `${alias}-fixture`])) }));
+    expect(await generalImageLauncherCredentials('photo-editor-session', generalImageLauncherBackendConfiguration(agy), {}, loadClient)).toEqual({});
+    expect(loadClient).not.toHaveBeenCalled();
+    expect(await generalImageLauncherCredentials('photo-editor-session', generalImageLauncherBackendConfiguration([...saved, '--image-providers', 'agy,gemini', '--image-cost-micros', '1500000']), {}, loadClient)).toEqual({ GEMINI_API_KEY: 'gemini-fixture' });
   });
 
   it('stays ready on the priced models and reports both newer ones when the Gemini list moves ahead', async () => {

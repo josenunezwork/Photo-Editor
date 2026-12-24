@@ -3,7 +3,9 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { boxesOverlap, pointerZone } from './handleClearance';
 
 /** The floating controls that step aside for a handle. The bottom-centre seat spans the row, so its bar is measured instead. */
-const YIELDING_CHROME = '[data-canvas-bottom-controls="true"], [data-canvas-notification-seat], [data-automation-jobs-launcher], [data-contextual-action-seat] > *, [data-instant-effect-pill], [data-selection-hud]';
+const YIELDING_CHROME = '[data-canvas-bottom-controls="true"], [data-canvas-notification-seat], [data-automation-jobs-launcher], [data-contextual-action-seat] > *, [data-instant-effect-pill], [data-selection-hud], [data-crop-bar]';
+/** Holds Crop's Apply and Cancel, so it steps aside only under a drag: a box at rest behind it must not lock them. */
+const YIELDS_TO_A_DRAG = '[data-crop-bar]';
 /** Kept in full, since they carry messages and Ask's Keep and Discard; the size readout still stays clear of them. */
 const FIXED_CHROME = '[data-editor-notice-seat] > *, [data-ask-draft-bar]';
 /** Seats move and mount without an overlay repaint, so a resting frame looks again this often. */
@@ -70,7 +72,7 @@ export function createHandleChromeYield(): HandleChromeYield {
       const box = boxOf(element);
       const covers = shown(box) && claimed.some((zone) => boxesOverlap(box, zone));
       if (shown(box)) seats.push(box);
-      return { element, yields: covers && (claim.drag !== null || marked.has(element) || !inUse(element)) };
+      return { element, yields: covers && (claim.drag !== null || !element.matches(YIELDS_TO_A_DRAG) && (marked.has(element) || !inUse(element))) };
     });
     for (const element of page.querySelectorAll<HTMLElement>(FIXED_CHROME)) {
       const box = boxOf(element);

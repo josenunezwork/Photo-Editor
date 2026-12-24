@@ -400,7 +400,7 @@ describe('useDocumentIO', () => {
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
     expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');
-    expect(OPEN_BATCH_NOTICE_POLICY.ending).toEqual({ kind: 'timed', delayMs: 8000 });
+    expect(OPEN_BATCH_NOTICE_POLICY.ending).toEqual({ kind: 'dismissed' });
   });
 
   it('folds a smaller-copy open into the one batch notice, beside any failures', async () => {
@@ -633,7 +633,7 @@ describe('useDocumentIO', () => {
     useEditorStore.getState().setDocument(null);
   });
 
-  // FIRST_RUN_COPY.doorDetail says this beside Choose Photos…; change both together.
+  // FIRST_RUN_COPY.chooseHint says this on Choose Photos…; change both together.
   it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
     const png = (name: string) => new File(['x'], name, { type: 'image/png' });
     const files = [png('a.png'), new File(['x'], 'notes.txt', { type: 'text/plain' }), png('b.png'), png('c.png')];
@@ -695,7 +695,7 @@ describe('useDocumentIO', () => {
       await result.current.openFolderPicker();
       expect(showOpenFilePicker).not.toHaveBeenCalled();
       expect(showDirectoryPicker).not.toHaveBeenCalled();
-      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'error'], [documentTabLimitMessage(), 'error']]);
+      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'refused'], [documentTabLimitMessage(), 'refused']]);
 
       // An empty tab takes the photo itself, so it needs no room.
       Object.assign(full[0]!, last);

@@ -155,6 +155,18 @@ export type TextDraftLayout = Partial<Pick<
   'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
 >>;
 
+/** The same words in another size and place, letters with a size of their own included. `coalesce` as in `updateTextDraftLayout`. */
+export function resizeTextDraft(session: TextDraftSession, text: TextContent, coalesce: boolean): TextDraftSession {
+  const { currentText } = session.current;
+  if (session.composition || text === currentText || text.content !== currentText.content) return session;
+  return {
+    ...session,
+    current: { ...session.current, currentText: text },
+    future: [],
+    past: coalesce && session.past.length > 0 ? session.past : boundedPast(session.past, session.current),
+  };
+}
+
 function styledDraftText(
   text: TextContent, patch: TextDraftLayout, range: TextFormatRange | null,
 ): { readonly ok: true; readonly text: TextContent } | { readonly ok: false; readonly reason: TextRunFormatFailure } {

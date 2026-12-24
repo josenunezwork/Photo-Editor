@@ -1222,7 +1222,7 @@ Circle It now turns an explicitly reviewed live selection into a masked duplicat
 > **DEVIATION (implementation, 2026-09-05): assumed § 3.4's "visible Lasso option named
 > `Circle Region`" could be added inside Cut 2's ownership; source now shows `LassoMode` is
 > `'freehand' | 'polygon'` at `src/model/EditorValueTypes.ts:51`, consumed by an exhaustive
-> `Record` at `src/lib/shell/toolStatus.ts:154`, a toggle-item table at `:431`, its test at
+> `Record` at `src/lib/shell/toolOptionControls.ts:154`, a toggle-item table at `:431`, its test at
 > `src/lib/shell/toolStatus.test.ts:328`, and the render site at
 > `src/ui/layout/ToolOptionsBar.tsx:348-351` — five files, none in § 8's Cut 2 list. Implemented
 > the mode where § 8 does grant it: `LassoInteraction.mode` gains `'ring-assist'`

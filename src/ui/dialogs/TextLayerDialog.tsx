@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Type } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
+import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolOptionControls';
 import type { TextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { FontBrowser } from '@/ui/panels/FontBrowser';

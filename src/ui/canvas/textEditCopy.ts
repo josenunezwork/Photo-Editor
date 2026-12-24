@@ -44,13 +44,9 @@ export const textPlacementCopy = {
   unlockToStyle: 'Unlock the text layer to change its style.',
 } as const;
 
-/**
- * What the inline editor's strip says about leaving it. The commit handler is
- * `Enter && (metaKey || ctrlKey)`, so the strip names the platform's own chord:
- * the Mac glyph pair on a Mac, Ctrl+Enter elsewhere.
- */
+/** Leaving by the keyboard always keeps the words; only the strip's Cancel drops them. */
 export function inlineTextEditorKeyHintFor(platform = currentPlatformLabel()): string {
-  return 'Esc cancels · ' + shortcutGlyphLabel('Cmd+Enter', platform) + ' applies';
+  return 'Esc or ' + shortcutGlyphLabel('Cmd+Enter', platform) + ' keeps the text';
 }
 
 export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();
@@ -82,7 +78,7 @@ export function lockedTextDraftRetainedMessage(layerName: string, lockedByGroup 
 /** An unfinished Pen path that could not follow a change of the photo's size. */
 export const penPathLeftBehindMessage = 'The photo changed size, so the unfinished path was removed. Draw it again.';
 
-/** The strip under the text being edited; its buttons and its key hint use the same two verbs. */
+/** The strip under the text being edited. */
 export const inlineTextStripCopy = {
   label: 'Text edit',
   cancel: 'Cancel',
@@ -104,4 +100,11 @@ export const inlineTextBoxCopy = {
   resize: 'Resize text box',
   width: 'Text box width',
   height: 'Text box height',
+  scale: 'Resize text',
+  top: 'Resize from the top',
+  left: 'Resize from the left',
+  bottom: 'Resize from the bottom',
+  topLeft: 'Resize from the top left',
+  topRight: 'Resize from the top right',
+  bottomLeft: 'Resize from the bottom left',
 };

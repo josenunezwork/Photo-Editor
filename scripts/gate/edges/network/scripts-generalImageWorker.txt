@@ -1,3 +1,4 @@
+scripts/generalImageWorker/agyImageService.ts | key | engine-provider | Sends image edits, and the words for them, to Google through the person's signed-in agy (started in agyImageProcess.ts, which this check cannot see), only when agy is named as the image provider. The whole photo asks first. The key is a placeholder; nothing is billed.
 scripts/generalImageWorker/capabilityAuthoringProvider.ts | fetch host:api.openai.com | engine-provider | Sends the capability request, and sample thumbnails only when shared, to OpenAI; the route holds each run's confirmed cap.
 scripts/generalImageWorker/engineSettings.ts | key | key-custody | Reports whether each provider key is present, never its value.
 scripts/generalImageWorker/engineSmoke.ts | fetch | loopback | Exercises a replay engine it started on 127.0.0.1.

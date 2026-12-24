@@ -3,7 +3,7 @@
 **Quick start:** open **Edit ▸ Preferences…** to change the workspace, use **Window ▸ Reset Workspace** only when the saved layout is unusable, and treat handoff text and notifications as summaries rather than project files.
 
 Four small surfaces that the rest of the manual only mentions in passing: the **Preferences**
-dialog, the **contextual action bar** that floats over the canvas in Essentials, the **Editor
+dialog, the **next-steps strip** that floats over the canvas in Essentials, the **Editor
 Handoff Pack** behind **Shift+Cmd/Ctrl+H**, and the **notification center** behind the bell in the
 bottom-right corner.
 
@@ -21,8 +21,8 @@ and Linux, **Cmd** reads as **Ctrl** throughout.
 Choose **Edit ▸ Preferences…** (**Cmd/Ctrl+,**) from Start or the editor. You can also open **Search Commands**
 (**Cmd/Ctrl+K**) and search for **Preferences** under **Edit**. Search also recognizes *settings*,
 *options*, *configuration*, and *config*.
-In the desktop app **Cmd+,** opens **Accounts** instead, so the menu row shows no key there and
-Keyboard Shortcuts lists the key as **Accounts**.
+In the desktop app **Cmd+,** opens the **Power** screen instead (see [Power](#power)), so the menu row shows no key there and
+Keyboard Shortcuts lists the key as **Power**.
 
 The dialog is titled **Preferences**. Close it with **Close** in the footer, the **✕** in the header
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
@@ -107,13 +107,32 @@ touch the document, and it does not delete presets or saved colors.
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this switch leaves the current layout alone. Sub-description: *Opens Ask beside each photo. Closing Ask turns this off; opening it turns this back on.* | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
 | **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* Raising a limit there asks you to confirm the old and new amounts; lowering one does not. | Also adjustable in Ask |
 
-### Accounts
+### Power
 
-In the desktop app, the **Ask** section has one more row, reading *The AI that Ask plans with, AI tools
-and API keys.*, with an **Accounts…** button at its right edge. The button
-closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
-test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
-Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
+In the desktop app, the **Ask** section has one more row, *What does the thinking, what makes pictures, and your
+accounts.*, with a **Power…** button at its right edge. The button closes Preferences and opens the **Power**
+screen, the same one **Settings…** and the engine panel's **Power…** open.
+
+- **Thinking** and **Pictures** are the two large cards. Each names what is used now and what it costs. Click a card to
+  see every source, then click one to use it. A source that isn't ready stays in the list with its one next step:
+  **Sign In…**, **Add a Key**, **Replace Key** or **Check Again**.
+- Choosing a key asks once, saying what it will pay for. **Use This Key** saves the choice and lets the image engine
+  spend with that key. Choosing something else, or **Off** for pictures, stops it again. A key used for one of the two
+  is never used for the other unless you choose it there too.
+- Ask still makes a paid picture only while **Allow paid images** is on, and within your spending limit. While it is off,
+  the Pictures card says *Paid images are off in Preferences*.
+- When nothing is chosen, one suggestion at the top names a setup from the accounts that are ready. It never suggests a
+  key for Thinking. **Use This Setup** chooses it.
+- If the image engine has nothing open and hasn't been used for five minutes, it restarts by itself to use the new choice.
+  Otherwise the choice is saved and the screen says *Takes effect the next time the engine starts.*
+  A Method run or an export in progress counts as open, in any window.
+- **Your accounts** shows each AI tool and key with its state. Paste a key and choose **Save**; it stays in this Mac's
+  keychain and is never shown again, only its last four characters. **Test** checks a key at no cost.
+- **Forget** is in a key's **…** menu and asks first: *Forget the … key on this Mac?* Choose **Forget** to confirm or
+  **Don’t forget** (or press **Esc**) to leave the key as it is.
+  An engine that is running keeps the key until it restarts. The screen says so, with **Restart Engine**, which restarts it
+  only when nothing is open.
+- **On this Mac** shows the cut-out helper, with **Start Cut-out Helper** when it is stopped.
 
 ### This device
 
@@ -128,7 +147,7 @@ Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave t
 | Workspace (Essentials / Pro) | Yes — saved locally |
 | Appearance | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
-| The hidden state of the Essentials contextual action bar | Yes — saved locally |
+| The hidden state of the Essentials next-steps strip | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
 | Show Ask when a photo opens | Yes — saved locally |
 | Allow paid images | Yes — saved locally |
@@ -139,7 +158,7 @@ project file, and nothing here is uploaded. See
 
 ---
 
-## The Essentials contextual action bar
+## The Essentials next-steps strip
 
 A small floating strip over the canvas, one control row high, just above the status bar,
 offering up to **three** suggested next commands (its accessible name is **Suggested canvas actions**). It exists
@@ -335,7 +354,7 @@ message is announced once.
 
 At most two notifications are shown at once: errors first, then those with a button, then the newest.
 The rest wait in the bell's list. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
-also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
+also sits below the selection bar and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try
@@ -413,7 +432,7 @@ zoom or higher — the switch says so: *Visible at 800% zoom and higher.*
 locally, while guides visibility, guide snapping, annotations visibility, the Performance HUD, Zen
 mode, and Before/After comparison are session settings and return to their defaults on reload.
 
-**"The contextual action bar vanished."** Several states hide it, and only one of them is a problem: you
+**"The next-steps strip vanished."** Several states hide it, and only one of them is a problem: you
 switched to **Pro** (where it does not exist), no document is open, Zen mode is on, the command
 center is open, the **Crop** or **Transform** tool is active, **Ask** is open without editor panels
 visible or an Ask draft or engine result is waiting over the photo, or the current state produced no
@@ -460,7 +479,7 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 - Nothing in this chapter needs a network. Preferences, the action bar, the handoff pack, and the
   diagnostic log all work in a fully offline build, and none of them upload anything.
 - The handoff command and **Shift+Cmd/Ctrl+H** work in both workspaces.
-- The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
+- The **next-steps strip** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project
   file and are not synchronized anywhere.

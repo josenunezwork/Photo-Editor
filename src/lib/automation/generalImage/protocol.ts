@@ -1015,7 +1015,7 @@ export function parseGeneralImageImageEditDispatch(value: unknown, source?: Read
   if (!count(x, MAX_DISPATCH_COORDINATE) || !count(y, MAX_DISPATCH_COORDINATE)
     || !count(width, MAX_DISPATCH_COORDINATE) || width < 1 || !count(height, MAX_DISPATCH_COORDINATE) || height < 1) return null;
   if (!count(v.sentWidth, MAX_DISPATCH_SENT_EDGE) || v.sentWidth < 1 || !count(v.sentHeight, MAX_DISPATCH_SENT_EDGE) || v.sentHeight < 1) return null;
-  if (v.provider !== 'openai' && v.provider !== 'gemini') return null;
+  if (v.provider !== 'openai' && v.provider !== 'gemini' && v.provider !== 'agy') return null;
   if (v.scope !== 'area' && v.scope !== 'whole-photo') return null;
   if (source) {
     if (x + width > source.width || y + height > source.height) return null;

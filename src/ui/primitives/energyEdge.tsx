@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
-import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import type { EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
 import { energyIsLit, type EnergyTints, type EnergyView } from './energy';
 import { watchMotionVisibility } from './motion';

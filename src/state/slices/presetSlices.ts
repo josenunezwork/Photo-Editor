@@ -31,7 +31,8 @@ export interface LayerStylePresetPorts<State extends PresetSliceState> {
   get: () => State;
   createId(prefix: string): string;
   customPresetLabel(requestedLabel: string | undefined, existing: readonly { label: string }[]): string;
-  applyLayerStylePreset(preset: LayerStylePreset, options?: PresetMutationOptions): void;
+  /** `swap` drops the styles earlier presets added to the layer. */
+  applyLayerStylePreset(preset: LayerStylePreset, options?: PresetMutationOptions, swap?: boolean): void;
 }
 
 export interface TextStylePresetPorts<State extends PresetSliceState> {
@@ -68,6 +69,7 @@ function sameLookPreset(a: OpPreset, b: OpPreset): boolean {
 export interface LayerStylePresetSlice {
   customLayerStylePresets: LayerStylePreset[];
   applyLayerStylePreset(presetId: string, options?: PresetMutationOptions, scale?: number): void;
+  swapLayerStylePreset(presetId: string): void;
   saveCurrentLayerStylesAsPreset(label?: string): void;
   saveLayerStylePreset(candidate: LayerStylePreset): LayerStylePresetSaveResult;
   deleteCustomLayerStylePreset(presetId: string): StylePresetDeleteResult;
@@ -160,6 +162,7 @@ function sameStylePreset<Preset extends { id: string; label: string }>(left: Pre
 
 export function createLayerStylePresetSlice<State extends PresetSliceState>(ports: LayerStylePresetPorts<State>): LayerStylePresetSlice {
   const { set, get, createId, customPresetLabel, applyLayerStylePreset } = ports;
+  const presetById = (presetId: string) => getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
   const saveLayerStylePreset = (candidate: LayerStylePreset): LayerStylePresetSaveResult => {
     const input = detachLayerStylePreset(candidate);
     if (!input || !input.id || !input.label.trim() || input.label !== input.label.trim().replace(/\s+/g, ' ') || !input.styles.length) {
@@ -183,8 +186,12 @@ export function createLayerStylePresetSlice<State extends PresetSliceState>(port
   return {
     customLayerStylePresets: loadCustomLayerStylePresets(),
     applyLayerStylePreset: (presetId, options, scale = 1) => {
-      const preset = getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
+      const preset = presetById(presetId);
       if (preset?.styles.length) applyLayerStylePreset(scaleLayerStylePreset(preset, scale), options);
+    },
+    swapLayerStylePreset: (presetId) => {
+      const preset = presetById(presetId);
+      if (preset?.styles.length) applyLayerStylePreset(preset, undefined, true);
     },
     saveCurrentLayerStylesAsPreset: label => {
       const layer = activeLayerOf(get().document);

@@ -20,3 +20,7 @@ export function imageFailureForStatus(status: number): ImageServiceFailure {
 const quotaRefusals = new WeakSet<ImageServiceFailure>();
 export function markImageQuotaRefusal(failure: ImageServiceFailure): void { quotaRefusals.add(failure); }
 export function isImageQuotaRefusal(failure: ImageServiceFailure): boolean { return quotaRefusals.has(failure); }
+// The service is full for the moment; nothing of the person's is used up.
+const noRoomRefusals = new WeakSet<ImageServiceFailure>();
+export function markImageNoRoomRefusal(failure: ImageServiceFailure): void { noRoomRefusals.add(failure); }
+export function isImageNoRoomRefusal(failure: ImageServiceFailure): boolean { return noRoomRefusals.has(failure); }

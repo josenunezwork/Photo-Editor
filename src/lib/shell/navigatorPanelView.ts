@@ -1,4 +1,5 @@
 import { clampNumber } from '@/lib/mathUtils';
+import { clampViewportZoom } from '@/lib/shell/viewportZoom';
 import { panCenteredOn, NavigatorPanDirection, NavigatorThumb, NavigatorRect } from '@/lib/shell/navigator';
 import type { Viewport } from '@/model/EditorValueTypes';
 
@@ -156,4 +157,19 @@ export function clampSpan(start: number, length: number, min: number, max: numbe
   // Clamped on both sides: a view wholly past the far edge is an empty span on that edge.
   const clampedStart = Math.min(max, Math.max(min, start));
   return { start: clampedStart, length: Math.max(0, end - clampedStart) };
+}
+
+/** A strip-shaped photo still gets a map tall or wide enough to press. */
+const MAP_MIN_EDGE = 24;
+
+/** The map's own size: the photo's shape inside the given limits, so no dead bands stand beside it. */
+export function navigatorMapBox(documentWidth: number, documentHeight: number, maxWidth: number, maxHeight: number): { w: number; h: number } {
+  const { w, h } = navigatorThumb(documentWidth, documentHeight, maxWidth, maxHeight);
+  return { w: Math.max(MAP_MIN_EDGE, Math.round(w)), h: Math.max(MAP_MIN_EDGE, Math.round(h)) };
+}
+
+/** A press on the map while the whole photo is in view goes there at real pixels, or twice as close where real pixels would be no closer look. */
+export function navigatorLookCloser(thumb: NavigatorThumb, mapX: number, mapY: number, canvasWidth: number, canvasHeight: number, viewport: Viewport): Viewport {
+  const zoom = clampViewportZoom(viewport.zoom < 0.8 ? 1 : viewport.zoom * 2);
+  return { zoom, ...navigatorRecenterPan(thumb, mapX, mapY, canvasWidth, canvasHeight, { ...viewport, zoom }) };
 }

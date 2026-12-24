@@ -41,6 +41,14 @@ script removes tokens and signing variables from the environment. Do not copy th
 machine; Gatekeeper will refuse it there. The fuses are fixed in `electron-builder.yml` and read
 back from the packaged app on every build.
 
+## The window
+
+The traffic lights sit in the page's own top row (`src/windowChrome.ts`). The shell adds the style that makes room for
+them and lets the row's empty parts drag the window; the web page has no code for it. The style finds the row by
+`data-editor-menu-bar` and cuts out its controls by tag and role, so a new control there must be a real button, link or
+field, or carry a `tabindex`: anything else moves the window when pressed. Zen hides the lights; full screen takes their
+room back. The window reopens where it was, from `window-state.json` in the app's data folder (`src/windowState.ts`).
+
 ## Files the page may use
 
 The page may read and write only files the person dropped on it or chose in a macOS panel, and only while the app

@@ -12,6 +12,7 @@ import {
   type AgyCliRouteConfiguration,
   type AgyCliTurnDiagnostic,
 } from './agyCliProvider';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService } from './agyImageService';
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
@@ -82,8 +83,8 @@ export interface GeneralImageLauncherBackendConfiguration {
 
 export function parseImageProviderOrder(value: string): readonly GeneralImageProvider[] {
   const providers = value.split(',').map(provider => provider.trim());
-  if (!providers.every(provider => provider === 'openai' || provider === 'gemini') || new Set(providers).size !== providers.length) {
-    throw new Error('Invalid --image-providers value. List gemini and openai in order, without duplicates.');
+  if (!providers.every(provider => provider === 'openai' || provider === 'gemini' || provider === 'agy') || new Set(providers).size !== providers.length) {
+    throw new Error('Invalid --image-providers value. List gemini, openai and agy in order, without duplicates.');
   }
   return Object.freeze(providers);
 }
@@ -170,11 +171,14 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const imageServiceDisabled = singleImageProvider === 'none';
   const imageProviders = rawImageProviders === null ? undefined : parseImageProviderOrder(rawImageProviders);
   const imageProvider = imageServiceDisabled ? 'openai' : (imageProviders?.[0] ?? singleImageProvider ?? 'openai');
-  if (imageProvider !== 'openai' && imageProvider !== 'gemini') throw new Error('Invalid --image-provider value.');
-  const rawCost = stringArgument('--image-cost-micros'); const imageCost = rawCost === null ? null : Number(rawCost);
+  if (imageProvider !== 'openai' && imageProvider !== 'gemini' && imageProvider !== 'agy') throw new Error('Invalid --image-provider value.');
+  const rawCost = stringArgument('--image-cost-micros');
+  // agy bills no call, so agy alone is on without a price, and a saved price for another provider does not apply to it.
+  const agyOnly = !imageServiceDisabled && (imageProviders ?? [imageProvider]).every(provider => provider === 'agy');
+  const imageCost = agyOnly ? AGY_IMAGE_NOMINAL_CEILING_MICROS : rawCost === null ? null : Number(rawCost);
   if (imageServiceDisabled && imageCost !== null) throw new Error('Cannot set --image-cost-micros when --image-provider none is selected.');
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || (imageProviders ?? [imageProvider]).includes('gemini') && imageCost < GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS)) throw new Error('Invalid --image-cost-micros value.');
-  if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
+  if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai, gemini or agy explicitly when enabling image edits with this planner.');
   for (const retired of ['--image-best-of', '--image-original-reference']) if (args.includes(retired)) throw new Error(retired + ' was retired; the Gemini image service no longer supports it.');
   const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-3';
   if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-3' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-3, nano-banana-2.1 or lite-first.');
@@ -441,6 +445,16 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const createService = (provider: GeneralImageProvider): GeneralImageImageService => {
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
     const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
+    if (provider === 'agy') {
+      // The run's agy planner (or critic) names the build and its approval; a run without one uses the reviewed pin.
+      const [executable, profile] = configuration.plannerProvider === 'agy-cli' ? [configuration.plannerExecutable, configuration.plannerExecutableProfile]
+        : effectiveCriticProvider === 'agy-cli' ? [configuration.criticExecutable, configuration.criticExecutableProfile] : [];
+      return archive(createAgyImageService({
+        ...(executable ? { executablePath: executable } : {}),
+        ...(profile ? { executableProfile: { version: 'approved at launch', versionLine: profile.versionLine ?? '', bytes: profile.bytes, sha256: profile.sha256 } } : {}),
+        onUnavailable: reason => { process.stderr.write(`Image service: ${reason}\n`); },
+      }));
+    }
     if (provider === 'openai') return archive(createOpenAIImageService({ ...common, apiKey: environment.OPENAI_API_KEY ?? '', allowApprovedReferences: true }));
     const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
     if (!key) {

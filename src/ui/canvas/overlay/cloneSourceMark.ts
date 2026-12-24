@@ -1,4 +1,4 @@
-import type { BrushCursorMetrics } from '@/lib/shell/brushCursor';
+import type { BrushRingMetrics } from '@/lib/shell/brushRingMetrics';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 import { drawBrushRing } from './brushRing';
@@ -51,7 +51,7 @@ export function drawSourceRing(
   context: CanvasRenderingContext2D,
   source: LocalPoint,
   pointer: LocalPoint,
-  metrics: BrushCursorMetrics,
+  metrics: BrushRingMetrics,
   ink: CanvasInk,
 ): void {
   if (Math.hypot(source.x - pointer.x, source.y - pointer.y) > LEADER_MIN) {

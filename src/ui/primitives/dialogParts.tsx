@@ -1,7 +1,8 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 
-import { Check, ChevronRight, Circle, Minus, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Check, Circle, Minus, TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { FoldMark } from './controlMarks';
 import { Spot, type SpotName, type SpotSize } from './Spot';
 
 /*
@@ -50,10 +51,7 @@ export function DialogDetails({
   return (
     <details className="group/details text-[12px] text-secondary" open={defaultOpen || undefined}>
       <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded px-1 py-0.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden="true"
-          className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/details:rotate-90"
-        />
+        <FoldMark />
         {summary}
       </summary>
       <div className="mt-2">{children}</div>

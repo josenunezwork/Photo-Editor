@@ -41,6 +41,15 @@ export function useNotificationLifetimes(
     });
   }), [setToasts]);
 
+  // Advice about a tool is over once the tool is put down.
+  useEffect(() => useEditorStore.subscribe((state, previous) => {
+    if (state.activeTool === previous.activeTool) return;
+    setToasts((current) => {
+      const next = current.filter((notice) => notice.tool === undefined || notice.tool === state.activeTool);
+      return next.length === current.length ? current : next;
+    });
+  }), [setToasts]);
+
   // Retire the update-reload recovery-save status toast as soon as the save settles.
   useEffect(() => useServiceWorkerUpdateStore.subscribe((state, previous) => {
     if (!previous.reloading || state.reloading) return;

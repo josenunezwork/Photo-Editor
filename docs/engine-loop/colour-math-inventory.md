@@ -142,7 +142,7 @@ BT.709 and BT.601 identify coefficients. The input may be encoded bytes, normali
 | `src/ui/canvas/agent/agentSelectionInspectionPair.ts` | BT.601 weights (45) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/canvas/agent/partner/askSetWorkerOps.ts` | BT.709 weights (147, 200, 206) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/canvas/agent/partner/askStarterThumbnails.ts` | BT.709 weights (487, 488, 497) | Follow-up. Verify caller domain and output parity before migrating. |
-| `src/ui/panels/properties/CurvePhotoPicker.tsx` | BT.709 weights (33) | Follow-up. Verify caller domain and output parity before migrating. |
+| `src/ui/panels/adjust/CurvePhotoPicker.tsx` | BT.709 weights (33) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/projects/project-methods-lazy/projectMethodFlow.ts` | BT.709 weights (79) | Follow-up. Verify caller domain and output parity before migrating. |
 
 ## Cutout replay

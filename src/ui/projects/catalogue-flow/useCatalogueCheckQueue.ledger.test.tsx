@@ -7,7 +7,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectChangeOrder';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { resetPendingProjectMethodFixes } from '@/ui/projects/project-methods-lazy/ProjectMethodFixMenu';
 import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';

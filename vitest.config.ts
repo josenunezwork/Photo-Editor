@@ -216,7 +216,7 @@ export default defineConfig(withIsolatedSerialProjects({
         // more covered statements than it did before the file was excluded.
         //
         // FUNCTIONS DELIBERATELY STAY AT 53 while measuring 55.86 — see the
-        // long note above. R4 mounted the PropertiesPanel effect stack and the
+        // long note above. R4 mounted the AdjustPanel effect stack and the
         // AutomationPanel command surface, and the function figure went DOWN
         // (56.11 -> 55.86) even though both are well covered, because mounting
         // grows the denominator. That is the axis behaving exactly as

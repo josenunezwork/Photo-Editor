@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
-import { getPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type EngineRestartOutcome, type PlatformBackgroundSection, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
+import { generalImageConnection } from './generalImageConnection';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
 // Starts and restarts the engine a desktop shell supervises, from the engine panel's Start and Restart buttons only.
@@ -49,7 +50,7 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   stopping: 'Stopping the image engine…',
   stopFailed: 'The image engine didn’t stop. Try again, or quit and reopen the app.',
   needsAccount: 'The image engine needs an AI tool or an API key to plan with.',
-  setUpAccounts: 'Set up accounts…',
+  setUpAccounts: 'Open Power…',
 });
 
 /** How long a restart waits for the engine to report stopped: above the shell's own 135-second drain wait. */
@@ -252,6 +253,51 @@ export const desktopEngineStart: DesktopEngineStart = createDesktopEngineStart({
     return generalImageSessionSetup.getOffer() === token;
   },
 });
+
+/**
+ * Restarts for a choice just saved on the Power screen, only once the engine itself agreed that nothing is open
+ * (`holdForRestart`). This page's own `working` covers Ask's task panel alone, so it can say no but never yes. The engine
+ * cannot see a Method run that works on the device between two of its requests, so the shell is asked for open runs first.
+ */
+export async function restartEngineForChoice(
+  click: PersonClick, store: DesktopEngineStart = desktopEngineStart,
+  connection: Pick<typeof generalImageConnection, 'get' | 'discover' | 'holdForRestart'> = generalImageConnection,
+  background: Pick<PlatformBackgroundSection, 'status'> | null = getPlatformHost().background,
+): Promise<EngineRestartOutcome> {
+  const { phase, working } = connection.get();
+  const moving = () => store.get().pending || store.get().stopping;
+  if (click?.type !== 'click') return 'next-start';
+  if (working === true) return 'busy';
+  if (phase !== 'connected' || moving()) return 'next-start';
+  const runs = await background?.status?.({});
+  if (!runs?.ok) return 'next-start';
+  if (runs.value.held) return 'busy';
+  // A Start or Restart pressed while the engine answered has its own way to go.
+  const hold = await connection.holdForRestart();
+  if (hold === 'busy') return 'busy';
+  if (hold !== 'held' || moving()) return 'next-start';
+  await store.restart(click, () => void connection.discover());
+  // `restart` resolves once the start was asked for; the engine then still has to run and pair.
+  await new Promise<void>(resolve => {
+    let unsubscribe = null as (() => void) | null;
+    let settled = false;
+    const check = () => {
+      const view = store.get();
+      if (settled || view.pending || view.stopping) return;
+      settled = true;
+      unsubscribe?.();
+      resolve();
+    };
+    unsubscribe = store.subscribe(check);
+    if (settled) unsubscribe(); else check();
+  });
+  const after = store.get();
+  return after.state === 'running' && !after.pairingFailed && !after.stopFailed ? 'restarted' : 'failed';
+}
+
+// The Power screen is a layer below Ask and may not import it, so Ask hands it the restart.
+const windowRestart = getPlatformHost().engine?.windowRestart;
+if (windowRestart) windowRestart.current = click => restartEngineForChoice(click);
 
 const noSubscribe = () => () => undefined;
 const nothing = () => null;

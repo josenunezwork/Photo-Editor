@@ -9,7 +9,7 @@ import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/
 import { generalImageSpendCopy, generalImageStopSettlementCopy, generalImageUnconfirmedHoldCopy } from '@/lib/automation/generalImage/imageSpend';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { findLayerById } from '@/model/Layer';
-import { generalImageConnection } from './generalImageConnection';
+import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import { engineEstimateRoute, generalImageEstimate, recordEngineEstimate, recordImageServiceReceipts, typicalImageCostMicros } from './generalImageEstimate';
 import { useEditorStore } from '@/state/editorStore';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
@@ -38,7 +38,7 @@ import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
 import { generalImageResultScopeSentence } from '@/lib/automation/generalImage/pixelLock';
-import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -63,14 +63,17 @@ import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/c
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
 import { peekAskReference, takeAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, resolveActiveAskArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, readAskPointedRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
+import { askPointedObjectOutlineV1, askPointerScopeSentenceV1, askRemovalSeedV1, describeAskPointedRemovalV1, isAskPointableRemovalV1, stripAskPointerNoteV1, type AskAreaPointerV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
+import { approvedReferencesForStart, taskAssetsForCapture } from './generalImageTaskAssets';
+import { markAtCapture, markPointer, markScope, useKeptMark, useMarkReviewReason } from './useKeptMark';
+import { useLimitOverAnnouncement } from './useLimitOverAnnouncement';
 import { GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { generalImagePartialProgressLine } from './generalImagePartialProgress';
 import { isSpendRecordBlockedMessage } from '@/lib/automation/generalImage/spendLedgerProtocol';
-import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
+import { engineErrorLimit, engineFailFastGuard, engineProviderOutcome, engineStopLimit, isEngineProviderError } from './engineFailFastGuard';
 import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
-import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
+import { generalImageFailureCause, generalImageLimitReset, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { failureCardSaysKeepProblem, generalImageEarlierKeep, generalImageKeepProblem, GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_PROBLEM_COPY } from './generalImageKeepProblem';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
@@ -109,7 +112,6 @@ import {
 } from './generalImageProjectReferences';
 import {
   GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS,
-  GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageEnhancedToggleLabel, generalImageResultLineSpend, generalImageSettledSpendPill, generalImageWorkStep } from './generalImageCanvasResultCopy';
@@ -119,6 +121,8 @@ import { generalImagePlainNote, generalImageWhatToCheck, GENERAL_IMAGE_WHAT_TO_C
 import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
 import { NEUTRAL_SURFACE_CLASS as PRE_START_PROBLEM_SURFACE_CLASS } from './GeneralImageFailureCard';
 import { engineFailureForTask } from './engineFailureView';
+import { useClockUntil } from './EngineProblemFixRow';
+import { ENGINE_FAILURE_COPY } from './engineProblemFixCopy';
 import { EngineStateMark } from './EngineStateMark';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
@@ -243,49 +247,6 @@ const ACTIVE = new Set<GeneralImageTaskView['phase']>(['planning', 'experimentin
 const CANVAS_RESULT_PHASES = new Set<GeneralImageTaskView['phase']>(['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped']);
 /** How long a discarded draft waits, with "Discarded · Undo", before its request stops and the panel closes. */
 export const GENERAL_IMAGE_DISCARD_UNDO_MS = 10_000;
-
-/**
- * The attachments a Start sends as approved references. Start builds its input from this and the paid line beside
- * Start reads it too, so the line counts the graphic print's retry exactly when the turn can make it.
- */
-function approvedReferencesForStart(assets: readonly GeneralImageAsset[], approvedIds: ReadonlySet<string>, allowImageServices: boolean,
-  imageService: Parameters<typeof imageServiceSupportsApprovedReferences>[0]) {
-  return allowImageServices && imageServiceSupportsApprovedReferences(imageService)
-    ? assets
-        .filter(asset => asset.role === 'reference' && approvedIds.has(asset.id))
-        .map(asset => Object.freeze({
-          assetId: asset.id,
-          purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE,
-          disclosed: true as const,
-        }))
-    : [];
-}
-
-/** The captured selection and an imported mask independently narrow one task edit area. */
-function taskAssetsForCapture(assets: readonly GeneralImageAsset[], capture: GeneralImageCapture): readonly GeneralImageAsset[] | null {
-  const source = assets.find(asset => asset.role === 'source');
-  const imported = assets.find(asset => asset.role === 'mask');
-  const selection = capture.selectionMask;
-  if (!source) return null;
-  const importedPixels = imported ? decodeGeneralImagePixels(imported) : null;
-  if (imported && (imported.width !== source.width || imported.height !== source.height || !importedPixels)) return null;
-  let mask = imported;
-  if (selection) {
-    if (selection.role !== 'mask' || selection.width !== source.width || selection.height !== source.height) return null;
-    const selectedPixels = decodeGeneralImagePixels(selection);
-    if (!selectedPixels) return null;
-    if (imported) {
-      if (!importedPixels || importedPixels.length !== selectedPixels.length) return null;
-      for (let offset = 3; offset < selectedPixels.length; offset += 4) {
-        selectedPixels[offset] = Math.round(selectedPixels[offset]! * importedPixels[offset]! / 255);
-      }
-      const combined = encodeGeneralImagePixels(source.width, source.height, selectedPixels);
-      if (!combined) return null;
-      mask = { ...imported, ...combined };
-    } else mask = selection;
-  }
-  return [source, ...(mask ? [mask] : []), ...assets.filter(asset => asset.role === 'reference')];
-}
 
 /** Task composition retains browser capture and controller ownership while satellites render each view. */
 const TASK_DETAILS_KEY = 'gimpshop.generalImage.detailsOpen';
@@ -416,7 +377,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // stops at the Send card, so the person sees it listed (unticked for any image service) before anything is sent.
   const [askReferencePending] = useState(() => !collectionHandoff && !autoStartLocalUpscale && !localFrameCapture && initialGoal.trim() !== ''
     && peekAskReference(useEditorStore.getState().document?.id ?? null, initialGoal) !== null);
-  const reviewExpressAtSendCard = reviewBeforeSend || paidExpressRequiresDisclosure || askReferencePending;
+  // A follow-up to a kept result came here because the mark changed: what it sends has to be seen before it goes.
+  const markReview = useMarkReviewReason(initialGoal);
+  const markChanged = markReview !== null;
+  const reviewExpressAtSendCard = reviewBeforeSend || paidExpressRequiresDisclosure || askReferencePending || markChanged;
   const [expressActive, setExpressActive] = useState(expressSetup !== null && !reviewExpressAtSendCard);
   const expressStep = useRef<'pair' | 'capture' | 'start' | 'done'>('pair');
   // ADR 0097: the connection kept for this tab, or a token offered by the worker's own link, prefills pairing and checks
@@ -431,7 +395,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && initialGoal.trim() !== ''
     && (
       (confirmFromAsk && !express && (offeredAddress !== null || (reviewExpressAtSendCard && expressSetup !== null)))
-      || (express && (paidExpressRequiresDisclosure || askReferencePending && expressSetup !== null))
+      || (express && (paidExpressRequiresDisclosure || (askReferencePending || markChanged) && expressSetup !== null))
     ),
   );
   const [cardPhotoUrl, setCardPhotoUrl] = useState<string | null>(null);
@@ -497,8 +461,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     && (typeof startedImageChoice === 'boolean' ? startedImageChoice : (imageServiceChoice ?? defaultImageServices));
   const maxCostMicros = allowImageServices ? imageAllowanceLimit : 0;
   const editorDocument = useEditorStore(state => state.document);
-  const activeSelection = useEditorStore(store => store.document?.selection ?? null);
+  const documentSelection = useEditorStore(store => store.document?.selection ?? null);
   const activeAskArea = useActiveAskArea(editorDocument);
+  // A selection the person took off the request is still on the photo; this card may not count it as an area.
+  const activeSelection = markChanged && activeAskArea.ignoredDocumentSelection ? null : documentSelection;
   const keptStep = state.view?.steps.at(-1);
   const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptCompletion?.keepAgain?.layerId() ?? keptStep.layerId);
   const keepAgain = keptUndone && keptCompletion?.keepAgain?.available() && keptCompletion.keepAgain.documentId === editorDocument?.id ? keptCompletion.keepAgain : null;
@@ -533,6 +499,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     ...(state.worker?.methodRegionPreparation ? { methodRegionPreparation: state.worker.methodRegionPreparation } : {}),
     ...(state.worker?.regionCapabilities ? { supportsRegions: state.worker.regionCapabilities.length > 0 } : {}) }), [goal, assets, state.worker]);
   const connection = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
+  /** Another engine answers this tab than the one paired here: it was restarted, perhaps with another model, and the old link is dead. */
+  const engineReplaced = connection.phase === 'connected' && !!connection.worker && !!state.worker && connection.worker.workerId !== state.worker.workerId;
   useEffect(() => {
     if (!state.view?.taskId && state.worker && connection.phase === 'connected' && connection.worker?.workerId === state.worker.workerId
       && (connection.worker.providerReady !== state.worker.providerReady || connection.worker.runtime !== state.worker.runtime
@@ -674,22 +642,28 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const liveTaskId = state.view?.taskId ?? null;
   const liveDeadlineAt = state.view?.deadlineAt ?? null;
   const livePhase = state.view?.phase ?? 'idle';
-  // Ask's fail-fast guard hears each task's outcome once: a provider failure, or a delivered candidate.
+  // Ask's fail-fast guard hears each task's outcome once: a used-up plan, a provider failure, or a delivered candidate.
   const failFastFailureTask = useRef<string | null>(null);
   const failFastSuccessTask = useRef<string | null>(null);
   // The engine's status header (quota, rate limit, sign-out, halt) is what makes a stop with no cause the provider's.
   const providerLimited = currentGeneralImageProviderState((connection.phase === 'connected' ? connection.worker?.providerState : undefined) ?? state.worker?.providerState ?? null, Date.now()) !== null;
   const providerOutcome = engineProviderOutcome(state.view, providerLimited);
+  const planBackAt = engineStopLimit(state.view)?.until;
+  const engineId = state.worker?.workerId ?? '';
+  useClockUntil(state.view ? generalImageLimitReset(state.view) : null);
   useEffect(() => {
     if (liveTaskId === null) return;
-    if (providerOutcome === 'failure' && failFastFailureTask.current !== liveTaskId) {
+    if (providerOutcome === 'limit' && failFastFailureTask.current !== liveTaskId) {
+      failFastFailureTask.current = liveTaskId;
+      engineFailFastGuard.recordLimit(engineId, planBackAt);
+    } else if (providerOutcome === 'failure' && failFastFailureTask.current !== liveTaskId) {
       failFastFailureTask.current = liveTaskId;
       engineFailFastGuard.recordFailure();
     } else if (providerOutcome === 'success' && failFastFailureTask.current !== liveTaskId && failFastSuccessTask.current !== liveTaskId) {
       failFastSuccessTask.current = liveTaskId;
       engineFailFastGuard.recordSuccess();
     }
-  }, [liveTaskId, providerOutcome]);
+  }, [liveTaskId, providerOutcome, engineId, planBackAt]);
   const selectedCandidateId = presentedSelected?.id ?? null;
   const resultOnPhoto = resultLayerId !== null && resultLayerId === selectedCandidateId;
   const stageOnPhoto = ACTIVE.has(livePhase) ? progressLayerShown : resultOnPhoto;
@@ -1158,6 +1132,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   // Once per panel; each request from Ask mounts its own panel.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const keptMark = useKeptMark(state.controller, onContinueDeclined);
   /** A capture taken whole because the Ask mark points at an object to remove (askAreaPointer). */
   const pointedCapture = useRef<Readonly<{ capture: GeneralImageCapture; pointer: AskAreaPointerV1; seed: GeneralImageRemovalSeed | null }> | null>(null);
   async function capturePhoto(selection: 'ignore' | 'editable' | 'protected') {
@@ -1168,14 +1143,14 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setLoadingAsset(true);
     try {
       const liveDocument = useEditorStore.getState().document;
-      const pointer = selection === 'editable' && liveDocument
-        ? readAskPointedRemovalV1(goal, resolveActiveAskArea(liveDocument), liveDocument.width, liveDocument.height) : null;
+      const pointer = markPointer(selection, goal, liveDocument);
       // The mark points at the object; the engine outlines it on the whole photo, so the mark is not the edit area.
       const captureSelection = pointer ? 'ignore' : selection;
       // The device's outline of that object goes with the request as the engine's removal target (never a fence).
       const pointedMask = pointer && liveDocument ? resolveActiveAskArea(liveDocument).featheredMask : null;
       const outline = pointedMask ? await askPointedObjectOutlineV1(pointedMask, request.signal) : null;
       const seed = outline && liveDocument ? askRemovalSeedV1(outline, liveDocument.width, liveDocument.height) : null;
+      const mark = markAtCapture();
       const capture = allowImageServices
         ? await captureCurrentPhoto(captureSelection, request.signal, undefined, true)
         : await captureCurrentPhoto(captureSelection, request.signal);
@@ -1185,6 +1160,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (importedMask && (importedMask.width !== capture.asset.width || importedMask.height !== capture.asset.height)) { setError(COPY.maskDimensions); return; }
       setAssets(previous => [...previous.filter(asset => asset.role !== 'source'), capture.asset]);
       setSourceCapture(capture);
+      keptMark.captured(capture, { ...mark, used: pointer !== null || capture.selectionMask !== undefined, pointed: pointer !== null });
       setSelectionNeedsRecapture(false);
       pointedCapture.current = pointer ? Object.freeze({ capture, pointer, seed }) : null;
       if (selection !== 'ignore' && !capture.selectionMask && !pointer) setSelectionChoice('ignore');
@@ -1230,9 +1206,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     void capturePhoto(selectionChoice);
   }); // eslint-disable-line react-hooks/exhaustive-deps -- recaptures once when worker admission changes the whole-photo scale
   /** True once paired, false when pairing failed, null when it did not run or was cancelled. */
-  async function pair(replace = false): Promise<boolean | null> {
-    if (!pairingAddress.trim() || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
-      if (!pairingAddress.trim()) setError(COPY.noPairing);
+  async function pair(replace = false, address = pairingAddress.trim()): Promise<boolean | null> {
+    if (!address || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
+      if (!address) setError(COPY.noPairing);
       return null;
     }
     onLocalUpscaleChange?.(false);
@@ -1243,10 +1219,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     pairingRequest.current = request;
     setPairing(true);
     try {
-      const paired = await pairWorker(pairingAddress.trim(), request.signal);
+      const paired = await pairWorker(address, request.signal);
       if (request.signal.aborted || !mounted.current) { paired?.controller.dispose(); return null; }
       if (!paired) { setError(COPY.unavailable); return false; }
-      generalImageConnection.paired(paired.status, pairingAddress.trim());
+      generalImageConnection.paired(paired.status, address);
       paired.controller.setPace(pace);
       if (reviewBeforeSend && expressSetup?.allowImageServices && generalImageServiceName(paired.status) !== expressSetup.imageServiceName) {
         setImageServiceChoice(false); setMaxCostMicros(0); setExpressNotice(paired.status.imageProviderRefusal ? null : COPY.expressImageServiceChanged); setCardActive(false);
@@ -1398,6 +1374,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       setPostStartStop(null);
       taskNamedExtra.current = [...new Set([...alreadyNamed, ...going])];
       startedWith.current = startChoices(effectiveSharePreviews);
+      keptMark.asked(sourceCapture);
       // Matched by pixels, so the same file added again by hand on the form is not reported as left out.
       const attached = askImage.current;
       const imageIds = new Set(attached ? taskAssets.filter(asset => asset.role === 'reference' && asset.width === attached.width
@@ -1424,9 +1401,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       // failure is not counted twice, and a local bug or a capture or read failure is not counted at all.
       const snapshotTask = controller.getSnapshot().taskId;
       const failedTask = snapshotTask === request.previousTaskId ? null : snapshotTask;
-      if (isEngineProviderError(error) && (failedTask === null || failFastFailureTask.current !== failedTask)) {
+      const limit = engineErrorLimit(error);
+      if ((limit !== null || isEngineProviderError(error)) && (failedTask === null || failFastFailureTask.current !== failedTask)) {
         if (failedTask !== null) failFastFailureTask.current = failedTask;
-        engineFailFastGuard.recordFailure();
+        if (limit !== null) engineFailFastGuard.recordLimit(engineId, limit.until); else engineFailFastGuard.recordFailure();
       }
       if (mounted.current && currentController.current === controller && startGeneration.current === generation) setError(COPY.unavailable);
     } finally {
@@ -1712,6 +1690,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!followupSession || !followup || followup.count === 0 || followup.busy || current?.phase !== 'published'
       || followup.remainingModelCostMicros < minimumModelCost || continuationDisabledReason !== null
       || allowImageServices && imageService && !generalImageCandidateCostFits(1, imageService.maxCostMicrosPerCall, followup.remainingImageCostMicros)) {
+      keptMark.declining(text);
       onContinueDeclined?.(text);
       return;
     }
@@ -1809,7 +1788,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setSelectionMode('automatic');
     setAssignmentProjectId(null);
     setAssignmentFence(null);
-    await pair(true);
+    const address = (engineReplaced ? generalImageSessionAddress() : null) ?? pairingAddress.trim();
+    if (engineReplaced) setPairingAddress(address);
+    await pair(true, address);
   }
   /** Starting over asks first only when it would lose something: a result not yet kept, or a queued direction. */
   function requestNewAssignment() {
@@ -2167,6 +2148,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setLoadingAsset(true);
     setError(null);
     try {
+      const mark = markAtCapture();
       const capture = allowImageServices
         ? await captureCurrentPhoto('editable', request.signal, undefined, true)
         : await captureCurrentPhoto('editable', request.signal);
@@ -2175,7 +2157,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         || current.taskId !== before.taskId || current.intentRevision !== before.intentRevision || current.phase !== 'needs-input') return;
       if (!capture?.selectionMask || !capture.areaEdit) { setError(PIXEL_LOCK_COPY.markedAreaUnavailable); return; }
       const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
+      // Set before the answer, which settles only when its run ends and a result can already be kept.
+      const askedBefore = keptMark.answered({ ...mark, used: true });
       await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, references, { capture, taskId: before.taskId, intentRevision: before.intentRevision });
+      if (controller.getSnapshot().intentRevision === before.intentRevision) keptMark.answered(askedBefore);
       if (request.signal.aborted || !mounted.current || currentController.current !== controller) return;
       if (controller.getSnapshot().intentRevision === before.intentRevision) {
         setError(PIXEL_LOCK_COPY.markedAreaUnavailable);
@@ -2344,6 +2329,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     if (!cardActive || !activeAskArea.hasArea || !activeAskArea.featheredMask || !editorDocument) return null;
     return renderMarkedAreaThumbnailOverlayUrl(activeAskArea.featheredMask, editorDocument.width, editorDocument.height, 240);
   }, [cardActive, activeAskArea.hasArea, activeAskArea.featheredMask, editorDocument]);
+  // Send captures the photo afresh by the same rules, so this is about the request it will make.
+  const addedMask = assets.some(asset => asset.role === 'mask');
+  const markNote = useMemo(() => markReview && SEND_COPY.markNote(markReview, markScope(selectionChoice, goal, editorDocument, addedMask)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `markScope` reads the live mark; these two follow it.
+    [markReview, selectionChoice, goal, editorDocument, addedMask, activeAskArea.hasArea, activeAskArea.featheredMask]);
   const sendRegionData = useMemo(
     () => buildGeneralImageSendCardRegionData({
       region: view?.regions?.[0] ?? null,
@@ -2487,9 +2477,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       }
     }
   }
-  const lostWorkerConnection = !!state.worker && connection.needsReconnect === true
-    && (view?.phase === 'failed' || view?.phase === 'partial')
-    && view.terminalReason === 'provider-unavailable' && !view.modelRefusalCause;
+  // A request refused for itself still has to change, whichever engine answers next.
+  const lostWorkerConnection = !!state.worker && (connection.needsReconnect === true || engineReplaced)
+    && (view?.phase === 'failed' || view?.phase === 'partial') && view.terminalReason === 'provider-unavailable'
+    && (!view.modelRefusalCause || view.engineProblem?.kind === 'usage-limit' || (engineReplaced && generalImageRetryHelps(view)));
   const canRetry = !lostWorkerConnection && generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
   const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff, withoutImageService: !allowImageServices,
@@ -2502,7 +2493,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const retryRecipient =state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   // ENGINEPANEL: two sentences that keep every fact needed to consent; the image hold is the line above them.
-  const retryDisclosure = canRetry || canRetryExpired ? `${RECOVERY_COPY.retrySharing(retryRecipient, sharePreviews)} ${RECOVERY_COPY.retryCharges(generalImageModelMoney(maxModelCostMicros), Boolean(allowImageServices && imageService))}` : null;
+  // The words name the button they stand beside: a used-up plan's card calls it Send Again.
+  const retryName = view && engineFailureForTask(view, canRetry)?.kind === 'usage-limit' ? ENGINE_FAILURE_COPY.actions.sendAgain : undefined;
+  const retryDisclosure = canRetry || canRetryExpired ? `${RECOVERY_COPY.retrySharing(retryRecipient, sharePreviews, retryName)} ${RECOVERY_COPY.retryCharges(generalImageModelMoney(maxModelCostMicros), Boolean(allowImageServices && imageService))}` : null;
   const attachedReferences = useMemo(() => assets.filter(asset => asset.role === 'reference'), [assets]);
   const sendCardReferences = useMemo<readonly GeneralImageSendCardReference[]>(
     () => attachedReferences.map(asset => ({
@@ -2680,7 +2673,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     onTryOnDevice={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}
     onNewRequest={requestNewAssignment} canTryOnDevice={Boolean(onTryOnDevice) && !activeCollectionHandoff} onOpenEngineDoor={onOpenEngineDoor}
     onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
-    checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null;
+    engineGone={lostWorkerConnection} checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null;
+  const overWords = !view || keptUndone || doorSaysLoss ? null
+    : failureHelp !== null && !canKeepAndFinish && !lostWorkerConnection && engineFailureForTask(view, failureHelp.action === 'try-again')?.kind === 'usage-limit'
+      ? ENGINE_FAILURE_COPY.back : semanticUpdate(view, state.error);
+  useLimitOverAnnouncement(view ? generalImageLimitReset(view) : null, overWords, setLiveAnnouncement);
   const checkLines: ReactNode[] = [];
   if (view) {
     if (attention && headlineShown) checkLines.push(failureCard('sentence'));
@@ -2755,6 +2752,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             regionData={sendRegionData}
             regionOverlayUrl={sendRegionOverlayUrl}
             areaOverlayUrl={cardAreaOverlayUrl}
+            markNote={markNote}
             hasMarkedArea={activeAskArea.hasArea || Boolean(sendMaskAsset)} engineArea={sourceCapture?.areaOrigin === 'engine'}
             areaToolMode={activeAskArea.toolMode}
             areaFinding={activeAskArea.finding}

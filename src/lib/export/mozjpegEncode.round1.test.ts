@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { encodePixelsToBlob } from './encoding';
+import { encodePixelsToBlob } from './exportEncoders';
 import { exportEncodeOptions } from './exportEncodeOptions';
 import { encodeMozjpeg, mozjpegEncodeCalls, setMozjpegFactoryForTests, setMozjpegSourceForTests } from './mozjpegEncode';
 import { sharedLazyWasmFileName } from '@/../vite.config';
@@ -126,9 +126,9 @@ describe('finding 5: a throw inside receiveInstance latches instead of hanging',
   }, 4000);
 });
 
-describe('finding 2: MozJPEG is opt-in, not dragged into every bundle that reaches encoding.ts', () => {
-  it('encoding.ts does not import the encoder', () => {
-    const source = readFileSync(new URL('./encoding.ts', import.meta.url), 'utf8');
+describe('finding 2: MozJPEG is opt-in, not dragged into every bundle that reaches exportEncoders.ts', () => {
+  it('exportEncoders.ts does not import the encoder', () => {
+    const source = readFileSync(new URL('./exportEncoders.ts', import.meta.url), 'utf8');
     expect(source).not.toMatch(/import\(\s*['"]\.\/mozjpegEncode['"]\s*\)/u);
     expect(source).not.toMatch(/from\s+['"]\.\/mozjpegEncode['"]/u);
   });

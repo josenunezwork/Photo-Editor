@@ -17,6 +17,15 @@ it('keeps discovery and connection fixed to loopback and omits browser credentia
   ]);
 });
 
+it('asks for the restart hold with the link in the header only, on loopback', async () => {
+  const fetcher = vi.fn(async () => new Response('{"held":false}', { status: 409 }));
+  vi.stubGlobal('fetch', fetcher);
+  const token = 'd'.repeat(64);
+  expect(await runEngineProbe({ kind: 'restart-hold', token })).toEqual({ kind: 'response', ok: false, status: 409, value: null });
+  expect(fetcher.mock.calls).toEqual([[`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/restart-hold`, expect.objectContaining({
+    method: 'POST', body: '{}', credentials: 'omit', redirect: 'error', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })]]);
+});
+
 it('reports a handled failure without logging or exposing transport errors', async () => {
   const error = vi.spyOn(console, 'error');
   vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));

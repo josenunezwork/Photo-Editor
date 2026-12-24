@@ -12,14 +12,16 @@ import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { refusedBeforeSending, UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
-import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, projectClaudeRequest, type ClaudeCliFailureDiagnostic, type ClaudeCliStreamDiagnostic } from './claudeCliProtocol';
+import { admitClaudeStream, CLAUDE_CLI_DEFAULT_MODEL, claudeCliModelUsage, projectClaudeRequest, type ClaudeCliFailureDiagnostic, type ClaudeCliStreamDiagnostic, type ClaudeCliUsageLimit } from './claudeCliProtocol';
 import {
-  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, PlannerExecutableProfileError, runClaudeCliProcess, verifyClaudeExecutable,
+  CLAUDE_CLI_EFFORTS, CLAUDE_CLI_PROFILE, currentPlannerState, PlannerExecutableProfileError, plannerUsageLimit, runClaudeCliProcess, verifyClaudeExecutable,
   type ClaudeCliEffort, type ClaudeCliExecutableProfile, type ClaudeProcessReceipt, type VerifiedClaudeExecutable,
 } from './claudeCliProcess';
 
 export const CLAUDE_CLI_PLANNER_PROVIDER = 'claude-cli' as const;
 export const CLAUDE_CLI_NOT_SIGNED_IN = 'The Claude CLI is not signed in, so every planner and critic turn is refused. Run the claude command once, sign in, then start the task again.';
+export const CLAUDE_CLI_USAGE_LIMIT = 'The Claude plan has reached its usage limit, so every planner and critic turn is refused. Run the claude command to see when it resets, or choose another --planner-provider.';
+export const CLAUDE_CLI_TOO_OLD = 'The Claude CLI is too old for this engine: it does not know an option every planner and critic turn uses, so each one is refused. Update it (claude update), then start the engine again.';
 export const CLAUDE_CLI_PLANNER_ADAPTER_REVISION = 'claude-cli-stream-json-v1' as const;
 export const CLAUDE_CLI_PLANNER_MAX_INPUT = 64_000;
 export const CLAUDE_CLI_PLANNER_MAX_OUTPUT = 8192;
@@ -109,9 +111,15 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0, halted = false;
   let reported = '';
-  const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError && error.message !== reported) { reported = error.message; options.onUnavailable?.(error.message); } };
-  // Advisory: a sign-out a turn met, kept until a turn goes through, so the status can say it before the next Send.
+  const tell = (reason: string) => { if (reason !== reported) { reported = reason; options.onUnavailable?.(reason); } };
+  const reportUnavailable = (error: unknown) => { if (error instanceof PlannerExecutableProfileError) tell(error.message); };
+  // Advisory: a sign-out or used-up plan a turn met, kept until a turn goes through or the plan's own reset, so the status can say it before the next Send.
   let providerState: GeneralImageProviderState | null = null;
+  const usedUp = (limit: ClaudeCliUsageLimit): GeneralImageEngineProblem => {
+    const { problem, state } = plannerUsageLimit(CLAUDE_CLI_PLANNER_PROVIDER, limit.resetsAtMs, Date.now());
+    providerState = state; tell(CLAUDE_CLI_USAGE_LIMIT);
+    return problem;
+  };
   let verified: VerifiedClaudeExecutable | null = null;
   // The full digest runs once; every dispatch still rechecks pathname and inode identity immediately before spawn.
   const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyClaudeExecutable(path, signal, deadline, profile);
@@ -121,7 +129,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
       let providerReady = false, missing: GeneralImageEngineProblem | null = null;
       if (!halted) try { await executable(signal, performance.now() + 15_000); providerReady = !halted; } catch (error) { verified = null; missing = generalImageMissingCommandProblem(error, CLAUDE_CLI_PLANNER_PROVIDER); reportUnavailable(error); /* Readiness does not probe subscription or authentication. */ }
       if (signal.aborted) throw aborted();
-      const state = providerReady ? providerState : null;
+      const state = providerReady ? currentPlannerState(providerState, Date.now()) : null;
       return { version: GENERAL_IMAGE_PROTOCOL, workerId: options.workerId, runtime: 'ready', provider: CLAUDE_CLI_PLANNER_PROVIDER, model: policy.routine.model, modelRouting: policy, providerReady, imageService: null, ...(missing ? { engineProblem: missing } : {}), ...(state ? { providerState: state } : {}) };
     },
     async propose(request, signal, deadlineAt) {
@@ -165,10 +173,14 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         if (signal.aborted) throw aborted();
         if (process.failure !== null || process.exitCode !== 0) {
           reportedCostUsd = failure?.reportedCostUsd ?? null;
-          if (failure?.cliCause === 'not-signed-in') providerState = { kind: 'signed-out', since: Date.now() };
-          if (failure?.cliCause === 'not-signed-in' && reported !== CLAUDE_CLI_NOT_SIGNED_IN) { reported = CLAUDE_CLI_NOT_SIGNED_IN; options.onUnavailable?.(CLAUDE_CLI_NOT_SIGNED_IN); }
+          const cause = failure?.cliCause;
+          if (cause === 'not-signed-in') { providerState = { kind: 'signed-out', since: Date.now() }; tell(CLAUDE_CLI_NOT_SIGNED_IN); }
+          // Not kept for the status: a problem there blocks Send, and nothing would check this one again.
+          if (cause === 'too-old') tell(CLAUDE_CLI_TOO_OLD);
           if (process.pid === null && process.failure === 'spawn-error') throw new UnsentModelTurnError('provider-refused', null, 'claude-cli:process:spawn-error');
-          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`, failure?.cliCause === 'not-signed-in' ? 'provider-auth' : process.failure === 'deadline' ? 'turn-deadline' : null);
+          const problem: GeneralImageEngineProblem | null = failure?.usageLimit ? usedUp(failure.usageLimit) : cause === 'too-old' ? { kind: 'cli-not-accepted', tool: CLAUDE_CLI_PLANNER_PROVIDER } : null;
+          throw new GeneralImageModelTurnError('provider-refused', process.pid === null ? null : hold, `claude-cli:process:${process.failure ?? 'exit'}`,
+            problem?.kind === 'usage-limit' ? 'provider-quota' : cause === 'not-signed-in' ? 'provider-auth' : process.failure === 'deadline' ? 'turn-deadline' : null, undefined, problem);
         }
         stage = 'admission';
         const admission = admitClaudeStream(result.stdout, request, model);
@@ -177,7 +189,7 @@ export function createClaudeCliGeneralImageProviderBackend(options: ClaudeCliGen
         const receipt: GeneralImageModelReceipt = { ...hold, usage };
         if (admission.error || admission.proposal === null) {
           const error = admission.error ?? new GeneralImageModelTurnError('invalid-proposal');
-          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause, undefined, error.problem);
+          throw new GeneralImageModelTurnError(error.reason, receipt, error.detail, error.refusalCause, undefined, admission.usageLimit ? usedUp(admission.usageLimit) : error.problem);
         }
         if (usage === null) throw new GeneralImageModelTurnError('provider-refused', receipt, 'claude-cli:usage');
         if (signal.aborted) throw aborted();

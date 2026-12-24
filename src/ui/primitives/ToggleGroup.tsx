@@ -19,6 +19,8 @@ export interface ToggleGroupItem {
   iconOnly?: boolean;
   label: string;
   tooltip?: string;
+  /** The quiet second line under the tooltip's name (see Tooltip). */
+  detail?: string;
   value: string;
 }
 
@@ -111,7 +113,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] transition-[color,background-color] duration-150 ease-pro motion-reduce:transition-none hover:text-primary',
+          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] hover:text-primary',
           // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
           item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
@@ -157,7 +159,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         const tooltip = item.disabledReason ?? item.tooltip ?? (item.iconOnly && item.icon ? item.label : undefined);
 
         return tooltip ? (
-          <Tooltip content={tooltip} key={item.value} letterKeys={item.disabledReason === undefined} side="bottom">
+          <Tooltip content={tooltip} detail={item.disabledReason ? undefined : item.detail} key={item.value} letterKeys={item.disabledReason === undefined} side="bottom">
             {control}
           </Tooltip>
         ) : (

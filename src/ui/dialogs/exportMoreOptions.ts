@@ -6,8 +6,8 @@ import type { ExportQueueDraft } from './exportWorkspaceModel';
 import { exportDeliveryFormatLabel } from './exportFormatSetCopy';
 
 /**
- * Essentials opens Export for Web on its simple form; this remembered device preference
- * switches it to the full form. Like the Color panel's More, it never enters a document or
+ * Export opens with its less-used settings folded; this remembered device preference opens
+ * them, and in Essentials brings the full form with them. Like the Color panel's More, it never enters a document or
  * history, and storage that is missing or throws reads as the simple form.
  */
 const KEY = 'gimpshop:exportMoreOptions';
@@ -28,7 +28,7 @@ export function saveExportMoreOptions(open: boolean): void {
   }
 }
 
-export const EXPORT_MORE_OPTIONS_LABEL = 'More export options';
+export const EXPORT_MORE_OPTIONS_LABEL = 'More options';
 
 /**
  * The settings the simple form does not show but will still export, in one line. Empty when

@@ -9,7 +9,7 @@ export interface RefinementPanelInsets {
   left?: number;
 }
 export interface RefinementPanelPlacementOptions extends RefinementPanelInsets {
-  /** Canvas chrome rects (selection HUD, bottom view bar, etc.) in host coordinates to avoid. */
+  /** Canvas chrome rects (selection bar, bottom view bar, etc.) in host coordinates to avoid. */
   obstacles?: readonly RefinementPanelRect[];
 }
 
@@ -43,7 +43,7 @@ function rectIntersectionArea(a: RefinementPanelRect, b: RefinementPanelRect): n
 }
 
 /**
- * Chooses the corner clear of canvas chrome (selection HUD, bottom view bar, rulers)
+ * Chooses the corner clear of canvas chrome (selection bar, bottom view bar, rulers)
  * with least overlap with the selection in screen coordinates. Prefers top-right when
  * corners tie or when every corner intersects a full-canvas selection.
  */

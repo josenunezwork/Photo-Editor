@@ -108,7 +108,7 @@ import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredE
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
 export { OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT } from './openImportCopy';
-import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileEntry, RecentFileKind } from '@/lib/recent/recentFiles';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   admitRecentCapture,
@@ -188,7 +188,7 @@ import type {
 // ── 1. IO and Lifecycle Contracts ─────────────────────────────────────────────
 
 class LayeredExportPreflightRefusal extends Error {
-  constructor(message: string, readonly notificationTone: 'info' | 'error' | null = 'info') {
+  constructor(message: string, readonly notificationTone: 'refused' | 'error' | null = 'refused') {
     super(message);
   }
 }
@@ -314,7 +314,7 @@ function settleHubPhotoOpen(token: object | null): void {
   settleHubOpeningPhoto(token, !useEditorStore.getState().hubOpen);
 }
 
-function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
+function publishDocumentTabsBusyToAppFrame(busy: boolean): void {
   const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
   if (!chrome) return;
   if (busy) {
@@ -483,7 +483,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     // without it the preview stays over the real photo until something else redraws the canvas.
     attempt(() => { dirtyRef.current = true; });
     attempt(() => { tabOperationBusyRef.current = false; });
-    attempt(() => { publishDocumentTabsBusyToEditorChrome(false); });
+    attempt(() => { publishDocumentTabsBusyToAppFrame(false); });
     attempt(() => { setDocumentTabsBusy(false); });
     if (firstError !== null) throw firstError;
   }, [dirtyRef, setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
@@ -492,7 +492,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       tabOperationBusyRef.current = true;
       tabTransitionRef.current = true;
       setDocumentTabsBusy(true);
-      publishDocumentTabsBusyToEditorChrome(true);
+      publishDocumentTabsBusyToAppFrame(true);
     } catch (error) {
       try { releaseTabBusy(); } catch { /* Preserve acquisition failure. */ }
       throw error;
@@ -1642,7 +1642,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (!reuseEmptyTab && !hasDocumentTabCapacity(documentTabsRef.current)) {
         if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
-        showToast(documentTabLimitMessage(), 'error');
+        showToast(documentTabLimitMessage(), 'refused');
         if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
@@ -1944,7 +1944,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!openedDocument || !documentTabsRef.current.some((tab) => tab.id === tabId)) {
       tabTransitionRef.current = false;
       tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
+      publishDocumentTabsBusyToAppFrame(false);
       setDocumentTabsBusy(false);
       sourceState.releaseDocumentTransition(transitionToken);
       transitionActive = false;
@@ -3405,10 +3405,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
         return refuse(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`);
       }
-      // A write to disk can take seconds, and only the status bar says so. A project photo's status is its project's.
-      if (writableHandle && !getProjectDocumentLink(initialDocument.id)) {
+      // Building the file and writing it can take seconds, and only the status bar says so. A project photo's status
+      // is its project's. Building a large photo's file holds the main thread, so "Saving…" gets one paint first.
+      if (!getProjectDocumentLink(initialDocument.id)) {
         statusSaysSaving = true;
         recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' });
+        // A hidden window paints no frames, so the wait is capped.
+        if (initialDocument.width * initialDocument.height >= 4_000_000 && typeof requestAnimationFrame === 'function') {
+          await new Promise<void>((resolve) => { requestAnimationFrame(() => { setTimeout(resolve, 0); }); setTimeout(resolve, 100); });
+        }
       }
       // A progressively opened photo still shows its 2048 px preview. Wait for
       // the full pixels (after the permission prompt, which needs the user
@@ -3473,6 +3478,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken = null;
         releaseTabBusy();
         editFenceHeld = false;
+        // The person is choosing a name, not waiting: "Saving…" returns once a file is chosen.
+        if (statusSaysSaving) { statusSaysSaving = false; recordLinkedProjectSaveAttempt(initialDocument, null); }
         // Any of these files may be the one chosen, and emptied. Copy their documents while the person decides.
         const copiedAhead = [...documentFileHandlesRef.current.keys()];
         const thisDialog = Symbol('save dialog');
@@ -3492,6 +3499,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             return false;
           }
           fileName = pickedHandle.name || fileName;
+          if (!getProjectDocumentLink(initialDocument.id)) { statusSaysSaving = true; recordLinkedProjectSaveAttempt(initialDocument, { state: 'saving' }); }
         } catch (error) {
           // A slow archive can outlive the click that asked for it. Keep it, so
           // the next Save opens the dialog at once. If even that fresh click is
@@ -3810,8 +3818,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const assertSource = () => {
         const current = useEditorStore.getState();
         if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
-        if (current.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked, 'error');
-        if (current.opacityDraft) throw new LayeredExportPreflightRefusal(LAYER_OPACITY_DRAFT_COPY.blocked, 'error');
+        if (current.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked, 'refused');
+        if (current.opacityDraft) throw new LayeredExportPreflightRefusal(LAYER_OPACITY_DRAFT_COPY.blocked, 'refused');
         if (current.document !== sourceDocument || current.documentReplacementEpoch !== sourceEpoch
           || activeDocumentTabIdRef.current !== sourceTabId || compositorRef.current !== compositor || compositor.isContextLost()
           || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0
@@ -4240,7 +4248,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const refuseAtTabLimit = useCallback((): boolean => {
     const active = documentTabsRef.current.find((tab) => tab.id === activeDocumentTabIdRef.current);
     if (active?.kind === 'empty' || hasDocumentTabCapacity(documentTabsRef.current)) return false;
-    showToast(documentTabLimitMessage(), 'error');
+    showToast(documentTabLimitMessage(), 'refused');
     return true;
   }, [activeDocumentTabIdRef, documentTabsRef, showToast]);
 
@@ -4421,8 +4429,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const routeCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+    openInTab = false,
   ): Promise<void> => {
-    const intent = imageImportIntent(useEditorStore.getState());
+    const intent = openInTab ? 'open' : imageImportIntent(useEditorStore.getState());
     // Read with the intent, before any await: the route belongs to where the
     // person dropped, not to where the hub is once the handles resolve.
     const hubOpenAtDrop = useEditorStore.getState().hubOpen;
@@ -4618,13 +4627,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, openFileByMode, openFileList, showToast]);
 
   // The photo goes up before the handles resolve: that await is the first delay a drop has.
+  // `openInTab` is the drop's modifier: one photo dropped on an open photo opens in its own tab instead of as a layer.
   const handleCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+    openInTab = false,
   ): Promise<void> => {
     const openingPhoto = beginHubPhotoOpen(files);
     try {
-      await routeCanvasDrop(files, handlePromises);
+      await routeCanvasDrop(files, handlePromises, openInTab);
     } finally {
       settleHubPhotoOpen(openingPhoto);
     }

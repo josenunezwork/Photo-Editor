@@ -442,9 +442,9 @@ history prunes anchors that can no longer be reached. Pinned picker readouts fol
 `src/lib/color/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
 never claims to re-sample changed pixels.
 
-`src/ui/panels/useHistorySnapshotWorkflow.ts` captures weak exact Document/History identity before
+`src/ui/panels/useHistoryBookmarkWorkflow.ts` captures weak exact Document/History identity before
 the naming dialog opens. Drift stays stale until explicit refresh, which renews the visit while
-preserving the name. Departure retires it. Snapshot return resolves the live anchor and confirms
+preserving the name. Departure retires it. Bookmark return resolves the live anchor and confirms
 only a normal native return at that state in the same document epoch. It neither retains Commands
 nor replaces the native History transaction or resource accounting.
 
@@ -969,7 +969,7 @@ and its File System Access declarations support the feature-detected platform wr
   use this writer instead; scaled exports still go through the canvas, where the premultiplied step
   is intrinsic to the resample. `src/lib/project/projectPixelFidelity.test.ts` runs the production
   encoder with no test seam and compares bytes.
-- `src/lib/export/workspace.ts`: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
+- `src/lib/export/exportSizePresets.ts`: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
   locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
 - `src/lib/project/projectFileKinds.ts`: synchronous file-kind predicates and download-name helpers, split from the codecs so recognising a project file never loads one (the codecs load at their call sites).
@@ -997,7 +997,7 @@ and its File System Access declarations support the feature-detected platform wr
   Restart recovery is intentionally RGBA8 with empty history; ordinary live tabs and exact context recovery remain the
   lossless paths.
 - `src/lib/platform/archiveLimits.ts` and `src/lib/platform/gpuTextureLimits.ts`: shared ZIP-expansion and WebGL-allocation preflight boundaries.
-- `src/lib/recent/recent.ts`: local recent-file metadata. Browser security still requires re-picking real files.
+- `src/lib/recent/recentFiles.ts`: local recent-file metadata. Browser security still requires re-picking real files.
 - `src/lib/platform/fsAccess.ts`: a thin, feature-detected wrapper around the File System Access API (`showOpenFilePicker`,
   `showDirectoryPicker`, `DataTransferItem.getAsFileSystemHandle`, and `queryPermission`/`requestPermission`
   re-grant). Every caller gates its UI on `supportsFileSystemAccess()` / `supportsDirectoryPicker()` and branches to a
@@ -1089,7 +1089,7 @@ empty core fails, and a core under half of the product warns that drift was not 
 
 The [deliberate-largeness review](./adr/0068-deliberate-largeness.md) records why large files
 such as `CanvasView.tsx`, `editorStore.ts`, `useCanvasInteraction.ts`, `MenuBar.tsx`, and
-`PropertiesPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
+`AdjustPanel.tsx` keep their coordination in one place. Use §2 for the section maps and the
 rules for extracting code from files that still ship.
 
 The React presentation layer lives under `src/ui/`: `src/ui/layout/` owns the application frame
@@ -1107,7 +1107,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
 - `src/ui/canvas/`: eager `CanvasView`, canvas actions context, optional-surface loader, and transient-document lifecycle;
   these are the entry seams that own the WebGL host, browser input, and renderer lifetime.
 - `src/ui/canvas/hooks/` and `src/ui/canvas/geometry/`: canvas interaction/document I/O coordinators (the export and merge families in `useCompositeExport.ts` and `useLayerMergeActions.ts`; the input sub-hooks and `gestureGeometry.ts` beside the gesture coordinator) and local transform geometry.
-- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates — including the bottom-right view bar (`CanvasViewBar.tsx`), the corner's four seat insets (`canvasCornerSeats.ts`, one declaration with a strictly-increasing test), and the contextual strip's mount (`ContextualActionBarMount.tsx`).
+- `src/ui/canvas/overlay/`: overlays, contextual and inline hosts, notifications, performance/provenance surfaces, and their placement gates — including the bottom-right view bar (`CanvasViewBar.tsx`), the corner's four seat insets (`canvasCornerSeats.ts`, one declaration with a strictly-increasing test), and the contextual strip's mount (`NextStepsStripMount.tsx`).
 - `src/ui/canvas/pixelOps/`: canvas-scoped pixel helpers plus checked whole-layer, bounded-region, and reviewed spatial transactions;
   the implementation-heavy whole-image algorithms remain separately routed under `src/lib/pixelOps/`.
 - `src/ui/canvas/snapshot/`: bounded composite capture, snapshot encoding/hydration, recent-capture tokens, and export-region reads.
@@ -1132,7 +1132,7 @@ controls keyboard reachable, and preserve the compiled design-token boundary in 
 
 ### Workspace experience disclosure
 
-Selected-word formatting is launched by `properties/useSelectedTextFormatting.ts` from a settled
+Selected-word formatting is launched by `adjust/useSelectedTextFormatting.ts` from a settled
 Properties textarea range. Three private `src/ui/panels/text-format-lazy/` modules load only for explicit
 review; shared font/catalog/native text helpers keep existing residency. The native
 `commitTextRunStyle` command owns checked installation and History. Captured-color comparison
@@ -1174,7 +1174,7 @@ and other specialist controls. The Inspector becomes a deliberate narrow-screen 
 canvas below a usable width, while Automation, Scopes, Navigator, History, and Color retain independently scrollable
 panel bodies. StatusBar swaps between
 contextual guidance and full diagnostics; CanvasView progressively reveals empty-document presets and sample
-tours; MenuBar owns the top-bar switch, View commands, Preferences cards, and the live contextual-action portal.
+tours; MenuBar owns the top-bar switch, View commands, Preferences cards, and the live next-steps strip portal.
 
 Panel visibility and width remain shared workspace chrome. `activeEssentialPanel` is persisted separately
 from the Pro `collapsedPanels` map in the version-tolerant panel-dock preference payload. Essentials focus,
@@ -1226,7 +1226,7 @@ replaces the retired `#home-dashboard`/`data-home-section` and the `#projects-br
 the Toolbar, ToolOptionsBar, DocumentTabStrip, StatusBar, and PanelDock (extending the zenMode conditional), leaving
 MenuBar as the one persistent global header; the hub branch takes precedence over zenMode, which is restored intact
 when the editor is re-entered. Since IMP13 Lane B those five chrome components (and the whole panel graph behind
-PanelDock) load as one lazy chunk through the `src/ui/layout/EditorChrome.tsx` barrel: AppShell `lazy()`-imports each
+PanelDock) load as one lazy chunk through the `src/ui/layout/lazyEditorSurfaces.ts` barrel: AppShell `lazy()`-imports each
 from that module, warms the chunk with an idle prefetch at boot, and the service worker's precache keeps the split
 free for offline users. `CanvasView` stays on the eager entry path on purpose — it hosts the hub itself and owns the
 WebGL2 compositor lifecycle, so its mount timing must not depend on a chunk boundary. The Pro **Projects** panel
@@ -1285,7 +1285,7 @@ fixed stacking scale so a new overlay picks its tier deliberately instead of inv
 | Tier | `z-` | Occupants |
 |---|---|---|
 | Chrome accents | `z-10` | inline badges/accents that only need to clear their own row |
-| Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection HUD, contextual suggestion strip |
+| Canvas bars | `z-20` | over-canvas widgets: zoom/view bar, selection bar, next-steps strip |
 | Pages | `z-page` | `ProjectHub` (`absolute inset-0 bg-app`), the notification bell, drag-drop and zoom readouts |
 | Full-bleed modal layers | `z-cover` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
 | Notices | `z-notice` | the notice seat in `AppShell`, over the hub and Cull |
@@ -1299,11 +1299,11 @@ cover it completely.
 **Canvas-corner ownership.** The over-canvas widgets share four corners by a documented rule (mirrored in a
 comment block in `CanvasView.tsx`) so they never collide as the workspace narrows:
 - **Bottom-right** belongs to the zoom/view bar at `bottom-3`; the notification bell stacks **above** it at
-  `bottom-14 right-3` (the same offset idiom the selection HUD uses).
-- **Bottom-left** belongs to the contextual suggestion strip / Pro selection HUD; its right offset reserves
+  `bottom-14 right-3` (the same offset idiom the selection bar uses).
+- **Bottom-left** belongs to the next-steps strip / Pro selection bar; its right offset reserves
   panel-width space only when panels are shown and the workspace is not narrow, so it does not leave a phantom
   gap on a narrow canvas.
-- The Essentials selection HUD moves to the upper-left (`left-3 top-14`) so it does not compete with the
+- The Essentials selection bar moves to the upper-left (`left-3 top-14`) so it does not compete with the
   bottom-left suggestion strip.
 
 ### Instant effect controls
@@ -1320,7 +1320,7 @@ retires it. Opening Inspector focuses the affected effect without changing it.
 ### Export for Web workspace
 
 `src/ui/dialogs/ExportDialog.tsx`, opened by `MenuBar.tsx`, owns Export for Web, backed by
-pure helpers in `src/lib/export/workspace.ts`. Essentials opens a simple form until More export
+pure helpers in `src/lib/export/exportSizePresets.ts`. Essentials opens a simple form until More export
 options is chosen; `exportMoreOptions.ts` retains that device preference. Pro uses the full
 form. Both presentations share settings, source checks, preview and native export; hidden
 active settings are summarised rather than reset. Format, quality and linked dimensions precede independent
@@ -1353,7 +1353,7 @@ source boundaries are:
 | --- | --- |
 | Review Tabs to Close | `useOpenDocumentCloseLauncher` and `document-close-review-lazy` retain a complete chosen roster, one in-flight attempt and detached outcomes. `OpenDocumentCloseReviewHost` belongs beside Hub in CanvasView, so the final-tab receipt survives tab-chrome removal. Each gesture consumes one target before `closeDocumentTab`; native dirty-close, Switch to Save, disposal and quarantine remain authoritative. One visit permits at most 24 attempts over its original roster. |
 | Photographic Merge | `useLayerPhotographicMergeWorkflow` and `layer-photographic-merge-lazy` project the entire selected set, with at most 50 rendered rows per page. The human-only capture/reviewed-execution ports in `useLayerMergeActions` also require live canvas-work availability. Hidden or unsupported selected members refuse the whole reviewed set. Existing kernels and isolated-input semantics remain: 8-bit sRGB, no parent-group/clipping backdrop, no alignment or deghosting. Native command, History and exact model publication support confirmation; they do not prove GPU pixel equivalence or inherited temporary-allocation cleanup. Legacy immediate-menu filtering stays available. |
-| Use Settings From | `properties/useEffectSettingsReuse` owns the visit; `effect-settings-reuse-lazy` bounds supported registry scalar/flat-array capture and retains 11 page sources plus one off-page choice. Pure native projection checks normalization and LUT pruning before one native draft/preview/commit. Selected parameter changes preserve source, destination opacity/enabled state, unselected fields and unrelated identities. No-op transfer opens no draft. |
+| Use Settings From | `adjust/useEffectSettingsReuse` owns the visit; `effect-settings-reuse-lazy` bounds supported registry scalar/flat-array capture and retains 11 page sources plus one off-page choice. Pure native projection checks normalization and LUT pruning before one native draft/preview/commit. Selected parameter changes preserve source, destination opacity/enabled state, unselected fields and unrelated identities. No-op transfer opens no draft. |
 | Saved Sources | `projectSourceDiscoveryModel` composes source kind, snapshot fidelity and recorded-version criteria into the existing query and complete tile-focus key. Whole-project inventory is nine scalar counters, not file/Cloud/snapshot-readability evidence. Clear/reveal resets include every criterion; selected actions preserve hidden IDs and source recovery retains project scope. These satellites stay in the existing Project Detail graph. |
 | Last Delivery | `useExportDeliveryReceipt` retains one detached terminal plan, limited to 8 detailed rows and 65,536 UTF-16 units of metadata. `export-delivery-review-lazy` receives metadata and a close callback, with no live retry record, controller or submission authority. Complete export keeps its primary control mounted as Done. A clean requested delivery leads with where it went (“Sent to your browser’s downloads” or “Saved to Downloads”), then the native filename and encoded bytes; Details reveals the receipt and Configure New Delivery. Uncertain or failed outcomes keep recovery visible. Fresh configuration ends live recovery without encoding. Report retention spans dialog visits until replacement, clearing or workspace unload; nothing persists. Keeping the dialog open extends existing preview snapshot/Blob/object-URL lifetime independently of receipt bounds. |
 | Review Return | `useHistoryBookmarkReturnReview` and `history-return-lazy` bind the exact surviving bookmark, native timeline and methods. One page retains at most 50 detached labels in Undo/Redo replay order. Explicit refresh follows the same surviving bookmark; one consumed decision calls the existing native return adapter. Settlement distinguishes refusal, partial/unconfirmed replay and observed arrival; additional document publication within a replay step invalidates confirmation. Current-state reveal owns bounded cancellable focus, without another replay. |
@@ -1643,10 +1643,10 @@ omits listbox `aria-controls`/`aria-activedescendant`; typing restores the norma
 result list keeps its accessible label and selected state on each `role="option"` itself, contains no nested controls,
 and exposes row-aligned pointer/touch pin controls in a sibling column plus an active-option control in the footer.
 
-`src/lib/shell/contextualActionBar.ts` derives presentation metadata and one deterministic visibility decision from that
+`src/lib/shell/nextStepsStrip.ts` derives presentation metadata and one deterministic visibility decision from that
 same suggestion array. The bar is eligible only for an Essentials document with suggestions, outside Zen mode,
-the command center, Crop, and Transform. `ContextualActionBar.tsx` never registers or clones a command: it preserves
-the resolver's canonical command objects and caps the surface at three items. `ContextualActionBarMount.tsx`
+the command center, Crop, and Transform. `NextStepsStrip.tsx` never registers or clones a command: it preserves
+the resolver's canonical command objects and caps the surface at three items. `NextStepsStripMount.tsx`
 (SHAPE1, 2026-09-15) owns the strip's collapsed state, its persistence write-through and the portal mount, so
 MenuBar hands over only what the catalog knows: the suggestions, the command count and the visibility decision. MenuBar's tested execution adapter
 records the same recent-command id before synchronously invoking `command.run()`. Synchronous invocation preserves
@@ -1655,7 +1655,7 @@ the grid so the bar can account for toolbar and dock width without moving or shr
 focus; leaving, collapsing or replacing a suggestion clears that audition. The strip offers Ask
 when available and closed, and yields while a draft or reply occupies the photo. At narrow
 widths it removes whole trailing suggestions rather than clipping labels, retaining Ask when
-possible and leaving room for the view controls. CanvasView moves the Essentials selection HUD to the upper-left while retaining its Pro
+possible and leaving room for the view controls. CanvasView moves the Essentials selection bar to the upper-left while retaining its Pro
 bottom-left location, preventing the two overlays from competing. Stable positional keys preserve focus when a
 command changes the suggestion in its slot; the disclosure controls transfer focus to their replacement, and closing
 the command center returns focus to the visible top-bar launcher (or the canvas in Zen mode).
@@ -1703,7 +1703,7 @@ and picker controls; and `src/lib/selection/` owns selection adjustment and HUD 
 `src/lib/vector/` owns vector rasterization, vector-layer helpers, and path editing. These are
 reached by tools, panels, and the canvas host rather than owning interaction state themselves.
 
-Every per-tool fact — id, label, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
+Every per-tool fact — id, label, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, paint status chip, brush cursor, tool hints, and next-steps strip all read the registry instead of keeping their own copy.
 
 Global shortcuts are dispatched in src/lib/shell/keymap.ts, which also re-exports the published strings (shortcutLabels.ts), the shortcuts sheet and its search (shortcutHelp.ts) and the focus and scope rules (shortcutBoundaries.ts). The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
 
@@ -1791,7 +1791,7 @@ When adding a tool:
    That entry alone produces the `ToolId` union member, the menu/palette/tooltip label, the
    shortcut and its bare-key dispatch, the shortcut-help row, the toolbar slot and its
    Essentials/More placement, and every family lookup (brush cursor, paint status chip, hint copy,
-   contextual action bar). No consumer needs a parallel edit.
+   next-steps strip). No consumer needs a parallel edit.
 2. Add the icon to `toolIcons` in `src/ui/layout/Toolbar.tsx` — the one per-tool record that legitimately
    stays outside the registry, because icons are React components the model layer must not import.
 3. Add the tool's defaults to `DEFAULT_TOOL_OPTIONS` in `src/state/slices/workspaceSlice.ts` if it has

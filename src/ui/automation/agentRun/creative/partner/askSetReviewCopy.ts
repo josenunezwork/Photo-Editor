@@ -259,6 +259,7 @@ export const ASK_SET_REVIEW_COPY = {
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Press Review and Send… above to send this photo.',
+  noteWaitingWithOwnWords: 'Waiting for the image engine, with the words you changed for this photo.',
   noteEngineDraftReady: 'Made by the image engine. Look at it, then Keep.',
   /** A stopped group's tiles: short, because the group card above says what happened and offers the next step. */
   noteStoppedWithEngine: 'Stopped',
@@ -385,6 +386,24 @@ export function askSetEngineWords(
   if (intent.engineStepWords) return intent.engineStepWords;
   // A photo whose task an earlier run left open is not waiting for a new run.
   return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && !tile.engineTaskOpen) ? intent.originalText.trim() || null : null;
+}
+
+/** The longest request, corrections included, the engine takes (`GENERAL_IMAGE_LIMITS.maxGoalCharacters`); a longer one is refused there without a word. */
+export const ASK_SET_ENGINE_WORDS_LIMIT = 4000;
+
+/** The request with the person's correction after it, as the engine's own task joins them, so the words shown are the words sent. */
+export function askSetCorrectedWords(words: string, correction: string): string {
+  return [words.trim(), correction.trim()].filter(Boolean).join('\n');
+}
+
+/**
+ * What a task that was given `told` still has to be given to hold exactly `words`; '' when it holds them already. Null
+ * when it cannot: a task forgets nothing, so words the person took back are gone only once the photo is sent again.
+ */
+export function askSetWordsAfter(told: string, words: string): string | null {
+  const [had, now] = [told.trim(), words.trim()];
+  if (now === had) return '';
+  return had !== '' && now.startsWith(`${had}\n`) ? now.slice(had.length + 1).trim() : null;
 }
 
 /**

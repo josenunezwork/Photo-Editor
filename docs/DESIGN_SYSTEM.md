@@ -138,6 +138,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --motion-base:           180ms;
 --motion-slow:           240ms;
 --motion-glide:          140ms;
+--motion-glow:           360ms;                      /* light only: fades where something landed */
 --ease-out:              cubic-bezier(0.2, 0, 0, 1);
 --ease-in:               cubic-bezier(0.4, 0, 1, 1);
 --motion-ai-enter:       320ms;                      /* AI motion: what Ask brings in arrives slower and settles softer */
@@ -414,9 +415,10 @@ the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tel
 
 ## Motion
 
-Motion says where a thing came from, where it went, or that a press landed. Anything else stays still. Nothing in the
-interface runs longer than 240 ms, bounces, or delays input: pointer events and focus are live from the first frame. The
-slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and to nothing else.
+Motion says where a thing came from, where it went, or that a press landed. Anything else stays still. Nothing a
+person waits for runs longer than 240 ms, bounces, or delays input: pointer events and focus are live from the first
+frame. The one longer thing is a glow, a light going out where something landed: it moves nothing, blocks nothing and
+lasts 360 ms. The slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and to nothing else.
 
 | Use | Time | Curve |
 |---|---|---|
@@ -425,6 +427,7 @@ slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and
 | Swap in place, cross-fade, a new list row | `--mo-swap` 160 ms | `--ease-out` |
 | Move: dialog in, fold, reorder, progress, switch | `--mo-move` = `--motion-base` 180 ms | `--ease-out` |
 | Enter from an edge: notice, sheet, selection bar | `--mo-enter` 240 ms | `--ease-out` |
+| Glow: a snap caught, a selection arrived, a row dropped | `--mo-glow` = `--motion-glow` 360 ms | `--ease-out`; straight on the canvas |
 
 - **Dialogs** grow from the control that was clicked (`motionInput.ts` sets their origin) and leave the same way.
 - **Menus and popovers** grow from their anchor corner. Opened or closed from the keyboard, they and the command palette
@@ -437,6 +440,8 @@ slower `--motion-ai-*` and `--mo-arrive` times belong to what Ask brings in, and
 - **Drag**: the picked-up item dims at hover speed; on drop the list settles as any reorder does.
 - **Tabs and segments** glide their mark (`useGlidingMark`); the content under them cross-fades or swaps.
 - **Progress** is `ProgressFill`, which slides by transform. **Numbers** change in place, in tabular figures, with no motion.
+- **Glow** is light only: `.mo-glow` washes a control in `--accent-veil` once (it draws the element's `::after`), and
+  `overlayPulse` in `src/ui/canvas/overlay/overlayMotion.ts` does the same for a mark drawn on the photo.
 - **Done** is one tick drawn left to right (`animate-done`), once, where the work finished.
 
 Animate opacity and transform. Height is animated only by a fold, never width, left or top. Under reduced motion the

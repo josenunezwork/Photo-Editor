@@ -254,6 +254,7 @@ export function useAskSetController(options: {
   const {
     endEngineTasks,
     stopEngineWork,
+    engineStopsRef,
     ensureEngineSpendPoll,
   } = useAskSetEngineRuns({
     tilesRef,
@@ -273,6 +274,7 @@ export function useAskSetController(options: {
     enginePollFenceRef,
   });
 
+  const [setKey, setSetKey] = useState(0);
   /**
    * The one place a new set tears the old one down: called only at the commit point, when the new set's tiles
    * replace the old ones. Until then the old set keeps its engine runs, its one spend assignment and spend line,
@@ -280,6 +282,7 @@ export function useAskSetController(options: {
    * the old set exactly as it was.
    */
   const tearDownReplacedSet = useCallback((preserveKept: boolean) => {
+    setSetKey(key => key + 1);
     engineValidityEpochRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
@@ -429,6 +432,10 @@ export function useAskSetController(options: {
 
   const {
     startEngine,
+    enginePress,
+    enginePhotoGone,
+    enginePhotoAsShown,
+    readPhotoAsShown,
   } = useAskSetEngine({
     transientLeaseDepthRef,
     tilesRef,
@@ -438,6 +445,8 @@ export function useAskSetController(options: {
     setEngineRunning,
     internalMapRef,
     engineValidityEpochRef,
+    engineStopsRef,
+    newSetPendingRef,
     engineSpendSourceRef,
     engineRunOwnedRef,
     engineRunActiveRef,
@@ -448,6 +457,7 @@ export function useAskSetController(options: {
     actionsRef,
     withEngineSourceGate,
     resolveLiveTileSource,
+    readWorkingPixelsForTarget,
     refuseWhileBusy,
     intent,
     ensureEngineSpendPoll,
@@ -572,6 +582,7 @@ export function useAskSetController(options: {
     toggleSkipTile,
     retryTile,
     sendTileToEngine,
+    requeueEngineTile,
   } = useAskSetTiles({
     tilesRef,
     setEngineStarted,
@@ -813,7 +824,11 @@ export function useAskSetController(options: {
   const {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
+    correctEnginePhoto,
   } = useAskSetEngineReplies({
+    tiles,
+    tilesRef,
+    engineAssignmentRef,
     setEngineRepliesRunning,
     engineRepliesRunningRef,
     engineRepliesInFlightRef,
@@ -824,6 +839,8 @@ export function useAskSetController(options: {
     engineValidityEpochRef,
     newSetPendingRef,
     refuseWhileBusy,
+    enginePress,
+    readPhotoAsShown,
   });
 
   const close = useCallback(() => {
@@ -961,6 +978,7 @@ export function useAskSetController(options: {
   } : undefined;
 
   const view: AskSetSessionView = {
+    setKey,
     open,
     onGrid,
     outOfScope,
@@ -1008,6 +1026,11 @@ export function useAskSetController(options: {
     },
     authorizeEngineWholePhoto,
     answerEngineQuestion,
+    correctEnginePhoto,
+    enginePress,
+    enginePhotoGone,
+    enginePhotoAsShown,
+    requeueEngineTile,
     handleFollowUp,
     takesWords,
     /** The unkept drafts a new set would discard, and the kept photos it would leave. */

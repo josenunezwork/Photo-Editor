@@ -17,7 +17,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectUndoStack';
 import { Copy, Download, Upload } from 'lucide-react';
 import { FileSpreadsheet } from '@/ui/icons/moreIcons';
 import { Checkbox } from '@/ui/primitives/Checkbox';

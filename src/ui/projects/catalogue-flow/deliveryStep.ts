@@ -2,7 +2,7 @@ import type { AnswerRun } from '@/lib/automation/project/decide';
 import type { ProjectMethodFix } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { projectChangeUndone, recordedWrite, retireProjectChange, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { projectChangeUndone, recordedWrite, retireProjectChange, takeBackProjectChange } from '@/state/projectUndoStack';
 import { decideAnswers, standingAnswers, takeBackAnswers, type AnswerPlace, type GivenAnswer, type ProjectKey, type SavedAnswer } from '@/ui/projects/decide/answers';
 import { groupDecisionRowKey, type GroupDecisionRecord, type GroupDecisionStore } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { loadFixes, type RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixes';

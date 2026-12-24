@@ -1,5 +1,6 @@
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
+import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 import { useVectorAnchorGeometryWorkflow } from './useVectorAnchorGeometryWorkflow';
 import { VECTOR_ANCHOR_GEOMETRY_COPY as COPY } from './vectorAnchorGeometryCopy';
 
@@ -11,7 +12,7 @@ export function VectorAnchorGeometryHost({ editIsActive }: { readonly editIsActi
   return <>
     <Tooltip content={review.available ? COPY.tooltip : COPY.unavailable} side="bottom">
       <button aria-disabled={!review.available || review.visit !== null || undefined} aria-haspopup="dialog"
-        className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
+        className={GHOST_OPTION_BUTTON_CLASS + ' [@media(pointer:coarse)]:h-11'}
         onClick={event => { if (review.available) void workflow.open(event.currentTarget); }} type="button">{COPY.launch}</button>
     </Tooltip>
     {Body && review.visit && review.source && review.loaded ? <Body key={review.visit.token}

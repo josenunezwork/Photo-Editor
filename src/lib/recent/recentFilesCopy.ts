@@ -5,7 +5,7 @@ import {
   recentFileKindCounts,
   type RecentFilesEmptyState,
   type RecentFilesOverviewMeta,
-} from '@/lib/recent/recent';
+} from '@/lib/recent/recentFiles';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export function recentFilePickAgainMeta(entry: RecentFileEntry): RecentFileActionMeta {

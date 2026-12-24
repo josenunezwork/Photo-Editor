@@ -16,6 +16,7 @@ import { SHORTCUT_CONTEXT_LABELS, detectShortcutContext, type ShortcutContext } 
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, SearchInput, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { motionStill } from '@/ui/primitives/motion';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
@@ -65,18 +66,46 @@ export interface ShortcutKeyPart {
 /** What a chord acts on, said in words after its cap: the mask, a thumbnail, the box Enter works in. */
 const KEY_WITH_TARGET = /^(\S+)( (?:mask|layer thumbnail|in .+))$/;
 
-/** Splits a printed chip into its caps and the words around them. The parts joined give the chip back unchanged. */
+/** One cap per key, as on the keyboard: "⇧⌘N" is three, "Ctrl+Shift+N" is three, "⌥-click" is one and what to do with it. */
+function chordParts(chord: string): ShortcutKeyPart[] {
+  const glyphs = /^([⌃⌥⇧⌘]+)(-(?=.))?(.*)$/u.exec(chord);
+  if (glyphs) {
+    const [, modifiers, dash, rest] = glyphs;
+    return [
+      ...Array.from(modifiers!, (text): ShortcutKeyPart => ({ kind: 'key', text })),
+      ...(rest ? [{ kind: dash ? 'text' : 'key', text: rest } satisfies ShortcutKeyPart] : []),
+    ];
+  }
+  // A plus with a key on both sides joins two keys; the last one in "Ctrl++" is the key itself.
+  return chord.split(/(?<=[^+])\+(?=.)/u).map((text) => ({ kind: /^(?:double-)?(?:click|drag)\b/iu.test(text) ? 'text' : 'key', text }));
+}
+
+/** The words of a search, marked where they stand in a row. */
+function Marked({ query, text }: { query: string; text: string }) {
+  const words = query.trim().split(/\s+/u).filter((word) => word.length > 1);
+  if (words.length === 0) return <>{text}</>;
+  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+  return (
+    <>
+      {text.split(new RegExp(`(${escaped.join('|')})`, 'iu')).map((piece, index) => (
+        index % 2 === 1 ? <mark className="rounded-[2px] bg-accent-surface-strong text-primary" key={index}>{piece}</mark> : piece
+      ))}
+    </>
+  );
+}
+
+/** Splits a printed chip into its caps and the words around them. */
 export function shortcutKeyParts(chip: string): ShortcutKeyPart[] {
   // A row of bare glyphs ("] [", "← →") is one cap each; "Arrow keys" is a name and stays whole.
   const separator = chip.split(' ').every((token) => Array.from(token).length === 1) && !chip.includes(' / ')
     ? /( )/
     : /( \/ | · )/;
   return chip.split(separator).flatMap((token, index): ShortcutKeyPart[] => {
-    if (index % 2 === 1) return [{ kind: 'text', text: token }];
+    if (index % 2 === 1) return [{ kind: 'text', text: token === ' / ' ? 'or' : token.trim() }];
     const target = KEY_WITH_TARGET.exec(token);
     return target
-      ? [{ kind: 'key', text: target[1]! }, { kind: 'text', text: target[2]! }]
-      : [{ kind: 'key', text: token }];
+      ? [...chordParts(target[1]!), { kind: 'text', text: target[2]!.trim() }]
+      : chordParts(token);
   });
 }
 
@@ -226,7 +255,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   };
 
   const renderSection = (section: ShortcutHelpSection) => (
-    <section className="space-y-2" key={section.title}>
+    <section className="space-y-2" data-shortcut-section={section.title} key={section.title}>
       <h3 className={`${DIALOG_SECTION_LABEL_CLASS} border-b border-hairline pb-1.5`}>
         {section.title}
       </h3>
@@ -235,10 +264,10 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           const gesture = isGestureShortcut(row.shortcut);
           return (
             <div
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-0.5 text-[12px]"
+              className="-mx-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded px-1.5 py-0.5 text-[12px] transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-control-fill"
               key={row.action + row.shortcut}
             >
-              <span className="min-w-0 leading-4 text-secondary">{row.action}</span>
+              <span className="min-w-0 leading-4 text-secondary"><Marked query={shortcutSearch} text={row.action} /></span>
               {gesture ? (
                 <span className="text-right text-[11px] leading-4 text-muted">{row.shortcut}</span>
               ) : (
@@ -258,6 +287,19 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       </div>
     </section>
   );
+
+  // Set by hand: `scrollIntoView` would also move the page behind the dialog.
+  const showSection = (title: string) => {
+    const scroller = sheetRef.current?.parentElement;
+    const section = [...sheetRef.current?.querySelectorAll<HTMLElement>('[data-shortcut-section]') ?? []]
+      .find((node) => node.dataset.shortcutSection === title);
+    if (!scroller || !section) return;
+    const bar = searchRef.current?.closest('.sticky')?.getBoundingClientRect().height ?? 0;
+    scroller.scrollTo({
+      behavior: motionStill() ? 'auto' : 'smooth',
+      top: scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - bar - 4,
+    });
+  };
 
   const elsewhereButtons = (label: (count: number, screen: string) => string) => elsewhere.map((other) => (
     <button
@@ -324,6 +366,20 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
               onValueChange={(next) => setSelectedContext(next as ShortcutContext)}
               value={context}
             />
+          ) : null}
+          {SHORTCUT_SHEET_SECTIONS.length > 3 && !shortcutSearch.trim() ? (
+            <nav aria-label="Shortcut groups" className="-mx-2 flex basis-full flex-wrap gap-x-0.5">
+              {SHORTCUT_SHEET_SECTIONS.map((section) => (
+                <button
+                  className="btn btn-ghost focus-ring mo-press h-6 rounded px-2 text-[12px] text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-button-fill hover:text-primary"
+                  key={section.title}
+                  onClick={() => showSection(section.title)}
+                  type="button"
+                >
+                  {section.title}
+                </button>
+              ))}
+            </nav>
           ) : null}
         </div>
         {emptyState ? (
