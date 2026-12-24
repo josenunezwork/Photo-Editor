@@ -870,24 +870,35 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     'Spacing ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
-  if (activeTool === 'dodgeBurn') parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));
-  if (activeTool === 'sponge') parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
-  if (activeTool === 'blurSharpen') parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
-  if (activeTool === 'smudge') {
-    parts.splice(2, 2);
-    parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
-  }
-
-  // Heal has no Flow or Spacing, and only Sampled healing has a source to align.
-  if (activeTool === 'heal') {
-    parts.splice(3, 2);
-    if (options.healAutomatic === false) parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
-    parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
-  }
-
-  if (activeTool === 'clone') {
-    parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
-    parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
+  switch (activeTool) {
+    case 'brush': case 'pencil': case 'eraser':
+      break;
+    case 'dodgeBurn':
+      parts.unshift(options.dodgeBurnMode === 'burn' ? 'Burn' : 'Dodge', DODGE_BURN_RANGE_LABELS[options.dodgeBurnRange ?? 'midtones'], 'Exposure ' + roundedPercent(options.dodgeBurnExposure ?? 50));
+      break;
+    case 'sponge':
+      parts.unshift(options.spongeMode === 'desaturate' ? 'Desaturate' : 'Saturate', 'Rate ' + roundedPercent(options.spongeRate ?? 50));
+      break;
+    case 'blurSharpen':
+      parts.unshift(options.blurSharpenMode === 'sharpen' ? 'Sharpen' : 'Blur', 'Rate ' + roundedPercent(options.blurSharpenRate ?? 50));
+      break;
+    case 'smudge':
+      parts.splice(2, 2);
+      parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
+      break;
+    // Heal has no Flow or Spacing, and only Sampled healing has a source to align.
+    case 'heal':
+      parts.splice(3, 2);
+      if (options.healAutomatic === false) parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
+      parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
+      break;
+    case 'clone':
+      parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
+      parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
+      break;
+    default:
+      // A new paint tool stops the type check here until its settings are worded.
+      return activeTool satisfies never;
   }
 
   return parts.join(' · ');

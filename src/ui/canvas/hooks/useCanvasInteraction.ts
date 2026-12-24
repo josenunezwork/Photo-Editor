@@ -275,10 +275,11 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
-import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
+import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { framedLayer, madeTextAt } from '@/ui/canvas/madeFrame';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import { deleteFramedLayer } from '@/ui/canvas/useMadeFrame';
 import { deleteLayerFromPhoto } from '@/ui/canvas/deleteLayerFromPhoto';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
@@ -288,7 +289,7 @@ import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { useGradientEdit } from './useGradientEdit';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
-import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
+import { toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
 import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
@@ -328,7 +329,6 @@ import {
   ZOOM_SCRUB_DOUBLE_PX,
   pointIsOnRulers,
   rulerOrientationAt,
-  OFF_PHOTO_DRAG_TOOLS,
   strokeStartPoint,
   pointerPressure,
   PICKER_NO_PIXEL_LAYER,
@@ -345,8 +345,6 @@ import {
   healLayerRefusal,
   canvasDraftOf,
   QUICK_MASK_REFUSED_TOOLS,
-  GPU_DAB_TOOLS,
-  STROKE_BACKUP_WARM_TOOLS,
   PICKER_LOUPE_SETTLE_MS,
   PICKER_LOUPE_MOVING_MS,
   isProtectedLayerRasterMutationTool,
@@ -1657,7 +1655,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
   // is ready before the first stroke; a stroke that still beats it paints on the CPU.
   useEffect(() => {
-    if (GPU_DAB_TOOLS.has(activeTool)) void compositorRef.current?.loadGpuPaint?.();
+    if (TOOL_CANVAS[activeTool].gpuDab) void compositorRef.current?.loadGpuPaint?.();
   }, [activeTool, compositorRef]);
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
@@ -1993,7 +1991,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // A resize drag shows its ring even where a press would be refused: it changes the brush, not the photo.
   pressBlockedRef.current = pressBlock !== null && !brushRingStateRef.current?.adjusting;
   altHeldRef.current = modifierKeys.altKey;
-  const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
+  const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && TOOL_CANVAS[activeTool].altPicksColor;
   brushRingHiddenRef.current = isPanning || spacePanning || (altEyedropperActive && strokeRef.current === null);
   // The area a click would affect, outlined under the pointer. Bucket Fill shows
   // it only where a click would paint pixels; a mask fill has no cheap read.
@@ -3847,7 +3845,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       },
       isAlive,
       canRestart: () => !interactionRef.current && !hasLiveCanvasDraft()
-        && (live.type !== 'pen' || SHOWS_PEN_PATH.has(useEditorStore.getState().activeTool)),
+        && (live.type !== 'pen' || showsPenPath(useEditorStore.getState().activeTool)),
     });
   }, [endDraftSteps, interactionRef, settleDraftStep]);
 
@@ -5313,8 +5311,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
     // Paint and Gradient drags may start there and work from where they enter;
     // an Alt press there has no colour to pick.
-    const dragsInFromOutside = OFF_PHOTO_DRAG_TOOLS.has(activeTool)
-      && !(event.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !useEditorStore.getState().quickMaskActive);
+    const dragsInFromOutside = TOOL_CANVAS[activeTool].startsOffPhoto
+      && !(event.altKey && TOOL_CANVAS[activeTool].altPicksColor && !useEditorStore.getState().quickMaskActive);
     if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
     }
@@ -5362,7 +5360,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Quick Mask above routes its strokes to the selection. Outside Quick Mask,
     // Alt+Click on paint and fill tools samples the foreground colour without
     // mutating pixels or pushing History (Clone and Heal keep Alt for source).
-    if (!useEditorStore.getState().quickMaskActive && event.altKey && event.button === 0 && ALT_EYEDROPPER_TOOLS.has(activeTool)) {
+    if (!useEditorStore.getState().quickMaskActive && event.altKey && event.button === 0 && TOOL_CANVAS[activeTool].altPicksColor) {
       straightPaintGesture?.retire();
       startPickerDrag(event, point, docPoint, false);
       return;
@@ -6162,10 +6160,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSelectionMoveHover((current) => (current === overSelection ? current : overSelection));
     if (activeTool === 'heal' && event.buttons === 0) updateHealEdgeReadout(point);
     if (pressBlockRef.current) placePressBlockReadout(point);
-    const altEyedropperHover = !quickMaskActive && modifierKeysRef.current.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !pressBlockRef.current;
+    const altEyedropperHover = !quickMaskActive && modifierKeysRef.current.altKey && TOOL_CANVAS[activeTool].altPicksColor && !pressBlockRef.current;
     const pickerDragging = pickerDragRef.current?.pointerId === event.pointerId;
     if ((pickerDragging || ((activeTool === 'picker' || altEyedropperHover) && event.buttons === 0)) && !spacePressedRef.current) trackPickerLoupe(point, docPoint);
-    else if (activeTool === 'picker' || ALT_EYEDROPPER_TOOLS.has(activeTool)) hidePickerLoupe();
+    else if (activeTool === 'picker' || TOOL_CANVAS[activeTool].altPicksColor) hidePickerLoupe();
     const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
       ? (() => {
             // Draw Horizon: a press anywhere draws the line, so no resize cursor.
@@ -6286,7 +6284,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       event.buttons === 0
       && !activeDrawableHidden
       && compositorRef.current?.warmStrokeBackup
-      && STROKE_BACKUP_WARM_TOOLS.has(activeTool)
+      && TOOL_CANVAS[activeTool].warmsStroke
     ) {
       const hoverTarget = getDrawableTarget();
       if (hoverTarget) {
