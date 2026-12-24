@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import { QUICK_EXPORT_PRESETS } from '@/lib/export/quickPresets';
-import { formatExportBytes } from '@/lib/export/workspace';
+import { formatExportBytes } from '@/lib/export/exportSizePresets';
 import { encodeWebpLossless } from '@/lib/export/webpLossless';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { createBlankDocument } from '@/model/Document';

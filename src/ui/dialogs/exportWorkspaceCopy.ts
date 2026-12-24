@@ -2,7 +2,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import { exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
-import type { ExportWorkspacePreset } from '@/lib/export/workspace';
+import type { ExportWorkspacePreset } from '@/lib/export/exportSizePresets';
 import { exportLimitText } from '@/lib/export/exportByteText';
 import { exportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
