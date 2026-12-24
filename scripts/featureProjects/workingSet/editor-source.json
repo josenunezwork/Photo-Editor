@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "33dcde31004dfd1acf809f9ebee6fe6d4ba23ffa",
-  "editorRevision": "33dcde31004dfd1acf809f9ebee6fe6d4ba23ffa",
+  "qualifiedBase": "9d9f8a1b395b436e3fd6e65b8b8585aa9ec85705",
+  "editorRevision": "9d9f8a1b395b436e3fd6e65b8b8585aa9ec85705",
   "files": [
     {
       "path": "index.html",
@@ -3516,8 +3516,8 @@
     },
     {
       "path": "src/index.css",
-      "sha256": "8ac96b15ac8d58699b609eb377e803375615ede0dcff17f310fb9e0f1fa357d0",
-      "bytes": 67879
+      "sha256": "d611ab1af97fb686518d0fedb1c63da0ac535e581d560a196f541c3ab78cada1",
+      "bytes": 67608
     },
     {
       "path": "src/lib/autoEnhance.ts",
@@ -12816,8 +12816,8 @@
     },
     {
       "path": "src/theme/motion.css",
-      "sha256": "3f3097bc116a7ef5d5ee7c44cae7d4622219650bec19cc2bb222eafd02f4fc74",
-      "bytes": 1526
+      "sha256": "feeee551b3f7aa883cba52c945d68d2eeb6591a0212948f1129f494b1ccd4525",
+      "bytes": 1873
     },
     {
       "path": "src/theme/proseAdmission.ts",
@@ -12826,8 +12826,8 @@
     },
     {
       "path": "src/theme/tokens.css",
-      "sha256": "5e517f8254b1065d0318410c45fe9894b3a6b035698e1f2becc1206602c9bc9f",
-      "bytes": 14995
+      "sha256": "fdf5d775e78950496620c46d4b7b2dbbe5a636b917d945aa4204907ff74ddc42",
+      "bytes": 15160
     },
     {
       "path": "src/tools/autoStraighten.ts",
@@ -16201,8 +16201,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "89c6a4885d685b69471754c35e31feb288e4c40ad18583c4356333fcebce6471",
-      "bytes": 586803
+      "sha256": "710ba66bc0e2e6804d3b31da3efd57ced8e6f878fb317083b51ff15b3490a6af",
+      "bytes": 587734
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -17413,6 +17413,11 @@
       "path": "src/ui/canvas/overlay/notificationRows.ts",
       "sha256": "709acbf7f8fe75a4b7307babdbca66632747784d4af31f37d366e9179f0e34ad",
       "bytes": 3023
+    },
+    {
+      "path": "src/ui/canvas/overlay/overlayMotion.ts",
+      "sha256": "d300990114747a22e0b1857bef1fe8761568e6c712e88f40ea7c09907b28915a",
+      "bytes": 1981
     },
     {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
@@ -21266,8 +21271,8 @@
     },
     {
       "path": "src/ui/primitives/motion.ts",
-      "sha256": "181063c9d355df6879f6d3b697fc2b3b0aab30d9e767840b21a2acef0bbb692b",
-      "bytes": 12502
+      "sha256": "e4f7d4fc19a4bb6e6eada6cfc2f9968414148c70119a8a6902c8d17253c823d1",
+      "bytes": 12629
     },
     {
       "path": "src/ui/primitives/motionInput.ts",
