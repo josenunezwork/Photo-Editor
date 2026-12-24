@@ -86,8 +86,8 @@ describe('desktop package plan', () => {
     const smoke = steps.find(step => step.id === 'smoke');
     const required = [
       'section:engine:bundled-engine-smoke',
-      'dropped-file-readable', 'second-page-stops-file-access',
-      'linked-folder-look', 'engine-panel-opens',
+      'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
+      'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
     ];
     expect(smoke?.requireChecks).toEqual(required);
     const passing = Object.fromEntries(required.map(name => [name, true]));

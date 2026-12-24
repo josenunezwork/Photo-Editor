@@ -11,7 +11,6 @@ import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { frameSubjectOnBackground, measureBackdropAtEdge, parseHexBackgroundColor, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { extractGroundedContactShadowAlpha8 } from '@/lib/selection/subjectMattePreparation';
 import { measureProductToneSample, toneAdjustmentToShaderControls } from '@/lib/marketplace/toneMatch';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -194,8 +193,9 @@ export interface LocalMethodCandidate {
   readonly transform: LayoutTransform;
   readonly background: readonly [number, number, number] | null;
   readonly shadow: 'keep' | 'none' | 'add';
-  /** Retained shadows use the source grid. Synthesized shadows use the output grid. */
+  /** The shadow drawn in this picture, on the output grid. A retained one stored without `shadowOnOutput` is on the source grid. */
   readonly shadowAlpha: Uint8Array | null;
+  readonly shadowOnOutput?: true;
   readonly effects: readonly AdjustmentNode[];
   readonly logo?: LocalMethodLogoLayer;
   /** Derived inspection pixels only; the editable candidate always retains source, mask, transform and nodes. */
@@ -778,7 +778,7 @@ type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadow
   readonly background: NonNullable<LocalMethodCandidate['background']>;
 };
 type Raster = Pick<ReturnType<typeof frameSubjectOnBackground>, 'width' | 'height' | 'rgba' | 'alpha'>
-  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'shadowStrokeDetected' | 'shadowLeftOut' | 'bodyAltered' | 'backdropAtEdge'>>
+  & Partial<Pick<ReturnType<typeof frameSubjectOnBackground>, 'shadowFootprint' | 'keptShadowAlpha' | 'shadowStrokeDetected' | 'shadowLeftOut' | 'bodyAltered' | 'backdropAtEdge'>>
   & { readonly addedShadowAlpha?: Uint8Array | null };
 type RasterInspection = ReturnType<typeof inspectLocalMethodRaster>;
 
@@ -993,6 +993,12 @@ function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSour
   return shadow === 'add' ? { ...rendered, addedShadowAlpha: synthesizeLocalContactShadow(rendered, candidate, cleanSource) } : rendered;
 }
 
+/** Keep layers the shadow the approved picture was drawn with. Finding it again in the photo gives another shadow. */
+function localMethodShadowLayer({ addedShadowAlpha, keptShadowAlpha }: Raster): Pick<LocalMethodCandidate, 'shadowAlpha' | 'shadowOnOutput'> {
+  if (addedShadowAlpha) return { shadowAlpha: addedShadowAlpha };
+  return keptShadowAlpha?.some(value => value > 0) ? { shadowAlpha: keptShadowAlpha, shadowOnOutput: true } : { shadowAlpha: null };
+}
+
 // ── 4. Deferred Review and Raster Checks ───────────────────────────────────────
 export function localMethodReviewSize({ width, height }: Size): Size {
   const scale = Math.min(1, LOCAL_METHOD_REVIEW_EDGE / Math.max(width, height));
@@ -1142,11 +1148,9 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const rgba = full.logo ? compositeLogoOverPreview(rendered.rgba, rendered.width, full.logo) : rendered.rgba;
   const replacementLogoVisibility = full.logo && receipt.derived.markAction === 'replaced'
     ? measureReplacementLogoVisibility(full.logo, rendered.rgba, rgba, rendered.width, background) : undefined;
-  const shadowAlpha = full.shadow === 'keep' ? rendered.shadowLeftOut ? null
-    : extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, full.mask, { hasFace: false }) : rendered.addedShadowAlpha ?? null;
   return { status: 'checks-passed', receipt: { ...finishedReceipt, outputPixelDigest: await sha256Bytes(rgba),
     ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) }, candidate: {
-    ...full, shadowAlpha, preview: { width: rendered.width, height: rendered.height, rgba },
+    ...full, ...localMethodShadowLayer(rendered), preview: { width: rendered.width, height: rendered.height, rgba },
   } };
 }
 // ── 5. Capability Binding ──────────────────────────────────────────────────────
@@ -1954,9 +1958,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       ...(replacementLogoVisibility ? { replacementLogoVisibility } : {}) };
     const candidate: LocalMethodCandidate = {
       ...preflight,
-      shadowAlpha: deferred || raster.shadowLeftOut ? null : preserveShadow
-        ? extractGroundedContactShadowAlpha8(cleanSource.width, cleanSource.height, cleanSource.rgba, mask, { hasFace: false })
-        : raster.addedShadowAlpha ?? null,
+      ...(deferred ? { shadowAlpha: null } : localMethodShadowLayer(raster)),
       preview: { width: raster.width, height: raster.height, rgba: previewRgba },
       ...(deferred ? { deferredRaster: rasterPlan } : {}),
     };

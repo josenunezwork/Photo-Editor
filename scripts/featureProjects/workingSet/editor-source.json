@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "420d26c0be15187f673d417d02d25ea504fa2618",
-  "editorRevision": "420d26c0be15187f673d417d02d25ea504fa2618",
+  "qualifiedBase": "f2a12e161cfe4e6617d9c3738e0558ab2cffb9c3",
+  "editorRevision": "f2a12e161cfe4e6617d9c3738e0558ab2cffb9c3",
   "files": [
     {
       "path": "index.html",
@@ -6051,8 +6051,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalRunner.ts",
-      "sha256": "12c27faa2cfe17efe983df0fcac58556612876e88a9fb9236f1b30a39a17fbf5",
-      "bytes": 118877
+      "sha256": "cc4e8a468cb6a53e2f1340197e8ffbfb4b4bbfc35de22bf5064c79b6e4a5baf0",
+      "bytes": 118958
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
@@ -7366,8 +7366,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidate.ts",
-      "sha256": "c5518e98fa7ec712e115dcd6c2b293a88e389ebe79be5e8f53b71636dbf40836",
-      "bytes": 16432
+      "sha256": "0933d8c7d277d249070ed25b48d229e1eb8fe735718add6abf370775d8585e35",
+      "bytes": 16519
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodCandidateCodec.ts",
@@ -7446,8 +7446,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodResultResources.ts",
-      "sha256": "30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850",
-      "bytes": 9213
+      "sha256": "4637ae4979af55fe8ef19b7369acc90dd561849abe7cd372aa42f2697b1d96c9",
+      "bytes": 9340
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodReviewRasters.ts",
@@ -11626,8 +11626,8 @@
     },
     {
       "path": "src/lib/selection/subjectBackgroundFill.ts",
-      "sha256": "a88e438d1ed843496591192a216c24bcc8257f2c968261ce43621cdcc26a2ece",
-      "bytes": 131919
+      "sha256": "eb98a5e9bf7220d9d79abff0f7aa69e4bf38a8d4f309025fec84a91cbb7d579f",
+      "bytes": 132322
     },
     {
       "path": "src/lib/selection/subjectMask.ts",
@@ -21706,8 +21706,8 @@
     },
     {
       "path": "src/ui/projects/away/ObjectModelAskLine.tsx",
-      "sha256": "80e515e1a633b06fdee6189099cdeef05c78b239298c98c1bac427f2248db7b3",
-      "bytes": 5409
+      "sha256": "478f0411d523b8dad0a24a81f69d0c0e4e6cb7f49dab32708f5da6339d640f1d",
+      "bytes": 5416
     },
     {
       "path": "src/ui/projects/away/ObjectModelNeedLine.tsx",
@@ -22006,8 +22006,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/CatalogueLookProposal.tsx",
-      "sha256": "4044eb50cee8a4f5aa0e81b608ffd4a21a4657fc7a168828b570778358ea1679",
-      "bytes": 53023
+      "sha256": "32ba5b577c5e07666e3c52645c4641da8d04b5fbe36dce8695db166d16593441",
+      "bytes": 53061
     },
     {
       "path": "src/ui/projects/catalogue-flow/LeftAloneLine.tsx",
@@ -22156,8 +22156,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueLookProposal.ts",
-      "sha256": "7523b519fe36b772a58d38b3d83d62b29881ecd47cd34e2a6d60ea78581c0d05",
-      "bytes": 24776
+      "sha256": "e8d1f309a0f926fc1bc75f94c4cf508cb32907ff9545f9a34190f6f622a3a02f",
+      "bytes": 25860
     },
     {
       "path": "src/ui/projects/catalogue-flow/useCatalogueQuickExport.ts",
@@ -22186,8 +22186,8 @@
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookApply.ts",
-      "sha256": "fd5147f2161bb25b15788631fa583624fcd179743d017f499ddea553219c3bbe",
-      "bytes": 9835
+      "sha256": "db79d69047097fe23908cf72368142e2c93158dbdbc07fa63ffa107d99732135",
+      "bytes": 9917
     },
     {
       "path": "src/ui/projects/catalogue-flow/useProjectLookAuthoring.ts",
@@ -23056,8 +23056,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectMethodsDialog.tsx",
-      "sha256": "1e677fadb572e20f8421518f5b7a965d67255abb988098c8c314c103bbf42e46",
-      "bytes": 154405
+      "sha256": "e6723a3222af19e377e4a93f3d7e55fa05a3d39ef800bb77ccba1c26c4c336e6",
+      "bytes": 154528
     },
     {
       "path": "src/ui/projects/project-methods-lazy/ProjectRoleMethods.tsx",
@@ -23236,8 +23236,8 @@
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts",
-      "sha256": "2762898d883a9bc06488114ae0ea582a614d705ed8ddea578f068e0c0b558063",
-      "bytes": 26765
+      "sha256": "d43f94740aa638690e0621f733d335599e441e3566fc79ece5d566cb8154be0d",
+      "bytes": 26787
     },
     {
       "path": "src/ui/projects/project-methods-lazy/projectMethodKeepMyEditCopy.ts",
