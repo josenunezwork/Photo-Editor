@@ -19,10 +19,11 @@ interface ReleaseReviewRow {
   route: 'prepare' | 'method' | null;
   sourceSha256?: string | null;
   outputs: { path: string; sha256: string }[];
-  draft?: { stage: 'prepare' | 'method' | 'outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
+  draft?: { stage: 'prepare' | 'method' | 'outline' | 'second-outline'; outputs: { path: string; sha256: string }[]; width?: number; height?: number };
   reasons: string[];
   prepareReasons: string[];
   methodReasons: string[];
+  secondOutline?: { note: string };
   advisory?: string;
   smaller?: { width?: number; height?: number; note: string; review?: true };
   overEnlarged?: { note: string };
@@ -41,7 +42,7 @@ async function readJson(folder: string, name: string): Promise<unknown> {
   return JSON.parse((await batchRead(join(folder, name), 64 * 1024 ** 2)).toString('utf8'));
 }
 
-const DRAFT_STAGE = { prepare: 'Prepare', method: 'Method', outline: 'Method with a paid outline' } as const;
+const DRAFT_STAGE = { prepare: 'Prepare', method: 'Method', outline: 'Method with a paid outline', 'second-outline': 'Method with a second on-device outline' } as const;
 
 function action(row: ReleaseReviewRow): string {
   if (row.status === 'held') return row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
@@ -86,7 +87,7 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
     for (const output of row.outputs.filter(output => !IMAGE_OUTPUT.test(output.path))) {
       if (await changed(root, output)) outputChanged.push('output-changed: ' + output.path);
     }
-    const extra = [...outputChanged, ...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
+    const extra = [...(row.secondOutline ? [row.secondOutline.note] : []), ...outputChanged, ...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller ? [row.smaller.note] : []), ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
     const held = row.status === 'held';
     const marked = releaseReviewMarks(row).length > 0;
     const standing = standingDecision(rowIn(folder, row), decisions);

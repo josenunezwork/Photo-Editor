@@ -8,7 +8,8 @@ else {
   const lastStage = trackStderrStage(line => /^Method\b/u.test(line) ? 'Method'
     : /^Person check\b/u.test(line) ? 'Person check'
       : /^Paid outline\b/u.test(line) ? 'Paid outline'
-        : undefined, 'Prepare');
+        : /^Second outline\b/u.test(line) ? 'Second outline'
+          : undefined, 'Prepare');
   const main = async () => {
     const { parseReleaseArgs, planCatalogueRelease, RELEASE_TREE_REPORT, releaseSummaryText, releaseTreeSummaryText, runCatalogueRelease } = await import('./release');
     const { join } = await import('node:path');

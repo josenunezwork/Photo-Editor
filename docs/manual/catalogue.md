@@ -118,6 +118,11 @@ SAM it keeps the hold. The row carries `personCheck: { verdict, personShare, sam
 mask. A photo the check cannot read is held as `person-check-unavailable`. Its stage outputs stay on disk but are
 not listed as released.
 
+When a photo is held because its product could not be outlined, a [second model](../OUTLINE_LOCAL_SETUP.md) on this
+device can try again, if you set one up. Its picture is only a draft: the photo stays held with
+its reasons, and `secondOutline` on the row says that nothing has checked that the whole product is there. The package
+leaves it out until you accept it on the review sheet.
+
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
 released paths relative to the output directory, original stage reasons, holds grouped by the check
