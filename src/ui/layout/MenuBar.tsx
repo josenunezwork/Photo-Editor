@@ -229,8 +229,8 @@ import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCo
 
 // The shipped keyless Agent Run shortcut is independently gated from the
 // dev-only companion; its workspace boundary remains lazy in AutomationPanel.
-const LocalAgentRunShortcut = __AGENT_RUNS__
-  ? retryableSurface(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }), 'Ask', 'inline')
+const AskTopBarButton = __AGENT_RUNS__
+  ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
 // IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
@@ -4777,9 +4777,9 @@ export function MenuBar() {
       <TopBar
         accountAndAsk={(
           <>
-            {LocalAgentRunShortcut && !hubOpen ? (
+            {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>
-                <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
+                <AskTopBarButton onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
               </Suspense>
             ) : null}
             {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}

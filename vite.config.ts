@@ -2019,7 +2019,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // folders may import `agent-run` back.
   { chunk: 'agent-ask-rules', match: 'prefix', path: 'src/lib/automation/agent/creativePartner/' },
   // Keep Agent Run's UI entrypoints in an on-demand segment while Rollup owns
-  // shared editor/runtime modules. `LocalAgentRunShortcut` remains eager: it is
+  // shared editor/runtime modules. `AskTopBarButton` remains eager: it is
   // rendered for every open document and has no Agent imports, so pinning it
   // would download the entire Agent Run segment on ordinary document opens.
   { chunk: 'agent-run', match: 'prefix', path: 'src/automationRuntime/creativePartner/' },
