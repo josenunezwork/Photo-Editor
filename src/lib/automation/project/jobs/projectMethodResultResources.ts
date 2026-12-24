@@ -15,6 +15,7 @@ interface ResultLayout {
   readonly height: number;
   readonly hasShadow: boolean;
   readonly shadow?: 'keep' | 'none' | 'remove' | 'add';
+  readonly shadowOnOutput?: true;
   readonly source: { readonly width: number; readonly height: number };
   readonly logo?: {
     readonly width: number;
@@ -31,10 +32,10 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
   const subject = createRasterLayer({ name: COPY.subject, width: source.width, height: source.height, offset, hasMask: true });
   if (effects) subject.effects = structuredClone([...effects]);
   if (transform) subject.size = { w: source.width * transform.scale, h: source.height * transform.scale };
-  const addedShadow = layout.shadow === 'add';
-  let shadow = addedShadow ? createRasterLayer({ name: COPY.shadow, width, height, hasMask: true })
+  const outputShadow = layout.shadow === 'add' || hasShadow && layout.shadowOnOutput === true;
+  let shadow = outputShadow ? createRasterLayer({ name: COPY.shadow, width, height, hasMask: true })
     : hasShadow ? createRasterLayer({ name: COPY.shadow, width: source.width, height: source.height, offset, hasMask: true }) : null;
-  if (shadow && !addedShadow) shadow.size = { ...subject.size };
+  if (shadow && !outputShadow) shadow.size = { ...subject.size };
   const logo = layout.logo
     ? createRasterLayer({ name: COPY.logo, width: layout.logo.width, height: layout.logo.height, offset: { x: layout.logo.box.x, y: layout.logo.box.y } })
     : null;
@@ -44,10 +45,10 @@ export function projectMethodResultDocument(before: Document, layout: ResultLayo
   const hidden = before.layers.map(layer => ({ ...layer, visible: false }));
   const document: Document = { ...before, width, height, activeLayerId: subject.id,
     layers: [...hidden, background, ...(shadow ? [shadow] : []), subject, ...(logo ? [logo] : [])] };
-  let shadowAtOutputSize = addedShadow;
+  let shadowAtOutputSize = outputShadow;
   // Two native-size planes for a black shadow can put an otherwise editable camera photo over the limit.
   // Its visible coverage can live on the output grid while the subject and original stay at native size.
-  if (shadow && !addedShadow && source.width * source.height > width * height
+  if (shadow && !outputShadow && source.width * source.height > width * height
     && estimateProjectSnapshotBytes(document, 'editable') > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) {
     shadowAtOutputSize = true;
     shadow = createRasterLayer({ name: COPY.shadow, width, height, hasMask: true });
@@ -84,7 +85,7 @@ export function buildProjectMethodResources(candidate: LocalMethodCandidate, bef
   if (before.selection || before.layers.some(layer => layer.visible && layer.locked)) throw new Error(COPY.unlock);
   const c = candidate, n = c.source.width * c.source.height;
   const width = c.width, height = c.height, sourceWidth = c.source.width, sourceHeight = c.source.height;
-  if (c.deferredRaster || c.source.rgba.length !== n * 4 || c.mask.length !== n || c.shadowAlpha && c.shadowAlpha.length !== (c.shadow === 'add' ? width * height : n)
+  if (c.deferredRaster || c.source.rgba.length !== n * 4 || c.mask.length !== n || c.shadowAlpha && c.shadowAlpha.length !== (c.shadow === 'add' || c.shadowOnOutput ? width * height : n)
     || !Number.isSafeInteger(c.width) || !Number.isSafeInteger(c.height) || c.width < 1 || c.height < 1
     || !Number.isFinite(c.transform.scale) || c.transform.scale <= 0 || !c.background
     || (c.logo && (!Number.isSafeInteger(c.logo.width) || !Number.isSafeInteger(c.logo.height) || c.logo.width < 1 || c.logo.height < 1
@@ -108,7 +109,7 @@ export function buildProjectMethodResources(candidate: LocalMethodCandidate, bef
     { id: background.id, width, height, data: backgroundPixels, mask: null, error: COPY.pixelsUnverified },
     ...(shadow && shadowPixels && c.shadowAlpha ? [{
       id: shadow.id, width: shadowWidth, height: shadowHeight, data: shadowPixels, error: COPY.shadowUnverified,
-      mask: shadowAtOutputSize && c.shadow !== 'add' ? renderShadowMask(c.shadowAlpha, c) : Float32Array.from(c.shadowAlpha, v => v / 255),
+      mask: shadowAtOutputSize && c.shadow !== 'add' && !c.shadowOnOutput ? renderShadowMask(c.shadowAlpha, c) : Float32Array.from(c.shadowAlpha, v => v / 255),
     }] : []),
     { id: subject.id, width: sourceWidth, height: sourceHeight, error: COPY.pixelsUnverified,
       data: retainForHistory ? native.foreground.slice() : native.foreground,

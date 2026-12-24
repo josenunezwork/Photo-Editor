@@ -126,7 +126,7 @@ async function estimateWithContext(target: ProjectMethodTarget, profile: Project
       layers: [createRasterLayer({ name: target.documentRefId, width: source.width, height: source.height })] }));
   if (!original) return null;
   if (documentTextureLimitError(original, limit)) return 'cannot-open';
-  const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep' });
+  const { document } = projectMethodResultDocument(original, { ...profile, source, hasShadow: profile.shadow === 'keep', shadowOnOutput: true });
   const resultBytes = estimateProjectSnapshotBytes(document, 'editable');
   const originalBytes = target.headTileDocumentId ? 0 : estimateProjectSnapshotBytes(original, 'editable');
   if (Math.max(resultBytes, originalBytes) > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES) return 'keep-storage';
