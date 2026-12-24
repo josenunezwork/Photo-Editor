@@ -255,12 +255,12 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   // The shape or words in hand keep their frame (madeFrame.ts), so the hint says what its handles do.
   const framed = context.activeLayer !== null && !context.activeLayer.locked;
   if (activeTool === 'text') {
-    if (framed && context.activeLayer?.text) return 'Drag a corner to scale, an edge to move, just outside a corner to turn; click inside to edit.';
+    if (framed && context.activeLayer?.text) return 'Drag a corner to scale, an edge to move, just outside a corner to turn; click inside to edit. Arrows nudge it, Delete removes it.';
     return 'Click to add text, or drag a box for it. Click existing text to edit it.';
   }
 
   if (activeTool === 'shape') {
-    if (framed && context.activeLayer?.vector) return 'Drag a handle to resize, just outside a corner to turn, the middle to move; drag elsewhere for a new shape.';
+    if (framed && context.activeLayer?.vector) return 'Drag a handle to resize, just outside a corner to turn, the middle to move; drag elsewhere for a new shape. Arrows nudge it, Delete removes it.';
     return 'Drag to draw; Shift constrains, ' + alt + ' draws from the center, Space moves it, Esc cancels.';
   }
 

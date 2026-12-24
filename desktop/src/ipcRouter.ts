@@ -26,7 +26,9 @@ import {
   type DesktopError,
   type DesktopErrorCode,
   type DesktopEvent,
+  type DesktopEditing,
   type DesktopEventTable,
+  type DesktopMenuRequest,
   type DesktopRequest,
   type DesktopSection as DesktopSectionName,
 } from '../../src/lib/platform/host/desktopBridgeContract';
@@ -175,7 +177,7 @@ export function isPayloadWithinCaps(payload: unknown): boolean {
 // --- Sender check ----------------------------------------------------------------------------
 
 export interface AppWindowLike {
-  readonly webContents: { readonly mainFrame: unknown; send(channel: string, payload: unknown): void; isDestroyed(): boolean };
+  readonly webContents: { readonly mainFrame: { readonly url: string }; send(channel: string, payload: unknown): void; isDestroyed(): boolean };
   isDestroyed(): boolean;
   isMinimized(): boolean;
   restore(): void;
@@ -255,12 +257,21 @@ export function registerChannels(ipcMain: IpcMainLike, route: Route): DesktopCha
   return channels;
 }
 
-/** Sends an event only if it is a contract event whose payload parses. */
+function showsApp(window: AppWindowLike): boolean {
+  try {
+    return isAppUrl(window.webContents.mainFrame.url);
+  } catch {
+    // Electron throws for the frame of a crashed page.
+    return false;
+  }
+}
+
+/** Sends an event only if it is a contract event whose payload parses, and only to a page of the app. */
 export function createEmitter(getWindow: () => AppWindowLike | null): SectionContext['emit'] {
   return (event, payload) => {
     const parsed = parseEvent(event, payload);
     const window = getWindow();
-    if (parsed === undefined || window === null || window.isDestroyed() || window.webContents.isDestroyed()) return;
+    if (parsed === undefined || window === null || window.isDestroyed() || window.webContents.isDestroyed() || !showsApp(window)) return;
     window.webContents.send(event, parsed);
   };
 }
@@ -271,12 +282,22 @@ export interface WindowSectionDeps {
   readonly getWindow: () => AppWindowLike | null;
   /** `app.focus({ steal: true })`: macOS ignores a plain focus from a background app. */
   readonly focusApp: () => void;
+  /** The system menu bar (appMenu.ts): one menu's rows, and what its own editing rows act on. `show` is false when it has no room. */
+  readonly menu?: { show(request: DesktopMenuRequest): boolean; setEditing(editing: DesktopEditing): void };
 }
 
-/** Built in: brings the app window forward (restore, show, focus, then steal app focus). */
+/** Built in: brings the app window forward (restore, show, focus, then steal app focus), and fills the system menu bar. */
 export function createWindowSection(deps: WindowSectionDeps): DesktopSection {
+  const { menu } = deps;
   return {
     handlers: {
+      ...(menu ? {
+        'window.menu': (request: DesktopMenuRequest) => {
+          if (!menu.show(request)) throw new DesktopSectionError('too-large');
+          return null;
+        },
+        'window.editing': (request: DesktopEditing) => { menu.setEditing(request); return null; },
+      } : {}),
       'window.focus': () => {
         const window = deps.getWindow();
         if (window === null || window.isDestroyed()) throw new DesktopSectionError('unavailable');

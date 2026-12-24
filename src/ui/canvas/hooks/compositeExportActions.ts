@@ -17,9 +17,10 @@ import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { exportOperation } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
-import { quietNotificationPolicy, type NotificationAction } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, quietNotificationPolicy, type NotificationAction } from '@/lib/platform/notifications';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -161,11 +162,9 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
 
       await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
-      const finishNotice = (message: string, action?: NotificationAction) => {
-        if (outcomeShown) showToast(message, 'success', action, undefined, quietNotificationPolicy(currentDocument.id));
-        else if (action) showToast(message, 'success', action);
-        else showToast(message, 'success');
-      };
+      const operation = exportOperation(currentDocument.id, { bitDepth, fileName: requestedFileName, format, scope });
+      const finishNotice = (message: string, action?: NotificationAction) => showToast(message, 'success', action, undefined,
+        outcomeShown ? quietNotificationPolicy(currentDocument.id, operation) : operationNotificationPolicy(currentDocument.id, 'success', operation));
       let captureStarted = false;
       let encodedBytes: number | undefined;
       let handoffCompleted = false;
@@ -292,8 +291,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         if (sourceExpectation && !captureStarted && error instanceof ExportSourceChangedError) throw error;
         const failure = refusal instanceof Error && !(refusal instanceof ExportSourceChangedError) ? refusal : new Error(EXPORT_DELIVERY_COPY.failed);
         const message = exportDeliveryReason(failure);
-        if (quota) showToast(message, 'error', { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage });
-        else showToast(message, 'error');
+        showToast(message, 'error', quota ? { label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage } : undefined, undefined,
+          operationNotificationPolicy(currentDocument.id, 'error', operation));
         throw failure;
       }
     };

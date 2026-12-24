@@ -33,5 +33,8 @@ export const paintStrokeCopy = {
   healEdgeNoRoom: 'Healing needs more room at this edge. Move the brush inward.',
   healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
   healUseFittingSize: (diameter: number) => `Use ${diameter} px`,
+  healUnlockLayer: 'Unlock this layer to heal it.',
+  healUnlockGroup: 'Unlock the group this layer is in to heal it.',
+  healSelectLayer: 'Select a photo layer to heal.',
   healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
 } as const;
