@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
@@ -133,6 +134,27 @@ describe('a gradient stays editable on the canvas', () => {
     expect(useEditorStore.getState().toolOptions.gradientStops).toEqual(toolOptions.gradientStops);
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('leaves the gradient on the layer when the graphics card has no room to move its end', () => {
+    const { result } = draw();
+    const painted = pixels.read(layerId);
+    const { history } = useEditorStore.getState();
+    const { copyLayer } = pixels.bridge;
+    pixels.bridge.copyLayer = () => { throw new TextureRefusedError('full'); };
+    act(() => { result.current.controls.beginDrag(1); });
+    expect(() => act(() => result.current.controls.dragLine(SECOND))).toThrow('full');
+    expect(pixels.read(layerId)).toEqual(painted);
+    expect(() => act(() => result.current.controls.endDrag())).toThrow('full');
+    expect(pixels.read(layerId)).toEqual(painted);
+    expect(result.current.line).toEqual(FIRST);
+    expect(useEditorStore.getState().history).toBe(history);
+
+    pixels.bridge.copyLayer = copyLayer;
+    act(() => result.current.controls.setLine(SECOND));
+    expect(labels()).toEqual(['Linear gradient']);
+    act(() => useEditorStore.getState().undo());
+    expect(pixels.read(layerId)).toEqual(['photo']);
   });
 
   it('redraws the same step when an option or color changes', () => {

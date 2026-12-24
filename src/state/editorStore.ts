@@ -236,6 +236,8 @@ import {
   type HistoryState,
   type HistoryTrimSignal,
 } from './history';
+import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { createLayerCropReplay } from './layerCropReplay';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { decideGestureUndoTarget, gestureUndoDocuments } from './gestureUndoTarget';
@@ -3185,6 +3187,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     undo: () => setDocumentFromCommand(resolveBefore()),
   });
 
+  /** True when `error` was a full graphics card, which the person then reads about. */
+  const tellGraphicsMemoryRefusal = (error: unknown, during: 'edit' | 'undo' | 'redo'): boolean => {
+    const historyMemoryWarning = graphicsMemoryNotice(error, during);
+    if (historyMemoryWarning) set({ historyMemoryWarning });
+    return historyMemoryWarning !== null;
+  };
+
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
     settleRasterEditsBeforeHistoryMoves(options?.isolationToken !== undefined);
@@ -3221,6 +3230,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           && get().document === publishedDocument
           && get().history === publicationAttempt.sourceHistory;
         if (!publishedExactlyOnce) {
+          tellGraphicsMemoryRefusal(error, 'edit');
           throw error;
         }
         publicationAttempt.phase = 'recovering-from-notification';
@@ -6194,12 +6204,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      replaySelectedUndoCommand(
-        { command: result.command, history: result.history },
-        historyBefore,
-        documentReplacementEpochBefore,
-        replay?.token,
-      );
+      try {
+        replaySelectedUndoCommand(
+          { command: result.command, history: result.history },
+          historyBefore,
+          documentReplacementEpochBefore,
+          replay?.token,
+        );
+      } catch (error) {
+        // Told, so a press ends here. A program that asked still needs to know that nothing was undone.
+        if (tellGraphicsMemoryRefusal(error, 'undo') && request === 'press') return;
+        throw error;
+      }
       keepViewAfterReplay(result.command, result.history, documentBefore);
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
@@ -6368,6 +6384,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         } finally {
           activeHistoryTransaction = null;
+          tellGraphicsMemoryRefusal(cursorFatalError, 'redo');
         }
         if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
@@ -6639,10 +6656,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const layerBackup = createId('crop-layer-backup');
       const maskBackup = layer.hasMask ? createId('crop-mask-backup') : null;
-      bridge.copyLayer(layer.id, layerBackup);
-
-      if (maskBackup) {
-        bridge.copyMask(layer.id, maskBackup);
+      const backups = maskBackup ? [layerBackup, maskBackup] : [layerBackup];
+      try {
+        bridge.copyLayer(layer.id, layerBackup);
+        if (maskBackup) bridge.copyMask(layer.id, maskBackup);
+      } catch (error) {
+        for (const id of backups) bridge.disposeBackup(id);
+        if (tellGraphicsMemoryRefusal(error, 'edit')) return;
+        throw error;
       }
 
       const maskOffset = maskBackup ? layer.maskProperties?.offset : undefined;
@@ -6665,46 +6686,29 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           maskProperties: Object.keys(restMaskProperties).length > 0 ? restMaskProperties : undefined,
         };
       });
-      const redo = () => {
-        const currentBridge = get().resourceBridge;
+      const { redo, undo } = createLayerCropReplay(() => get().resourceBridge, {
+        layerId: layer.id, layerBackup, maskBackup, sourceRect: cropped.sourceRect, maskSourceRect, size: cropped.sourceSize,
+      });
 
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-        currentBridge.resampleDrawable(layer.id, 'layer', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', maskSourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
-        }
-      };
-      const undo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-        }
-      };
-
+      let cropMade = false;
       executeCommand({
         label: LAYER_CROP_LABELS[target],
         do: () => {
-          redo();
+          try {
+            redo();
+          } catch (error) {
+            // A refused crop never reaches History, which would otherwise let go of these.
+            if (!cropMade) for (const id of backups) bridge.disposeBackup(id);
+            throw error;
+          }
+          cropMade = true;
           setDocumentFromCommand(after);
         },
         undo: () => {
           undo();
           setDocumentFromCommand(before);
         },
-        dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
+        dispose: disposeBackups(backups),
         memoryBytes: layer.sourceSize.w * layer.sourceSize.h * 8 * (maskBackup ? 2 : 1),
         structuralSnapshot: true,
       });

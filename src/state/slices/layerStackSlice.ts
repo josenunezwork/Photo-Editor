@@ -411,14 +411,11 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         () => {
           for (const backup of resourceBackups) {
             if (backup.layerBackup) {
-              get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id);
+              get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id, backup.maskBackup ?? undefined);
             } else if (backup.maskBackup) {
               // Non-raster masks live beside a dummy source texture. Recreate
               // that owner entry before copying the retained mask back.
               get().resourceBridge?.createMask(backup.layer, 1);
-            }
-
-            if (backup.maskBackup) {
               get().resourceBridge?.replaceMask(backup.maskBackup, backup.layer.id);
             }
           }

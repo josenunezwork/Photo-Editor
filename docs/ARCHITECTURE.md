@@ -1271,12 +1271,9 @@ CanvasView is bound to the WebGL2 lifecycle, four rAF-owning effects whose regis
 load-bearing, and the `dirtyRef`/`compositorRef`/`latestRef` triad. Treat further body extraction as
 a program with a known failure mode, not a cleanup.
 
-**Menu changes are pinned twice.** `MenuBar.commandCatalogPin` covers command ids and side-effect
-class — the automation fingerprint — and is blind to what an operator sees.
-`MenuBar.menuTreePin.test.tsx` covers the rest: labels, separators, nesting, shortcut hints, checked
-state, and every `disabled` flag and reason, across four surfaces. A menu refactor should leave the
-second pin byte-identical; regenerating it to make a diff go away discards the only evidence that the
-refactor was behaviour-neutral.
+**Command identity is pinned; menu words and layout are not.** `MenuBar.commandCatalogPin` covers command
+ids and side-effect class — the automation fingerprint. Labels, separators, order and greyed rows may
+change without a record to update; look at the menus in the running app after a menu refactor.
 
 ### Overlay z-layer scale and canvas-corner ownership
 

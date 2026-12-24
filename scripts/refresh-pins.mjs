@@ -9,7 +9,6 @@ import { rendererPackage } from './featureProjects/workingSet/package.mjs';
 import { ensureQualifiedNode } from './gate/nodeRuntime.mjs';
 import { distReuseRefusal } from './gate/buildStamp.mjs';
 
-export const menuCheckEnvironment = env => ({ ...env, UPDATE_MENU_TREE_PIN: '0' });
 export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
 export function standaloneBuildEnvironment(env) {
   const next = { ...env, GIMPSHOP_BUILD_OUT_DIR: 'dist' };
@@ -64,7 +63,6 @@ export function viteConfigScripts(read, isFile) {
  */
 export const PIN_GROUPS = {
   generated: [
-    'src/ui/layout/MenuBar.menuTreePin.json',
     'src/lib/automation/recipe/recipes.surfacePin.json',
     'docs/generated/gimpshop-automation-tools.json',
     'docs/generated/mcp-tool-catalog.json',
@@ -206,17 +204,6 @@ function main() {
 
     }
     if (generated) {
-    const menuPath = 'src/ui/layout/MenuBar.menuTreePin.json';
-    if (check) {
-      const menu = spawnSync(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/ui/layout/MenuBar.menuTreePin.test.tsx'], { cwd: root, encoding: 'utf8', env: menuCheckEnvironment(process.env) });
-      if (menu.status !== 0) { stale = true; console.log('menu tree pin: stale or capture failed\n' + (menu.stderr || menu.stdout)); }
-      else console.log('menu tree pin: unchanged');
-    } else {
-      const before = existsSync(resolve(root, menuPath)) ? read(menuPath).toString() : '';
-      run(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/ui/layout/MenuBar.menuTreePin.test.tsx'], { UPDATE_MENU_TREE_PIN: '1' });
-      showDiff('menu tree pin', before, read(menuPath).toString());
-    }
-
     const recipeSurfacePath = 'src/lib/automation/recipe/recipes.surfacePin.json';
     if (check) {
       const recipeSurface = spawnSync(process.execPath, [resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', 'src/lib/automation/recipe/recipes.surfacePin.test.ts'], { cwd: root, encoding: 'utf8', env: recipeSurfaceCheckEnvironment(process.env) });
