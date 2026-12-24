@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planGeminiOutlineCanvas, renderGeminiOutlineCarrier, type GeminiOutlineBody } from '../generalImageWorker/geminiOutlineRequest';
 import { hash } from './identity';
 import type { MethodRunRow } from './methodRun';
-import { keyWrapperNeverStarted, paidOutlineCandidates, runPaidOutline, type PaidOutlineWire } from './paidOutline';
+import { holdThenSend, type PaidReply, type PaidSender } from '../quality/paidDoor';
+import { keyWrapperNeverStarted, nothingLeft } from '../quality/neverSent';
+import { openFilesUnder } from '../quality/openFiles.testFixture';
+import { paidOutlineCandidates, runPaidOutline as run } from './paidOutline';
 import { NANO_BANANA_3_OUTLINE_PRICING, openPaidOutlineLedger, paidOutlineSpendCap, type PaidOutlinePricing } from './paidOutlineSpend';
 import { combineReleaseReport, parseReleaseArgs, planCatalogueRelease, releaseSummaryText, runCatalogueRelease } from './release';
 
@@ -29,7 +32,7 @@ function photo(seed: number) {
 
 /** Replies with the exact canvas the request planned, cut to the ellipse; counts calls. */
 function provider(usage: unknown = { total_input_tokens: 1100, total_output_tokens: 1120, total_thought_tokens: 900 }) {
-  const send = vi.fn(async (body: GeminiOutlineBody): Promise<PaidOutlineWire> => {
+  const send = vi.fn(async (body: GeminiOutlineBody): Promise<PaidReply> => {
     void body;
     const source = PNG.sync.read(photo(1));
     const plan = planGeminiOutlineCanvas(W, H);
@@ -63,6 +66,7 @@ async function folder(names: readonly string[]) {
   return { root, input, out, rows };
 }
 
+const runPaidOutline = ({ send, ...input }: Omit<Parameters<typeof run>[0], 'door'> & { send: PaidSender }) => run({ ...input, door: holdThenSend(send) });
 const pricing: PaidOutlinePricing = NANO_BANANA_3_OUTLINE_PRICING;
 const RESERVE = pricing.reserve('gemini-nano-banana-3')!;
 
@@ -197,8 +201,8 @@ describe('paid outline: spend', () => {
   });
 
   it.each([
-    ['a lost reply', async (): Promise<PaidOutlineWire> => { throw new Error('socket'); }],
-    ['a server error', async (): Promise<PaidOutlineWire> => ({ httpStatus: 503, body: null })],
+    ['a lost reply', async (): Promise<PaidReply> => { throw new Error('socket'); }],
+    ['a server error', async (): Promise<PaidReply> => ({ httpStatus: 503, body: null })],
   ] as const)('sends a photo once across four runs after %s, and again only when told to', async (_, lose) => {
     const { input, out, rows } = await folder(['a.png']);
     const send = vi.fn(lose), run = { input, out, rows, capMicros: 5_000_000, pricing, send };
@@ -239,17 +243,29 @@ describe('paid outline: spend', () => {
 
   it('charges nothing for a refused request and stops on an account refusal', async () => {
     const { input, out, rows } = await folder(['a.png']);
-    const send = vi.fn(async (): Promise<PaidOutlineWire> => ({ httpStatus: 403, body: null }));
+    const send = vi.fn(async (): Promise<PaidReply> => ({ httpStatus: 403, body: null }));
     const result = await runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send });
     expect(result.summary).toMatchObject({ sent: 1, failed: 1 });
     expect(result.summary.spend.thisRunMicros).toBe(0);
     expect(result.summary.photos[0]).toMatchObject({ status: 'failed', reason: 'provider-http-403' });
   });
 
+  it('does not count a photo as sent when no key was found', async () => {
+    const { input, out, rows } = await folder(['a.png', 'b.png']);
+    const { summary } = await runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send: async () => ({ httpStatus: 0, body: null }), concurrency: 1 });
+    expect(summary).toMatchObject({ sent: 0, spend: { thisRunMicros: 0 }, photos: [{ status: 'failed', reason: 'missing-key' }, { status: 'not-sent' }] });
+    expect(summary.photos.some(photo => photo.left)).toBe(false);
+  });
+
   it('calls a request unsent only when the key wrapper never became a process', async () => {
     const end = (path: string, args: string[]) => promisify(execFile)(path, args).then(() => null, (error: unknown) => error);
     expect(keyWrapperNeverStarted(await end(resolve('.tmp/no-such-wrapper'), []))).toBe(true);
     expect(keyWrapperNeverStarted(await end(process.execPath, ['-e', 'process.exit(2)']))).toBe(false);
+    // A wrapper without a key ends by itself and never lets the sender say that the request leaves.
+    expect(nothingLeft(await end(process.execPath, ['-e', 'process.exit(1)']))).toBe(true);
+    expect(nothingLeft(await end(process.execPath, ['-e', 'process.stderr.write("gimpshop: the request leaves now\\n", () => process.exit(1))']))).toBe(false);
+    const stopped = promisify(execFile)(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeout: 50 }).then(() => null, (error: unknown) => error);
+    expect(nothingLeft(await stopped)).toBe(false);
   });
 
   it('sends nothing when the model has no price', async () => {
@@ -257,6 +273,15 @@ describe('paid outline: spend', () => {
     const send = provider();
     await expect(runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send, model: 'some-other-model' })).rejects.toThrow('no price');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('closes its spending record also when the run fails before or during the first photo', async () => {
+    const { input, out, rows } = await folder(['a.png']);
+    const lost = () => { throw new Error('lost'); };
+    for (const failing of [{ log: lost }, { photos: { bring: lost } as never }, { done: lost }]) {
+      await expect(runPaidOutline({ input, out, rows, capMicros: 1_000_000, pricing, send: provider(), ...failing })).rejects.toThrow('lost');
+      expect(openFilesUnder(out)).toEqual([]);
+    }
   });
 
   it('counts a reservation an interrupted run left open, in full', async () => {

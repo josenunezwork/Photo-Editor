@@ -399,3 +399,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2074 | [Draft ADR: a long cast shadow does not decide where the product stands](2074-draft-adr-a-long-cast-shadow-does-not-decide-where-the.md) |
 | 2075 | [ADR draft (mb-er-second-outline): a second outline is a draft, never a release](2075-adr-draft-mb-er-second-outline-a-second-outline-is-a-draft.md) |
 | 2076 | [Draft ADR: a named reviewer may answer for stuck batch photos](2076-draft-adr-a-named-reviewer-may-answer-for-stuck-batch-photos.md) |
+| 2077 | [ADR draft (mb-er-quality-choice): one answer per folder or project says whether its photos may be sent](2077-adr-draft-mb-er-quality-choice-one-answer-per-folder-or.md) |
