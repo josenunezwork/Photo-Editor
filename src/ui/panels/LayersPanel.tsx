@@ -12,7 +12,7 @@ import {
 } from '@/lib/shell/layersPanelDropCopy';
 import { wholeLayerListHeight } from '@/lib/shell/panelDock';
 
-import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as ScrollArea from '@radix-ui/react-scroll-area';
