@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 import { Layers } from 'lucide-react';
 
 import { opDisplayLabel, type OpDefinition } from '@/engine/ops/registry';
-import { opDescription, type OpCategoryGroup } from '@/lib/shell/opSearch';
+import { opDescription, type OpCategoryGroup } from '@/lib/shell/adjustmentSearch';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { Tooltip } from '@/ui/primitives';
 import { adjustmentPickerNewLayerActionLabel, adjustmentPickerPrimaryActionLabel } from './addPickerCopy';

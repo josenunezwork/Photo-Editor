@@ -90,7 +90,7 @@ import {
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
-import { countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/shell/opSearch';
+import { countOps, filterOpCategories, firstOp, flattenOps, opDescription, adjustmentSearchEmptyState } from '@/lib/shell/adjustmentSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
 import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
@@ -457,7 +457,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   );
   const [addPopoverOpen, setAddPopoverOpen] = useState(false);
   const lutImportInputRef = useRef<HTMLInputElement | null>(null);
-  const [opSearch, setOpSearch] = useState('');
+  const [adjustmentSearch, setAdjustmentSearch] = useState('');
   const [lookPresetSearch, setLookPresetSearch] = useState('');
   const [previewingLookPresetId, setPreviewingLookPresetId] = useState<string | null>(null);
   const [lookPresetAnnouncement, setLookPresetAnnouncement] = useState('');
@@ -505,12 +505,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     try { control.focus({ preventScroll: true }); } finally { suppressLookFocusPreviewRef.current = false; }
   });
   const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
-  const opSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const adjustmentSearchInputRef = useRef<HTMLInputElement | null>(null);
   const lookPresetSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
   const [renamingLookId, setRenamingLookId] = useState<string | null>(null);
   const [deletePresetId, setDeletePresetId] = useState<string | null>(null);
-  const filteredCategories = useMemo(() => filterOpCategories(categories, opSearch), [categories, opSearch]);
+  const filteredCategories = useMemo(() => filterOpCategories(categories, adjustmentSearch), [categories, adjustmentSearch]);
   const visibleOpCount = countOps(filteredCategories);
   const totalOpCount = countOps(categories);
   const firstVisibleOp = firstOp(filteredCategories);
@@ -526,8 +526,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     visibleOps.length,
     canAddToLayer,
   );
-  const opSearchActive = opSearch.trim().length > 0;
-  const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
+  const adjustmentSearchActive = adjustmentSearch.trim().length > 0;
+  const opEmptyState = filteredCategories.length === 0 ? adjustmentSearchEmptyState(adjustmentSearch) : null;
 
   // The new adjustment takes focus as the picker closes; the Add button would scroll the panel back to itself.
   const addedEffectRef = useRef(false);
@@ -855,8 +855,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     }
 
     const frame = window.requestAnimationFrame(() => {
-      opSearchInputRef.current?.focus();
-      opSearchInputRef.current?.select();
+      adjustmentSearchInputRef.current?.focus();
+      adjustmentSearchInputRef.current?.select();
     });
 
     return () => window.cancelAnimationFrame(frame);
@@ -1420,18 +1420,18 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                   <SearchInput
                     aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
                     className="mb-2 shrink-0"
-                    countLabel={opSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
-                    inputRef={opSearchInputRef}
+                    countLabel={adjustmentSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
+                    inputRef={adjustmentSearchInputRef}
                     label="Search adjustments"
                     // Each new query starts at its best match; a row kept from the last one would take Enter instead.
-                    onChange={(next) => { setOpSearch(next); setActiveOpType(null); }}
-                    onClear={() => setOpSearch('')}
+                    onChange={(next) => { setAdjustmentSearch(next); setActiveOpType(null); }}
+                    onClear={() => setAdjustmentSearch('')}
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 
                       // Left and right belong to the caret once something is typed.
                       if (event.key === 'ArrowDown' || event.key === 'ArrowUp'
-                        || ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && opSearch === '')) {
+                        || ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && adjustmentSearch === '')) {
                         event.preventDefault();
                         const { key } = event;
                         setActiveOpType((current) => adjustmentGridStep(filteredCategories, current, key));
@@ -1444,7 +1444,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                       }
                     }}
                     placeholder="Search adjustments…"
-                    value={opSearch}
+                    value={adjustmentSearch}
                   />
                   <p aria-live="polite" className="sr-only" id={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID} role="status">
                     {activeVisibleOpAnnouncement}
@@ -1456,7 +1456,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                         action={(
                           <button
                             className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                            onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
+                            onClick={() => clearSearchInto(adjustmentSearchInputRef, () => setAdjustmentSearch(''))}
                             type="button"
                           >
                             {opEmptyState.actionLabel}

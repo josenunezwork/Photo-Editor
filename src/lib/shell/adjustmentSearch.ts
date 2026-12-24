@@ -6,18 +6,18 @@ export interface OpCategoryGroup {
   ops: OpDefinition[];
 }
 
-export interface OpSearchEmptyState {
+export interface AdjustmentSearchEmptyState {
   actionLabel: string;
   body: string;
   title: string;
 }
 
-interface OpSearchMetadata {
+interface AdjustmentSearchMetadata {
   description: string;
   keywords: readonly string[];
 }
 
-const OP_SEARCH_METADATA = {
+const ADJUSTMENT_SEARCH_METADATA = {
   'brightness-contrast': {
     description: 'Quickly rebalance overall lightness and punch with two familiar tone controls.',
     keywords: ['brighten', 'darken', 'contrast', 'punch', 'basic'],
@@ -266,14 +266,14 @@ const OP_SEARCH_METADATA = {
     description: 'Break the image into digital blocks with RGB shift and displacement.',
     keywords: ['datamosh', 'digital', 'rgb shift', 'blocks', 'distort'],
   },
-} satisfies Record<OpDefinition['type'], OpSearchMetadata>;
+} satisfies Record<OpDefinition['type'], AdjustmentSearchMetadata>;
 
-function opSearchMetadata(op: OpDefinition): OpSearchMetadata {
-  return OP_SEARCH_METADATA[op.type];
+function adjustmentSearchMetadata(op: OpDefinition): AdjustmentSearchMetadata {
+  return ADJUSTMENT_SEARCH_METADATA[op.type];
 }
 
 function matchesOp(op: OpDefinition, normalizedQuery: string): boolean {
-  const metadata = opSearchMetadata(op);
+  const metadata = adjustmentSearchMetadata(op);
 
   const query = plainWords(normalizedQuery);
   if ([op.label, opDisplayLabel(op.type)].some((label) => label.toLowerCase().includes(normalizedQuery) || (query && plainWords(label).includes(query)))) {
@@ -308,7 +308,7 @@ function opMatchRank(op: OpDefinition, normalizedQuery: string): number {
   if (query && label.startsWith(query)) return 1;
   if (query && (' ' + label).includes(' ' + query)) return 2;
   if (op.label.toLowerCase().includes(normalizedQuery)) return 3;
-  return opSearchMetadata(op).keywords.some((keyword) => keyword.toLowerCase().startsWith(normalizedQuery)) ? 4 : 5;
+  return adjustmentSearchMetadata(op).keywords.some((keyword) => keyword.toLowerCase().startsWith(normalizedQuery)) ? 4 : 5;
 }
 
 /** The categories that hold a match, best match first; equal matches keep the catalog order. */
@@ -332,10 +332,10 @@ export function filterOpCategories(categories: readonly OpCategoryGroup[], query
 }
 
 export function opDescription(op: OpDefinition): string {
-  return opSearchMetadata(op).description;
+  return adjustmentSearchMetadata(op).description;
 }
 
-export function opSearchEmptyState(query: string): OpSearchEmptyState | null {
+export function adjustmentSearchEmptyState(query: string): AdjustmentSearchEmptyState | null {
   const trimmed = query.trim();
 
   if (!trimmed) {
