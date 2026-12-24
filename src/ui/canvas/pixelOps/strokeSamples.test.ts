@@ -156,30 +156,15 @@ describe('healPixelsFromStroke', () => {
 describe('spotHealLayerIsEligible', () => {
   const eligible = createRasterLayer({ id: 'ok', name: 'OK', width: 16, height: 16 });
 
-  it('admits a translation-only raster', () => {
-    expect(spotHealLayerIsEligible(eligible)).toBe(true);
+  it('admits a raster however it is turned, resized or distorted', () => {
+    const quad = { corners: [{ x: 0, y: 0 }, { x: 16, y: 1 }, { x: 15, y: 16 }, { x: 1, y: 15 }] } as Layer['quad'];
+    for (const change of [{}, { rotation: 0.2 }, { size: { w: 32, h: 16 } }, { quad }]) {
+      expect(spotHealLayerIsEligible({ ...eligible, ...change })).toBe(true);
+    }
   });
 
   it('refuses a locked layer', () => {
     expect(spotHealLayerIsEligible({ ...eligible, locked: true })).toBe(false);
-  });
-
-  it('refuses a rotated layer', () => {
-    expect(spotHealLayerIsEligible({ ...eligible, rotation: 90 })).toBe(false);
-  });
-
-  it('refuses a scaled layer, because document-to-source resampling has no contract yet', () => {
-    expect(spotHealLayerIsEligible({ ...eligible, size: { w: 32, h: 16 } })).toBe(false);
-    expect(spotHealLayerIsEligible({ ...eligible, size: { w: 16, h: 32 } })).toBe(false);
-  });
-
-  it('refuses a perspective-warped layer', () => {
-    const warped: Layer = {
-      ...eligible,
-      quad: { corners: [{ x: 0, y: 0 }, { x: 16, y: 1 }, { x: 15, y: 16 }, { x: 1, y: 15 }] },
-    };
-
-    expect(spotHealLayerIsEligible(warped)).toBe(false);
   });
 
   it('refuses anything that is not a raster', () => {

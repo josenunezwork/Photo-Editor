@@ -3,6 +3,7 @@ import { operationNotificationPolicy, type ShowNotification } from '@/lib/platfo
 import type { CanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import {
   documentToSourcePoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   tryDocumentToSourcePoint,
   type RasterLayerGeometry,
@@ -23,6 +24,7 @@ import {
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { healLayerIsPlain, turnedHealDabGeometry, type HealSourcePlace } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import { cropFrameAtRest } from './useCropPreviewEntry';
 import type { CanvasInteraction, TransformInteraction } from './interactionTypes';
@@ -132,6 +134,7 @@ export function healDabGeometry(
   sampleMerged: boolean,
   diameter: number,
 ) {
+  if (!healLayerIsPlain(target.layer)) return turnedHealDabGeometry(target, document, docPoint, sourcePoint, sampleMerged, diameter);
   const targetCenter = documentToSourcePoint(target.layer, docPoint);
   const targetRect = spotHealDabRect({ center: targetCenter, width: target.width, height: target.height }, diameter);
   if (!targetRect) return null;
@@ -141,7 +144,7 @@ export function healDabGeometry(
   const { width, height } = sampleMerged ? document : target;
   if (sourcePoint) {
     const sourceRect = spotHealDabRect({ center, width, height }, diameter);
-    return sourceRect ? { targetCenter, targetRect, kind: 'sampled' as const, sourceRect } : null;
+    return sourceRect ? { targetCenter, targetRect, kind: 'sampled' as const, sourceRect, documentShift: undefined } : null;
   }
   const plan = spotHealAutomaticSearchPlan(diameter / 2);
   const searchRect = plan && spotHealSearchRect({ center, width, height }, plan);
@@ -152,19 +155,30 @@ export function healDabGeometry(
     searchRect,
     plan,
     searchTarget: { x: center.x - searchRect.x, y: center.y - searchRect.y },
+    reduction: 1,
+    sourceFrom: (found: LocalPoint): HealSourcePlace | null => {
+      const rect = spotHealDabRect({ center: { x: searchRect.x + found.x, y: searchRect.y + found.y }, width, height }, diameter);
+      return rect && { rect };
+    },
   } : null;
 }
 
 export function healGeometryHasSourceRoom(geometry: ReturnType<typeof healDabGeometry>) {
   if (!geometry) return false;
   if (geometry.kind === 'sampled') return true;
-  const { searchRect, searchTarget, plan } = geometry;
-  return spotHealSearchHasRoom({ center: searchTarget, width: searchRect.w, height: searchRect.h }, plan);
+  const { searchRect, searchTarget, plan, reduction } = geometry;
+  return spotHealSearchHasRoom({ center: searchTarget, width: searchRect.w / reduction, height: searchRect.h / reduction }, plan);
 }
 
 export function healCapacity(diameter: number, geometryAt: (size: number) => ReturnType<typeof healDabGeometry>) {
   return largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null,
     (size) => healGeometryHasSourceRoom(geometryAt(size)));
+}
+
+/** The one step that makes healing possible; text, shape, mask and hidden layers are refused before a stroke starts. */
+export function healLayerRefusal(document: EditorDocument, layer: Layer | null): string {
+  if (!layer || !layerHasLockedAncestry(document, layer)) return paintStrokeCopy.healSelectLayer;
+  return layer.locked ? paintStrokeCopy.healUnlockLayer : paintStrokeCopy.healUnlockGroup;
 }
 
 /** What Undo needs to know of the live draft: its steps, and the words after "Undo" in the menu. */
