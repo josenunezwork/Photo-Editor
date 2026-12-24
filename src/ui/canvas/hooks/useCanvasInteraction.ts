@@ -4034,8 +4034,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // A line is an open subpath, so a fill alone paints nothing. Turn the stroke on
     // rather than committing an invisible layer; the guide chip already says the
     // stroke comes from the background swatch.
-    const stroke = toolOptions.shapeKind === 'line' && !style.stroke.enabled
-      ? { ...style.stroke, enabled: true, width: Math.max(1, style.stroke.width) }
+    const stroke = toolOptions.shapeKind === 'line'
+      ? {
+        ...style.stroke,
+        ...(style.stroke.enabled ? {} : { enabled: true, width: Math.max(1, style.stroke.width) }),
+        ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }),
+      }
       : style.stroke;
 
     useEditorStore.getState().addShapeLayer(
@@ -4043,7 +4047,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
       { sides: toolOptions.shapeSides, cornerRadius: toolOptions.shapeCornerRadius, fill: style.fill, stroke },
     );
-  }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
+  }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, vectorStyleFromToolOptions]);
 
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);

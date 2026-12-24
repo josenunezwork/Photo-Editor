@@ -260,6 +260,7 @@ const RICH_STROKE: VectorStroke = {
   join: 'miter',
   miterLimit: 2.5,
   dash: { pattern: [8, 3, 1, 3], offset: -4 },
+  heads: 'both',
 };
 
 describe('DT6b style field parity', () => {

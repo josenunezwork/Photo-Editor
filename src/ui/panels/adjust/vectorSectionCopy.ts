@@ -71,6 +71,8 @@ export const VECTOR_STYLE_COPY = {
   editStrokeCap: 'Edit vector stroke cap',
   editStrokeJoin: 'Edit vector stroke join',
   editStrokeDash: 'Edit vector stroke dash',
+  heads: 'Arrowheads',
+  editHeads: 'Edit arrowheads',
   deleteAnchorBlocked: DELETE_VECTOR_ANCHOR_BLOCKED,
 } as const;
 

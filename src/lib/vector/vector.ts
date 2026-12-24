@@ -11,6 +11,8 @@ import {
   type VectorStroke,
 } from '@/model/VectorContent';
 
+import { headedLines, LINE_HEAD_REACH } from './lineHeads';
+
 /** One flattened subpath: a polyline approximation of its bezier geometry. */
 export interface FlattenedSubpath {
   points: Array<{ x: number; y: number }>;
@@ -224,6 +226,7 @@ export function vectorPaintBounds(content: VectorContent): { x: number; y: numbe
     // An aligned stroke reaches its whole width past the path; a square cap adds a diagonal, a mitred corner its limit.
     const reach = stroke.enabled ? stroke.width * Math.max(
       Math.SQRT2, (stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN) === 'miter' ? stroke.miterLimit ?? VECTOR_STROKE_DEFAULT_MITER_LIMIT : 0,
+      stroke.heads ? LINE_HEAD_REACH : 0,
     ) : 0;
     // Two more pixels for the flattening tolerance and the soft edge.
     const pad = reach + 2;
@@ -763,6 +766,46 @@ function paintAlignedStroke(
   return true;
 }
 
+/** Finer than the default, so the line between two heads is as smooth as the curve it stands for. */
+const HEADED_LINE_MAX_ERROR = 0.05;
+
+/**
+ * A line with arrowheads. Line and heads overlap, so where the stroke is see-through they are put together at full
+ * strength first and laid down once; painted one after the other, the overlap would show.
+ */
+function paintHeadedStroke(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFor: StrokeScratchV1): boolean {
+  if (!shape.stroke.heads) return false;
+  const lines = headedLines(flattenVectorPath(shape.path, HEADED_LINE_MAX_ERROR), shape.stroke);
+  if (!lines) return false;
+  const alpha = clamp01(shape.stroke.alpha);
+  const scratch = alpha < 1 ? scratchFor() : null;
+  const target = scratch?.ctx ?? ctx;
+  target.globalAlpha = scratch ? 1 : alpha;
+  applyStrokeState(target, shape.stroke);
+  target.lineWidth = shape.stroke.width;
+  target.fillStyle = shape.stroke.color;
+  target.beginPath();
+  for (const [first, ...rest] of lines.shafts) {
+    if (!first) continue;
+    target.moveTo(first.x, first.y);
+    for (const point of rest) target.lineTo(point.x, point.y);
+  }
+  target.stroke();
+  target.beginPath();
+  for (const [tip, left, right] of lines.heads) {
+    target.moveTo(tip.x, tip.y);
+    target.lineTo(left.x, left.y);
+    target.lineTo(right.x, right.y);
+    target.closePath();
+  }
+  target.fill();
+  if (scratch) {
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(scratch.canvas, scratch.origin.x, scratch.origin.y);
+  }
+  return true;
+}
+
 function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFor: StrokeScratchV1): void {
   const path = shapeToPath2D(shape.path);
 
@@ -777,6 +820,8 @@ function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFo
   if (!shape.stroke.enabled || shape.stroke.alpha <= 0 || shape.stroke.width <= 0) {
     return;
   }
+
+  if (paintHeadedStroke(ctx, shape, scratchFor)) return;
 
   const align = shape.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN;
 

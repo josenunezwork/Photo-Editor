@@ -1,7 +1,7 @@
 import type { BlendMode, Point } from '@/model/types';
 import type { TextContent } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
-import type { VectorShapeKind } from '@/model/VectorContent';
+import type { VectorLineHeads, VectorShapeKind } from '@/model/VectorContent';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 
 export type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
@@ -73,6 +73,8 @@ export type DodgeBurnRange = 'shadows' | 'midtones' | 'highlights';
 export type SpongeMode = 'saturate' | 'desaturate';
 export type BlurSharpenMode = 'blur' | 'sharpen';
 export type ShapeKind = VectorShapeKind;
+/** The ends of the next line that carry an arrowhead. */
+export type ShapeLineHeads = VectorLineHeads | 'none';
 
 export type PaintCoverageEffect =
   | { type: 'dodge-burn'; exposure: number; range: DodgeBurnRange }
@@ -231,6 +233,8 @@ export interface ToolOptionsState {
    * edge, so a large value gives a stadium rather than a broken path.
    */
   shapeCornerRadius: number;
+  /** Shape tool: only read when `shapeKind` is 'line'. The list calls a line with a head an Arrow. */
+  shapeLineHeads: ShapeLineHeads;
   /** Shape/Pen tools: fill the new vector layer with the foreground color at creation. */
   vectorFillEnabled: boolean;
   /** Shape/Pen tools: stroke the new vector layer with the background color at creation. */

@@ -7810,7 +7810,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      insertVectorLayer(content, SHAPE_LAYER_NAMES[kind], 'Add shape layer');
+      insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
     addPathLayer: (path, style) => {
       const content = validateVectorContent({
