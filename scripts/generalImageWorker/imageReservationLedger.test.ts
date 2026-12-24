@@ -1869,7 +1869,7 @@ describe('imageProviderFallback', () => {
       gemini: { status: vi.fn(async () => descriptor('gemini', ceiling)), imageEdit: vi.fn(async () => result) },
       openai: { status: vi.fn(async () => descriptor('openai', ceiling)), imageEdit: vi.fn(async () => result) },
     };
-    const fallback = createImageProviderFallback(['gemini', 'openai'], provider => adapters[provider], () => time);
+    const fallback = createImageProviderFallback(['gemini', 'openai'], provider => adapters[provider as 'gemini' | 'openai'], () => time);
     return { ...fallback, ...adapters, advance: (ms: number) => { time += ms; } };
   }
 

@@ -16,6 +16,7 @@ import type {
   GeneralImageTaskView,
   GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
+import { wholePhotoMayTakeSlot } from './imageRouteAvailability';
 import { WholePhotoConsentRequiredError } from './wholePhotoStop';
 
 interface SpendLedgerPorts {
@@ -639,7 +640,7 @@ export function createGeneralImageSpendLedger(
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
     // A removal's marked second try has its own rule (`secondTrySlot`); every other call never sees the near-miss slot.
-    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit ? null
+    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit || request.cropOnly !== true && !wholePhotoMayTakeSlot(request.imageService, state.turnFirstFree) ? null
       : run.nearMiss === true ? secondTrySlot(reserved)
         : paidTurnSlotFor(turnSlots(), reserved);
     if (freeSlot === null) {

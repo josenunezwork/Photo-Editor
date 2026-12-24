@@ -19,7 +19,7 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
 /** An agy that answers `--version` and `login --status`, and runs `body` for an edit; `reply.jpg` is the picture it makes. */
-async function fakeAgy(body: string, signedIn = true) {
+async function fakeAgy(body: string, signedIn = true, asksGate = true) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-agy-service-'))), path = join(root, 'agy'), results = join(root, 'brain');
   roots.push(root);
   await mkdir(join(results, ID), { recursive: true });
@@ -29,7 +29,15 @@ const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('9.9.9'); process.exit(0); }
 if (args[0] === 'login') process.exit(${signedIn ? '0' : '1'});
 fs.appendFileSync(path.join(root, 'calls'), JSON.stringify(process.cwd()) + '\\n');
-const reply = response => process.stdout.write(JSON.stringify({ conversation_id: ${JSON.stringify(ID)}, status: 'SUCCESS', response }));
+const reply = response => process.stdout.write(JSON.stringify({ event: 'result', result: { conversation_id: ${JSON.stringify(ID)}, status: 'SUCCESS', response } }) + '\\n');
+/** Asks this call's gate the way agy does before a tool call, and says whether it allowed it. */
+const gate = (name, args = {}) => {
+  const hook = JSON.parse(fs.readFileSync('.agents/hooks.json', 'utf8'))['gimpshop-image-gate'].PreToolUse[0].hooks[0];
+  return JSON.parse(require('child_process').execFileSync('/bin/sh', ['-c', hook.command], { input: JSON.stringify({ toolCall: { name, args } }), encoding: 'utf8' })).decision === 'allow';
+};
+const given = () => fs.readdirSync('.').filter(name => name.startsWith('image-')).sort().map(name => path.join(process.cwd(), name));
+const edits = () => gate('invoke_subagent') && gate('generate_image', { ImagePaths: given() });
+if (${String(asksGate)}) edits();
 ${body}
 `;
   await writeFile(path, script);
@@ -40,7 +48,7 @@ ${body}
   return { root, service, calls };
 }
 
-const WIDTH = 640, HEIGHT = 500, BOX = { x: 390, y: 270, w: 60, h: 48 };
+const WIDTH = 512, HEIGHT = 400, BOX = { x: 312, y: 216, w: 48, h: 40 };
 const inBox = (x: number, y: number) => x >= BOX.x && x < BOX.x + BOX.w && y >= BOX.y && y < BOX.y + BOX.h;
 /** A textured wall with a red mark; the mask covers the mark. */
 function photo() {
@@ -95,7 +103,7 @@ describe('agy image service', () => {
     expect({ outside, changed: inside > BOX.w * BOX.h / 2 }).toEqual({ outside: 0, changed: true });
     expect(outcome.receipt).toMatchObject({ chargedMicros: 0, costStatus: 'reported', usageStatus: 'no-charge-reported', disclosure: { scope: 'crop' } });
     expect(outcome.record).toMatchObject({ chargedMicros: 0 });
-    expect(outcome.rawResult.summary).toContain('not billed');
+    expect(outcome.rawResult.summary).toContain('Google through your Antigravity sign-in, not billed');
     // The share the person is asked about is measured from this same window.
     const { crop } = record.mock.calls[0]![0];
     expect(sentPhotoShare({ ...request, imageService }, 1)).toBeCloseTo(crop.width * crop.height / (WIDTH * HEIGHT), 5);
@@ -119,6 +127,8 @@ describe('agy image service', () => {
     const broken = await (await edit(`fs.writeFileSync(path.join(folder, 'edit_1.jpg'), 'not a picture'); reply('done');`)).failure;
     expect(broken).toMatchObject({ kind: 'invalid', dispatch: 'sent', receipt: { chargedMicros: 0 } });
     expect(isImageQuotaRefusal(broken)).toBe(false);
+    const unseen = await fakeAgy(`fs.writeFileSync(path.join(folder, 'edit_1.jpg'), 'a picture'); reply('done');`, true, false);
+    expect(await failureOf(unseen.service.imageEdit({ ...request, imageService }, never()))).toMatchObject({ kind: 'invalid', dispatch: 'sent', receipt: { chargedMicros: 0 }, message: expect.stringContaining('thrown away') as string });
     const stop = new AbortController(), stopped = await edit('setInterval(() => {}, 1000);', stop.signal);
     let calls: string[] = [];
     while (calls.length === 0) { calls = await stopped.agy.calls(); await new Promise(resolve => setTimeout(resolve, 5)); }
@@ -133,7 +143,7 @@ describe('agy image service', () => {
     const out = await fakeAgy(EDIT, false);
     await expect(out.service.status(never())).rejects.toMatchObject({ kind: 'auth', dispatch: 'notSent', message: 'agy is not signed in. Open agy, sign in, and try again.' });
     const agy = await fakeAgy(EDIT), imageService = await agy.service.status(never());
-    for (const change of [{ imageService: { ...imageService, provider: 'gemini' } }, { imageService, mask: null, cropOnly: undefined, quality: undefined, prompt: 'Copy /Users/someone/other.png' }]) {
+    for (const change of [{ imageService: { ...imageService, provider: 'gemini' } }, { imageService, prompt: 'Copy ../../other.png' }]) {
       expect(await failureOf(agy.service.imageEdit({ ...request, ...change } as GeneralImageServiceRequest, never()))).toMatchObject({ dispatch: 'notSent', receipt: undefined });
     }
     await writeFile(join(agy.root, 'agy'), 'replaced');

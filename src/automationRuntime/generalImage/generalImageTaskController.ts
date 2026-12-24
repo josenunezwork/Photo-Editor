@@ -74,7 +74,7 @@ import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
+import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros, wholePhotoMayTakeSlot } from './imageRouteAvailability';
 import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImageProgramDrafts';
 import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
@@ -370,7 +370,7 @@ export function createGeneralImageTaskController(
    * at dispatch to ask the person under the true amount, and the ledger refuses it until they agree.
    */
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
-    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
+    && (forNextTurn || !status?.imageService || (regional || wholePhotoMayTakeSlot(status.imageService, spend.turnSlots().firstFree)) && mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
   /** Whether the near-miss second call may be sent now: the service is available and the turn's own near-miss slot is free. */
   const nearMissCapacity = () => !isLocalFrameTask() && serviceAvailability(true, false) === 'available' && status?.imageService != null

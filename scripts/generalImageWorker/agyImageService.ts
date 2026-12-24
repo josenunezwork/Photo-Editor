@@ -10,7 +10,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GEMINI_IMAGE_DEFAULT_MODEL } from '@/lib/automation/generalImage/paidImagePlan';
 import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, verifyAgyExecutable, type AgyCliExecutableProfile, type VerifiedClaudeExecutable } from './agyCliProcess';
-import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, agySignedIn, runAgyImageCall, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
+import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, agyImagePromptNamesFile, agySignedIn, runAgyImageCall, sweepAgyImageFolders, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
 import { PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
 import { createGeminiFrameMapping, mapGeminiFullFrame } from './geminiFrameMapping';
 import { readGeminiPngGeometry } from './geminiHardMask';
@@ -37,7 +37,8 @@ const REPLY_JPEG_QUALITY = 95;
 const PIPELINE_WAIT_MS = AGY_IMAGE_WALL_MS + 30_000;
 /** How long a status answer trusts the last sign-in check; an edit always asks again. */
 const SIGN_IN_TRUST_MS = 30_000;
-const NOT_BILLED = 'Made with agy on your own subscription, not billed.';
+const NOT_BILLED = 'Made by Google through your Antigravity sign-in, not billed.';
+const NAMES_A_PLACE = 'The edit has a slash or another sign that could name a file on this device, so it was not sent. Say it without that sign.';
 
 export interface AgyImageServiceOptions {
   readonly executablePath?: string;
@@ -99,13 +100,14 @@ function processFailure(error: AgyImageFailure): ImageServiceFailure {
   if (!error.sent) return new ImageServiceFailure(reason === 'signed-out' ? 'auth' : reason === 'file-path' ? 'input' : 'unknown', 'notSent', message, undefined, reason === 'file-path' ? 'invalid-input' : undefined);
   // Capacity is still short after its one retry, or the plan's limit is used up: both move on to the next provider.
   const refused = reason === 'quota' || reason === 'capacity';
-  const failure = new ImageServiceFailure(refused ? 'rate' : reason === 'no-image' ? 'invalid' : reason === 'signed-out' ? 'auth' : 'unknown', 'sent', message, undefined, undefined, receiptOf(undefined));
+  const failure = new ImageServiceFailure(refused ? 'rate' : reason === 'no-image' || reason === 'unconfirmed' ? 'invalid' : reason === 'signed-out' ? 'auth' : 'unknown', 'sent', message, undefined, undefined, receiptOf(undefined));
   if (refused) markImageQuotaRefusal(failure);
   return notBilled(failure);
 }
 
 export function createAgyImageService(options: AgyImageServiceOptions = {}): GeneralImageImageService {
   const path = options.executablePath ?? AGY_CLI_DEFAULT_EXECUTABLE;
+  void sweepAgyImageFolders();
   const descriptor: GeneralImageImageServiceDescriptor = Object.freeze({
     provider: 'agy', model: GEMINI_IMAGE_DEFAULT_MODEL, maxCostMicrosPerCall: AGY_IMAGE_NOMINAL_CEILING_MICROS, executionRevision: AGY_IMAGE_EXECUTION_REVISION,
   });
@@ -143,6 +145,8 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
 
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
     if (JSON.stringify(request.imageService) !== JSON.stringify(descriptor)) throw new ImageServiceFailure('input', 'notSent', 'The agy image request names another service.');
+    // Only the instruction is read: the words around it are the app's own.
+    if (agyImagePromptNamesFile(request.prompt)) throw processFailure(new AgyImageFailure('file-path', false, NAMES_A_PLACE));
     let executable: VerifiedClaudeExecutable;
     try { executable = await ready(signal, true); }
     catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }

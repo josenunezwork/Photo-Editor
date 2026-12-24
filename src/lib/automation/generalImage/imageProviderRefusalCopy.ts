@@ -1,6 +1,6 @@
 import type { GeneralImageProviderRefusal } from './imageProviderRefusal';
 
-const names = { gemini: 'Gemini', openai: 'OpenAI', agy: 'agy' } as const;
+const names = { gemini: 'Gemini', openai: 'OpenAI', agy: 'Google (through your Antigravity sign-in)' } as const;
 export const GENERAL_IMAGE_PROVIDER_REFUSAL_COPY = Object.freeze({
   declined: ({ provider, reason }: GeneralImageProviderRefusal) => reason === 'not-billed'
     ? `${names[provider]} declined the image request and did not charge for it.`

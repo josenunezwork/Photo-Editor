@@ -33,9 +33,9 @@ const source: GeneralImageAsset = { id: 'source', name: 'photo.webp', role: 'sou
 const maskOf = (count: number): GeneralImageAsset => ({ id: 'mask', name: 'Marked area', role: 'mask', ...pixels(at => at < count ? [255, 255, 255, 255] : [0, 0, 0, 0]) });
 const graphic: GeneralImageAsset = { id: 'graphic-1', name: 'logo.png', role: 'reference', ...pixels(() => [200, 200, 200, 200]) };
 
-type Provider = 'openai' | 'gemini';
+type Provider = 'openai' | 'gemini' | 'agy';
 /** A Gemini service whose whole-photo minimum the browser does not know (lite-first), so a low cap still plans one. */
-const REVISION = { openai: 'openai-image-reference-png-v5', gemini: 'gemini-image-jpeg-v4-route-lite-first-v1' } as const;
+const REVISION = { openai: 'openai-image-reference-png-v5', gemini: 'gemini-image-jpeg-v4-route-lite-first-v1', agy: 'agy-image-full-frame-v4-nb3-v1' } as const;
 const CAPS = [100_000, 150_000, 150_001, 200_000, 500_000] as const;
 const ROUTES = CAPS.flatMap(cap => (['openai', 'gemini'] as const).map(provider => ({ cap, provider })));
 
@@ -258,8 +258,8 @@ describe('a turn started for a marked area', () => {
   });
 });
 
-it('the last step before the worker refuses, unreserved, a whole photo that no route asked for', async () => {
-  const f = fixture({ cap: 100_000, provider: 'openai' }), controller = f.makeController();
+it.each([{ cap: 100_000, provider: 'openai' }, { cap: 1, provider: 'agy' }] as const)('the last step before the worker refuses, unreserved, a whole photo that no route asked for ($provider)', async route => {
+  const f = fixture(route), controller = f.makeController();
   const service = (await f.worker.status(new AbortController().signal)).imageService;
   const consent = createWholePhotoConsent({ input: () => f.input, service: () => service, turn: () => 'task-1:0' });
   let view = { ...controller.getSnapshot(), assignmentId: 'assignment-1', taskId: 'task-1' };
@@ -268,18 +268,20 @@ it('the last step before the worker refuses, unreserved, a whole photo that no r
     disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: vi.fn(), needsWholePhotoClick: consent.needsClick,
   });
   const send = (cropOnly: boolean) => spend.dispatchImageEdit({
-    version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: PROMPT, source, mask: maskOf(4), ...(service ? { imageService: service } : {}), maxCostMicros: 100_000, ...(cropOnly ? { cropOnly } : {}),
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, prompt: PROMPT, source, mask: maskOf(4), ...(service ? { imageService: service } : {}), maxCostMicros: route.cap, ...(cropOnly ? { cropOnly } : {}),
   }, { signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels });
   try {
     spend.startAssignment(1_000_000, false, ['regional']);
-    spend.planTurn(100_000, 1_000_000);
+    spend.planTurn(route.cap, 1_000_000);
     await expect(send(false)).rejects.toBeInstanceOf(WholePhotoConsentRequiredError);
     expect(f.sent()).toEqual([]);
     expect(spend.state).toMatchObject({ imageHeldMicros: 0, turnPaidImageCalls: 0 });
     await send(true);
     consent.agree();
-    await send(false);
-    expect(f.sent()).toEqual(['crop', 'whole']);
+    // A whole photo on Gemini holds too much to be a later call of the turn; agy's small hold must not make it one.
+    if (route.provider === 'agy') await expect(send(false)).rejects.not.toBeInstanceOf(WholePhotoConsentRequiredError);
+    else await send(false);
+    expect(f.sent()).toEqual(route.provider === 'agy' ? ['crop'] : ['crop', 'whole']);
   } finally { spend.dispose(); controller.dispose(); }
 });
 
@@ -305,6 +307,20 @@ describe('work with no area the person marked', () => {
       expect({ asked: asks(controller), sent: f.sent() }).toEqual(asMain(route.cap) ? { asked: true, sent: [] } : { asked: false, sent: ['whole'] });
       expect(JSON.stringify(controller.getSnapshot().question ?? '')).not.toMatch(/marked area/iu);
     } finally { controller.dispose(); }
+  });
+
+  // The Gemini route stops here because the call holds $1.50. agy holds next to nothing and must stop all the same.
+  it.each([2, 3, 5])('agy asks before anything but a crop of an area the engine found leaves (%i of 8 pixels)', async count => {
+    const f = fixture({ cap: 1, provider: 'agy' }, [WHOLE_EDIT], count, { areaOrigin: 'engine' }), controller = f.makeController();
+    try {
+      await controller.start(f.input);
+      expect({ asked: asks(controller), sent: f.sent() }).toEqual({ asked: true, sent: [] });
+      expect(JSON.stringify(controller.getSnapshot().question ?? '')).not.toMatch(/marked area/iu);
+      await controller.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
+      expect({ asked: asks(controller), sent: f.sent() }).toEqual({ asked: false, sent: ['whole'] });
+    } finally { controller.dispose(); }
+    const agy = { provider: 'agy', model: 'image', maxCostMicrosPerCall: 1, executionRevision: REVISION.agy };
+    expect(wholePhotoRoute(agy, true)).toBe('asks-first');
   });
 
   it.each(ROUTES)('an area with no recorded origin is read as the person\'s mark ($provider, $cap)', async route => {
