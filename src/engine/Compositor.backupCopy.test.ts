@@ -1051,7 +1051,7 @@ describe('a layer whose mask is gone', () => {
   it('tells a mask that was moved from one that was only painted, through Undo', () => {
     const compositor = Object.assign(engine({ mask: {} }) as object, {
       materializeLazyBackupsForSource: vi.fn(), materializeLazyBackup: vi.fn(), invalidate: vi.fn(), bumpLayerSourceRevision: vi.fn(), copyTexture: vi.fn(),
-      gl: { NO_ERROR: 0, getError: () => 0 }, copyAsMaskPixels: vi.fn(),
+      gl: { NO_ERROR: 0, getError: () => 0 }, wholeCopy: vi.fn(),
       resources: { getMask: () => ({ width: 2, height: 1 }), getTexture: () => ({ width: 2, height: 1 }), createMaskBackupTexture: vi.fn(), setMask: vi.fn() },
     }) as unknown as Compositor;
     const before = compositor.maskGeometryToken('photo');
@@ -1090,7 +1090,7 @@ describe('replacing a layer texture', () => {
         getTexture: (id: string) => textures.get(id) ?? null,
         adoptLayerTexture: (id: string, made: { width: number; height: number; pixels: string }) => { textures.set(id, made); return made; },
       },
-      copyAsLayerPixels: (source: { width: number; height: number; pixels: string }) => ({ ...source }),
+      wholeCopy: (source: { width: number; height: number; pixels: string }) => ({ ...source }),
     }) as unknown as Compositor;
     compositor.replaceLayerTexture('backup', 'photo');
     expect(textures.get('photo')).toMatchObject({ width, pixels: 'before' });
