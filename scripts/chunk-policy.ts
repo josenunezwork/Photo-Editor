@@ -972,20 +972,6 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportScopeCopy.ts',
 ] as const);
 
-/** Every module only the photo-action dialogs use. One left out lands in a shared chunk that imports this one back, a load cycle. */
-export const PHOTO_ACTION_ON_DEMAND_SOURCE_PATHS = Object.freeze([
-  'src/ui/dialogs/PhotoActionDialog.tsx',
-  'src/ui/dialogs/PhotoActionPreviewHost.tsx',
-  'src/ui/dialogs/PhotoActionPresetRow.tsx',
-  'src/ui/dialogs/PhotoActionLoupe.tsx',
-  'src/ui/dialogs/photoActionCanvasPreview.ts',
-  'src/ui/dialogs/photoActionLoupePlan.ts',
-  'src/ui/dialogs/photoActionPresets.ts',
-  'src/ui/dialogs/photoActionPreviewParams.ts',
-  'src/ui/dialogs/photoActionSharedState.ts',
-  'src/ui/dialogs/photoActionVeil.ts',
-] as const);
-
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
 export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog'] as const);
 
