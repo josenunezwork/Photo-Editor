@@ -2416,7 +2416,7 @@ function BrushTipAngleControls({ activeTool, options, updateToolOptions }: {
   const followsDirection = activeTool === 'eraser' ? options.eraserTipFollowDirection : options.brushTipFollowDirection;
   return (
     <div className="flex items-center gap-4">
-      <Suspense fallback={<div className="h-7 w-[132px]" />}><BrushTipAngleDial onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} value={angle} /></Suspense>
+      <Suspense fallback={<div className="h-7 w-[132px]" />}><BrushTipAngleDial labelClassName={MORE_OWN_LABEL_CLASS} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} value={angle} /></Suspense>
       <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the tip at the angle you set' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Turn the tip to follow the stroke' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
     </div>
   );

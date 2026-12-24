@@ -60,7 +60,7 @@ function AngleReadout({ createGesture, label, max, min, onClamp, onSet, step, va
     finish();
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
-  return <DraftNumberInput aria-label={label + ' value'} className="w-[--figure] cursor-ew-resize !px-0 !text-center focus:w-[5ch] [@media(pointer:coarse)]:min-h-11" label="" math max={max} min={min} step={step}
+  return <DraftNumberInput aria-label={label + ' value'} className="!w-[var(--figure)] !min-w-0 cursor-ew-resize !px-0 !text-center focus:!w-[5ch] [@media(pointer:coarse)]:min-h-11" label="" math max={max} min={min} step={step}
     variant="inline" value={Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
     onKeyDown={event => {
       if (event.key !== 'Escape' || !drag.current?.handle || event.nativeEvent.isComposing) return;
