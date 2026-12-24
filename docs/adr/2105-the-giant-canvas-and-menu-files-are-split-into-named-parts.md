@@ -81,6 +81,7 @@ schedule a repaint when they are set. A region renders in the place it stood, al
 | `ArchiveImportDialogs.tsx` | The progress, the result and the empty-import questions of a project archive being imported |
 | `hooks/useTiledSessionRestore.ts` | `restoreTiledSession`: opens a recovery checkpoint stored as tiles |
 | `hooks/useContentAwareScale.ts` | `contentAwareScale`: carves the photo to a new size in one cancellable job |
+| `hooks/useReviewedMaskFills.ts` | The fill, the opaque cover and the blur of a mask that was reviewed first |
 
 ## `src/ui/layout/MenuBar.tsx`, first landing
 

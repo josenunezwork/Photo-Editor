@@ -393,15 +393,13 @@ import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
 import { encodePhotoThumbnail, thumbnailImageBytes } from './snapshot/photoThumbnailEncode';
-import { spatialContentAwareFillMutationIsAllowed, sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
-import { type SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
+import { sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument } from './pixelOps/spatialContentAwareFill';
 // `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
 // runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
 // an awaited canvas action, and `regionalGaussianBlurApprovedMask` already
 // imported it on first use. The eager import here was the last boot-path edge to
 // it and, through it, to `regionalBlurSourceBound`, so both now load on that
 // first blur instead of on every cold boot. The request type is erased at build.
-import type { SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegionalGaussianBlur';
 // `approvedMaskAuthority` is reached only when an approved-mask Regional Blur
 // arrives from the already-lazy Local Region Cleanup workspace, so it loads on
 // that first use instead of boot. It drags spatialMaskStore and
@@ -487,6 +485,7 @@ import { InlineTextSeat } from './overlay/InlineTextSeat';
 import { ArchiveImportDialogs, type ProjectRestoreProgress } from './ArchiveImportDialogs';
 import { useTiledSessionRestore } from './hooks/useTiledSessionRestore';
 import { useContentAwareScale } from './hooks/useContentAwareScale';
+import { useReviewedMaskFills } from './hooks/useReviewedMaskFills';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -513,7 +512,8 @@ import { useContentAwareScale } from './hooks/useContentAwareScale';
 // crop shade, overlay/cropFramePainters.ts.
 // Then regions of the JSX, whose state and refs stay here: overlay/CropActionStripSeat.tsx,
 // overlay/InlineTextSeat.tsx, ArchiveImportDialogs.tsx. Then callbacks, each behind one hook called
-// where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts.
+// where they stood: hooks/useTiledSessionRestore.ts, hooks/useContentAwareScale.ts,
+// hooks/useReviewedMaskFills.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -6395,253 +6395,10 @@ export function CanvasView() {
     );
   }, [runSelectionFill]);
 
-  const contentAwareFillReviewedMask = useCallback(async (
-    request: SpatialContentAwareFillRequest,
-  ): Promise<CanvasActionOutcome> => {
-    const initialState = useEditorStore.getState();
-    const initialDocument = initialState.document;
-    const revisionBefore = initialDocument?.revision ?? null;
-    const driftReason = 'The active document or layer changed before Content-Aware Fill could run.';
-
-    const snapshotResult = snapshotSpatialContentAwareFillRequest(request, {
-      documentId: initialDocument?.id ?? '',
-      revision: initialDocument?.revision ?? -1,
-      activeRasterLayerId: initialDocument?.activeLayerId ?? null,
-      width: initialDocument?.width ?? 0,
-      height: initialDocument?.height ?? 0,
-    }, activeSpatialContentAwareFillLeaseRef.current);
-    if (!snapshotResult.ok) {
-      return canvasActionNoOp(snapshotResult.reason, revisionBefore);
-    }
-    const snapshot = snapshotResult.snapshot;
-
-    try {
-      snapshot.lease.assertActive();
-    } catch {
-      return canvasActionNoOp(driftReason, revisionBefore);
-    }
-
-    const mask = selectionFromSpatialContentAwareFillMask(snapshot, initialDocument!.width, initialDocument!.height);
-    if (!mask.ok) {
-      return canvasActionNoOp(mask.reason, revisionBefore);
-    }
-
-    const compositor = compositorRef.current;
-    const layer = activeRasterLayer(initialDocument);
-    const resourceBridge = initialState.resourceBridge;
-    const copyLayerChecked = resourceBridge?.copyLayerChecked;
-    const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
-    const hasActiveRasterEditSession = (layerId: string) => (
-      strokeRef.current?.layerId === layerId
-      || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId
-      || liquifyRef.current?.layerId === layerId
-    );
-    if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
-      const reason = 'Select an unlocked raster layer to fill.';
-      return canvasActionNoOp(reason, revisionBefore);
-    }
-
-    const [{ inpaint }, { executeReviewedContentAwareFill }] = await Promise.all([import('@/lib/patchMatch'), import('./pixelOps/reviewedMaskFillRun')]);
-    return await executeReviewedContentAwareFill({
-      deferHeavyWork, activeRasterLayer, snapshot, driftReason, resourceBridge, hasActiveRasterEditSession,
-      activeSpatialContentAwareFillLeaseRef, compositor, mask, inpaint, copyLayerChecked, restoreLayerChecked,
-      activeSpatialDocumentIsolationRef, commitCompletedResourceCommand, dirtyRef, canvasActionNoOp, revisionBefore, canvasActionAppliedAtRevision,
-    });
-  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
-
-  const opaqueCoverReviewedMask = useCallback(async (
-    request: SpatialOpaqueCoverRequest,
-  ): Promise<CanvasActionOutcome> => {
-    const initialState = useEditorStore.getState();
-    const initialDocument = initialState.document;
-    const revisionBefore = initialDocument?.revision ?? null;
-    const driftReason = 'The active document or layer changed before Opaque cover could run.';
-
-    // The shared snapshot routine copies untrusted alpha bytes before this
-    // async action yields, and requires the same frozen transient lease.
-    const snapshotResult = snapshotSpatialContentAwareFillRequest(request, {
-      documentId: initialDocument?.id ?? '',
-      revision: initialDocument?.revision ?? -1,
-      activeRasterLayerId: initialDocument?.activeLayerId ?? null,
-      width: initialDocument?.width ?? 0,
-      height: initialDocument?.height ?? 0,
-    }, activeSpatialContentAwareFillLeaseRef.current);
-    if (!snapshotResult.ok) return canvasActionNoOp(snapshotResult.reason, revisionBefore);
-    const snapshot = snapshotResult.snapshot;
-
-    try {
-      snapshot.lease.assertActive();
-    } catch {
-      return canvasActionNoOp(driftReason, revisionBefore);
-    }
-    // This also enforces nonempty/nonfull/at-most-50%-coverage before any
-    // source raster is read or touched.
-    const mask = selectionFromSpatialContentAwareFillMask(snapshot, initialDocument!.width, initialDocument!.height);
-    if (!mask.ok) return canvasActionNoOp(mask.reason, revisionBefore);
-
-    const compositor = compositorRef.current;
-    const layer = activeRasterLayer(initialDocument);
-    const resourceBridge = initialState.resourceBridge;
-    const copyLayerChecked = resourceBridge?.copyLayerChecked;
-    const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
-    const hasActiveRasterEditSession = (layerId: string) => (
-      strokeRef.current?.layerId === layerId
-      || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId
-      || liquifyRef.current?.layerId === layerId
-    );
-    if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer
-      || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
-      return canvasActionNoOp('Select an unlocked raster layer to cover.', revisionBefore);
-    }
-
-    const { executeReviewedOpaqueCover } = await import('./pixelOps/reviewedMaskFillRun');
-    return await executeReviewedOpaqueCover({
-      deferHeavyWork, activeRasterLayer, snapshot, driftReason, resourceBridge, hasActiveRasterEditSession,
-      activeSpatialContentAwareFillLeaseRef, compositor, copyLayerChecked, restoreLayerChecked, activeSpatialDocumentIsolationRef, commitCompletedResourceCommand,
-      dirtyRef, canvasActionNoOp, revisionBefore, canvasActionAppliedAtRevision,
-    });
-  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
-
-  const regionalGaussianBlurReviewedMask = useCallback(async (
-    request: SpatialRegionalGaussianBlurRequest,
-    approvedMaskAuthority?: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthority,
-  ): Promise<CanvasActionOutcome> => {
-    const initialState = useEditorStore.getState();
-    const initialDocument = initialState.document;
-    const revisionBefore = initialDocument?.revision ?? null;
-    const driftReason = 'The active document or layer changed before Regional Blur could run.';
-    const snapshotResult = snapshotSpatialContentAwareFillRequest(request, {
-      documentId: initialDocument?.id ?? '', revision: initialDocument?.revision ?? -1,
-      activeRasterLayerId: initialDocument?.activeLayerId ?? null,
-      width: initialDocument?.width ?? 0, height: initialDocument?.height ?? 0,
-    }, activeSpatialContentAwareFillLeaseRef.current);
-    if (!snapshotResult.ok) return canvasActionNoOp(snapshotResult.reason, revisionBefore);
-    const snapshot = snapshotResult.snapshot;
-    const {
-      commitSpatialRegionalGaussianBlurResourceTransaction,
-      regionalGaussianBlurOutsideMaskBytesMatch,
-      regionalGaussianBlurMaskOverlapsSource,
-      regionalGaussianBlurSourceFitsBound,
-      SpatialRegionalGaussianBlurIntegrityError,
-      validateRegionalGaussianBlurMask,
-    } = await import('./pixelOps/spatialRegionalGaussianBlur');
-    try { snapshot.lease.assertActive(); } catch { return canvasActionNoOp(driftReason, revisionBefore); }
-    const reviewedMask = validateRegionalGaussianBlurMask(snapshot);
-    if (!reviewedMask.ok) return canvasActionNoOp(reviewedMask.reason, revisionBefore);
-
-    const compositor = compositorRef.current;
-    const layer = activeRasterLayer(initialDocument);
-    const resourceBridge = initialState.resourceBridge;
-    const copyLayerChecked = resourceBridge?.copyLayerChecked;
-    const restoreLayerChecked = resourceBridge?.restoreLayerChecked;
-    const hasActiveRasterEditSession = (layerId: string) => strokeRef.current?.layerId === layerId
-      || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId || liquifyRef.current?.layerId === layerId;
-    if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer
-      || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
-      return canvasActionNoOp('Select an unlocked raster layer to blur.', revisionBefore);
-    }
-    let invertStoredMask = false;
-    if (approvedMaskAuthority) {
-      const approved = approvedMaskAuthority;
-      const { consumeApprovedMaskCapabilityV1, consumeApprovedMaskCapabilityV2 } = await import('@/lib/automation/spatial/approvedMaskAuthority');
-      if ('acceptedProvenanceDigest' in approved.context) {
-        const polarity = await consumeApprovedMaskCapabilityV2(approved.capability, { ...approved.context, alpha8: snapshot.alpha8, width: snapshot.width, height: snapshot.height, family: 'regional-gaussian-blur', stdDev: 8, hashMask: approved.hashMask });
-        if (polarity !== 'background-complement') return canvasActionNoOp('The approved Regional Blur mask is no longer current.', revisionBefore);
-        invertStoredMask = true;
-      } else {
-        const consumed = await consumeApprovedMaskCapabilityV1(approved.capability, { ...approved.context, alpha8: snapshot.alpha8, width: snapshot.width, height: snapshot.height, family: 'regional-gaussian-blur', stdDev: 8, hashMask: approved.hashMask });
-        if (!consumed) return canvasActionNoOp('The approved Regional Blur mask is no longer current.', revisionBefore);
-      }
-    }
-
-    let noOpReason: string | null = null;
-    const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
-    await deferHeavyWork('Regional Blur', () => {
-      const currentState = useEditorStore.getState();
-      const currentDocument = currentState.document;
-      const currentLayer = activeRasterLayer(currentDocument);
-      try { snapshot.lease.assertActive(); } catch { noOpReason = driftReason; return; }
-      if (!currentDocument || !currentLayer || currentState.resourceBridge !== resourceBridge
-        || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-          documentId: currentDocument.id, revision: currentDocument.revision,
-          activeRasterLayerId: currentDocument.activeLayerId, width: currentDocument.width, height: currentDocument.height,
-        }, hasActiveRasterEditSession(currentLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-      // This metadata-only fence intentionally precedes readLayerPixelsSrgb:
-      // a too-large source must not trigger a GPU→CPU readback/allocation.
-      if (!regionalGaussianBlurSourceFitsBound(currentLayer.sourceSize.w, currentLayer.sourceSize.h)) {
-        noOpReason = 'The active layer is too large for fixed Regional Blur.';
-        return;
-      }
-      if (!regionalGaussianBlurMaskOverlapsSource(currentLayer, currentLayer.sourceSize.w, currentLayer.sourceSize.h, snapshot, invertStoredMask)) {
-        noOpReason = 'No reviewed pixels overlap the active layer.';
-        return;
-      }
-      const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) { noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable; return; }
-      // Retain the post-readback check as a defensive fence against a stale or
-      // malformed compositor resource dimension.
-      if (!regionalGaussianBlurSourceFitsBound(sourcePixels.width, sourcePixels.height)) {
-        noOpReason = 'The active layer is too large for fixed Regional Blur.';
-        return;
-      }
-      const expected = compositor.regionalGaussianBlurReviewedMask(currentLayer, snapshot.alpha8, snapshot.width, snapshot.height, invertStoredMask);
-      if (!expected || !regionalGaussianBlurOutsideMaskBytesMatch(currentLayer, sourcePixels, expected, snapshot, invertStoredMask)) {
-        noOpReason = 'Could not verify the reviewed Regional Blur output.';
-        return;
-      }
-      const beforeMutation = useEditorStore.getState();
-      const mutationDocument = beforeMutation.document;
-      const mutationLayer = activeRasterLayer(mutationDocument);
-      try { snapshot.lease.assertActive(); } catch { noOpReason = driftReason; return; }
-      if (!mutationDocument || !mutationLayer || beforeMutation.resourceBridge !== resourceBridge
-        || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-          documentId: mutationDocument.id, revision: mutationDocument.revision,
-          activeRasterLayerId: mutationDocument.activeLayerId, width: mutationDocument.width, height: mutationDocument.height,
-        }, hasActiveRasterEditSession(mutationLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-      const backupId = createId('regional-blur-backup');
-      const finalId = createId('regional-blur-final');
-      try {
-        commitSpatialRegionalGaussianBlurResourceTransaction({
-          backupId, finalId, layerId: currentLayer.id, original: sourcePixels, expected,
-          copyLayer: copyLayerChecked,
-          upload: () => compositor.uploadPixelsToLayer(currentLayer.id, sourcePixels.width, sourcePixels.height, expected.data),
-          readback: () => compositor.readLayerPixelsSrgb(currentLayer),
-          restoreLayer: restoreLayerChecked,
-          disposeBackup: resourceBridge.disposeBackup,
-          commit: () => {
-            const isolation = activeSpatialDocumentIsolationRef.current;
-            commitResult.witness = commitCompletedResourceCommand(
-              'Regional Blur',
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
-              [finalId, backupId], fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-              isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
-            );
-          },
-        });
-        dirtyRef.current = true;
-      } catch (error) {
-        if (error instanceof SpatialRegionalGaussianBlurIntegrityError) throw error;
-        noOpReason = 'Could not apply Regional Blur.';
-      }
-    });
-    if (noOpReason) return canvasActionNoOp(noOpReason, revisionBefore);
-    const commitWitness = commitResult.witness;
-    if (!commitWitness || commitWitness.documentId !== snapshot.expectedDocumentId
-      || commitWitness.revision !== snapshot.expectedDocumentRevision + 1) {
-      return canvasActionNoOp('Could not confirm the Regional Blur revision.', revisionBefore);
-    }
-    return canvasActionAppliedAtRevision('Regional Blur', revisionBefore, commitWitness.revision);
-  }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
+  const { contentAwareFillReviewedMask, opaqueCoverReviewedMask, regionalGaussianBlurReviewedMask } = useReviewedMaskFills({
+    activeRasterLayer, activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, canvasInteractionState,
+    commitCompletedResourceCommand, compositorRef, deferHeavyWork, dirtyRef,
+  });
 
   const regionalGaussianBlurApprovedMask = useCallback(async (
     request: import('./pixelOps/spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
