@@ -124,7 +124,7 @@ function standIn(source: Document, layer: Layer, frame: PreviewFrame, masked: bo
     effects: scaleAdjustmentEffectsForPreview(layer.effects, scale),
     hasMask: masked,
     id,
-    // The mask read above already holds its feather, density and inversion.
+    // The mask read above already holds its feather, density, inversion and offset.
     maskProperties: undefined,
     sourceSize: { w: frame.width, h: frame.height },
   };
