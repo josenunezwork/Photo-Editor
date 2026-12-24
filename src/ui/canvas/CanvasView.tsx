@@ -217,9 +217,6 @@ import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
-import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
-import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
-import { isRasterImageFileName } from '@/lib/image/openableImageFile';
 import {
   getHandleFromDataTransferItem,
 } from '@/lib/platform/fsAccess';
@@ -397,8 +394,6 @@ import {
   usesUnsettledHoverViewportPreview,
 } from '@/lib/effect/interactiveEffectViewportPreview';
 import {
-  isGimpshopProjectFile,
-  isOpenRasterFile,
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
@@ -510,11 +505,12 @@ import { attachSourceRawDigest, compositeSnapshotIdentityMatches, librarySnapsho
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 import { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, normalizeProjectFileName } from './canvasFileRouting';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
-//   2. Action and reviewed-output contracts     — Bounded results preserve revision identity, source digests, and byte limits.
-//   3. File routing and project utilities       — Classification, remapping, clipboard reads, and cleanup route inputs without leaking ownership.
+//   2. Discard and project-load records         — The shapes the discard prompt and a loaded project's layers share.
+//   3. Clipboard and project utilities          — Clipboard reads and cleanup route inputs without leaking ownership.
 //   4. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   5. Mutation fences                          — Cancellation checks fail closed before raster work begins.
 //   6. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
@@ -529,7 +525,7 @@ export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsRead
 // second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it.
 // 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
 // LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts,
-// placeDocumentCompositeCopy.ts.
+// placeDocumentCompositeCopy.ts, canvasFileRouting.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -670,7 +666,7 @@ export function documentForInlineTextEdit(
   return projection;
 }
 
-// ── 2. Action and reviewed-output contracts ──────────────────────────────────
+// ── 2. Discard and project-load records ──────────────────────────────────────
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
@@ -688,66 +684,7 @@ interface LoadedProjectLayer {
   mask: LoadedProjectMask | null;
 }
 
-// ── 3. File routing and project utilities ────────────────────────────────────
-
-/** True for any file this editor can open into a document tab (image or project). */
-function isOpenableFile(file: File): boolean {
-  return (
-    isProjectArchiveFileCandidate(file)
-    || isGimpshopProjectFile(file)
-    || isOpenRasterFile(file)
-    || isPhotoshopFileCandidate(file)
-    || isSupportedImageFile(file)
-  );
-}
-
-/** Name-only variant for directory enumeration, where only the entry name is known. */
-function isOpenableFileName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return (
-    // `.gimpshoproj` routes to a Library import, not a tab — but it is still an
-    // "openable" name so folder scans and drops hand it to `openFileByMode`.
-    lower.endsWith(PROJECT_ARCHIVE_EXTENSION)
-    || lower.endsWith('.gimpshop')
-    || lower.endsWith('.ora')
-    || lower.endsWith('.psd')
-    || lower.endsWith('.psb')
-    // Single images: the shared list (openableImageFile.ts), also used by project import and the CLI.
-    || isRasterImageFileName(lower)
-    || hasForeignImageExtension(lower)
-  );
-}
-
-/**
- * `.gimpshoproj` portable-project extension + MIME. Mirrored locally (the
- * canonical `isProjectArchiveFile` lives in `project/projectArchive.ts`) so the
- * dispatch decision costs no static import of the heavy archive codec —
- * projectArchive is a dynamic-import-only chunk (design brief: entry ≤420 kB gzip).
- * ORDERING TRAP: `'x.gimpshoproj'.endsWith('.gimpshop')` is FALSE, so this never
- * collides with `isGimpshopProjectFile`; the archive branch is nonetheless
- * dispatched FIRST (see `openFileByMode`) so no lax sniff could ever shadow it.
- */
-const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
-const PROJECT_ARCHIVE_MIME_TYPE = 'application/x-gimpshop-project';
-
-function isProjectArchiveFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
-  return (
-    file.name.toLowerCase().endsWith(PROJECT_ARCHIVE_EXTENSION)
-    || file.type === PROJECT_ARCHIVE_MIME_TYPE
-  );
-}
-
-const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
-
-function isPhotoshopFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
-  const name = file.name.toLowerCase();
-  return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
-}
-
-function normalizeProjectFileName(name: string): string {
-  const withoutExtension = name.trim().replace(/(?:\.gimpshop)+$/i, '');
-  return sanitizeFileName(withoutExtension) + '.gimpshop';
-}
+// ── 3. Clipboard and project utilities ───────────────────────────────────────
 
 async function readImageFileFromClipboard(): Promise<File | null> {
   const copying = imageCopyInProgress();
