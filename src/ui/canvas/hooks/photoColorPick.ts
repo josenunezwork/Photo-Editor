@@ -7,6 +7,7 @@ import { pickableColor, pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSa
 
 import { paintPickerLoupe, patchCovers, pickerPatch, PICKER_PATCH_SIZE, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 const TRANSPARENT = 'Transparent';
 
@@ -105,7 +106,7 @@ export function pickPhotoColor(compositor: Compositor, loupe: HTMLElement, befor
       sheet.remove();
       resizes.disconnect();
       unsubscribe();
-      window.removeEventListener('keydown', onKey, true);
+      removeKey();
       window.removeEventListener('pointerdown', onPressOutside, true);
       signal.removeEventListener('abort', onAbort);
       resolve(hex);
@@ -149,7 +150,9 @@ export function pickPhotoColor(compositor: Compositor, loupe: HTMLElement, befor
       if (!next.document || next.hubOpen || next.document.id !== previous.document?.id) finish(null);
       else if (next.viewport !== previous.viewport || next.document !== previous.document) schedule();
     });
-    window.addEventListener('keydown', onKey, true);
+    const removeKey = addCanvasKeyListener(window, 'keydown', onKey, {
+      capture: true, runsBehindHub: 'Escape puts the photo eyedropper down; opening the Hub ends the pick and removes the listener',
+    });
     window.addEventListener('pointerdown', onPressOutside, true);
     signal.addEventListener('abort', onAbort);
     place();

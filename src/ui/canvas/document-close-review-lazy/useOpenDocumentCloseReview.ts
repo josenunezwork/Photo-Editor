@@ -8,6 +8,7 @@ import type { OpenDocumentCloseVisit } from '@/ui/canvas/hooks/useOpenDocumentCl
 import { DOCUMENT_CLOSE_REVIEW_COPY as COPY } from './documentCloseReviewCopy';
 import * as MODEL from './documentCloseReviewModel';
 import type { CloseDocumentTab, CloseEditorState, CloseReviewRecord, CloseReviewSource, CloseTabFact, CloseTabWitness } from './documentCloseReviewModel';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 interface ReviewState {
   readonly phase: 'choose' | 'review' | 'retired' | 'receipt';
@@ -120,10 +121,11 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
     const origin = active instanceof HTMLElement ? new WeakRef(active) : null;
     const fromNativeDialog = !!dialog?.deref()?.contains(active);
     let observer: MutationObserver | null = null;
+    let removeGestureKey = () => {};
     const stop = () => {
       observer?.disconnect();
       globalThis.document.removeEventListener('pointerdown', gesture, true);
-      globalThis.document.removeEventListener('keydown', gesture, true);
+      removeGestureKey();
       globalThis.document.removeEventListener('focusin', focus, true);
       if (focusFrameRef.current !== null) cancelAnimationFrame(focusFrameRef.current);
       focusFrameRef.current = null;
@@ -164,7 +166,9 @@ export function useOpenDocumentCloseReview({ visit, currentMethod, editIsActive,
       observer = new MutationObserver(schedule);
       observer.observe(globalThis.document.body, { childList: true, subtree: true });
       globalThis.document.addEventListener('pointerdown', gesture, true);
-      globalThis.document.addEventListener('keydown', gesture, true);
+      removeGestureKey = addCanvasKeyListener(globalThis.document, 'keydown', gesture, {
+        capture: true, runsBehindHub: 'notes a user gesture so focus is not restored; changes nothing',
+      });
       globalThis.document.addEventListener('focusin', focus, true);
       schedule();
     } else focusFrameRef.current = requestAnimationFrame(restore);

@@ -20,6 +20,7 @@ import { notificationRows } from './notificationRows';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /*
   CR1 — the notification bell owns its own bottom-right corner, separately from
@@ -316,8 +317,9 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
         event.preventDefault();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      runsBehindHub: 'F8 and Escape move between the canvas, a toast and the notification panel, which the Hub hides',
+    });
   }, [closePanel, panelAvailable, stackShown]);
   // A line that moves, or a button withdrawn with its condition, drops focus on body. Keep the keyboard in the panel.
   const lastPanelFocus = useRef<HTMLElement | null>(null);
@@ -386,10 +388,12 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       closePanel(false);
     };
 
-    window.addEventListener('keydown', onKeyDown);
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      runsBehindHub: 'Escape closes the notification panel, which the Hub hides',
+    });
     window.addEventListener('pointerdown', onPointerDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      removeKeyDown();
       window.removeEventListener('pointerdown', onPointerDown);
     };
   }, [closePanel, historyVisible, open]);

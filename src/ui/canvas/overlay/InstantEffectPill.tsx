@@ -16,6 +16,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { INSTANT_EFFECT_PILL_COPY } from './InstantEffectPill.copy';
 import { INSTANT_EFFECT_PILL_SEAT_CLASS } from './canvasCornerSeats';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './NextStepsStrip';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /**
  * Something else is showing a proposal on the photo: a speculative frame (Ask's
@@ -71,11 +72,13 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
     observer.observe(globalThis.document.body, {
       attributeFilter: ['data-transient-document-preview-active'], attributes: true, childList: true, subtree: true,
     });
-    window.addEventListener('keydown', onKeyDown);
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      runsBehindHub: 'Escape dismisses the applied-effect pill without preventing default',
+    });
     globalThis.document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener('keydown', onKeyDown);
+      removeKeyDown();
       globalThis.document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [offer]);
