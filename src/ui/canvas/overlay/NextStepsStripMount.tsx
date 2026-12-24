@@ -19,12 +19,13 @@ import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { NextStepsStrip, NEXT_STEPS_STRIP_PORTAL_ID } from './NextStepsStrip';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
+import { NextStepsStrip } from './NextStepsStrip';
 import { maskStepOnPhoto } from './maskStepOnPhoto';
 import { COPY_SELECTED_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
-interface NextStepsStripMountProps {
+export interface NextStepsStripMountProps {
   commandCount: number;
   onMoreActions: () => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;

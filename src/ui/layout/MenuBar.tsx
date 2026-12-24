@@ -130,7 +130,7 @@ import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/w
 import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { NextStepsStripMount } from '@/ui/canvas/overlay/NextStepsStripMount';
+import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,

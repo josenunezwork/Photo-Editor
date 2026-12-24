@@ -38,7 +38,7 @@ import {
   noteRecoverySavepoint,
   recoverySavepointCovers,
   type RecoveryCheckpointWitness,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
@@ -154,7 +154,7 @@ import {
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
-import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
+import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
 import { recordSavedRevertFile } from './savedRevertSource';
 import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';

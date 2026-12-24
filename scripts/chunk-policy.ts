@@ -107,6 +107,12 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/ui/projects/projectDocumentLinkage.ts',
 ] as const);
 
+/** Both bring work back: the stored recovery copies, read right after the first screen, and the source of a tab whose WebGL context is lost. */
+export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
+  'src/lib/platform/sessionRecovery.ts',
+  'src/ui/canvas/hooks/contextRestoreSource.ts',
+] as const);
+
 /**
  * Optional parts the worker stores in the background (`menu-rare-lazy/*` in offline-plan.ts), each behind its own
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
@@ -198,6 +204,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
 export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...AUTOMATION_RUNTIME_SOURCE_PATHS.map((path) => ({ chunk: 'AutomationRoot', match: 'exact' as const, path })),
+  ...WORK_RECOVERY_SOURCE_PATHS.map((path) => ({ chunk: 'work-recovery', match: 'exact' as const, path })),
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),

@@ -1,10 +1,10 @@
 import {
-  clearRecoverySessionIfCurrent,
+  clearReviewedRecoverySession,
   recoveryCheckpointWitnessFromOffer,
   type RecoveryCheckpointWitness,
   type ReviewedRecoveryDeletionResult,
   type StoredSession,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 
 export interface SelectedRecoveryDeletionRow {
@@ -45,7 +45,7 @@ export async function deleteSelectedRecoveryCheckpoints(
     }
     let outcome: ReviewedRecoveryDeletionResult;
     try {
-      outcome = await clearRecoverySessionIfCurrent(witness, () => (
+      outcome = await clearReviewedRecoverySession(witness, () => (
         !useDocumentTabsStore.getState().tabs.some((tab) => tab.id === witness.tabId)
       ));
     } catch {

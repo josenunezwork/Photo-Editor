@@ -3,7 +3,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
-import { getRecoveryResourcePoolSize, loadTiledRecoveryMaskFloat32, loadTiledRecoveryDepth, loadTiledRecoveryPixels, loadTiledRecoverySnapshot, migrateRecoveryDocumentMetadata, type StoredTiledSession } from '@/lib/platform/sessionRecovery';
+import { getRecoveryResourcePoolSize, loadTiledRecoveryMaskFloat32, loadTiledRecoveryDepth, loadTiledRecoveryPixels, loadTiledRecoverySnapshot, migrateRecoveryDocumentMetadata, type StoredTiledSession } from '@/lib/platform/lazySessionRecovery';
 import { restoreStoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
