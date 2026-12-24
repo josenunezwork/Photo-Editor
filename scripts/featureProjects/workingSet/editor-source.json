@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d5e96c3e365409a4aa51f2927463c055ad2fb6bb",
-  "editorRevision": "d5e96c3e365409a4aa51f2927463c055ad2fb6bb",
+  "qualifiedBase": "3c78c614c3c22ef32831b4b248785f7e599ea408",
+  "editorRevision": "3c78c614c3c22ef32831b4b248785f7e599ea408",
   "files": [
     {
       "path": "index.html",
@@ -5066,8 +5066,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/client.ts",
-      "sha256": "320c358c831c7073571896ef1649aa26c4f4276c105bb58f354f2b9b6fcd908a",
-      "bytes": 59587
+      "sha256": "16a6196faa4699c7e404d3105aaa7626a7a4786cf736ac375a0ca4f7bb5e8e8a",
+      "bytes": 59623
     },
     {
       "path": "src/lib/automation/generalImage/collateralFacts.ts",
@@ -6528,6 +6528,11 @@
       "path": "src/lib/automation/generalImage/providerState.ts",
       "sha256": "ee97adf0afb59731a183764522b76e6402b3ed1b157b42583160031a3c05560d",
       "bytes": 4131
+    },
+    {
+      "path": "src/lib/automation/generalImage/qualityChoiceProtocol.ts",
+      "sha256": "8c1a230b734c79e788d08fb17d457da2f6c62b87a9159175b4d6bcdef95330d8",
+      "bytes": 2413
     },
     {
       "path": "src/lib/automation/generalImage/qualityEvidenceClient.ts",
@@ -11376,8 +11381,8 @@
     },
     {
       "path": "src/lib/run/quality/engine.ts",
-      "sha256": "df501ce6f73acc242a7aecb5f9acf33ccb0725a98a4936fbc769d2a528216c25",
-      "bytes": 3018
+      "sha256": "a3e642099202607c6d19f81deebbd7e4792f3149cc568282f637b2f25fa04a17",
+      "bytes": 998
     },
     {
       "path": "src/lib/run/quality/engineLink.ts",
