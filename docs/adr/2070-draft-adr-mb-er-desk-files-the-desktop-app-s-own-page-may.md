@@ -1,4 +1,4 @@
-# Draft ADR mb-er-desk-files: the desktop app's own page may use the files a person gives it
+# ADR 2070 — Draft ADR mb-er-desk-files: the desktop app's own page may use the files a person gives it
 
 Status: draft (lane mb-er-desk-files, 2026-12-23), decided by the engine round's manager under the owner's delegation.
 Adds to ADR 0255.
