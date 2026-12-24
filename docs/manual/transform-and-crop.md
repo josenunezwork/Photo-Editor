@@ -407,7 +407,8 @@ before choosing **Apply crop**; starting a preset changes no document pixels or 
   shape. A chosen ratio always holds: Shift does not break it.
 - **Alt** while drawing or dragging a handle works from the center outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
-- **Enter** on the Canvas, or a double-click inside the box, applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
+- **Enter** on the Canvas, or a double-click inside the box, applies the crop. After typing a size or position, the first
+  Enter shows the frame and the next one crops. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 
 **The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
