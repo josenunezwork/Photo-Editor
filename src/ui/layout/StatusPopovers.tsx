@@ -13,7 +13,9 @@ import { paintToolStatusLabel, paintToolStatusText } from '@/lib/shell/toolOptio
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { useToolHintMemory } from '@/ui/canvas/editor-coach-lazy/toolHintMemory';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { Switch } from '@/ui/primitives/Switch';
 
 import { anywhereGestures, toolGestures, type ToolGesture, type ToolGestureContext } from './toolGestures';
 
@@ -59,7 +61,15 @@ export function ToolGesturesCard({ tool, context }: { tool: ToolId; context: Too
     <GestureRows rows={toolGestures(tool, context)} />
     <div className="h-px bg-hairline" />
     <GestureRows rows={[...anywhereGestures(tool), { keys: SHORTCUTS.keyboardShortcuts, does: 'See every shortcut' }]} />
+    <div className="h-px bg-hairline" />
+    <ShowHintsSwitch />
   </div>;
+}
+
+function ShowHintsSwitch() {
+  const off = useToolHintMemory((state) => state.off);
+  const setOff = useToolHintMemory((state) => state.setOff);
+  return <Switch checked={!off} className="w-full" label="Show hints" onChange={(event) => { setOff(!event.target.checked); }} rowClassName="min-h-7 w-full" />;
 }
 
 function Fact({ name, value, detail }: { name: string; value: string; detail?: string }) {
