@@ -47,7 +47,7 @@ export function useExportLiveSize({ enabled, quality, group, read, isCurrent }: 
   return live?.group === group ? live.size : null;
 }
 
-/** What Hold for Original shows: the same pixels at the same size, written without loss. Made on first need, kept per `key`. */
+/** What Hold for Original and the compare divider show: the same pixels at the same size, written without loss. Made on first need, kept per `key`. */
 export function useExportOriginal({ available, key, read, isCurrent }: {
   available: boolean; key: string; read: ReadInput; isCurrent: () => boolean;
 }) {
@@ -76,5 +76,5 @@ export function useExportOriginal({ available, key, read, isCurrent }: {
     setHeld(next);
     if (next) prepare();
   };
-  return { held, hold, prepare, url: held && original?.key === key ? original.url : null };
+  return { held, hold, prepare, url: original?.key === key ? original.url : null };
 }

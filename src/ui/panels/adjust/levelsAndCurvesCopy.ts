@@ -34,8 +34,6 @@ export const CURVE_EDIT_COPY = {
   addLimit: 'Point limit reached · delete an interior point to add another',
   resetChannel: 'Reset channel',
   presets: 'Curve preset',
-  /** Half the panel width beside Channel: one word fits where "Choose a preset…" was cut. */
-  presetPlaceholder: 'Preset',
   picker: 'Adjust on photo',
   /** Why Adjust on photo is unavailable: text, shape and fill layers have no tones to pick, and a loading layer none yet. */
   pickerUnavailable: 'Works on image and adjustment layers once they have loaded',
@@ -46,8 +44,8 @@ export const CURVE_EDIT_COPY = {
   inputLabel: 'Curve point input',
   outputLabel: 'Curve point output',
   helpLabel: 'How to edit the curve',
-  help: 'Click to add. Drag off the graph, double-click or Delete to remove; double-click an end point to reset it. Arrows move 1 level; Shift moves 10. Tab visits points. Esc cancels.',
-  pointHelp: 'Select this point, then edit its labeled Input and Output fields below. Arrow keys move it; Enter or Space selects it. Esc cancels a move.',
+  help: 'Click to add. Drag a point off the graph, or press Delete, to remove it. Double-click puts it back on the straight line. Arrows move 1 level; Shift moves 10. Tab visits points. Esc cancels.',
+  pointHelp: 'Select this point, then edit its Input and Output below. Arrow keys move it; Enter or Space selects it. Esc cancels a move.',
   limit: 'Point limit reached. Delete an interior point; Esc cancels this edit.',
   invalid: 'This curve cannot be applied. Correct the coordinate; Esc cancels the edit.',
   refused: 'This edit could not finish. Esc cancels, or use the adjustment recovery controls.',
@@ -74,9 +72,11 @@ export const CURVE_PRESETS = [
 ];
 export const LEVELS_INLINE_COPY = {
   edit: 'Edit Levels Numbers',
+  levelsChannel: 'Levels channel',
   compositeSource: 'Whole picture after adjustments',
-  channel: 'Channel',
   fields: { lowInput: 'Input black', gamma: 'Gamma', highInput: 'Input white', lowOutput: 'Output black', highOutput: 'Output white' },
+  /** Under the handles, which already say that this is the input. */
+  inputCells: { lowInput: 'Black', gamma: 'Gamma', highInput: 'White' },
   clampInput: 'Clip input',
   clampOutput: 'Clip output',
   resetInput: 'Reset input range',

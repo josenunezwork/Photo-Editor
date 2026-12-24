@@ -80,9 +80,9 @@ import { canvasCursor } from './cursors/canvasCursors';
 import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
 import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand } from './overlay/brushRing';
 import { paintBrushRing } from './overlay/brushRingPainter';
-import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
+import { readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
-import { crisp, crispLine, drawHandle, drawReadout, drawTargetMark, strokeCased, type HandleState } from './overlay/markPainters';
+import { drawHandle, drawReadout } from './overlay/markPainters';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -204,7 +204,6 @@ import {
   trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
-import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
@@ -286,8 +285,7 @@ import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushRingMetrics';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
-import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
-import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { countNoun, numberText } from '@/lib/shell/copyFormat';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -315,7 +313,7 @@ import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
 import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
 import { usePhotoColorSource } from './hooks/usePhotoColorSource';
-import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
+import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
@@ -438,25 +436,25 @@ import { CanvasViewBar } from './overlay/CanvasViewBar';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
-import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/cropFramePainters';
+import { drawCropFrame, drawCropGrid, drawCropShield, drawHorizonLine } from './overlay/cropFramePainters';
 import { drawGradientLine } from './overlay/gradientLinePainter';
+import { drawGuides, drawSymmetryAxes } from './overlay/guidePainters';
+import type { OverlayPaintFrame } from './overlay/overlayPaintFrame';
+import { drawLastPickMark, drawPickerSampleFootprint } from './overlay/pickerSamplePainters';
+import { drawRect, drawRectMeasurement, drawSizeChip } from './overlay/rectMeasurementPainters';
+import { drawTransformQuad } from './overlay/transformFramePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
-import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
+import { hitMadeFrame, madeFrame } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
-  clampRectToDocument,
-  quadCentroid,
   rectHasArea,
   shapeDragHasExtent,
-  transformEdgeMidpoints,
-  transformRotateHandles,
-  transformSideHasMark,
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
@@ -479,13 +477,10 @@ import {
   snapshotRgbaToMask,
 } from './snapshot/snapshotEncode';
 import {
-  CANVAS_GUIDE_DRAFT_ID,
   drawPenAnchors,
   drawVectorEditAnchors,
   drawGuideSnapMarks,
   guidePositionAnnouncement,
-  guideStrokeStyle,
-  guidesWithDraft,
   RULER_LEFT_WIDTH,
   RULER_TOP_HEIGHT,
   RulerOverlay,
@@ -506,7 +501,7 @@ import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProject
 import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
 import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
 import { CanvasZoomReadout } from './overlay/CanvasZoomReadout';
-import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox } from './overlay/rectMeasurementPlacement';
+import { transformMeasurement } from './overlay/rectMeasurementPlacement';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -527,7 +522,10 @@ import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox
 // 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
 // LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts,
 // placeDocumentCompositeCopy.ts, canvasFileRouting.ts, canvasIdleRenderController.ts,
-// overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx, overlay/rectMeasurementPlacement.ts.
+// overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx, overlay/rectMeasurementPlacement.ts. Then the overlay
+// loop's painters, which take its overlay/overlayPaintFrame.ts: overlay/guidePainters.ts,
+// overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts, overlay/rectMeasurementPainters.ts and, for the
+// crop shade, overlay/cropFramePainters.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -3605,31 +3603,6 @@ export function CanvasView() {
       context.restore();
     };
 
-    const drawRect = (rect: RectShape) => {
-      const a = toScreen({ x: rect.x, y: rect.y });
-      const b = toScreen({ x: rect.x + rect.w, y: rect.y + rect.h });
-      context.beginPath();
-      const x = crispLine(a.x, canvasInk);
-      const y = crispLine(a.y, canvasInk);
-      context.rect(x, y, crispLine(b.x, canvasInk) - x, crispLine(b.y, canvasInk) - y);
-      strokeCased(context, canvasInk);
-    };
-
-    const drawSizeChip = (size: { w: number; h: number }, place: (box: RectMeasurementBox) => LocalPoint) => {
-      if (size.w < 1 || size.h < 1) {
-        return;
-      }
-
-      drawReadout(context, dimensionText(Math.round(size.w), Math.round(size.h)), place);
-    };
-
-    const drawRectMeasurement = (rect: RectShape) => drawSizeChip(rect, (box) => rectMeasurementPlacement(
-      toScreen({ x: rect.x, y: rect.y }),
-      { height: rect.h * viewport.zoom, width: rect.w * viewport.zoom },
-      box,
-      canvasSize,
-    ));
-
     const canvasBox = {
       left: showRulers ? RULER_LEFT_WIDTH : 0,
       right: canvasSize.width,
@@ -3651,72 +3624,7 @@ export function CanvasView() {
       drawPointReadout(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
     /** The size readout of a frame with handles, given its corners on screen. */
     const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
-      drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
-    };
-
-    const drawCropShield = (rect: RectShape, dragging: boolean) => {
-      if (!document) {
-        return;
-      }
-
-      const crop = clampRectToDocument(rect, document);
-
-      if (!rectHasArea(crop)) {
-        return;
-      }
-
-      const documentOrigin = toScreen({ x: 0, y: 0 });
-      const documentWidth = document.width * viewport.zoom;
-      const documentHeight = document.height * viewport.zoom;
-      const cropOrigin = toScreen({ x: crop.x, y: crop.y });
-      const cropWidth = crop.w * viewport.zoom;
-      const cropHeight = crop.h * viewport.zoom;
-
-      context.save();
-      context.fillStyle = cropShadeFill(dragging);
-      context.beginPath();
-      context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
-      context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
-      context.fill('evenodd');
-      context.restore();
-    };
-
-    // Draws the general transform quad: a rotated box and a perspective quad are
-    // the same four document-space corners (ADR 0012). Square handles mark the
-    // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
-    // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS) => {
-      const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
-        drag?.mode === kind && drag.handleIndex === index ? 'active'
-          : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
-      );
-      const [a, b, c, d] = quadCorners.map(toScreen) as [LocalPoint, LocalPoint, LocalPoint, LocalPoint];
-      const angle = Math.atan2(b.y - a.y, b.x - a.x);
-      // An upright box sits on whole pixels, which keeps its hairline one row wide; a tilted one is smoothed anyway.
-      const upright = a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x;
-      const at = (value: number) => (upright ? crispLine(value, canvasInk) : value);
-      context.beginPath();
-      context.moveTo(at(a.x), at(a.y));
-      for (const corner of [b, c, d]) context.lineTo(at(corner.x), at(corner.y));
-      context.closePath();
-      strokeCased(context, canvasInk);
-
-      transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
-        if (!marks.sides.includes(index) || (marks.corners && !transformSideHasMark(quadCorners, index, viewport.zoom))) return;
-        drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
-      });
-      if (marks.corners) [a, b, c, d].forEach((corner, index) => {
-        drawHandle(context, 'corner', corner, canvasInk, stateOf('corner', index), upright ? 0 : angle);
-      });
-
-      if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
-      if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
-      if (drag && drag.mode !== 'rotate') return;
-      transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
-        // At the ends of a line two of them share one spot.
-        if (!marks.corners && index % 2 === 1) return;
-        drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
-      });
+      drawSizeChip(context, size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
     const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
@@ -3728,311 +3636,16 @@ export function CanvasView() {
     let snapMarks: readonly GuideSnapMark[] | null = null;
     let hovered: HoveredHandle | null = null;
     let hoveredAt: { readonly cursor: LocalPoint | null; readonly viewport: typeof viewport } | null = null;
-    const drawGuides = () => {
-      if (!document || !showGuides) {
-        return;
-      }
-
-      const documentLeft = viewport.panX;
-      const documentTop = viewport.panY;
-      const documentWidth = document.width * viewport.zoom;
-      const documentHeight = document.height * viewport.zoom;
-
-      if (
-        documentLeft >= canvasSize.width ||
-        documentTop >= canvasSize.height ||
-        documentLeft + documentWidth <= 0 ||
-        documentTop + documentHeight <= 0
-      ) {
-        return;
-      }
-
-      context.save();
-      context.beginPath();
-      context.rect(documentLeft, documentTop, documentWidth, documentHeight);
-      context.clip();
-      context.setLineDash([]);
-      context.lineWidth = 1;
-
-      for (const guide of guidesWithDraft(document.guides, guideDraft)) {
-        const active = guide.id === selectedGuideId || guide.id === CANVAS_GUIDE_DRAFT_ID || guide.id === guideDraft?.guideId
-          || Boolean(snapMarks?.some((mark) => mark.orientation === guide.orientation && mark.position === guide.position));
-        const position = Math.round(
-          (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
-        ) + 0.5;
-
-        const stroke = guideStrokeStyle(active, canvasInk);
-        context.beginPath();
-
-        if (guide.orientation === 'vertical') {
-          context.moveTo(position, documentTop);
-          context.lineTo(position, documentTop + documentHeight);
-        } else {
-          context.moveTo(documentLeft, position);
-          context.lineTo(documentLeft + documentWidth, position);
-        }
-
-        context.lineWidth = stroke.lineWidth + 2;
-        context.strokeStyle = stroke.casingStyle;
-        context.stroke();
-        context.lineWidth = stroke.lineWidth;
-        context.strokeStyle = stroke.strokeStyle;
-        context.stroke();
-      }
-
-      // A focused guide widened the shared stroke; the layout frames below draw
-      // their own dashes and colours but never their own width.
-      context.lineWidth = 1;
-
-      for (const frame of document.layoutFrames) {
-        if (!frame.visible) continue;
-        const left = viewport.panX + frame.x * viewport.zoom;
-        const top = viewport.panY + frame.y * viewport.zoom;
-        const width = frame.width * viewport.zoom;
-        const height = frame.height * viewport.zoom;
-        context.beginPath();
-        context.rect(crisp(left), crisp(top), width, height);
-        strokeCased(context, canvasInk, { alpha: 0.82, dash: [5, 4], width: 1 });
-        const safeLeft = left + frame.safeArea.left * viewport.zoom;
-        const safeTop = top + frame.safeArea.top * viewport.zoom;
-        const safeWidth = width - (frame.safeArea.left + frame.safeArea.right) * viewport.zoom;
-        const safeHeight = height - (frame.safeArea.top + frame.safeArea.bottom) * viewport.zoom;
-        // One ink for the frame and its safe area: the finer dash tells them apart.
-        context.beginPath();
-        context.rect(crisp(safeLeft), crisp(safeTop), Math.max(0, safeWidth), Math.max(0, safeHeight));
-        strokeCased(context, canvasInk, { alpha: 0.78, dash: [2, 3], width: 1 });
-        // Column strokes are deliberately clipped to the frame's content box.
-        // A half-pixel canvas stroke otherwise leaks into the margin at every
-        // zoom level, despite `layoutFrameColumns` itself returning geometry
-        // that is mathematically inside that box.
-        const contentLeft = left + frame.margin.left * viewport.zoom;
-        const contentTop = top + frame.margin.top * viewport.zoom;
-        const contentWidth = Math.max(0, width - (frame.margin.left + frame.margin.right) * viewport.zoom);
-        const contentHeight = Math.max(0, height - (frame.margin.top + frame.margin.bottom) * viewport.zoom);
-        context.save();
-        context.beginPath();
-        context.rect(contentLeft, contentTop, contentWidth, contentHeight);
-        context.clip();
-        for (const column of layoutFrameColumns(frame)) {
-          const x = viewport.panX + column.x * viewport.zoom;
-          const y = viewport.panY + column.y * viewport.zoom;
-          const columnWidth = column.width * viewport.zoom;
-          const columnHeight = column.height * viewport.zoom;
-          context.beginPath();
-          context.rect(crisp(x), crisp(y), columnWidth, columnHeight);
-          strokeCased(context, canvasInk, { alpha: 0.4, dash: [2, 3], width: 1 });
-        }
-        context.restore();
-      }
-
-      context.restore();
+    const paintFrame: OverlayPaintFrame = {
+      context, document, activeTool, toolOptions, canvasSize, toScreen, showGuides, guideDraft, selectedGuideId,
+      brushCursorRef, lastPickedColor,
+      // Replaced while this loop lives, so read at each paint.
+      get viewport() { return viewport; },
+      get canvasInk() { return canvasInk; },
+      get snapMarks() { return snapMarks; },
+      get hovered() { return hovered; },
     };
 
-    const drawSymmetryAxes = () => {
-      if (
-        !document ||
-        (activeTool !== 'brush' && activeTool !== 'pencil' && activeTool !== 'eraser')
-      ) {
-        return;
-      }
-
-      const documentLeft = viewport.panX;
-      const documentTop = viewport.panY;
-      const documentWidth = document.width * viewport.zoom;
-      const documentHeight = document.height * viewport.zoom;
-      const centreX = documentLeft + documentWidth / 2;
-      const centreY = documentTop + documentHeight / 2;
-      const mode = toolOptions.symmetryMode;
-
-      context.save();
-      context.beginPath();
-      context.rect(documentLeft, documentTop, documentWidth, documentHeight);
-      context.clip();
-
-      const strokeGuide = (
-        startX: number,
-        startY: number,
-        endX: number,
-        endY: number,
-        accentAlpha = 0.72,
-        dash: readonly number[] = [6, 4],
-      ) => {
-        context.beginPath();
-        context.moveTo(startX, startY);
-        context.lineTo(endX, endY);
-        context.setLineDash([...dash]);
-        context.lineWidth = 3;
-        context.strokeStyle = inkCasing(canvasInk, 0.58);
-        context.stroke();
-        context.lineWidth = 1;
-        context.strokeStyle = inkAlpha(canvasInk.ink, accentAlpha);
-        context.stroke();
-      };
-
-      switch (mode) {
-        case 'off':
-          break;
-        case 'vertical':
-          strokeGuide(centreX, documentTop, centreX, documentTop + documentHeight, 0.9);
-          break;
-        case 'horizontal':
-          strokeGuide(documentLeft, centreY, documentLeft + documentWidth, centreY, 0.9);
-          break;
-        case 'both':
-          strokeGuide(centreX, documentTop, centreX, documentTop + documentHeight, 0.9);
-          strokeGuide(documentLeft, centreY, documentLeft + documentWidth, centreY, 0.9);
-          break;
-        case 'radial': {
-          const segments = normalizeRadialSymmetrySegments(toolOptions.symmetrySegments);
-          if (segments <= 1) break;
-
-          const guideCount = toolOptions.symmetryMirror ? segments * 2 : segments;
-          const radius = Math.hypot(documentWidth, documentHeight);
-          for (let index = 0; index < guideCount; index += 1) {
-            const angle = -Math.PI / 2 + Math.PI * 2 * index / guideCount;
-            const secondary = toolOptions.symmetryMirror && index % 2 === 1;
-            strokeGuide(
-              centreX,
-              centreY,
-              centreX + Math.cos(angle) * radius,
-              centreY + Math.sin(angle) * radius,
-              index === 0 ? 0.9 : secondary ? 0.36 : 0.56,
-              secondary ? [2, 5] : [6, 4],
-            );
-          }
-
-          context.setLineDash([]);
-          context.beginPath();
-          context.arc(centreX, centreY, 4, 0, Math.PI * 2);
-          context.lineWidth = 3;
-          context.strokeStyle = inkCasing(canvasInk, 0.7);
-          context.stroke();
-          context.lineWidth = 1;
-          context.strokeStyle = inkAlpha(canvasInk.ink, 0.9);
-          context.stroke();
-          break;
-        }
-        default: {
-          const exhaustive: never = mode;
-          context.restore();
-          return exhaustive;
-        }
-      }
-
-      context.restore();
-    };
-
-    const drawPickerSampleFootprint = () => {
-      const cursor = brushCursorRef.current;
-
-      if (!document || activeTool !== 'picker' || !cursor) {
-        return;
-      }
-
-      const sampleSize = toolOptions.pickerSampleSize;
-      const radius = Math.floor(sampleSize / 2);
-      const docX = Math.floor((cursor.x - viewport.panX) / viewport.zoom);
-      const docY = Math.floor((cursor.y - viewport.panY) / viewport.zoom);
-
-      if (docX < 0 || docY < 0 || docX >= document.width || docY >= document.height) {
-        return;
-      }
-
-      let rect: RectShape = {
-        x: docX - radius,
-        y: docY - radius,
-        w: sampleSize,
-        h: sampleSize,
-      };
-      let footprintCorners: LocalPoint[] | null = null;
-
-      if (toolOptions.pickerSampleMerged) {
-        rect = {
-          x: Math.max(0, rect.x),
-          y: Math.max(0, rect.y),
-          w: Math.min(document.width, rect.x + rect.w) - Math.max(0, rect.x),
-          h: Math.min(document.height, rect.y + rect.h) - Math.max(0, rect.y),
-        };
-      } else {
-        const layer = pickerSampleLayer(document);
-
-        if (!layer) {
-          return;
-        }
-
-        const samplePoint = documentToSourcePoint(layer, { x: docX + 0.5, y: docY + 0.5 });
-        const sampleX = Math.floor(samplePoint.x);
-        const sampleY = Math.floor(samplePoint.y);
-        const sourceSize = layerSourceSize(layer);
-
-        if (sampleX < 0 || sampleY < 0 || sampleX >= sourceSize.w || sampleY >= sourceSize.h) {
-          return;
-        }
-
-        const localRect = {
-          x: Math.max(0, sampleX - radius),
-          y: Math.max(0, sampleY - radius),
-          w: Math.min(sourceSize.w, sampleX + radius + 1) - Math.max(0, sampleX - radius),
-          h: Math.min(sourceSize.h, sampleY + radius + 1) - Math.max(0, sampleY - radius),
-        };
-
-        footprintCorners = [
-          sourceToDocumentPoint(layer, { x: localRect.x, y: localRect.y }),
-          sourceToDocumentPoint(layer, { x: localRect.x + localRect.w, y: localRect.y }),
-          sourceToDocumentPoint(layer, { x: localRect.x + localRect.w, y: localRect.y + localRect.h }),
-          sourceToDocumentPoint(layer, { x: localRect.x, y: localRect.y + localRect.h }),
-        ];
-        const xs = footprintCorners.map((point) => point.x);
-        const ys = footprintCorners.map((point) => point.y);
-        rect = {
-          x: Math.min(...xs),
-          y: Math.min(...ys),
-          w: Math.max(...xs) - Math.min(...xs),
-          h: Math.max(...ys) - Math.min(...ys),
-        };
-      }
-
-      if (rect.w <= 0 || rect.h <= 0) {
-        return;
-      }
-
-      context.beginPath();
-      if (footprintCorners) {
-        const screenCorners = footprintCorners.map(toScreen);
-        context.moveTo(screenCorners[0]?.x ?? 0, screenCorners[0]?.y ?? 0);
-        for (let index = 1; index < screenCorners.length; index += 1) {
-          context.lineTo(screenCorners[index]?.x ?? 0, screenCorners[index]?.y ?? 0);
-        }
-        context.closePath();
-      } else {
-        const origin = toScreen({ x: rect.x, y: rect.y });
-        const width = Math.max(5, rect.w * viewport.zoom);
-        const height = Math.max(5, rect.h * viewport.zoom);
-        // Zoomed out, the smallest box still centers on the pixels it stands for.
-        context.rect(origin.x - (width - rect.w * viewport.zoom) / 2, origin.y - (height - rect.h * viewport.zoom) / 2, width, height);
-      }
-      strokeCased(context, canvasInk);
-    };
-
-    // Where the last pick was taken. The loupe and Tool Options say which colour it was.
-    const drawLastPickMark = () => {
-      if (!document || activeTool !== 'picker' || !lastPickedColor) {
-        return;
-      }
-
-      if (lastPickedColor.x < 0 || lastPickedColor.y < 0 || lastPickedColor.x >= document.width || lastPickedColor.y >= document.height) {
-        return;
-      }
-
-      const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      context.beginPath();
-      context.moveTo(anchor.x - 6, anchor.y);
-      context.lineTo(anchor.x + 6, anchor.y);
-      context.moveTo(anchor.x, anchor.y - 6);
-      context.lineTo(anchor.x, anchor.y + 6);
-      context.rect(anchor.x - 3, anchor.y - 3, 6, 6);
-      strokeCased(context, canvasInk);
-    };
 
     // A one-line readout, offset from a screen point.
     const drawPointReadout = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
@@ -4149,10 +3762,10 @@ export function CanvasView() {
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
 
       drawPixelGrid();
-      drawGuides();
+      drawGuides(paintFrame);
       if (snapMarks && document) drawGuideSnapMarks(context, viewport, document, snapMarks, { now: frameNow, reducedMotion: liveSignature.reducedMotion }, canvasInk);
-      drawSymmetryAxes();
-      drawPickerSampleFootprint();
+      drawSymmetryAxes(paintFrame);
+      drawPickerSampleFootprint(paintFrame);
 
       if (quickMaskActive && quickMaskSession !== null) {
         drawQuickMaskTint(quickMaskSession);
@@ -4198,9 +3811,9 @@ export function CanvasView() {
         });
         claimHandles({ zones: [], drag: toScreen(interaction.current) });
       } else if (interaction?.type === 'text-placement') {
-        drawRect(interaction.rect);
+        drawRect(paintFrame, interaction.rect);
         if (rectHasArea(interaction.rect)) drawSnapLines(context, toScreen, heldPlacementLines('text', interaction.rect, interaction.snapLines), canvasInk);
-        drawRectMeasurement(interaction.rect);
+        drawRectMeasurement(paintFrame, interaction.rect);
       } else if (interaction?.type === 'lasso') {
         drawLassoDragOverlay(context, {
           mode: interaction.mode,
@@ -4247,7 +3860,7 @@ export function CanvasView() {
         // length and angle at the end being dragged.
         const box = interaction.rect;
         if (toolOptions.shapeKind !== 'line') {
-          drawRectMeasurement(box);
+          drawRectMeasurement(paintFrame, box);
         } else if (Math.hypot(box.w, box.h) >= 1) {
           drawPointReadout(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
         }
@@ -4288,7 +3901,7 @@ export function CanvasView() {
 
         if (rectHasArea(cropRect)) {
           const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
-          drawCropShield(cropRect, turning || drag !== undefined);
+          drawCropShield(paintFrame, cropRect, turning || drag !== undefined);
           const origin = toScreen({ x: cropRect.x, y: cropRect.y });
           const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
           drawCropGrid(context, box, turning ? 'turning' : drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
@@ -4309,7 +3922,7 @@ export function CanvasView() {
         }
       } else if (interaction?.type === 'transform') {
         const { corners, marks } = interaction;
-        drawTransformQuad(corners, interaction, madeInHand()?.marks);
+        drawTransformQuad(paintFrame, corners, interaction, madeInHand()?.marks);
         if (marks) {
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
@@ -4325,18 +3938,18 @@ export function CanvasView() {
         const layer = set ? null : activeRasterLayer(document);
 
         if (setFrame) {
-          drawTransformQuad(setFrame);
+          drawTransformQuad(paintFrame, setFrame);
           const shown = cornersOnScreen(setFrame);
           drawFrameSize(shown, transformMeasurement(setFrame), claimHandles({ zones: transformHandleZones(shown), drag: null }));
         } else if (layer) {
           const quad = layerContentCorners(layer);
-          drawTransformQuad(quad);
+          drawTransformQuad(paintFrame, quad);
           const shown = cornersOnScreen(quad);
           drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
       } else if (!interaction) {
         const made = madeInHand();
-        if (made) drawTransformQuad(made.corners, null, made.marks);
+        if (made) drawTransformQuad(paintFrame, made.corners, null, made.marks);
       }
 
       // Committed vector geometry, drawn for the two tools that care about it.
@@ -4396,7 +4009,7 @@ export function CanvasView() {
         }
       }
 
-      drawLastPickMark();
+      drawLastPickMark(paintFrame);
 
       if (guideDraft && document) {
         drawPointReadout(guideDragText(guideDraft), toScreen(guideDraft.point));
