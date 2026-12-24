@@ -582,7 +582,7 @@ export function Toolbar() {
   return (
     <aside
       aria-label="Editor tools"
-      className="flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2 transition-colors duration-150 ease-pro"
+      className={clsx('flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2 transition-colors duration-150 ease-pro', columns === 2 && '[@media(max-height:760px)]:py-1')}
       data-document-state={document ? 'ready' : 'empty'}
       data-tool-columns={columns}
       id="editor-tool-rail"
@@ -595,7 +595,7 @@ export function Toolbar() {
         <Tooltip content={TOOLBAR_COPY.previous} side="right">
           <button
             aria-label={TOOLBAR_COPY.previous}
-            className="btn btn-ghost focus-ring mo-press mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+            className={clsx('btn btn-ghost focus-ring mo-press mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary', columns === 2 && '[@media(max-height:760px)]:mb-0')}
             aria-disabled={overflow.atStart ? true : undefined}
             onClick={() => { if (!overflow.atStart) moveTools('previous'); }}
             type="button"
@@ -614,7 +614,7 @@ export function Toolbar() {
           columns === 1 && (experienceMode === 'essentials' ? 'gap-0.5' : 'gap-1'),
           // The cut edge fades, so a tool sliced by it reads as "more below" beside the chevron.
           // Pro only: Essentials pins its More trigger to that edge.
-          experienceMode === 'pro' && overflow.present && !overflow.atEnd && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-20px),transparent)]',
+          experienceMode === 'pro' && overflow.present && !overflow.atEnd && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-20px),transparent)] [@media(max-height:760px)]:[mask-image:linear-gradient(to_bottom,#000_calc(100%-12px),transparent)]',
         )}
         onBlur={handleToolbarBlur}
         onKeyDown={handleToolbarKeyDown}
@@ -726,7 +726,7 @@ export function Toolbar() {
         <Tooltip content={TOOLBAR_COPY.next} side="right">
           <button
             aria-label={TOOLBAR_COPY.next}
-            className="btn btn-ghost focus-ring mo-press mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+            className={clsx('btn btn-ghost focus-ring mo-press mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary', columns === 2 && '[@media(max-height:760px)]:mt-0')}
             aria-disabled={overflow.atEnd ? true : undefined}
             onClick={() => { if (!overflow.atEnd) moveTools('next'); }}
             type="button"
@@ -735,7 +735,7 @@ export function Toolbar() {
           </button>
         </Tooltip>
       ) : null}
-      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-dim')} ref={footRef}>
+      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', columns === 2 && '[@media(max-height:760px)]:mb-0 [@media(max-height:760px)]:mt-1', !document && 'opacity-dim')} ref={footRef}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
