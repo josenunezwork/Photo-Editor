@@ -1,16 +1,17 @@
 {
-  "base": "1b0f6981e0310385561caf13838a491a639b12af8655a528a90554d95b1553f3",
-  "result": "68f657d17b83de4e918e95d33d51f53abc3d094f38263dfb3e55cc77b4f9ecd7",
+  "base": "68f657d17b83de4e918e95d33d51f53abc3d094f38263dfb3e55cc77b4f9ecd7",
+  "result": "41cf2e687a6f7dbb448fa69dabaf6bae442a12209013c506a64cb10cc7ce1f48",
   "declarations": [
     {
-      "lane": "mb-er-shops-holds",
+      "lane": "mb-er-speed-heic",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/marketplace/maskSanity.ts"
+        "src/lib/image/decodeWorkerClient.ts",
+        "src/lib/image/foreignImageDecode.ts",
+        "src/lib/image/foreignImageFormat.ts",
+        "src/lib/image/open.ts"
       ],
-      "kind": "identity-change",
-      "reason": "A photo whose plain-backdrop outline covers 0.85 to 0.88 of the frame, on an even studio border and clear of every frame edge, is no longer always held. The object model and the smooth-backdrop route are asked first, as before, and an outline they deliver stays the same. Only when both refuse, and the object model's own outline fills at least 0.9 of the plain one with no person on it, is the plain outline delivered. Without an object model the photo stays held."
+      "kind": "equivalent",
+      "reason": "The new code runs only when a caller passes keepPixels to probePlacedImageSourceSize, which only Place and Replace Contents in the editor do. Without it no probe carries kept pixels and no decode request carries browserColour, so every photo a Look, a batch or the command line reads takes the same branches as before. The new branch itself also gave equal pixels: hashes of the uploaded raster matched main for ten synthetic HEIC photos (2, 24 and 48 MP, untagged and Display P3) in Chromium and in the Mac app's Electron."
     }
   ]
 }

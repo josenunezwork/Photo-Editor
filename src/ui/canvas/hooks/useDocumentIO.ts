@@ -689,7 +689,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // placed layer would retain and refuse before any texture exists. The
       // refusal throws like the neighbouring place guards, and every caller
       // surfaces the message as an error toast.
-      const placedSourceSize = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
+      const placedSourceSize = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
       const placeAdmission = admitDocumentByteGrowth({
         beforeDocument: currentDocument,
         afterDocument: {
@@ -704,6 +704,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       });
 
       if (!placeAdmission.admitted) {
+        placedSourceSize.kept?.release();
         throw new FileOpenRefusal(placeAdmission.refusal.message);
       }
 
@@ -718,10 +719,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           x: Math.round((currentDocument.width - Math.min(currentDocument.width, compositor.caps.maxTextureSize)) * 0.5),
           y: Math.round((currentDocument.height - Math.min(currentDocument.height, compositor.caps.maxTextureSize)) * 0.5),
         },
-        // The admission probe above already read this File's natural size; hand it
-        // back so the decode reuses it instead of loading the header a second time.
+        // The admission probe above already read this File's natural size (and decoded a HEIC); hand it
+        // back so the decode reuses it instead of doing that work a second time.
         { maxTextureSize: compositor.caps.maxTextureSize, probe: placedSourceSize },
-      ));
+      )).finally(() => placedSourceSize.kept?.release());
       const extraNotes = await openedNotes;
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
@@ -4955,9 +4956,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     assertOwner();
     const [{ openImageFile, probePlacedImageSourceSize }, { executeReplaceContents }] = await Promise.all([import('@/lib/image/open'), import('./replaceContentsRun')]);
     await refuseCameraRaw(file);
-    const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
-    assertOwner();
-    await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast });
+    const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
+    try {
+      assertOwner();
+      await executeReplaceContents({ file, openImageFile: (source, options, kind) => decodeOrExplain(source, () => openImageFile(source, options, kind)), assertOwner, target, nextSource, currentDocument, originalSize, initial, compositor, compositorRef, methods, showToast });
+    } finally {
+      nextSource.kept?.release();
+    }
   }, [compositorRef, isPhotoshopFileCandidate, showToast]);
 
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
