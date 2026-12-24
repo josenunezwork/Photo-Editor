@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { wholePhotoInView } from '@/lib/shell/navigatorPanelView';
+import { wholePhotoInView } from '@/lib/shell/navigator';
 import { useEditorStore } from '@/state/editorStore';
 
 const KEPT_KEY = 'gimpshop:canvasNavigator';
