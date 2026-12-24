@@ -22,9 +22,10 @@ export const PASTE_ZONE = Object.freeze({
 /**
  * The target's cast shadow, measured by the app: written like any `write` pixel, and it has to go with the target. `write`
  * and `follow` never meet otherwise, so a worker from before this label reads it as `write`. A zone with none of these
- * says the app measured no shadow, not that the photo has none.
+ * says the app measured no shadow, not that the photo has none. A plain number: reading the table here would keep both in
+ * every bundle that only parses requests.
  */
-export const PASTE_ZONE_SHADOW = PASTE_ZONE.write | PASTE_ZONE.follow;
+export const PASTE_ZONE_SHADOW = 12;
 const LABELS = 16;
 /** Hard caps, several times what the busiest saved zone needs at the largest photo the app accepts. */
 export const PASTE_ZONE_MAX_RUNS = 65_536;

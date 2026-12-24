@@ -419,6 +419,10 @@ describe('the mask sent for a photo too large for a soft-zone picture', () => {
     expect(asToday ? 0 : out).toBe(0);
   }, 60_000);
 
+  it('labels a measured shadow so that a worker from before the label reads it as part of the write area', () => {
+    expect(PASTE_ZONE_SHADOW).toBe(PASTE_ZONE.write | PASTE_ZONE.follow);
+  });
+
   it('says on an envelope call that no mask was drawn from the paste zone', async () => {
     const { source, mask, pasteZone } = drawn([], nothing, target, below(0.4, 40));
     const { body, result, error } = await run({ mode: 'envelope', extra: { source, mask, pasteZone }, respond: sent => {
