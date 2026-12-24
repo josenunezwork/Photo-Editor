@@ -57,7 +57,7 @@ describe('the canvas a whole photo is sent on', () => {
     let requests = 0, changed = 0;
     for (const [width, height] of SIZES) for (const share of MARKS) {
       const mask = markOf(width, height, share);
-      for (const model of [NB3, NB21]) for (const [prompt, cropOnly] of [[PROMPTS[0], false], [PROMPTS[1], false], [PROMPTS[0], true]] as const) {
+      for (const model of [NB3, NB21] as const) for (const [prompt, cropOnly] of [[PROMPTS[0], false], [PROMPTS[1], false], [PROMPTS[0], true]] as const) {
         const now = plan(width, height, mask, model, cropOnly, prompt), label = `${width}x${height} mark ${share} ${model} ${prompt} crop ${cropOnly}`;
         requests += 1;
         const reshaped = now !== null && now.focus === null && model === NB3 && !cropOnly && Math.max(width, height) > 1024;
