@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "ed23f863416aa97037b81f5232fdcb3cb45cff0a",
-  "editorRevision": "ed23f863416aa97037b81f5232fdcb3cb45cff0a",
+  "qualifiedBase": "93deb9cd3d17e4b4b62153022bf5c432c1479bc3",
+  "editorRevision": "93deb9cd3d17e4b4b62153022bf5c432c1479bc3",
   "files": [
     {
       "path": "index.html",
@@ -18411,8 +18411,8 @@
     },
     {
       "path": "src/ui/dialogs/PhotoFramePreview.tsx",
-      "sha256": "f061340f4c3613ee0f87539e44c7a6284727539f45cb41c77af74410d7aee58a",
-      "bytes": 4257
+      "sha256": "0d5d30f9f1c172048eac5d5892b2399a08fc337f75bdd3866e3d2fddf24e257e",
+      "bytes": 4299
     },
     {
       "path": "src/ui/dialogs/PreferencesDialog.tsx",
