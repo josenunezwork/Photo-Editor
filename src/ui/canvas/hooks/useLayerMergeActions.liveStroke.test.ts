@@ -10,6 +10,7 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { registerLiveRasterGesture, useEditorStore } from '@/state/editorStore';
 
+import { saveAfterStroke } from './saveAfterStroke';
 import { useLayerMergeActions } from './useLayerMergeActions';
 
 afterEach(() => {
@@ -126,4 +127,26 @@ describe('a stroke begun while a merge is under way', () => {
 
     expect(order).toEqual(['roll back arrival', 'read', 'read', 'commit']);
   });
+});
+
+it('a Save asked for during a stroke waits for its end, takes nothing back and saves once', async () => {
+  vi.useFakeTimers();
+  useEditorStore.getState().setDocument(createBlankDocument(16, 8, 'Photo'));
+  let live = true;
+  const rollBack = vi.fn();
+  const save = vi.fn(async () => true);
+  const unregister = registerLiveRasterGesture(rollBack, () => live);
+  try {
+    const asked = [saveAfterStroke(save), saveAfterStroke(save)];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(save).not.toHaveBeenCalled();
+    live = false;
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(Promise.all(asked)).resolves.toEqual([true, true]);
+    expect(save).toHaveBeenCalledOnce();
+    expect(rollBack).not.toHaveBeenCalled();
+  } finally {
+    unregister();
+    vi.useRealTimers();
+  }
 });
