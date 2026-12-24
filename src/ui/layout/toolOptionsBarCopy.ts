@@ -49,14 +49,18 @@ export const toolOptionsBarCopy = {
     { value: 'off', label: 'Off' },
   ],
   /**
-   * More rows whose control prints its own name (a SliderField, a CompactNumber, or the Reverse and Dither
-   * buttons): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
+   * More rows whose control prints its own name (a SliderField, a CompactNumber or an on/off switch): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
-    'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
+    'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
-    'gradient-reverse', 'gradient-dither', 'move-align',
+    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align',
   ]),
+  /** What each new shape or path color is, and which tool-rail swatch it shares. */
+  vectorColors: {
+    fill: { label: 'Fill color', tooltip: 'Fill for new shapes and paths, shared with the foreground color' },
+    stroke: { label: 'Stroke color', tooltip: 'Stroke for new shapes and paths, shared with the background color' },
+  },
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
     'paint-guide': 'Summary',
@@ -65,6 +69,9 @@ export const toolOptionsBarCopy = {
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',
     'paint-symmetry': 'Symmetry',
+    'paint-tip-angle': 'Angle',
+    'paint-source-alignment': 'Source',
+    'paint-sample-source': 'Sample',
     'paint-retouch-layer': 'Retouch',
     'paint-blend-mode': 'Mode',
     'paint-flow': 'Flow',
@@ -205,11 +212,12 @@ export const toolOptionsBarCopy = {
     { value: 'twirl', label: 'Twirl', tooltip: `Turn pixels counterclockwise; hold ${altModifierWord(platform)} to turn clockwise` },
   ],
   /** Holds the Hardness slot while an image tip is chosen. */
-  tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
+  tipEdgePill: { label: 'From the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
   pickerGuide: `Color Picker: click fills the selected swatch; ${altModifierWord()} fills the opposite swatch, using the selected source and sample area.`,
 
 
   healModeLabel: 'Healing mode',
+  healEdge: { label: 'Always firm', tooltip: 'Spot Healing keeps a firm edge; switch to Sampled to set Hardness' },
   healAutomaticLabel: 'Spot Healing',
   healSampledLabel: 'Sampled',
   healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to set a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
