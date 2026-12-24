@@ -30,6 +30,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
   '../../src/lib/selection/subjectMask.ts',
+  '../../src/lib/selection/subjectPhotoKey.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutout.ts',
   '../../src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts',
   '../../src/lib/marketplace/plainBackgroundCutout.ts',
