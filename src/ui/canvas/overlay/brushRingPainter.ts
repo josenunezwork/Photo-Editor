@@ -1,12 +1,12 @@
 /** Everything a brush tool shows at the pointer, or in the middle of the photo while the ring answers a new size off it. */
-import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
+import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushCursorRing';
 import type { Document } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { mirrorPoints } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
   brushFalloffInk, brushRingCorner, drawBrushFalloff, drawBrushRing, drawBrushSign, drawBrushTrail, type BrushRingState,
-} from '@/ui/canvas/overlay/brushRing';
+} from '@/ui/canvas/overlay/brushRingShapes';
 import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { drawLiquifyRingMarks } from '@/ui/canvas/overlay/overlayPainters';
 

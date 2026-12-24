@@ -1,4 +1,4 @@
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { ExportFileDescriptor } from './exportFormatSetModel';
 import { exportSettingSummary } from './exportWorkspaceCopy';

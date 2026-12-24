@@ -24,8 +24,8 @@ vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments }))
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(), createGimpshopArchive: vi.fn(),
 }));
-vi.mock('@/lib/export/encode', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(), downloadBlob: vi.fn(),
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(), downloadBlob: vi.fn(),
 }));
 
 type Pixels = { width: number; height: number; data: Uint8Array };

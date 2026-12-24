@@ -2,7 +2,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sha256Blob, sha256Bytes } from '@/lib/automation/core/digest';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 

@@ -33,7 +33,7 @@ import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { LAYER_GROUPING_WORKFLOW_COPY as GROUP_COPY } from './layerGroupingWorkflowCopy';
 import { LAYER_WORKFLOW_FILTER_COPY as FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { LayersPanel } from './LayersPanel';
-import { LAYER_FIND_COPY as FIND_COPY, LAYER_FIND_STORAGE_KEY } from './layerFind';
+import { LAYER_FIND_COPY as FIND_COPY, LAYER_FIND_STORAGE_KEY } from './layerFindToggle';
 import { LAYER_SELECTION_WORKSPACE_COPY as SELECTION_COPY } from './layerSelectionWorkspaceCopy';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';

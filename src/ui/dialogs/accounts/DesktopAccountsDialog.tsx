@@ -33,12 +33,13 @@ import type {
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
   ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, HELPER_STATE_COPY, KEY_NAMES, KEY_TEST_COPY, PICTURE_SOURCES, PROVIDER_NAMES, SOURCE_STATE_COPY,
-  THINKING_SOURCES, accountState, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
-  thinkingRequest, type AccountFacts, type KeyTestResult, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
+  THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesFoundLine, picturesHeldLine, picturesReport, picturesHeldText, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
+  thinkingRequest, type AccountFacts, type KeyTestResult, type PicturesHeld, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
+import { usePictureRest } from '@/lib/shell/pictureRest';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
@@ -119,7 +120,8 @@ function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | n
     const ended = onRestarting();
     const outcome = await actions.restartEngine(click);
     // Which keys the engine holds changed with it; the reply to the save was from before.
-    if (outcome === 'restarted' || outcome === 'failed') await reloadSetup();
+    // With nothing saved in the same click, an engine that has ended meanwhile holds nothing any more either.
+    if (outcome === 'restarted' || outcome === 'failed' || (outcome === 'idle' && jobs.length === 0)) await reloadSetup();
     ended(outcome === 'restarted' || outcome === 'idle');
     return outcome;
   };
@@ -188,6 +190,7 @@ export function DesktopAccountsDialog({
     if (outcome === 'restarted' || outcome === 'idle') await reloadKeys();
     return outcome;
   };
+  const rest = usePictureRest(state => state.rest);
   const paidImagesOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
   const apply = useApply(actions, setup, setSetup, reloadSetup, () => {
     const before = replaced.current;
@@ -228,9 +231,14 @@ export function DesktopAccountsDialog({
     // The list goes and its card takes focus once the choice is saved; a refused save leaves the list to try again.
     if (await apply.save(click, request)) closeList();
   };
+  const held = setup === null || apply.applying?.jobs.includes('pictures') ? null : picturesHeld(setup, facts);
+  // What makes pictures now is the running engine's word alone; with no engine running, what the next one is set to use.
+  const running = setup?.picturesInUse ?? null;
+  const making: readonly DesktopEnginePictures[] = running !== null ? picturesReport(setup)?.uses ?? []
+    : setup?.pictures?.chosen != null && agyPicturesRefusal(setup.pictures.chosen, facts) === null ? [setup.pictures.chosen] : [];
   const drives = (account: SourceAccount): readonly Job[] => setup === null || account === null ? [] : [
     ...(sameAccount(THINKING_SOURCES.find(source => source.id === setup.planner.chosen)?.account, account) ? ['thinking' as const] : []),
-    ...(setup.pictures?.chosen != null && sameAccount(PICTURE_SOURCES[setup.pictures.chosen].account, account) ? ['pictures' as const] : []),
+    ...(making.some(id => sameAccount(PICTURE_SOURCES[id].account, account)) ? ['pictures' as const] : []),
   ];
 
   const footer = (
@@ -265,18 +273,19 @@ export function DesktopAccountsDialog({
             <PowerCard job="thinking" cardRef={cards.thinking} open={choosing === 'thinking'} phase={phase('thinking')} onToggle={() => toggle('thinking')}
               source={thinking ?? null} {...thinkingLine(thinking, readiness)} />
             {pictures !== undefined ? <PowerCard job="pictures" cardRef={cards.pictures} open={choosing === 'pictures'} phase={phase('pictures')}
-              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff)} /> : null}
+              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff, rest, held)} /> : null}
           </div>
           {choosing === 'thinking' ? <ChoiceList key="thinking" job="thinking" sources={THINKING_SOURCES} current={setup.planner.chosen}
             settled={setup.planner.saved === undefined || setup.planner.saved === setup.planner.chosen} setup={setup} request={id => thinkingRequest(id, setup)} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList} checking={state.checkingClis}
             onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
           {choosing === 'pictures' && pictures !== undefined ? <ChoiceList key="pictures" job="pictures" sources={pictures.choices.map(id => PICTURE_SOURCES[id])}
-            current={pictures.chosen} settled={pictures.saved === pictures.chosen} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
+            current={pictures.chosen} settled={pictures.saved === pictures.chosen} held={held !== null} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
             checking={state.checkingClis} onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
         </div> : null}
         {/* Worth hearing about from anywhere on the screen, so it is not inside the card, which is a button. */}
         <p role="status" className="sr-only">{apply.applying?.phase === 'restarting' ? COPY.restarting : ''}</p>
         {apply.note !== null ? <p role="status" data-power-note className="-mt-2 text-primary">{apply.note}</p> : null}
+        {held !== null ? <HeldNotice held={held} restarting={apply.applying !== null} onRestart={restartNow} onReleased={() => cards.pictures.current?.focus()} /> : null}
         {/* Seen first, reached after the cards: the cards are what the screen is for, the suggestion a shortcut to them. */}
         {suggestion !== null ? <Suggestion suggestion={suggestion} onUse={click => {
           // The button goes as soon as it is pressed; the card it fills is where its result shows.
@@ -332,17 +341,59 @@ function picturesSource(pictures: Pictures): PowerSource<DesktopEnginePictures> 
   const id = pictures.chosen ?? pictures.saved;
   return id === null ? null : PICTURE_SOURCES[id];
 }
-function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImagesOff: boolean): { readonly line: string; readonly warn: boolean } {
+function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImagesOff: boolean, rest: ReturnType<typeof usePictureRest.getState>['rest'], held: PicturesHeld | null): { readonly line: string; readonly warn: boolean } {
   const pictures = setup.pictures;
-  const source = pictures === undefined ? null : picturesSource(pictures);
-  if (pictures === undefined || source === null) return { line: '', warn: false };
+  if (pictures === undefined) return { line: '', warn: false };
+  // First what the running engine says of itself. Nothing below may say otherwise.
+  if (setup.picturesInUse === 'checking') return { line: COPY.picturesChecking, warn: false };
+  const now = picturesReport(setup);
+  // Whatever still gets photos, and can be charged, comes before why the choice itself does not work.
+  if (held !== null && (held.now === null || held.now.uses.length > 0)) return { line: picturesHeldLine(held), warn: true };
+  const source = picturesSource(pictures);
+  if (now !== null && now.uses.length > 0 && pictures.chosen === null) return { line: picturesFoundLine(now.uses), warn: true };
+  if (source === null) return { line: held === null ? '' : picturesHeldLine(held), warn: held !== null };
   const state = accountState(source.account, facts);
-  if (state === 'key-refused' || state === 'unreadable') return { line: SOURCE_STATE_COPY[state], warn: true };
+  const inUse = now !== null && pictures.chosen !== null && pictures.chosen !== 'none' && now.uses.includes(pictures.chosen);
+  const missing = state === 'not-installed' || state === 'refused';
+  if (missing && pictures.chosen === null) return { line: COPY.picturesNoTool(source.name), warn: true };
+  // Not whether the app can find it, which the engine has settled, but whether its account works.
+  if (state === 'not-signed-in' || state === 'key-refused' || !inUse && (missing || state === 'unreadable')) return { line: SOURCE_STATE_COPY[state], warn: true };
+  if (pictures.chosen === null && source.account !== null && 'cli' in source.account) {
+    // Gone when the setup was read. The tool list may not know yet, not answer, or have found it since.
+    return { line: state === 'checking' ? COPY.checking : facts.clis === null ? COPY.clisUnreadable : COPY.picturesNoTool(source.name), warn: true };
+  }
   if (pictures.chosen === null) return { line: state === 'no-key' ? COPY.picturesNoKey : COPY.picturesNotAllowed, warn: true };
+  // The engine refuses such a version too; here the person hears it before a picture is asked for.
+  const refusal = inUse ? null : agyPicturesRefusal(pictures.chosen, facts);
+  if (refusal !== null) return { line: `${refusal} ${COPY.picturesOffRefused}`, warn: true };
+  if (held !== null) return { line: picturesHeldLine(held), warn: true };
+  if (now !== null && !inUse && now.uses.length > 0) return { line: picturesFoundLine(now.uses), warn: true };
+  if (now !== null && !inUse && pictures.chosen !== 'none') return state === 'checking' ? { line: COPY.checking, warn: false } : { line: COPY.picturesNotUsed, warn: true };
   if (paidImagesOff && source.account !== null) return { line: COPY.paidImagesOff, warn: true };
+  if (rest !== null && rest.provider === pictures.chosen) return { line: rest.text, warn: true };
+  if (state === 'unconfirmed') return { line: COPY.cantTell, warn: true };
   // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI. Both can spend, so both are named.
-  const backup = pictures.saved === null && pictures.chosen === 'gemini' && setup.keyUse.openai && facts.savedKeys?.has('openai');
+  const backup = pictures.chosen === 'gemini' && (now !== null ? now.uses.includes('openai') : pictures.saved === null && setup.keyUse.openai && facts.savedKeys?.has('openai'));
   return { line: backup ? `${source.cost} · ${COPY.backup(KEY_NAMES.openai)}` : source.cost, warn: false };
+}
+
+/** The running engine differs from the saved choice. The restart is the person's to press; this goes with it. */
+function HeldNotice({ held, restarting, onRestart, onReleased }: Readonly<{
+  held: PicturesHeld; restarting: boolean; onRestart: (click: Click) => Promise<RestartOutcome | typeof REFUSED>; onReleased: () => void;
+}>) {
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const restart = async (click: Click) => {
+    setRefusal(null);
+    const outcome = await onRestart(click);
+    if (outcome === 'busy') setRefusal(COPY.engineBusy);
+    else if (outcome === 'next-start') setRefusal(COPY.restartLater);
+    else if (outcome !== REFUSED) onReleased();
+  };
+  return <div role="group" aria-label={picturesHeldLine(held)} data-pictures-held={held.now?.uses.join(' ') || 'none'} className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-4 py-3 text-primary">
+    <p role="status" className="min-w-0 flex-1">{picturesHeldText(held)}</p>
+    <button type="button" className={BUTTON_SECONDARY} {...busyRefusal(restarting, (click: Click) => void restart(click))}>{COPY.restartEngine}</button>
+    <p role="status" className="w-full empty:hidden">{refusal}</p>
+  </div>;
 }
 
 function Section({ heading, id, children }: Readonly<{ heading: string; id: string; children: ReactNode }>) {
@@ -369,10 +420,10 @@ function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: 
       <span className="grid min-w-0 gap-0.5">
         <span className={clsx('text-primary', chosen ? 'text-[20px] font-semibold leading-6' : 'text-[15px] font-medium leading-5')}>{source?.name ?? COPY.nothingChosen}</span>
         {phase !== null ? <span className="flex items-center gap-1.5 text-[12px] text-secondary" data-power-phase={phase}><BusyMark size={12} />{phase === 'saving' ? COPY.savingChoice : COPY.restarting}</span>
-          : chosen ? <span className={clsx('text-[12px]', warn ? `${WARN_LINE} text-primary` : 'text-secondary')} data-power-line={warn ? 'warn' : 'plain'}>
-            {warn ? <Glyph icon={CircleAlert} name="card-warn" className="mt-0.5 text-warn" /> : null}<span>{line}</span></span>
-            // Drawn as the primary button; the whole card is the control, so there is one thing to press, not two.
-            : <span className={clsx(BUTTON_PRIMARY, 'mt-1.5 w-fit')}>{COPY.choose}</span>}
+          : line !== '' ? <span className={clsx('text-[12px]', warn ? `${WARN_LINE} text-primary` : 'text-secondary')} data-power-line={warn ? 'warn' : 'plain'}>
+            {warn ? <Glyph icon={CircleAlert} name="card-warn" className="mt-0.5 text-warn" /> : null}<span>{line}</span></span> : null}
+        {/* Drawn as the primary button; the whole card is the control, so there is one thing to press, not two. */}
+        {!chosen && phase === null ? <span className={clsx(BUTTON_PRIMARY, 'mt-1.5 w-fit')}>{COPY.choose}</span> : null}
       </span>
     </span>
   </button>;
@@ -380,16 +431,18 @@ function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: 
 
 const CHOICE_ROW = 'flex min-h-12 w-full min-w-0 items-center gap-3 rounded px-3 py-2 text-left';
 
-function ChoiceList<Id extends string>({ job, sources, current, settled, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
+function ChoiceList<Id extends string>({ job, sources, current, settled, held = false, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
   job: Job; sources: readonly PowerSource<Id>[]; current: Id | null;
   /** False while `current` is only what the app would use and nobody chose it: picking it then saves it. */
-  settled: boolean; setup: DesktopEngineSetup; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
+  settled: boolean;
+  /** The running engine still does something else than `current`. */
+  held?: boolean; setup: DesktopEngineSetup; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
   choose: (click: Click, request: DesktopEngineConfigure) => Promise<void>; close: () => void; checking: boolean; onCheck: () => Promise<void>;
   actions: DesktopAccountsActions; store: AccountsKeyStore; onStored: () => Promise<void>; onReplaced: (provider: DesktopKeyProvider) => Promise<void>;
 }>) {
   const headingId = useId();
   const listRef = useRef<HTMLDivElement>(null);
-  // The key source waiting for its spending yes, and the one whose key is being pasted here.
+  // The source waiting for its yes, and the one whose key is being pasted here.
   const [asking, setAsking] = useState<Id | null>(null);
   const [adding, setAdding] = useState<Id | null>(null);
   // The row to focus once it is drawn: closing a question or a key field swaps the row's controls, so focusing in the
@@ -419,8 +472,12 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
     <h3 id={headingId} className="px-3 pb-1 pt-1.5 text-[13px] font-medium text-primary">{job === 'thinking' ? COPY.thinkingQuestion : COPY.picturesQuestion}</h3>
     {sources.map(source => {
       const state = accountState(source.account, facts);
+      // What the app already knows the engine will refuse is not on offer: choosing it would only stop what works now.
+      const refusal = job === 'pictures' ? agyPicturesRefusal(source.id as DesktopEnginePictures, facts) : null;
+      const ready = canChoose(state) && refusal === null;
       const isCurrent = source.id === current;
-      const spends = source.account !== null && 'key' in source.account;
+      // A key asks before it may be spent; a source with terms of its own asks with those.
+      const asks = source.consent !== undefined || (source.account !== null && 'key' in source.account);
       const words = <>
         <Mark account={source.account} lit={isCurrent} />
         <span className="grid min-w-0 flex-1">
@@ -428,43 +485,48 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
           <span className="text-[12px] text-secondary">{source.cost}</span>
         </span>
       </>;
-      return <div key={source.id} data-power-choice={source.id} data-power-ready={canChoose(state) ? 'true' : 'false'}>
-        {canChoose(state) ? <button type="button" aria-pressed={isCurrent} {...OWNS_ESCAPE} className={clsx(CHOICE_ROW, choiceCard(isCurrent), !isCurrent && 'bg-transparent')}
+      return <div key={source.id} data-power-choice={source.id} data-power-ready={ready ? 'true' : 'false'}>
+        {ready ? <button type="button" aria-pressed={isCurrent} {...OWNS_ESCAPE} className={clsx(CHOICE_ROW, choiceCard(isCurrent), !isCurrent && 'bg-transparent')}
           {...busyRefusal(busy, (click: Click) => {
             if (isCurrent && settled) { close(); return; }
             setAdding(null);
             // The row stays where it is under the question, so the second click of a double click cannot answer it.
-            if (spends) { setAsking(source.id); return; }
+            if (asks) { setAsking(source.id); return; }
             void choose(click, request(source.id));
           })}>{words}
-          {isCurrent ? <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary"><Glyph icon={CircleCheck} name="current" className="text-accent" />{COPY.inUse}</span>
+          {isCurrent ? <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary"><Glyph icon={CircleCheck} name="current" className="text-accent" />{held ? COPY.chosen : COPY.inUse}</span>
             : source.account !== null ? <StateWords state={state} /> : null}
         </button> : <div className={CHOICE_ROW}>
           <span className="flex min-w-0 flex-1 items-center gap-3 opacity-dim">{words}</span>
-          <StateWords state={state} />
-          <NextStep account={source.account} state={state} checking={checking} actions={actions} onCheck={() => checkedFrom(source.id, onCheck)} onReadKeys={() => checkedFrom(source.id, onStored)} ownsEscape
+          <StateWords state={refusal === null ? state : 'refused'} />
+          <NextStep account={source.account} state={refusal === null ? state : 'refused'} checking={checking} actions={actions} onCheck={() => checkedFrom(source.id, onCheck)} onReadKeys={() => checkedFrom(source.id, onStored)} ownsEscape
             onAddKey={adding === source.id ? undefined : () => { setAsking(null); setAdding(source.id); }} />
         </div>}
-        {!canChoose(state) && adding === source.id && source.account !== null && 'key' in source.account ? <div className="px-3 pb-2 pl-[52px]">
+        {refusal !== null ? <p data-power-refused className="px-3 pb-2 pl-[52px] text-primary">{refusal} {COPY.agyNextStep}</p> : null}
+        {!ready && adding === source.id && source.account !== null && 'key' in source.account ? <div className="px-3 pb-2 pl-[52px]">
           <KeyForm provider={source.account.key} store={store} autoFocus disabled={false} ownsEscape
             onDone={async (saved, provider) => { await (saved ? onReplaced(provider) : onStored()); if (saved) { setAdding(null); setFocusOn({ id: source.id }); } }} />
         </div> : null}
-        {canChoose(state) && asking === source.id ? <SpendQuestion job={job} busy={busy} stops={keysStopped(request(source.id), setup, facts)} onYes={click => void choose(click, request(source.id))}
+        {ready && asking === source.id ? <ChoiceQuestion job={job} consent={source.consent} busy={busy} stops={keysStopped(request(source.id), setup, facts)} onYes={click => void choose(click, request(source.id))}
           onNo={() => { setAsking(null); setFocusOn({ id: source.id }); }} /> : null}
       </div>;
     })}
   </div>;
 }
 
-/** The one question before a key may be spent. Focus lands on the answer that spends nothing. */
-function SpendQuestion({ job, busy, stops, onYes, onNo }: Readonly<{ job: Job; busy: boolean; stops: readonly DesktopKeyProvider[]; onYes: (click: Click) => void; onNo: () => void }>) {
+/** The one question before a key may be spent, or before a source with terms of its own. Focus lands on the answer that changes nothing. */
+function ChoiceQuestion({ job, consent, busy, stops, onYes, onNo }: Readonly<{ job: Job; consent: PowerSource<string>['consent']; busy: boolean; stops: readonly DesktopKeyProvider[]; onYes: (click: Click) => void; onNo: () => void }>) {
   const no = useRef<HTMLButtonElement>(null);
   useEffect(() => { no.current?.focus(); }, []);
-  const line = [job === 'thinking' ? COPY.thinkingSpend : COPY.picturesSpend, ...stops.map(key => COPY.otherKeyStops(KEY_NAMES[key]))].join(' ');
-  return <div role="group" aria-label={line} data-power-spend={job} className="flex animate-fade-in flex-wrap items-center gap-2 px-3 pb-2 pl-[52px]">
-    <span className="min-w-0 flex-1 text-primary">{line}</span>
-    <button ref={no} type="button" className={BUTTON_GHOST} {...OWNS_ESCAPE} onClick={onNo}>{COPY.notNow}</button>
-    <button type="button" className={BUTTON_PRIMARY} {...OWNS_ESCAPE} {...busyRefusal(busy, onYes)}>{COPY.useKey}</button>
+  const stopped = stops.map(key => COPY.otherKeyStops(KEY_NAMES[key]));
+  const lines = consent === undefined ? [[job === 'thinking' ? COPY.thinkingSpend : COPY.picturesSpend, ...stopped].join(' ')]
+    : [...consent.lines, ...(stopped.length > 0 ? [stopped.join(' ')] : [])];
+  return <div role="group" aria-label={lines.join(' ')} data-power-spend={job} className="flex animate-fade-in flex-wrap items-center gap-2 px-3 pb-2 pl-[52px]">
+    <div className={clsx('grid min-w-0 gap-1', consent === undefined ? 'flex-1' : 'w-full')}>
+      {lines.map((line, index) => <p key={line} className={index === 0 ? 'text-primary' : undefined}>{line}</p>)}
+    </div>
+    <button ref={no} type="button" className={clsx(BUTTON_GHOST, consent !== undefined && 'ml-auto')} {...OWNS_ESCAPE} onClick={onNo}>{COPY.notNow}</button>
+    <button type="button" className={BUTTON_PRIMARY} {...OWNS_ESCAPE} {...busyRefusal(busy, onYes)}>{consent?.yes ?? COPY.useKey}</button>
   </div>;
 }
 

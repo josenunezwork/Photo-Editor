@@ -1,5 +1,5 @@
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { applyFeatherRadius, type Selection } from '@/model/Selection';
 import { selectByColor } from '@/tools/select/fuzzy';
 

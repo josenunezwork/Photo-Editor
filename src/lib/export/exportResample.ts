@@ -1,4 +1,4 @@
-import type { EncodeOptions, PixelBuffer } from './encode';
+import type { EncodeOptions, PixelBuffer } from './exportFormats';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
 
 type Size = { width: number; height: number };

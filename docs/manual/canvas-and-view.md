@@ -60,7 +60,7 @@ or history thumbnail.
 | **Cmd/Ctrl + +** | One zoom-in step, keeping the document point at the center of the canvas in place |
 | **Cmd/Ctrl + -** | One zoom-out step, same anchoring |
 | **View ▸ Zoom In** / **View ▸ Zoom Out** | The same steps from the menu |
-| The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field; the current canvas center stays in place |
+| The zoom figure in the canvas zoom bar | Click it and type a percentage, then press **Enter** or leave the field; or drag it. The current canvas center stays in place. Double-click it to fit the photo |
 | Zoom tool (**Z**), click | One zoom-in step around the click point |
 | Zoom tool (**Z**), Alt-click | One zoom-out step around the click point |
 | Zoom tool (**Z**), **Alt**-drag sideways | Zooms smoothly around the point you pressed |
@@ -92,12 +92,12 @@ range is clamped rather than rejected; a non-numeric entry is discarded and the 
 The Navigator's slider is deliberately logarithmic, so each doubling of zoom occupies the same
 amount of slider travel. It stops on 100% as it passes.
 
-The two zoom fields retain your typing until Enter or blur. Escape cancels it. Tool Options accepts
-fractional percentages; the canvas bar rounds to a whole percentage. If you change zoom elsewhere
+The zoom field retains your typing until Enter or blur. Escape cancels it. It
+rounds to a whole percentage. If you change zoom elsewhere
 or switch documents while typing, the unfinished entry retires and the field shows the current
 zoom. Leaving that field cannot overwrite the newer view. Panning alone keeps the entry available.
 If you pan while typing, the entered percentage uses the new canvas center when you commit it.
-The fields and step controls need a measured, open canvas; they leave the view unchanged when that
+The field and step controls need a measured, open canvas; they leave the view unchanged when that
 geometry is unavailable. Fit, Actual Size and framing actions keep their own positioning behavior.
 
 ### Zoomed out below 100%
@@ -107,17 +107,18 @@ lettering stay clean instead of turning into moiré. At 100% and above, pixels a
 
 ### The zoom bar
 
-The zoom bar sits at the bottom-right corner of the canvas, with the notification bell stacked
-directly above it and the **Activity** launcher above the bell, so the three never overlap and all three
+The zoom bar sits at the bottom-right corner of the canvas, beside the **Activity** launcher. The
+notification bell joins them only while a notice waits behind it, and they all
 step up together when an Ask strip takes the bottom of the canvas. Left to right the zoom bar
 holds:
 
-**Zoom out** · the zoom percentage field · **Zoom presets** · **Zoom in** · **Fit on screen** · **Actual size** ·
+**Show the navigator** (a small map of the photo, in both workspaces) · **Zoom out** · the zoom percentage
+field · **Zoom presets** · **Zoom in** · **Fit on screen** · **Actual size** ·
 the Before/After compare button (once the photo has an effect) · **Guides**. Rulers and the pixel grid
 are in the **View** menu. **Zoom out** and **Zoom in** go unavailable at 2% and 6400%.
 
 **Zoom presets** opens a short list: **Fit**, **Fill** (the photo covers the whole canvas, with no margin),
-and 25, 50, 100, 200 and 400%.
+**Selection**, and 25, 50, 100, 200 and 400%.
 
 The zoom field's tooltip is *Type a zoom percentage, then press Enter*; its accessible name is
 *Canvas zoom percentage*. **Escape** while editing the field abandons the edit and restores the
@@ -131,7 +132,8 @@ Wheel-zooming, stepping the zoom, typing a zoom, using the Zoom tool, or clickin
 briefly shows a large percentage badge near the top-center of the canvas. It disappears on its own after about
 0.7 seconds and is purely informational.
 
-The view bar carries the live zoom permanently; the status bar does not repeat it.
+The view bar carries the live zoom permanently; the status bar shows it too, and a click there switches
+between 100% and the whole photo.
 
 ---
 
@@ -146,8 +148,8 @@ The view bar carries the live zoom permanently; the status bar does not repeat i
 | Navigator minimap: click or drag (Pro) | Recenters the view on the clicked document point at the current zoom; a click or drag into the empty margin beside the thumbnail recenters on the nearest document edge rather than panning off the document |
 | Navigator minimap: arrow keys (Pro) | Pans 10% of the visible span per press; **Shift+arrow** moves 50%; **Home** recenters on the whole document |
 
-Space-panning is suppressed while a text field has focus and while the Ask surface owns the
-keyboard, so typing a space in a note or a goal never yanks the canvas.
+Space-panning is suppressed while a text field has focus, so typing a space in a note or a goal never
+yanks the canvas. With the pointer over the photo it works with Ask open too.
 
 On a trackpad, two fingers slide the photo and a pinch zooms. A mouse wheel zooms.
 
@@ -175,8 +177,8 @@ When a command cannot run it stays visible and explains itself:
 
 Three more routes to the same framing:
 
-- The **selection bar**, visible whenever a selection exists, has a **Fit selection in view** button.
-  It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
+- In the Pro workspace, the **selection bar** at the bottom of the canvas has a **Fit selection in view**
+  button. In Essentials, **Zoom to Selection** is under **More** in the next-steps strip.
 - The Navigator panel has **Fit Selection** and **Fit Layer** buttons for the same two targets.
 - **Fit layer in view** in a Layers-panel row's context menu frames that layer.
 

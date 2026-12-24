@@ -1,5 +1,5 @@
 import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { exportMetadataHasValues, formatCarriesExportMetadata, type ExportMetadata } from '@/lib/export/metadata';
 import type { ExportBackground } from '@/lib/export/summary';

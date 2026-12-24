@@ -1,4 +1,4 @@
-import type { DeepEncodeOptions, EncodeOptions, PixelBuffer, PixelBuffer16 } from './encode';
+import type { DeepEncodeOptions, EncodeOptions, PixelBuffer, PixelBuffer16 } from './exportFormats';
 import { createExportEncodePool, exportEncodeByteBudget, exportEncodeJobBytes, exportEncodePoolSize, type ExportEncodePool } from './exportEncodePool';
 
 export type EncoderRequest = {

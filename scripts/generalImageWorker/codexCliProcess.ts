@@ -57,18 +57,21 @@ function accessListOpen(paths: readonly string[]): boolean {
     });
   } catch { return true; }
 }
+/** Homebrew leaves its own folders writable by the `admin` group, who can replace its programs anyway; the Mac app accepts that too. */
+export const HOMEBREW_TREE = Object.freeze({ prefixes: Object.freeze(['/opt/homebrew', '/usr/local']), group: 80 });
 /**
  * The real path `path` leads to when only this account or root can change what it names, else null: every folder, link and
  * file on the way, through every link, is checked. The Mac app has its own copy (`desktop/src/aiCliCatalog.ts`);
- * `__fixtures__/ownPathCases.ts` tests both.
+ * `__fixtures__/ownPathCases.ts` tests both. `tree` lets one group write inside those folders too (`HOMEBREW_TREE`).
  */
-export function resolveOwnPath(path: string): string | null {
+export function resolveOwnPath(path: string, tree?: Readonly<{ prefixes: readonly string[]; group: number }>): string | null {
   if (!isAbsolute(path)) return null;
   const left = path.split('/'), passed = new Set<string>(), uid = process.getuid?.();
   const closed = (entry: string) => {
     const info = lstatSync(entry);
     if (info.uid !== 0 && info.uid !== uid) return null;
-    if (!info.isSymbolicLink() && (info.mode & 0o022) !== 0 && (!info.isDirectory() || (info.mode & 0o1000) === 0)) return null;
+    const treeOnly = tree !== undefined && info.gid === tree.group && (info.mode & 0o002) === 0 && tree.prefixes.some(prefix => entry === prefix || entry.startsWith(`${prefix}/`));
+    if (!info.isSymbolicLink() && (info.mode & 0o022) !== 0 && !treeOnly && (!info.isDirectory() || (info.mode & 0o1000) === 0)) return null;
     passed.add(entry);
     return info;
   };

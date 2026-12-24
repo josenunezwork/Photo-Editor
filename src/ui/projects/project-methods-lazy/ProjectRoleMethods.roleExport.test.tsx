@@ -8,7 +8,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
 const download = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/export/encode', async original => ({ ...await original<typeof import('@/lib/export/encode')>(), downloadBlob: download }));
+vi.mock('@/lib/export/exportFormats', async original => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: download }));
 
 const state = vi.hoisted(() => ({ ids: ['a', 'b', 'c'] as string[], changed: new Set<string>(), reproduced: [] as string[] }));
 const method = vi.hoisted(() => ({

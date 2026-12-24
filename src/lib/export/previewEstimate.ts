@@ -1,4 +1,4 @@
-import type { EncodeOptions, ExportFormat, PixelBuffer } from './encode';
+import type { EncodeOptions, ExportFormat, PixelBuffer } from './exportFormats';
 
 /** Stratified tiles keep sky, edges and foreground represented without downsampling texture. */
 export function exportSampleRects(width: number, height: number, format?: ExportFormat) {

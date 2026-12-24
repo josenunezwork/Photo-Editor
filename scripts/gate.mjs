@@ -425,7 +425,7 @@ export const UNIT_GUARDS = [
   ['scripts/campaignEditions/core/installation.contract.test.ts', 'Protect campaign-editions runtime source closure read from disk.'],
   ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
-  ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
+  ['src/ui/displayNumber.contract.test.ts', 'Protect irregular countNoun plurals across UI and shell source.'],
   ['src/ui/dialogs/dialogTitles.contract.test.ts', 'Protect Title Case on Dialog and ConfirmDialog titles across every src/ .tsx file.'],
   ['src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts', 'Keep new Ask set tests mounted under React StrictMode across src/ tests.'],
   ['src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts', 'Keep desktop native segmentation models unreachable from automation, project and script paths.'],

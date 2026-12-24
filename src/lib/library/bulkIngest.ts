@@ -40,7 +40,7 @@
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
-import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { decodeForeignImageOffThread, hasRawImageExtension, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { isUnreadableRawTiff } from '@/lib/image/rawTiff';

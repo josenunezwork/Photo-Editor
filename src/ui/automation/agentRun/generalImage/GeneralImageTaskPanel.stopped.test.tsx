@@ -398,6 +398,32 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
     expect(accentButtons().length).toBeLessThanOrEqual(1);
   });
 
+  it('says what the app can know about money after an Antigravity request failed, was stopped or stayed unconfirmed', async () => {
+    const task = await startPaidTask();
+    const said = 'This app doesn’t charge for them and can’t see whether Google counts them as plan usage or AI credits.';
+    const base = {
+      ...idleView, taskId: 'task-1', assignmentId: 'asg-1', source: sourceAsset, goal: 'Make locker glass look real.', canContinue: false,
+      imageReceipts: [{ chargedMicros: 0, costStatus: 'reported' as const, reservedMicros: 1, usageStatus: 'no-charge-reported' as const }],
+    };
+    const spend = () => document.querySelector('[data-general-image-terminal-spend="true"]')?.textContent;
+    act(() => { task.setView({ ...base, phase: 'failed', terminalReason: 'internal', error: 'The image service failed.' }); });
+    expect(spend()).toContain(said);
+    expect(spend()).not.toMatch(/\$|Nothing was spent/u);
+    act(() => {
+      task.setView({ ...base, phase: 'stopped', terminalReason: 'stopped',
+        stopSettlement: { status: 'unconfirmed', stoppedCallMicros: 0, totalSpentMicros: 0, heldMicros: 0, unconfirmedMicros: 1 },
+        unconfirmedHolds: [{ reservationId: 'r', assignmentId: 'asg-1', taskId: 'task-1', reservedMicros: 1, heldAt: 1, status: 'unconfirmed' }] });
+    });
+    expect(spend()).toContain('Google has not confirmed the stopped image.');
+    expect(spend()).toContain(said);
+    expect(spend()).not.toMatch(/\$/u);
+    const hold = document.querySelector('[data-general-image-unconfirmed-holds="true"]')!;
+    expect(hold.textContent).toContain('sent through your Antigravity plan');
+    expect(hold.textContent).not.toMatch(/\$/u);
+    // No line anywhere on the panel puts a price on it.
+    expect(document.body.textContent).not.toMatch(/\$0\.00 spent|\$0\.001|reported no usable charge/u);
+  });
+
   it('Ruling 1, 4, 5, 6: refreshes on pair, surfaces unreadable ledger & reset in Details, flags invalid usage, and updates allowance via Details control', async () => {
     const task = await startPaidTask();
     // Ruling 4: panel refreshes spend ledger on mount / after pairing.

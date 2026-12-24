@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { openDocumentItem, openDocumentResult, type MarketplaceCanvasActions } from './openDocumentSource';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { downloadBlob } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/exportFormats';
 import { MARKETPLACE_PROFILES, resolveProfile } from '@/lib/marketplace/profiles';
 import { SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPresets';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, listOpenableFilesInDirectory, pickDirectory, supportsDirectoryPicker } from '@/lib/platform/fsAccess';

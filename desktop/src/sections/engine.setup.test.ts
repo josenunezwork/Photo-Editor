@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const forked = vi.hoisted(() => ({ fork: vi.fn() }));
 vi.mock('electron', () => ({ safeStorage: {}, utilityProcess: forked }));
 
-import { DESKTOP_CHANNELS } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_APP_ORIGIN, DESKTOP_CHANNELS, type DesktopPicturesInUse, type DesktopPicturesReport, type DesktopPictureService } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { dockerSockets, type EngineSetupDeps } from '../engineSetup';
 import type { SectionContext } from '../ipcRouter';
 import { bundledEngineEntry } from '../engineSupervisor';
@@ -128,6 +128,108 @@ describe('engine.startSandbox', () => {
   });
 });
 
+describe('picturesInUse', () => {
+  const TOKEN = 'ab'.repeat(32);
+  const agy = nodePath.join(HOME, '.local', 'bin', 'agy');
+  const report = (uses: readonly DesktopPictureService[], holds = uses): DesktopPicturesReport => ({ uses, holds });
+
+  /** A section with a started fake engine; `say` prints its pairing line, `answer` is what it reports when asked. */
+  function started(preferences: object, keys: Record<string, string> = {}, version: () => Promise<string> = async () => '1.6.4\n') {
+    const entry = bundledEngineEntry(userData);
+    mkdirSync(nodePath.dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    executables.add('/opt/homebrew/bin/claude').add(agy);
+    const children = [] as (EventEmitter & { stdout: EventEmitter })[];
+    forked.fork.mockClear().mockImplementation(() => {
+      const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true),
+        postMessage: ({ ask: question, id }: { ask: string; id: number }) => { void askPictures(question).then(pictures => { child.emit('message', { answer: question, id, pictures }); }); } });
+      children.push(child);
+      queueMicrotask(() => child.emit('spawn'));
+      return child;
+    });
+    const files = new Map([['engine-preferences.json', JSON.stringify(preferences)]]);
+    const askPictures = vi.fn<(question: string) => Promise<DesktopPicturesInUse>>(async () => report([]));
+    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData, isNative: async () => true,
+      exec: async (file, args) => (file === agy && args[0] === '--version' ? version() : ''),
+      keys: { list: async () => Object.keys(keys) as never, get: async provider => keys[provider] ?? null },
+      readText: path => files.get(nodePath.basename(path)) ?? null, writeAtomic: async (path, text) => { files.set(nodePath.basename(path), text); } } });
+    const ask = async (channel: 'engine.setup' | 'engine.start' | 'engine.stop' | 'engine.configure', request: unknown = null) =>
+      DESKTOP_CHANNELS[channel].response(await (created.handlers[channel] as unknown as (request: unknown) => Promise<unknown>)(request)) as unknown as { picturesInUse: unknown };
+    const inUse = async () => (await ask('engine.setup')).picturesInUse;
+    return { ask, inUse, askPictures, child: () => children.at(-1)!, say: () => { children.at(-1)!.stdout.emit('data', `Open the editor connected to it: ${DESKTOP_APP_ORIGIN}/#engine=${TOKEN}\n`); } };
+  }
+  const NONE = { openai: false, gemini: false };
+
+  it('is what the running engine answers, before and after a save, and nothing when no engine runs', async () => {
+    const f = started({ planner: 'claude-cli', keyUse: NONE, pictures: 'agy' });
+    expect(await f.inUse()).toBeNull();
+    expect(f.askPictures).not.toHaveBeenCalled();
+    await f.ask('engine.start');
+    // Not up yet, so it has decided nothing.
+    expect(await f.inUse()).toBe('checking');
+    f.say();
+    for (const answer of ['checking', report(['agy']), 'unknown'] as const) {
+      f.askPictures.mockResolvedValue(answer);
+      expect(await f.inUse()).toEqual(answer);
+    }
+    expect(f.askPictures).toHaveBeenLastCalledWith('pictures-in-use');
+    f.askPictures.mockResolvedValue(report([], ['agy']));
+    expect(await f.ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: report([], ['agy']), pictures: { chosen: 'none', saved: 'none' } });
+    f.child().emit('exit', 0);
+    await vi.waitFor(async () => { expect(await f.inUse()).toBeNull(); });
+  });
+
+  it('an agy too slow for the shell is still what the engine says it is', async () => {
+    const f = started({ planner: 'claude-cli', keyUse: NONE, pictures: 'agy' }, {}, async () => { throw new Error('timeout'); });
+    await f.ask('engine.start'); f.say();
+    f.askPictures.mockResolvedValue(report(['agy']));
+    expect(await f.inUse()).toEqual(report(['agy']));
+  });
+
+  it('names keys the engine found by itself, which this app never gave it, also after Off was saved', async () => {
+    const f = started({ planner: 'claude-cli', keyUse: NONE });
+    await f.ask('engine.start'); f.say();
+    f.askPictures.mockResolvedValue(report(['gemini', 'openai']));
+    expect(await f.ask('engine.setup')).toMatchObject({ picturesInUse: report(['gemini', 'openai']), keysInUse: [] });
+    expect(await f.ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: report(['gemini', 'openai']) });
+  });
+
+  it('while the engine finishes its last work, keeps its last answer; a new start forgets it', async () => {
+    const f = started({ planner: 'claude-cli', keyUse: { openai: false, gemini: true }, pictures: 'gemini' }, { gemini: 'synthetic-invalid-gemini' });
+    await f.ask('engine.start'); f.say();
+    f.askPictures.mockResolvedValue(report(['gemini']));
+    await f.inUse();
+    await f.ask('engine.stop');
+    // Finishing its last work, it is not asked any more.
+    f.askPictures.mockClear();
+    expect(await f.inUse()).toEqual(report(['gemini']));
+    expect(f.askPictures).not.toHaveBeenCalled();
+    f.child().emit('exit', 0);
+    await vi.waitFor(async () => { expect(await f.inUse()).toBeNull(); });
+    await f.ask('engine.start'); f.say();
+    // An engine that ends while it is asked is not running any more, whatever it answered.
+    f.askPictures.mockImplementation(async () => { f.child().emit('exit', 0); return report(['gemini']); });
+    expect(await f.inUse()).toBeNull();
+    await f.ask('engine.start');
+    expect(await f.inUse()).toBe('checking');
+  });
+
+  it('never answers from the saved choice, the keys it handed over or its own look at agy', async () => {
+    const key = { openai: 'synthetic-invalid-openai', gemini: 'synthetic-invalid-gemini' };
+    const answers = [report([]), report(['agy']), report(['openai']), report(['gemini', 'openai']), 'checking', 'unknown'] as const;
+    for (const pictures of ['none', 'agy', 'gemini', 'openai', undefined]) {
+      const f = started({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, ...(pictures === undefined ? {} : { pictures }) }, key);
+      await f.ask('engine.start'); f.say();
+      for (const answer of answers) {
+        f.askPictures.mockResolvedValue(answer);
+        expect(await f.inUse(), `${String(pictures)} / ${JSON.stringify(answer)}`).toEqual(answer);
+      }
+      f.child().emit('exit', 0);
+      await vi.waitFor(async () => { expect(await f.inUse()).toBeNull(); });
+    }
+  });
+});
+
 describe('keysInUse', () => {
   it('[R1-2] names the key the running engine was started with, after it was switched off and forgotten too', async () => {
     const entry = bundledEngineEntry(userData);
@@ -135,7 +237,7 @@ describe('keysInUse', () => {
     writeFileSync(entry, '');
     // This test process stands in for the engine: the supervisor only looks up its start time.
     const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
-    forked.fork.mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
+    forked.fork.mockClear().mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
     let preferences = JSON.stringify({ planner: 'openai', keyUse: { openai: true, gemini: false }, pictures: 'none' });
     const stored = new Map([['openai', 'synthetic-invalid-openai']]);
     const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData,

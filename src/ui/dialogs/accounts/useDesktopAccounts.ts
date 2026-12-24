@@ -42,6 +42,8 @@ export interface DesktopAccountsState {
   readonly loaded: boolean;
 }
 
+/** How soon an engine that has not decided what makes pictures is asked again. */
+const PICTURES_RECHECK_MS = 2_000;
 const EMPTY: DesktopAccountsState = Object.freeze({ keys: null, clis: null, checkingClis: false, setup: null, loaded: false });
 
 /** Whether this host can show the Accounts dialog at all. */
@@ -135,6 +137,19 @@ export function useDesktopAccounts(host: PlatformHost, store: AccountsKeyStore, 
       try { detach?.(); } catch { /* Already gone. */ }
     };
   }, [open, host, reloadKeys, checkClis, patch]);
+
+  // The engine is starting or still deciding what makes pictures; only it can say, so it is asked again until it has.
+  const checkingPictures = open && state.setup?.picturesInUse === 'checking';
+  useEffect(() => {
+    if (!checkingPictures) return undefined;
+    let asking = false;
+    const timer = window.setInterval(() => {
+      if (asking) return;
+      asking = true;
+      void reloadSetup().finally(() => { asking = false; });
+    }, PICTURES_RECHECK_MS);
+    return () => { window.clearInterval(timer); };
+  }, [checkingPictures, reloadSetup]);
 
   return {
     state,

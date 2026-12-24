@@ -8,7 +8,7 @@ import { measureProjectMethodTiming, startProjectMethodTiming } from '@/lib/auto
 import { projectMethodSource, type MaterializedProjectMethodCandidate, type ProjectMethodTarget } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { linkedWitnessFileSize, PROJECT_METHOD_FILE_DECODER, PROJECT_METHOD_SNAPSHOT_DECODER } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
-import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { decodeImageSurface } from '@/lib/image/decodeImageSurface';
 import { unpackDecodedImageSurface } from '@/lib/image/decodeWorkerClient';
 import {

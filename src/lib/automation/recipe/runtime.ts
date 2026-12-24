@@ -6,7 +6,7 @@ import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentOb
 
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { errorMessage } from '@/lib/platform/errors';
-import { exportExtension } from '@/lib/export/encode';
+import { exportExtension } from '@/lib/export/exportFormats';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';

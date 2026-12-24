@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import type { ResourceManager } from '@/engine/ResourceManager';
-import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';

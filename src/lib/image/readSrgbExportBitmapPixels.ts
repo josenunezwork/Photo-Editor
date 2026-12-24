@@ -1,4 +1,4 @@
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 
 /**
  * Normalizes a colour-tagged browser `ImageBitmap` into straight-alpha sRGB RGBA8 pixels.

@@ -142,9 +142,8 @@ export function panelDockBadgeShowsLabel(badge: { tone?: PanelDockBadgeMeta['ton
   return badge.tone !== 'muted';
 }
 
-export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadgeInput): PanelDockBadgeMeta {
-  // This function is an if-chain whose fall-through returns the COLOUR badge, so a panel with no
-  // branch silently shows saved/recent colour counts in its header. Every id needs a case.
+/** What a panel's header and tab say about it. Project words its own badge where it is mounted. */
+export function panelDockBadgeMeta(panel: Exclude<PanelDockPanelId, 'project'>, input: PanelDockBadgeInput): PanelDockBadgeMeta {
   if (panel === 'channels') {
     const label = input.channelSummaryLabel ?? 'RGB';
     const detail = input.channelDetailLabel ?? 'Showing every channel';
@@ -271,6 +270,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
     };
   }
 
+  // A new panel stops the type check here until it has a badge of its own above.
+  panel satisfies 'color';
   const savedLabel = countNoun(input.savedColorCount, 'palette color');
   const recentLabel = countNoun(input.recentColorCount, 'recent color');
 

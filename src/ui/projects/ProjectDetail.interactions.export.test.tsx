@@ -23,7 +23,7 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { BATCH_EXPORT_REVIEW_COPY } from './batch-export-review-lazy/batchExportReviewCopy';
 import * as batchExportDelivery from './batch-export-review-lazy/batchExportDelivery';
 import { exportLeftOutText } from './batch-export-review-lazy/export-record/exportRecordCopy';
-import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY } from './catalogue-flow/projectStatusBandCopy';
 import { recordFix } from './projectMethodFixRecords';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
@@ -39,7 +39,7 @@ import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-l
 import * as selectionPort from './useProjectDocumentSelection';
 import { useProjectWaiting } from './useProjectWaiting';
 import * as projectDocuments from '@/lib/library/projectDocuments';
-import * as exportEncoder from '@/lib/export/encode';
+import * as exportEncoder from '@/lib/export/exportFormats';
 import { createDocument } from '@/model/Document';
 import { forgetProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { captureGroupDecision, createProjectMethodGroupDecisions } from './project-methods-lazy/projectMethodGroupDecisions';
@@ -688,7 +688,7 @@ describe('Project Detail reviewed selection export', () => {
     renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
     const quick = await waitFor(() => {
       const button = document.querySelector<HTMLButtonElement>('[data-catalogue-band-quick-export]');
-      expect(button?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2));
+      expect(button?.textContent).toBe(PROJECT_STATUS_BAND_COPY.exportNow(2));
       return button!;
     }, { timeout: 10_000 });
     expect(quick.getAttribute('aria-label')).not.toContain('need');
@@ -783,7 +783,7 @@ describe('Project Detail reviewed selection export', () => {
     await review.fromMenu('original');
     await waitFor(async () => expect(await review.label()).toBe(FIX_COPY.recorded.original));
     review.finish();
-    await waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent).toBe(CATALOGUE_BAND_COPY.exportNow(2)));
+    await waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent).toBe(PROJECT_STATUS_BAND_COPY.exportNow(2)));
     expect(await review.label()).toBe(FIX_COPY.recorded.original);
     await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
@@ -829,7 +829,7 @@ describe('Project Detail reviewed selection export', () => {
   it('counts the photos to export again after a Full Review group press and after its Undo', async () => {
     const review = await openReview();
     const count = (photos: number) => waitFor(() => expect(document.querySelector('[data-catalogue-band-quick-export]')?.textContent)
-      .toBe(CATALOGUE_BAND_COPY.exportNow(photos)));
+      .toBe(PROJECT_STATUS_BAND_COPY.exportNow(photos)));
     await count(1);
     await review.forGroup('original');
     await count(2);

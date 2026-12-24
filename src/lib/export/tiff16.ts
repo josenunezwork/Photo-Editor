@@ -1,7 +1,7 @@
 import { checkedRgba16BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
-import type { PixelBuffer16 } from './encode';
+import type { PixelBuffer16 } from './exportFormats';
 import type { ExportMetadata } from './metadata';
 import {
   assembleTiff,

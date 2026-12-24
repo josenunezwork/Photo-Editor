@@ -1,5 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import { MAX_WEBP_DIMENSION } from './resolution';
 

@@ -29,7 +29,7 @@ import { isTransparentLookBackground } from '@/lib/library/transparentLookBackgr
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -64,7 +64,7 @@ import { ProjectMethodBrandKitBar } from './ProjectMethodBrandKitBar';
 import { hasOtherProjectMethods, importOtherProjectLook, openProjectLookFile, projectLookFileName, readOtherProjectMethods, readProjectStartLook, serializeProjectLookFile, type ImportedProjectLook, type OtherProjectSavedLook } from './projectMethodShare';
 import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './ProjectMethodShareList';
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
-import { ProjectMethodReview } from './ProjectMethodReview';
+import { LookResultsReview } from './LookResultsReview';
 import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
 import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { DELETE_LOOK_COPY, LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
@@ -93,7 +93,7 @@ import { PROJECT_METHODS_RUN_SCOPE_COPY as SCOPE_COPY } from './projectMethodsRu
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
 import { ProjectMethodProofSheetDialog } from './ProjectMethodProofSheetDialog';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
-import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
+import { LookResultsReviewMenu, type LookResultsReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
@@ -1659,7 +1659,7 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
               if (!recentReviewId) return;
               setJobId(recentReviewId); setView('review'); onReviewJob?.(recentReviewId);
             }} type="button">{COPY.reviewTitle}</button> : null}
-            <ProjectMethodReviewMenu side="bottom" triggerClassName={GHOST} triggerDataAttribute="data-project-method-import-menu" triggerLabel={COPY.importMenu} items={[
+            <LookResultsReviewMenu side="bottom" triggerClassName={GHOST} triggerDataAttribute="data-project-method-import-menu" triggerLabel={COPY.importMenu} items={[
               { key: 'other-projects', label: COPY.useOtherProjectLook, dataAttribute: 'data-project-method-other-projects', onSelect: openOtherProjects },
               { key: 'look-file', label: COPY.openLookFile, dataAttribute: 'data-project-method-open-look-file', opensDialog: false, onSelect: pickLookFile },
             ]} />
@@ -1697,7 +1697,7 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
             const savedSettings = savedSettingsRaw
               ? (typeof proofMargin === 'number' ? { ...savedSettingsRaw, margin: proofMargin } : savedSettingsRaw)
               : null;
-            const rowMenuItems: ProjectMethodReviewMenuItem[] = !newPhotoLimit && !fixedScope ? [
+            const rowMenuItems: LookResultsReviewMenuItem[] = !newPhotoLimit && !fixedScope ? [
               ...(!latest.stale && savedSettings && latest.version.definition.schema === 'general-image-method-v6' ? [{
                 key: 'edit-look',
                 label: EDIT_COPY.editLook,
@@ -1810,7 +1810,7 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
                     </button> : null}
                     <button aria-describedby={titleId} className={newPhotoIds?.length ? BUTTON : applyIsPrimary ? PRIMARY : TINTED} onClick={() => openRun(method.methodId, latest)} type="button">{COPY.apply}</button>
                   </>}
-                  <ProjectMethodReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
+                  <LookResultsReviewMenu ariaDescribedBy={titleId} triggerClassName={GHOST} items={rowMenuItems} side="bottom" triggerDataAttribute="data-project-method-saved-menu" />
                 </div>
               </div>
               {renaming?.method.methodId === method.methodId ? renameForm(true) : null}
@@ -2250,7 +2250,7 @@ export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId 
 
       {/* Teach temporarily hides Review so comparisons and expanded groups are still there on return. */}
       {(view === 'review' || (view === 'teach-step' && teachStepContext?.returnTo === 'review')) && jobId ? <div hidden={view !== 'review'}>
-        <ProjectMethodReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null}
+        <LookResultsReview actions={actions} footerHost={view === 'review' ? reviewFooterHost : null}
           initialSection={focusAfterRefId ? 'checks' : jobId === reviewJobId ? reviewSection : undefined}
           together={jobId === reviewJobId && reviewTogether === true}
           focusAfterRefId={focusAfterRefId}

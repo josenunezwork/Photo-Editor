@@ -1324,6 +1324,18 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     const crossRuntime = { ...drifted, runtime: { node: 'v22.0.0', zlib: '1.2.12' } };
     expect(verifyBundleBaselinePin(crossRuntime, baseline)).toEqual([]);
 
+    // The small form: three rounded totals, compared within the rounding step plus the commit-id churn.
+    const rounded = { schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes: 280_000, bootGzipBytes: 653_000, precacheJsGzipBytes: 1_500_000 } } as const;
+    expect(parseBundleBaseline(rounded)).toEqual(rounded);
+    expect(() => parseBundleBaseline({ ...rounded, totals: { ...rounded.totals, bootGzipBytes: 653_001 } })).toThrow('rounded to 1000 bytes');
+    expect(() => parseBundleBaseline({ ...rounded, totals: { entryGzipBytes: 280_000 } })).toThrow('bootGzipBytes');
+    expect(() => parseBundleBaseline({ ...rounded, schemaVersion: 3 })).toThrow('unsupported schemaVersion');
+    const builtWith = (entryGzipBytes: number): BundleBaseline => ({ ...baseline, totals: { ...baseline.totals, ...rounded.totals, entryGzipBytes } });
+    expect(verifyBundleBaselinePin(builtWith(281_512), rounded)).toEqual([]);
+    expect(verifyBundleBaselinePin(builtWith(281_513), rounded)).toEqual([expect.stringContaining('totals.entryGzipBytes')]);
+    expect(evaluateGrowthAlarms(builtWith(292_000).totals, rounded.totals, 'a'.repeat(40), []).errors)
+      .toEqual([expect.stringContaining('Entry JS grew by +12.00 kB')]);
+
     // Exercise real git resolution: missing-at-base (first landing), resolved, and unresolvable ref.
     const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-bundle-base-'));
     try {
@@ -1492,6 +1504,18 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     expect(firstLandingWithWt).toContain('3. Top Contributors vs Working-Tree Baseline');
     expect(firstLandingWithWt).toContain('src/main.tsx');
     expect(firstLandingWithWt).toContain('+5.00 kB');
+
+    // A base in the small form has no parts: one line says so instead of calling every part new.
+    const roundedBase = formatBundleGuardReport({
+      ...sharedFormatParams,
+      firstUseEvaluation: { chunks: [{ path: 'agent-lazy/agent-leaf-abcdefgh.js', root: 'agent-lazy', family: 'agent', ownGzipBytes: 68_000, closureGzipBytes: 68_000, closureChunkPaths: ['agent-lazy/agent-leaf-abcdefgh.js'] }], errors: [], warnings: [] },
+      comparison: {
+        status: 'resolved', baseRef: 'origin/main', mergeBase,
+        baseline: { schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes: 280_000, bootGzipBytes: 645_000, precacheJsGzipBytes: 1_500_000 } },
+      },
+    });
+    expect(roundedBase).toContain('(no list of parts for this base)');
+    expect(roundedBase).not.toMatch(/\(new\)|new in group|NaN|undefined/u);
 
     // First landing WITHOUT working-tree baseline: says in one line why there is nothing to compare.
     const firstLandingWithoutWt = formatBundleGuardReport({

@@ -1,4 +1,4 @@
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { resampleWeights } from './resampleWeights';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';

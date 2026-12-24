@@ -1,6 +1,6 @@
 import { Checkbox } from '@/ui/primitives';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import { EXPORT_COMPANION_FORMATS, type ExportCompanionFormat, type ExportFileDescriptor } from './exportFormatSetModel';
 import {
   EXPORT_FORMAT_SET_COPY as COPY, exportCompanionFormatLabel, exportDeliveryFormatLabel,

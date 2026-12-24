@@ -281,7 +281,7 @@ describe('subfolder template: delivery', () => {
       removeEntry: async () => {},
     };
     vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => zipDirectory }) } });
-    const encode = await import('@/lib/export/encode');
+    const encode = await import('@/lib/export/exportFormats');
     vi.spyOn(encode, 'downloadBlob').mockImplementation((blob) => { archive = blob; });
     expect((await run({ kind: 'zip' }))?.summary.succeeded).toBe(3);
     const entries = unzipSync(new Uint8Array(await archive!.arrayBuffer()));

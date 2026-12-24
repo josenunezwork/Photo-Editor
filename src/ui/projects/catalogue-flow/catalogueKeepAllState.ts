@@ -1,5 +1,5 @@
 import { addExportPaceSample, exportPace, type ExportPace, type ExportPaceSample } from '@/ui/projects/projectBatchExportPace';
-import { CATALOGUE_BAND_COPY as COPY } from './catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY as COPY } from './projectStatusBandCopy';
 
 /**
  * A Keep All Ready started from the project page, per project, for as long as it runs. It lives outside the page

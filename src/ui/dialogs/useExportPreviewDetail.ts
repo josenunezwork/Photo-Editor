@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
+import type { EncodeOptions, PixelBuffer } from '@/lib/export/exportFormats';
 import type { ExportPreviewSample } from '@/lib/export/previewEstimate';
 import type { ExportPreviewView, PreviewBox, PreviewRect } from './exportPreviewView';
 

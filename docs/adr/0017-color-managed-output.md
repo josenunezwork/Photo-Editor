@@ -51,7 +51,7 @@ transform) exists anywhere in the repo.
 
 Since IMP17-E, every TIFF and PDF export embeds a generated, byte-reproducible
 sRGB ICC v2.1 profile: `exportColorProfile()` lazy-loads
-`src/lib/export/srgbProfile.ts` (`src/lib/export/encode.ts:196–199`), consumed
+`src/lib/export/srgbProfile.ts` (`src/lib/export/exportFormats.ts:196–199`), consumed
 by the TIFF writer as tag 34675 (`encode.ts:201–221`,
 `src/lib/export/tiff.ts:189–195`) and by the PDF writer as `/ICCBased`. Browser-
 encoded formats (PNG/JPEG/WebP/AVIF) ship untagged.
@@ -248,7 +248,7 @@ on the import-side facts alone.
   `src/model/Document.ts`, `src/lib/project/gimpshop.ts:229–237, 304–316`,
   `src/lib/project/photoshop.ts:463–465`, `src/lib/sessionRecovery.ts`,
   `src/lib/library/projectDocuments.ts`, `src/lib/image/open.ts`.
-- Existing sRGB tagging: `src/lib/export/encode.ts:196–221`;
+- Existing sRGB tagging: `src/lib/export/exportFormats.ts:196–221`;
   `src/lib/export/tiff.ts:189–195`; `src/lib/export/srgbProfile.ts:143–222`.
 - 8-bit-only prior surface: `encode.ts:10–14, 258`; `tiff.ts:65`;
   `src/engine/CompositorReadback.ts:46–65`.

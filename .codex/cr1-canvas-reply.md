@@ -102,7 +102,7 @@ The local UI must not say “above,” “thumbnail,” “branch,” or “rest
 ### 1.8 Phone source truth
 
 1. At less than 900 px, AppShell chooses `presentation: 'sheet'`, and `agentWorkspaceModalActive` follows directly (`src/ui/layout/AppShell.tsx:441-454`). It adds the backdrop and isolates the rest of the app while modal (`:634-637,734-740`).
-2. `AgentWorkspaceShell` describes `sheet` as a full-height dialog (`src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:511-523`), makes it `role="dialog" aria-modal`, and fixes it from top to bottom (`:740-755`). Its column, body, and ledger deliberately stay mounted across presentation changes (`:640-737,756-765`).
+2. `AgentWorkspaceShell` describes `sheet` as a full-height dialog (`src/ui/automation/agentRun/workspace/AskPanel.tsx:511-523`), makes it `role="dialog" aria-modal`, and fixes it from top to bottom (`:740-755`). Its column, body, and ledger deliberately stay mounted across presentation changes (`:640-737,756-765`).
 3. A shorter CSS box alone is therefore wrong: the canvas would remain behind a backdrop, inert, and outside the focus trap. CR1 needs a real `sheet-peek` state that makes the canvas reachable and hides/inerts only the full review body and ledger.
 4. The current touch e2e fixes the viewport at **375 × 812**, asserts a **323 px** modal sheet (`375 - --toolbar-w 52`), and checks **44 px** consent targets (`tests/e2e/touch-agent-run.browser.spec.ts:350-372,402-450`). The ordinary sheet remains exactly that; only a successfully admitted local canvas proposal enters peek.
 
@@ -664,7 +664,7 @@ The required parity here is after-shape parity, not command authority: the share
 - `src/ui/automation/agentRun/proposal/ProposalPreviewControls.tsx` — retain provider branch; split local presentation.
 - `src/ui/automation/agentRun/proposal/ProposalPreviewControls.test.tsx` — provider invariance and local absence, **plus a new provider-side `busy={true}` assertion pinning the retained `Rendering local preview…` copy**, which §1.6 records as currently unpinned.
 - `src/ui/automation/agentRun/workspace/AgentWorkspacePeekContext.tsx` — create.
-- `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx` — own review/peek state, inert/focus/Escape/strip host.
+- `src/ui/automation/agentRun/workspace/AskPanel.tsx` — own review/peek state, inert/focus/Escape/strip host.
 - `AgentWorkspaceShell.test.tsx` — modality, identity, focus, Escape.
 - `src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts` — add Shell/new controls to the scanned review surfaces and pin button-only approval/no gesture vocabulary.
 - `src/ui/automation/agentRun/workspace/copy.ts` — new copy constants; existing provider copy unchanged.

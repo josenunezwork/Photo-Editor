@@ -20,8 +20,8 @@ const encodeMocks = vi.hoisted(() => ({
   decodePngPixels: vi.fn(),
 }));
 
-vi.mock('@/lib/export/encode', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/export/encode')>(),
+vi.mock('@/lib/export/exportFormats', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/export/exportFormats')>(),
   downloadBlob: encodeMocks.downloadBlob,
   encodePixelsToBlob: encodeMocks.encodePixelsToBlob,
 }));

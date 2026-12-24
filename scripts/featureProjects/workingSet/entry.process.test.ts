@@ -51,6 +51,11 @@ describe('supervised native entry admission', () => {
     for (const name of ['vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js', 'package-lock.json']) await cp(join(repo, name), join(root, name));
     await cp(join(repo, 'node_modules/vite-node/vite-node.mjs'), join(root, 'node_modules/vite-node/vite-node.mjs'));
     original = await readFile(join(repo, 'package.json')); await writeFile(join(root, 'package.json'), original);
+    // The admission check compares these files with the folder's own HEAD.
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env: clean(), stdio: 'pipe' });
+    git('init', '-q');
+    git('add', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '--no-verify', '-m', 'editor');
   });
   afterAll(async () => { await rm(root, { recursive: true, force: true }); });
   admissionIt('admits an unrelated script addition but refuses version, exports, files, dependencies and lifecycle drift before launch', async () => {
@@ -64,6 +69,15 @@ describe('supervised native entry admission', () => {
       await expect(entryEnvironment(root, clean(), [])).rejects.toThrow();
     }
     await writeFile(join(root, 'package.json'), original);
+  });
+  admissionIt('gives the same answers when editor-source.json only lists the paths outside src', async () => {
+    const list = join(root, 'scripts/featureProjects/workingSet/editor-source.json'), before = await readFile(list);
+    await writeFile(list, JSON.stringify({ version: 3, extraPaths: ['package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'postcss.config.js', 'tailwind.config.js'] }));
+    expect((await entryEnvironment(root, clean(), [])).env.npm_package_version).toBe(JSON.parse(original.toString()).version);
+    await writeFile(join(root, 'package.json'), JSON.stringify({ ...JSON.parse(original.toString()), version: '0.0.1' }));
+    await expect(entryEnvironment(root, clean(), [])).rejects.toThrow('package metadata mismatch');
+    await writeFile(join(root, 'package.json'), original);
+    await writeFile(list, before);
   });
   admissionIt('rejects injected node/dynamic-loader options and ambient lifecycle settings without fallback', async () => {
     for (const env of [{ NODE_OPTIONS: '' }, { NODE_PATH: '/tmp' }, { DYLD_INSERT_LIBRARIES: '/tmp/x' },
@@ -87,7 +101,7 @@ describe('supervised native entry admission', () => {
   it('refuses direct TypeScript invocation and binds every local executable wrapper import', async () => {
     expect(() => execFileSync(process.execPath, [join(repo, 'node_modules/vite-node/vite-node.mjs'),
       'scripts/featureProjects/workingSet/cli.ts', '--help'], { cwd: repo, env: clean(), stdio: 'pipe' })).toThrow();
-    const files = ['cli.mjs', 'entry.mjs', 'package.mjs'];
+    const files = ['cli.mjs', 'editorSource.mjs', 'entry.mjs', 'package.mjs'];
     for (const name of files) {
       const text = await readFile(join(repo, 'scripts/featureProjects/workingSet', name), 'utf8');
       for (const match of text.matchAll(/from ['"]([^'"]+)['"]/gu)) {

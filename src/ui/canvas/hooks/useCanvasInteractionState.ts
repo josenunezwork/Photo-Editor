@@ -24,7 +24,7 @@ import {
   type LocalPoint,
   type CropHoverTarget,
 } from '@/ui/canvas/geometry/rectTransform';
-import type { BrushRingState } from '@/ui/canvas/overlay/brushRing';
+import type { BrushRingState } from '@/ui/canvas/overlay/brushRingShapes';
 
 import type {
   CanvasInteraction,

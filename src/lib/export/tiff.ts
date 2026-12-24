@@ -1,4 +1,4 @@
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { NormalizedExportMetadata } from './metadata';
 import { DEFAULT_EXPORT_DPI, imageDpiRational, normalizeImageDpi } from './resolution';
