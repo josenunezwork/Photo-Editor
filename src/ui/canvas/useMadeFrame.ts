@@ -2,12 +2,11 @@ import { useCallback, useRef, useState, type Dispatch, type PointerEvent, type R
 
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ShowNotification } from '@/lib/platform/notifications';
+import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
 import { flushPendingRasterCommit, useEditorStore, type EditorState } from '@/state/editorStore';
-
-import { layersDeletedText } from '@/ui/panels/layerDragCopy';
 
 import { showDocumentEditSuccess } from './documentEditNotifications';
 import { cursorClassForTransformHandle } from './geometry/rectTransform';
