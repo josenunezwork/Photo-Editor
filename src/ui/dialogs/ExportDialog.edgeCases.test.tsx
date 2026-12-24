@@ -104,6 +104,7 @@ beforeEach(() => {
   const doc = createBlankDocument(1200, 800, 'Campaign', 300);
   useEditorStore.getState().setDocument(doc);
   useEditorStore.setState({ experienceMode: 'pro' });
+  localStorage.setItem('gimpshop:exportMoreOptions', 'true');
   saveLastExportPreset({
     id: 'last-used',
     name: 'Last used',

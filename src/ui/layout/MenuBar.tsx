@@ -236,7 +236,7 @@ const LocalAgentRunShortcut = __AGENT_RUNS__
 // IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
 // its module graph stays out of the entry chunk. Once mounted it stays mounted
 // (Radix keeps close animations and focus return intact that way).
-const ExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }), 'Export', 'dialog', { widthClass: 'w-[min(860px,calc(100vw-24px))]', rows: 8 });
+const ExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }), 'Export', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 8 });
 const LayeredExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }), 'Layered Export', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-32px))]', rows: 5 });
 
 // The palette remains a normal standalone install asset: this boundary removes
