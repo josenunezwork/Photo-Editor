@@ -192,7 +192,7 @@ export function buildTurnBrief(
   const selectionHint = lp.scene.hasUserMask
     ? ' Use where={part:"whole-photo"} only when the person explicitly asks to edit the entire selection. For a named target inside a selection use a grounded pick or find query for that target. Use a separate grounded protect matte for objects that should stay unchanged even where the selection overlaps them.'
     : '';
-  const markHint = markedAreaHint(request, lp);
+  const markHint = markedAreaHint(request, lp, hasPersonSuppliedReference);
   const repairTarget = lp.currentProgram && [...lp.currentProgram.pre, ...lp.currentProgram.post]
     .find(layer => layer.id === lp.repair?.targetLayerId);
   const compositeRepairHint = repairTarget?.kind === 'patch' && 'op' in repairTarget.source && repairTarget.source.op === 'ground-composite'

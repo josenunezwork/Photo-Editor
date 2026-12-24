@@ -1986,11 +1986,11 @@ class SceneModelImpl implements SceneModel {
 
       case 'person-selection': {
         if (!this.tools.resolvePersonSelection) {
-          return Object.freeze({ status: 'missing', reason: 'No area is marked on this photo.' });
+          return Object.freeze({ status: 'missing', reason: this.tools.resolveRemovalSeed ? 'The mark shows which object to remove, not an area to edit.' : 'Couldn\u2019t select the person on this device.' });
         }
         const raw = await this.tools.resolvePersonSelection(query.regionKey, activeSignal).catch(() => null);
         if (!raw || raw.unreliable) {
-          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t read the marked area.' });
+          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t use that selection.' });
         }
         const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
           ? raw.alpha

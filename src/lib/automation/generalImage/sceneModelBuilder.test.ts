@@ -221,22 +221,31 @@ describe('SceneModelBuilder unseeded neutral grounding & adversarial neighbour s
       expect(lockCoreHits).toBe(0);
     }
   });
+});
 
-  // The person reads these notes and so does the planner that repairs the edit: "the person" there means someone in the photo.
-  it('blames the marked area, not a person, when the marked area cannot be used', async () => {
-    const size = { width: 8, height: 8 };
+// The planner that repairs the edit reads this answer, and the person does too.
+describe('the answer to a query for the marked area', () => {
+  const size = { width: 8, height: 8 };
+  const answerWith = async (tools: SceneModelTools) => {
     const pixels = encodeGeneralImagePixels(8, 8, new Uint8Array(8 * 8 * 4).fill(255))!;
-    const reasonWith = async (tools: SceneModelTools) => {
-      const scene = buildTier0SceneModel({ pixels, nativeSize: size, documentRevision: 'marked-area', tools })!;
-      const result = await scene.groundPartQuery('q1', { kind: 'person-selection', regionKey: 'marked-area' });
-      return result.status === 'missing' ? result.reason : result.status;
-    };
-    const reasons = [
-      await reasonWith({}),
-      await reasonWith({ resolvePersonSelection: async () => null }),
-      await reasonWith({ resolvePersonSelection: async () => ({ ...size, alpha: new Uint8Array(8 * 8), score: 1, scoreKind: 'predicted-iou' }) }),
-    ];
-    expect(new Set(reasons).size).toBe(3);
-    for (const reason of reasons) expect(reason).not.toMatch(/\bperson\b/iu);
+    const scene = buildTier0SceneModel({ pixels, nativeSize: size, documentRevision: 'marked-area', tools })!;
+    const answer = await scene.groundPartQuery('q1', { kind: 'person-selection', regionKey: 'marked-area' });
+    return answer.status === 'missing' ? answer.reason : answer.status;
+  };
+  /** A mark that covers the first `pixels` pixels. */
+  const mark = (pixels: number) => async () => ({ ...size, alpha: new Uint8Array(8 * 8).fill(255, 0, pixels), score: 1, scoreKind: 'predicted-iou' as const });
+
+  // Every follow-up turn offers the query, so a planner can ask it of a photo nobody marked.
+  it('is unchanged on a photo nobody marked', async () => {
+    expect(await answerWith({})).toBe('Couldn\u2019t select the person on this device.');
+  });
+
+  it('never denies a mark that points at an object to remove, which comes without an area', async () => {
+    expect(await answerWith({ resolveRemovalSeed: mark(9) })).not.toMatch(/\bno area\b|\bnot marked\b|\bperson\b/iu);
+  });
+
+  it('is the marked area down to one pixel, and says that an empty one is empty', async () => {
+    expect(await answerWith({ resolvePersonSelection: mark(1) })).toBe('resolved');
+    expect(await answerWith({ resolvePersonSelection: mark(0) })).toMatch(/\bempty\b/u);
   });
 });
