@@ -31,7 +31,8 @@ export const RUN_OUTCOMES = {
   catalogueFix: { 'corrected-fully': look(), 'corrected-partly': look('corrected-in-part'), skipped: held() },
   catalogueRelease: { released: pass, held: held() },
   releasePersonCheck: { clear: pass, 'set-aside': pass, person: held('person-in-photo'), unavailable: held('check-unavailable') },
-  paidOutline: { admitted: pass, refused: held('service-refused'), failed: failed('service-failed'), 'not-sent': held('spending-limit'), 'outcome-unknown': failed('outcome-unknown') },
+  /** `admitted` is a reply that fits the photo, not a finished picture: nothing says that the outline holds the whole product. */
+  paidOutline: { admitted: look(), refused: held('service-refused'), failed: failed('service-failed'), 'not-sent': held('spending-limit'), 'outcome-unknown': failed('outcome-unknown') },
   methodRun: { planned: null, written: pass, 'needs-check': held() },
   catalogueTone: { ok: pass, held: held(), error: failed() },
   recordedRun: { released: pass, held: held() },

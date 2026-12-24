@@ -207,7 +207,7 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
       ...(item.advisory ? { advisory: String(item.advisory) } : {}),
       ...(smaller ? { smaller: { note: isRecord(smaller) ? String(smaller.note) : 'smaller', review: !isRecord(smaller) || Boolean(smaller.review) } } : {}),
       ...(overEnlarged ? { overEnlarged: { note: isRecord(overEnlarged) ? String(overEnlarged.note) : 'enlarged' } } : {}),
-      paidOutline: item.paidOutline === true,
+      paidOutline: Boolean(item.paidOutline),
     });
   }
   const skippedPhotos = typeof value.skippedPhotos === 'number' && Number.isSafeInteger(value.skippedPhotos) && value.skippedPhotos >= 0

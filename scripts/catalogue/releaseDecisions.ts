@@ -43,6 +43,7 @@ export interface DecidableRow {
   readonly advisory?: string;
   readonly smaller?: { readonly note: string; readonly review?: boolean };
   readonly overEnlarged?: { readonly note: string };
+  readonly paidOutline?: boolean;
 }
 
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
@@ -73,9 +74,16 @@ export function rowPictures(row: Pick<DecidableRow, 'status' | 'outputs' | 'draf
 /** What a person is told about a `disputed` answer. */
 export const DISPUTED = 'two of your earlier answers about this picture disagree, and nothing says which came last; it stays out until you look and answer again';
 
+/** What a person must look for in a picture cut out with a model's outline: Method checks the outline, not that it holds the whole product. */
+export const MODEL_OUTLINE_NOTE = 'an online model drew the outline: check that the whole product is there';
+
+/** Older reports count such a picture as released and say nothing else about it. A new one is the draft of a held photo. */
+export const oldModelOutline = (row: Pick<DecidableRow, 'status' | 'paidOutline'>): string[] =>
+  row.status === 'released' && row.paidOutline ? [MODEL_OUTLINE_NOTE] : [];
+
 /** Why a released picture still needs a person's look. The review sheet and the package must agree on this. */
-export function releaseReviewMarks(row: Pick<DecidableRow, 'advisory' | 'smaller' | 'overEnlarged'>): string[] {
-  return [...(row.advisory ? [row.advisory] : []), ...(row.smaller?.review ? [row.smaller.note] : []),
+export function releaseReviewMarks(row: Pick<DecidableRow, 'status' | 'advisory' | 'smaller' | 'overEnlarged' | 'paidOutline'>): string[] {
+  return [...oldModelOutline(row), ...(row.advisory ? [row.advisory] : []), ...(row.smaller?.review ? [row.smaller.note] : []),
     ...(row.overEnlarged ? [row.overEnlarged.note] : [])];
 }
 

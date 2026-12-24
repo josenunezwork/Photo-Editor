@@ -34,7 +34,8 @@ Method learns shared marks and captions from every original in the folder; relea
 --dry-run  Validates the input, Look and output folder, prints the plan as JSON, writes nothing to --out.
 --paid-outline --spend-cap USD  Off by default. For photos Method holds because no on-device outline separates the
   product, sends one 1K copy of the photo to Google (gemini-nano-banana-3) and uses only the outline of the reply;
-  the output's pixels still come from your original. Before the first call it
+  the picture's pixels still come from your original. That picture is a draft: nothing can tell that such an outline holds
+  the whole product, so the photo stays held until you accept it with catalogue:review. Before the first call it
   prints how many photos would be sent and the most they can cost. The price of a call is reserved before it starts,
   the real cost is read from the reply, and no call starts that could pass the cap. The cap is in US dollars, has no
   default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one

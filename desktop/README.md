@@ -21,6 +21,10 @@ After the direct smoke, the package script launches the app again through Launch
 the same `{"ok":true}` line, then checks that the app has no auto-update (no `app-update.yml`, no
 `electron-updater` in the asar) and that a second instance on the same data folder exits at once.
 
+The smoke also uses the app as a person does (`src/smokeRealUse.ts`): it imports a folder of drawn photos,
+makes a Look and applies it to all of them, then opens the engine panel. The package fails unless every
+photo gets a result and the panel shows. A step that does not happen is named on stderr.
+
 To run without packaging:
 
 ```sh
@@ -36,6 +40,14 @@ a developer identity, not notarised and never published and has no auto-update: 
 script removes tokens and signing variables from the environment. Do not copy the app to another
 machine; Gatekeeper will refuse it there. The fuses are fixed in `electron-builder.yml` and read
 back from the packaged app on every build.
+
+## Files the page may use
+
+The page may read and write only files the person dropped on it or chose in a macOS panel, and only while the app
+window is the only page in its session. A second page in the default session, even a hidden one, ends file access until
+it closes, so give a helper page a session of its own (`src/windowPolicy.ts`, `isAppPageAlone`). The rule matches the
+values one Electron version sends. After an Electron update the smoke's `dropped-file-readable` says whether they
+still hold.
 
 ## The image engine
 

@@ -482,6 +482,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     ['menu-rare-schedule-start', 'src/ui/projects/away/unattendedRun.ts'],
     ['mask-reuse', 'src/ui/dialogs/layerMaskReviewConfirm.ts'],
     ['recorded-leaf', 'src/ui/projects/recorded-lazy/projectRunAutomationCopy.ts'],
+    // Import-free; recorded text, Ask's text edits and Creative Studio read it, all on demand.
+    ['recorded-leaf', 'src/lib/text/fontPresence.ts'],
     ['agent-preparation-shared', 'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts'],
     ['agent-ask-rules', 'src/lib/automation/agent/creativePartner/photoCorrection.ts'],
     ['agent-run', 'src/lib/shell/askKeys.ts'],
@@ -2093,6 +2095,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodApplyParallel.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodBatchPool.ts' },
+  { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodMemoryBudget.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodRunCommit.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodRunDriver.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts' },

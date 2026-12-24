@@ -332,6 +332,14 @@ describe('the words the tools use today', () => {
     expect(runAnswer('answer', 'a word from next year')).toMatchObject({ verdict: 'held' });
   });
 
+  it('stand in the column of the page for callers that they have here: a paid outline', async () => {
+    const page = await readFile('docs/run-contract.md', 'utf8');
+    const cells = page.split('\n').find(line => line.startsWith('| Paid outline |'))!.split('|').slice(2, 6).map(cell => cell.trim());
+    const listed = Object.fromEntries((['pass', 'look', 'held', 'failed'] as const).flatMap((verdict, index) => cells[index]!.split(', ').filter(Boolean).map(word => [word, verdict])));
+    expect(listed).toEqual({ admitted: 'look', refused: 'held', 'not-sent': 'held', failed: 'failed' });
+    for (const [word, verdict] of Object.entries(listed)) expect(runAnswer('paidOutline', word), word).toMatchObject({ verdict });
+  });
+
   it('are read out of the forms the tools write', () => {
     const cases: [RunOutcomeGroup, string, string[], object][] = [
       ['answer', 'held', ['too-large: the PNG is over 64 megapixels'], { verdict: 'failed', code: 'file-too-large' }],
