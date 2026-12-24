@@ -369,7 +369,8 @@ function readMaskValue(compositor: PixelProvenanceCompositor, layer: Layer, x: n
   if (!layer.hasMask || !layer.maskEnabled) return 1;
   if (layer.type !== 'raster') return null;
   const source = documentToSourcePoint(layer, { x: x + 0.5, y: y + 0.5 });
-  return compositor.sampleMaskPixelSrgb(layer, Math.floor(source.x), Math.floor(source.y));
+  const stored = compositor.sampleMaskPixelSrgb(layer, Math.floor(source.x), Math.floor(source.y));
+  return stored !== null && layer.maskProperties?.inverted ? 1 - stored : stored;
 }
 
 function srgbByteToLabChannel(value: number): number {

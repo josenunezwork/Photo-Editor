@@ -1,8 +1,8 @@
 export const SAVED_SELECTION_LOAD_WORKFLOW_COPY = {
-  loading: 'Opening the continuing selection review…',
-  failed: 'This review could not load. You can still use the compact form.',
-  departed: 'The document or view changed, so this review ended. Close it and open Load Selection again.',
-  compact: 'Open Compact Load',
+  loading: 'Opening the stored selections…',
+  failed: 'The stored selections could not be shown here. The simple form still works.',
+  departed: 'Something changed while this was opening. Close it and open Load Selection again.',
+  compact: 'Use Simple Form',
   close: 'Close',
-  done: 'Done',
+  cancel: 'Cancel',
 };
