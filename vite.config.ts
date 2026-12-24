@@ -559,6 +559,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The set-pixels worker reads the crop math too, so it cannot sit in agent-run (UI); in look-photo-analysis every install carried it.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
+  // The cut-out release runs in the set preview worker; the prefix rules would place it with the rest of Ask's rules, which bring the page along.
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/replacementSubjectMatte.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts' },
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts' },
+  // Loaded on a marked object's first fit; in segmentation-worker-math every segmentation worker would parse it at start.
+  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/selection/objectEdgeFit.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/busySceneCutout.ts' },

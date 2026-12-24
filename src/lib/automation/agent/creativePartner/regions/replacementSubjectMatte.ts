@@ -1,4 +1,5 @@
-import { labelComponents, squaredDistanceTransform } from '@/lib/marketplace/morphology';
+import { dilate, labelComponents, squaredDistanceTransform } from '@/lib/marketplace/morphology';
+import { LEAST_GAP, openGaps, toLitBackdropGrid } from '@/lib/marketplace/litBackdropCutout';
 import { fitBackdrop, LINEAR, type BackdropSurface } from './replacementBackdropSurface';
 import { floorRows, markCastShadow, readFloorShadow } from './replacementFloorShadow';
 
@@ -49,7 +50,7 @@ interface Patch { readonly id: number; readonly box: Readonly<{ x: number; y: nu
  * Patches of the matte near the backdrop's colour, with clearly different product all round. The surface only seeds a
  * patch; it grows by its own colour, because one side of a gap may lie in the product's shadow.
  */
-function backdropPatches(matte: Matte, backdrop: BackdropSurface, left: number, top: number): Readonly<{ patches: readonly Patch[]; labels: Int32Array }> | null {
+function backdropPatches(matte: Matte, backdrop: BackdropSurface, left: number, top: number, minPixels?: number): Readonly<{ patches: readonly Patch[]; labels: Int32Array }> | null {
   const { width, height, rgba, alpha } = matte;
   let product = 0;
   const like = planeWhere(alpha.length, i => {
@@ -60,7 +61,7 @@ function backdropPatches(matte: Matte, backdrop: BackdropSurface, left: number, 
     for (let c = 0; c < 3; c += 1) { const share = LINEAR[rgba[i * 4 + c]!]! / backdrop.at(left + x, top + y, c); if (share < least) least = share; if (share > most) most = share; }
     return least >= 0.8 && most <= 1.25 && most - least <= 0.12;
   });
-  const least = product * LEAST_OPENING;
+  const least = minPixels ?? product * LEAST_OPENING;
   const seeds = labelComponents(like, width, height, 4), labels = new Int32Array(alpha.length), patches: Patch[] = [];
   for (const seed of seeds.components.filter(({ pixels }) => pixels >= least / 2).sort((m, n) => n.pixels - m.pixels)) {
     const id = patches.length + 1, queue: number[] = [];
@@ -148,9 +149,9 @@ function isBackdrop({ width, height, rgba }: Matte, labels: Int32Array, { id, bo
 }
 
 /**
- * Marks the gaps that show the backdrop. A blank label, a pale panel and a toy's ear are also patches near the
- * backdrop's colour ringed by product, so a gap needs the colour itself. Shapes that only an equal colour would open
- * stay: a rectangle, the middle of an even rim, and what thin clear walls enclose.
+ * Marks the gaps that show the backdrop for background replacement. A blank label, a pale panel and a toy's ear are
+ * also patches near the backdrop's colour ringed by product, so a gap needs the colour itself. Shapes that only an equal
+ * colour would open stay: a rectangle, the middle of an even rim, and what thin clear walls enclose.
  */
 function markOpenings(matte: Matte, backdrop: BackdropSurface, left: number, top: number, released: Uint8Array): void {
   const { width, height, rgba, alpha } = matte;
@@ -212,18 +213,33 @@ function markFringe(matte: Matte, backdrop: BackdropSurface, left: number, top: 
   }
 }
 
-/** {@link findBackdropInMatte} on the part of the photo around the product. */
-function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
-  const { width, height, rgba, alpha } = whole;
-  const released = new Uint8Array(alpha.length);
-  if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
-  // Gaps are looked for without that shadow: a handle stands free of the body only once the floor beside it is clear.
-  const matte: Matte = released.includes(1) ? { ...whole, alpha: alpha.map((value, i) => released[i] ? 0 : value) } : whole;
-  const openings = new Uint8Array(alpha.length);
-  markOpenings(matte, backdrop, left, top, openings);
-  for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
-  markFringe(matte, backdrop, left, top, released);
+/** The cropped product window around `alpha > 0`, or null when empty or too small. */
+function productWindow(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array): Readonly<{ left: number; top: number; matte: Matte }> | null {
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (alpha[y * width + x]! > 0) {
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (y < top) top = y;
+    bottom = y;
+  }
+  if (bottom < 0) return null;
+  const span = Math.min(width, height), around = Math.max(24, Math.round(span / 24));
+  left = Math.max(0, left - around); top = Math.max(0, top - around);
+  const w = Math.min(width, right + 1 + around) - left, h = Math.min(height, bottom + 1 + around) - top;
+  if (w < 16 || h < 16) return null;
+  const partRgba = new Uint8Array(w * h * 4), partAlpha = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const from = (top + y) * width + left;
+    partRgba.set(rgba.subarray(from * 4, (from + w) * 4), y * w * 4);
+    partAlpha.set(alpha.subarray(from, from + w), y * w);
+  }
+  return { left, top, matte: { width: w, height: h, span, rgba: partRgba, alpha: partAlpha } };
+}
+
+/** Shares out the edge pixel beside `released` and builds `most` and `lifted` on the cropped window. */
+function finalizeRelease(whole: Matte, released: Uint8Array, openings: Uint8Array): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
   if (!released.includes(1)) return null;
+  const { width, height, rgba, alpha } = whole;
   const most = new Uint8Array(alpha.length).fill(255);
   for (let y = 4; y < height - 4; y += 1) for (let x = 4; x < width - 4; x += 1) {
     const i = y * width + x;
@@ -250,6 +266,20 @@ function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | nul
   return { most, lifted };
 }
 
+/** {@link findBackdropInMatte} on the part of the photo around the product. */
+function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | null, left: number, top: number): Readonly<{ most: Uint8Array; lifted: Uint8Array }> | null {
+  const { alpha } = whole;
+  const released = new Uint8Array(alpha.length);
+  if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
+  // Gaps are looked for without that shadow: a handle stands free of the body only once the floor beside it is clear.
+  const matte: Matte = released.includes(1) ? { ...whole, alpha: alpha.map((value, i) => released[i] ? 0 : value) } : whole;
+  const openings = new Uint8Array(alpha.length);
+  markOpenings(matte, backdrop, left, top, openings);
+  for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
+  markFringe(matte, backdrop, left, top, released);
+  return finalizeRelease(whole, released, openings);
+}
+
 /**
  * What a background replacement takes back from the matte, on the matte's grid. `most` is the most of each pixel it may
  * keep as product: 0 where the matte covers backdrop, a share along the new edge, 255 elsewhere; null when the matte
@@ -259,28 +289,12 @@ function correct(whole: Matte, backdrop: BackdropSurface, floorTop: number | nul
 export function findBackdropInMatte(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array):
   Readonly<{ most: Uint8Array | null; shadow: Uint8Array | null }> | null {
   if (width < 16 || height < 16 || rgba.length !== width * height * 4 || alpha.length !== width * height) return null;
-  // Nothing far from the product matters, and the search costs by the pixel.
-  let left = width, right = -1, top = height, bottom = -1;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (alpha[y * width + x]! > 0) {
-    if (x < left) left = x;
-    if (x > right) right = x;
-    if (y < top) top = y;
-    bottom = y;
-  }
-  if (bottom < 0) return null;
-  const span = Math.min(width, height), around = Math.max(24, Math.round(span / 24));
-  left = Math.max(0, left - around); top = Math.max(0, top - around);
-  const w = Math.min(width, right + 1 + around) - left, h = Math.min(height, bottom + 1 + around) - top;
-  if (w < 16 || h < 16) return null;
-  const part = { rgba: new Uint8Array(w * h * 4), alpha: new Uint8Array(w * h) };
-  for (let y = 0; y < h; y += 1) {
-    const from = (top + y) * width + left;
-    part.rgba.set(rgba.subarray(from * 4, (from + w) * 4), y * w * 4);
-    part.alpha.set(alpha.subarray(from, from + w), y * w);
-  }
+  const win = productWindow(width, height, rgba, alpha);
+  if (!win) return null;
   const backdrop = fitBackdrop(width, height, rgba, alpha);
   if (!backdrop) return null;
-  const floorTop = floorRows(width, height, alpha), found = correct({ width: w, height: h, span, ...part }, backdrop, floorTop, left, top);
+  const { left, top, matte } = win, { width: w, height: h } = matte;
+  const floorTop = floorRows(width, height, alpha), found = correct(matte, backdrop, floorTop, left, top);
   const whole = (plane: Uint8Array, into: Uint8Array): Uint8Array => {
     for (let y = 0; y < h; y += 1) into.set(plane.subarray(y * w, (y + 1) * w), (top + y) * width + left);
     return into;
@@ -288,4 +302,234 @@ export function findBackdropInMatte(width: number, height: number, rgba: Uint8Ar
   const lifted = found ? whole(found.lifted, alpha.slice()) : alpha;
   const shadow = floorTop === null ? null : readFloorShadow(width, height, rgba, lifted, backdrop, floorTop);
   return { most: found && whole(found.most, new Uint8Array(alpha.length).fill(255)), shadow };
+}
+
+/** Which enclosed areas of a cut-out are real openings, decided once on `litBackdropCutout`'s fixed 512-px grid. */
+export interface CutoutOpeningPlan {
+  readonly width: number;
+  readonly height: number;
+  /** 1 where `openGaps` admitted an opening on the fixed grid; null when none (or when `litBackdropCutout` kept all enclosed areas). */
+  readonly opened: Uint8Array | null;
+}
+
+export const NO_CUTOUT_OPENINGS: CutoutOpeningPlan = Object.freeze({ width: 0, height: 0, opened: null });
+
+function cutoutOpeningsOnGrid(
+  w: number,
+  h: number,
+  grid: ReturnType<typeof toLitBackdropGrid>,
+  gridAlpha: Uint8Array,
+  cleanPart: Matte,
+  backdrop: BackdropSurface,
+  left: number,
+  top: number,
+  shadow: Uint8Array,
+): CutoutOpeningPlan {
+  const n = w * h, { width: pw, height: ph } = cleanPart;
+  const found = backdropPatches(cleanPart, backdrop, left, top, n * LEAST_GAP);
+  if (!found) return NO_CUTOUT_OPENINGS;
+  const { labels } = found;
+  const provenIds = new Set(found.patches.filter(patch => isBackdrop(cleanPart, labels, patch, backdrop, left, top)).map(patch => patch.id));
+  if (!provenIds.size) return NO_CUTOUT_OPENINGS;
+  const product = planeWhere(n, i => gridAlpha[i]! >= 128);
+  for (let y = 0; y < ph; y += 1) for (let x = 0; x < pw; x += 1) if (shadow[y * pw + x]) product[(top + y) * w + left + x] = 0;
+  const wall = product.slice();
+  for (let y = 0; y < ph; y += 1) for (let x = 0; x < pw; x += 1) if (provenIds.has(labels[y * pw + x]!)) wall[(top + y) * w + left + x] = 0;
+  const opened = openGaps(grid, wall, product);
+  return opened.includes(1) ? { width: w, height: h, opened } : NO_CUTOUT_OPENINGS;
+}
+
+/**
+ * Decides once, on `litBackdropCutout`'s fixed 512-px grid, which enclosed areas inside a cut-out matte are real
+ * openings. Uses `openGaps` from `litBackdropCutout.ts` as the single opening test so draft, Keep, single-photo and
+ * set routes all open the exact same areas and share `litBackdropCutout`'s limits.
+ */
+export function planCutoutOpenings(width: number, height: number, rgba: Uint8Array, alpha: Uint8Array): CutoutOpeningPlan {
+  if (width < 16 || height < 16 || rgba.length !== width * height * 4 || alpha.length !== width * height) return NO_CUTOUT_OPENINGS;
+  const grid = toLitBackdropGrid({ width, height, data: rgba }), { w, h, n, rgb } = grid;
+  const gridRgba = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i += 1) {
+    gridRgba[i * 4] = Math.round(rgb[i * 3]!);
+    gridRgba[i * 4 + 1] = Math.round(rgb[i * 3 + 1]!);
+    gridRgba[i * 4 + 2] = Math.round(rgb[i * 3 + 2]!);
+    gridRgba[i * 4 + 3] = 255;
+  }
+  const gridAlpha = new Uint8Array(n);
+  if (w === width && h === height) {
+    gridAlpha.set(alpha);
+  } else {
+    const sum = new Uint32Array(n), count = new Uint16Array(n), column = new Int32Array(width);
+    for (let x = 0; x < width; x += 1) column[x] = Math.min(w - 1, Math.floor((x + 0.5) * w / width));
+    for (let y = 0; y < height; y += 1) {
+      const row = Math.min(h - 1, Math.floor((y + 0.5) * h / height)) * w;
+      for (let x = 0; x < width; x += 1) { const g = row + column[x]!; sum[g]! += alpha[y * width + x]!; count[g]! += 1; }
+    }
+    for (let i = 0; i < n; i += 1) gridAlpha[i] = Math.round(sum[i]! / Math.max(1, count[i]!));
+  }
+  const win = productWindow(w, h, gridRgba, gridAlpha);
+  if (!win) return NO_CUTOUT_OPENINGS;
+  const backdrop = fitBackdrop(w, h, gridRgba, gridAlpha);
+  if (!backdrop) return NO_CUTOUT_OPENINGS;
+  const { left, top, matte: part } = win, { width: pw, height: ph } = part;
+  const shadow = new Uint8Array(pw * ph), floorTop = floorRows(w, h, gridAlpha);
+  if (floorTop !== null) markCastShadow(part, backdrop, floorTop, left, top, shadow);
+  const cleanPart: Matte = shadow.includes(1) ? { ...part, alpha: part.alpha.map((value, i) => shadow[i] ? 0 : value) } : part;
+  return cutoutOpeningsOnGrid(w, h, grid, gridAlpha, cleanPart, backdrop, left, top, shadow);
+}
+
+/**
+ * Refines the edge of ONLY the openings admitted in `plan` at the target resolution `(wholeWidth, wholeHeight)`.
+ * Never opens an enclosed area outside a 1-grid-cell collar around an admitted opening.
+ */
+function markPlannedOpenings(
+  matte: Matte,
+  left: number,
+  top: number,
+  wholeWidth: number,
+  wholeHeight: number,
+  plan: CutoutOpeningPlan,
+  openings: Uint8Array,
+): void {
+  const { opened, width: pw, height: ph } = plan;
+  if (!opened || pw <= 0 || ph <= 0) return;
+  const { width, height, rgba, alpha } = matte;
+  const { components, labels: gridLabels } = labelComponents(opened, pw, ph, 4);
+  const gxOf = new Int32Array(width), gyOf = new Int32Array(height);
+  for (let x = 0; x < width; x += 1) gxOf[x] = Math.min(pw - 1, Math.floor((left + x + 0.5) * pw / wholeWidth));
+  for (let y = 0; y < height; y += 1) gyOf[y] = Math.min(ph - 1, Math.floor((top + y + 0.5) * ph / wholeHeight));
+  for (const comp of components) {
+    const compPlane = planeWhere(pw * ph, i => gridLabels[i] === comp.id);
+    const allowed = dilate(compPlane, pw, ph, 1);
+    const x0 = Math.max(0, Math.floor((comp.box.x - 1) * wholeWidth / pw) - left - 1);
+    const x1 = Math.min(width - 1, Math.ceil((comp.box.x + comp.box.width + 1) * wholeWidth / pw) - left + 1);
+    const y0 = Math.max(0, Math.floor((comp.box.y - 1) * wholeHeight / ph) - top - 1);
+    const y1 = Math.min(height - 1, Math.ceil((comp.box.y + comp.box.height + 1) * wholeHeight / ph) - top + 1);
+    let r = 0, g = 0, b = 0, count = 0;
+    let innerR = 0, innerG = 0, innerB = 0, innerCount = 0;
+    for (let y = y0; y <= y1; y += 1) {
+      const gy = gyOf[y]!;
+      for (let x = x0; x <= x1; x += 1) {
+        const gx = gxOf[x]!, gi = gy * pw + gx;
+        if (!compPlane[gi]) continue;
+        const i = y * width + x;
+        if (alpha[i]! < 128) continue;
+        const pr = rgba[i * 4]!, pg = rgba[i * 4 + 1]!, pb = rgba[i * 4 + 2]!;
+        r += pr; g += pg; b += pb; count += 1;
+        if (gx > 0 && gx < pw - 1 && gy > 0 && gy < ph - 1
+          && compPlane[gi - 1] && compPlane[gi + 1] && compPlane[gi - pw] && compPlane[gi + pw]) {
+          innerR += pr; innerG += pg; innerB += pb; innerCount += 1;
+        }
+      }
+    }
+    if (!count) continue;
+    const meanR = innerCount ? innerR / innerCount : r / count;
+    const meanG = innerCount ? innerG / innerCount : g / count;
+    const meanB = innerCount ? innerB / innerCount : b / count;
+    const queue: number[] = [];
+    for (let y = y0; y <= y1; y += 1) {
+      const gy = gyOf[y]!;
+      for (let x = x0; x <= x1; x += 1) {
+        const gi = gy * pw + gxOf[x]!, i = y * width + x;
+        if (!compPlane[gi] || openings[i] || alpha[i]! < 128) continue;
+        if (!sameTint(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!, meanR, meanG, meanB)) continue;
+        openings[i] = 1; queue.push(i);
+      }
+    }
+    for (let n = 0; n < queue.length; n += 1) {
+      const i = queue[n]!, x = i % width, y = (i - x) / width;
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) {
+        if (nx < x0 || nx > x1 || ny < y0 || ny > y1) continue;
+        const j = ny * width + nx;
+        if (openings[j] || alpha[j]! < 128 || !allowed[gyOf[ny]! * pw + gxOf[nx]!]) continue;
+        if (!sameTint(rgba[j * 4]!, rgba[j * 4 + 1]!, rgba[j * 4 + 2]!, meanR, meanG, meanB)) continue;
+        openings[j] = 1; queue.push(j);
+      }
+    }
+    // Fill single-pixel noise specks inside the opening without leaving `allowed`.
+    for (let y = Math.max(1, y0); y <= Math.min(height - 2, y1); y += 1) {
+      const gy = gyOf[y]!;
+      for (let x = Math.max(1, x0); x <= Math.min(width - 2, x1); x += 1) {
+        const i = y * width + x;
+        if (openings[i] || alpha[i]! < 128 || !allowed[gy * pw + gxOf[x]!]) continue;
+        if ((openings[i - 1]! + openings[i + 1]! + openings[i - width]! + openings[i + width]!) >= 3) openings[i] = 1;
+      }
+    }
+  }
+}
+
+/** Most steps out from a released pixel that the matte's soft rim is followed. */
+const RIM_STEPS = 6;
+
+/**
+ * What a cut-out gives back to the backdrop, or null when the matte holds none. Enclosed openings are decided once on
+ * the fixed 512-px grid via `openGaps` (`planCutoutOpenings`) and refined here at the target size; cast floor shadow,
+ * outer fringe and the matte's soft rim are read at the target size.
+ */
+export function findCutoutRelease(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+  alpha: Uint8Array,
+  openingsPlan?: CutoutOpeningPlan,
+): Uint8Array | null {
+  if (width < 16 || height < 16 || rgba.length !== width * height * 4 || alpha.length !== width * height) return null;
+  const win = productWindow(width, height, rgba, alpha);
+  if (!win) return null;
+  const backdrop = fitBackdrop(width, height, rgba, alpha);
+  const { left, top, matte: whole } = win, { width: w, height: h } = whole;
+  const released = new Uint8Array(whole.alpha.length);
+  if (backdrop) {
+    const floorTop = floorRows(width, height, alpha);
+    if (floorTop !== null) markCastShadow(whole, backdrop, floorTop, left, top, released);
+  }
+  const matte: Matte = released.includes(1) ? { ...whole, alpha: whole.alpha.map((value, i) => released[i] ? 0 : value) } : whole;
+  let plan = openingsPlan;
+  if (!plan) {
+    const grid = toLitBackdropGrid({ width, height, data: rgba });
+    plan = grid.w === width && grid.h === height
+      ? (backdrop ? cutoutOpeningsOnGrid(width, height, grid, alpha, matte, backdrop, left, top, released) : NO_CUTOUT_OPENINGS)
+      : planCutoutOpenings(width, height, rgba, alpha);
+  }
+  if (!backdrop && !plan.opened) return null;
+  const openings = new Uint8Array(whole.alpha.length);
+  if (plan.opened) {
+    markPlannedOpenings(matte, left, top, width, height, plan, openings);
+    for (let i = 0; i < openings.length; i += 1) if (openings[i]) released[i] = 1;
+  }
+  if (backdrop) markFringe(matte, backdrop, left, top, released);
+  const found = finalizeRelease(whole, released, openings);
+  if (!found) return null;
+  const most = new Uint8Array(alpha.length).fill(255);
+  for (let y = 0; y < h; y += 1) most.set(found.most.subarray(y * w, (y + 1) * w), (top + y) * width + left);
+  let front: number[] = [];
+  for (let i = 0; i < most.length; i += 1) if (most[i] === 0 && alpha[i]! > 0) front.push(i);
+  for (let step = 0; step < RIM_STEPS && front.length; step += 1) {
+    const next: number[] = [];
+    for (const i of front) {
+      const x = i % width;
+      for (const j of [x > 0 ? i - 1 : i, x < width - 1 ? i + 1 : i, i - width, i + width]) {
+        if (j < 0 || j >= most.length || most[j] === 0 || alpha[j] === 0 || alpha[j]! >= 128 || apart(rgba, i, j) > 14) continue;
+        most[j] = 0; next.push(j);
+      }
+    }
+    front = next;
+  }
+  return most;
+}
+
+/** Lowers a full-size `alpha` in place to its {@link findCutoutRelease}. Returns whether any pixel changed. */
+export function releaseBackdropInMatte(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+  alpha: Uint8Array,
+  openingsPlan?: CutoutOpeningPlan,
+): boolean {
+  const most = findCutoutRelease(width, height, rgba, alpha, openingsPlan);
+  if (!most) return false;
+  let changed = false;
+  for (let i = 0; i < alpha.length; i += 1) {
+    if (most[i]! < alpha[i]!) { alpha[i] = most[i]!; changed = true; }
+  }
+  return changed;
 }
