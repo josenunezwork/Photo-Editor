@@ -337,7 +337,9 @@ function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImages
   const source = pictures === undefined ? null : picturesSource(pictures);
   if (pictures === undefined || source === null) return { line: '', warn: false };
   const state = accountState(source.account, facts);
-  if (state === 'key-refused' || state === 'unreadable') return { line: SOURCE_STATE_COPY[state], warn: true };
+  const missing = state === 'not-installed' || state === 'refused';
+  if (missing && pictures.chosen === null) return { line: COPY.picturesNoTool(source.name), warn: true };
+  if (missing || state === 'not-signed-in' || state === 'key-refused' || state === 'unreadable') return { line: SOURCE_STATE_COPY[state], warn: true };
   if (pictures.chosen === null) return { line: state === 'no-key' ? COPY.picturesNoKey : COPY.picturesNotAllowed, warn: true };
   if (paidImagesOff && source.account !== null) return { line: COPY.paidImagesOff, warn: true };
   // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI. Both can spend, so both are named.
@@ -389,7 +391,7 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
 }>) {
   const headingId = useId();
   const listRef = useRef<HTMLDivElement>(null);
-  // The key source waiting for its spending yes, and the one whose key is being pasted here.
+  // The source waiting for its yes, and the one whose key is being pasted here.
   const [asking, setAsking] = useState<Id | null>(null);
   const [adding, setAdding] = useState<Id | null>(null);
   // The row to focus once it is drawn: closing a question or a key field swaps the row's controls, so focusing in the
@@ -420,7 +422,8 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
     {sources.map(source => {
       const state = accountState(source.account, facts);
       const isCurrent = source.id === current;
-      const spends = source.account !== null && 'key' in source.account;
+      // A key asks before it may be spent; a source with terms of its own asks with those.
+      const asks = source.consent !== undefined || (source.account !== null && 'key' in source.account);
       const words = <>
         <Mark account={source.account} lit={isCurrent} />
         <span className="grid min-w-0 flex-1">
@@ -434,7 +437,7 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
             if (isCurrent && settled) { close(); return; }
             setAdding(null);
             // The row stays where it is under the question, so the second click of a double click cannot answer it.
-            if (spends) { setAsking(source.id); return; }
+            if (asks) { setAsking(source.id); return; }
             void choose(click, request(source.id));
           })}>{words}
           {isCurrent ? <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary"><Glyph icon={CircleCheck} name="current" className="text-accent" />{COPY.inUse}</span>
@@ -449,22 +452,26 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
           <KeyForm provider={source.account.key} store={store} autoFocus disabled={false} ownsEscape
             onDone={async (saved, provider) => { await (saved ? onReplaced(provider) : onStored()); if (saved) { setAdding(null); setFocusOn({ id: source.id }); } }} />
         </div> : null}
-        {canChoose(state) && asking === source.id ? <SpendQuestion job={job} busy={busy} stops={keysStopped(request(source.id), setup, facts)} onYes={click => void choose(click, request(source.id))}
+        {canChoose(state) && asking === source.id ? <ChoiceQuestion job={job} consent={source.consent} busy={busy} stops={keysStopped(request(source.id), setup, facts)} onYes={click => void choose(click, request(source.id))}
           onNo={() => { setAsking(null); setFocusOn({ id: source.id }); }} /> : null}
       </div>;
     })}
   </div>;
 }
 
-/** The one question before a key may be spent. Focus lands on the answer that spends nothing. */
-function SpendQuestion({ job, busy, stops, onYes, onNo }: Readonly<{ job: Job; busy: boolean; stops: readonly DesktopKeyProvider[]; onYes: (click: Click) => void; onNo: () => void }>) {
+/** The one question before a key may be spent, or before a source with terms of its own. Focus lands on the answer that changes nothing. */
+function ChoiceQuestion({ job, consent, busy, stops, onYes, onNo }: Readonly<{ job: Job; consent: PowerSource<string>['consent']; busy: boolean; stops: readonly DesktopKeyProvider[]; onYes: (click: Click) => void; onNo: () => void }>) {
   const no = useRef<HTMLButtonElement>(null);
   useEffect(() => { no.current?.focus(); }, []);
-  const line = [job === 'thinking' ? COPY.thinkingSpend : COPY.picturesSpend, ...stops.map(key => COPY.otherKeyStops(KEY_NAMES[key]))].join(' ');
-  return <div role="group" aria-label={line} data-power-spend={job} className="flex animate-fade-in flex-wrap items-center gap-2 px-3 pb-2 pl-[52px]">
-    <span className="min-w-0 flex-1 text-primary">{line}</span>
-    <button ref={no} type="button" className={BUTTON_GHOST} {...OWNS_ESCAPE} onClick={onNo}>{COPY.notNow}</button>
-    <button type="button" className={BUTTON_PRIMARY} {...OWNS_ESCAPE} {...busyRefusal(busy, onYes)}>{COPY.useKey}</button>
+  const stopped = stops.map(key => COPY.otherKeyStops(KEY_NAMES[key]));
+  const lines = consent === undefined ? [[job === 'thinking' ? COPY.thinkingSpend : COPY.picturesSpend, ...stopped].join(' ')]
+    : [...consent.lines, ...(stopped.length > 0 ? [stopped.join(' ')] : [])];
+  return <div role="group" aria-label={lines.join(' ')} data-power-spend={job} className="flex animate-fade-in flex-wrap items-center gap-2 px-3 pb-2 pl-[52px]">
+    <div className={clsx('grid min-w-0 gap-1', consent === undefined ? 'flex-1' : 'w-full')}>
+      {lines.map((line, index) => <p key={line} className={index === 0 ? 'text-primary' : undefined}>{line}</p>)}
+    </div>
+    <button ref={no} type="button" className={clsx(BUTTON_GHOST, consent !== undefined && 'ml-auto')} {...OWNS_ESCAPE} onClick={onNo}>{COPY.notNow}</button>
+    <button type="button" className={BUTTON_PRIMARY} {...OWNS_ESCAPE} {...busyRefusal(busy, onYes)}>{consent?.yes ?? COPY.useKey}</button>
   </div>;
 }
 

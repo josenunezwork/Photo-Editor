@@ -63,6 +63,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
     `Crops around the marked area, ${serviceInstruction(approvedReferenceCount)}${wholePhotoAsksFirst ? ' The whole photo needs a separate click.' : ''}`,
   /** The person's own agy setup cannot be left out of a call that goes through their sign-in. */
   agyOwnRules: 'Your own Antigravity rules and hooks apply to these calls.',
+  /** Google's terms and plans page as read on 2026-12-24 (docs/adr/draft-pw-agy-in-app.md); the Power screen says the same before the choice. */
+  agyTerms: 'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. It uses your plan, and is not billed unless AI credits are turned on.',
   /** The disclosure that holds raw identifiers, hold terms and the full setup sharing notes. */
   whatLeavesDevice: 'What leaves this device',
   /**
@@ -188,7 +190,7 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
     imageServiceSentence: input.imageServiceActive
       ? (input.cropFirst
         ? GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient(count, wholePhoto === 'asks-first')
-        : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(count)) + (input.imageProvider === 'agy' ? ` ${GENERAL_IMAGE_SEND_CARD_COPY.agyOwnRules}` : '')
+        : GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient(count)) + (input.imageProvider === 'agy' ? ` ${GENERAL_IMAGE_SEND_CARD_COPY.agyOwnRules} ${GENERAL_IMAGE_SEND_CARD_COPY.agyTerms}` : '')
       : null,
     plannerName: input.plannerLabel,
     imageServiceName: input.imageServiceActive ? input.serviceLabel : null,

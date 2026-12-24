@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultEngineImageService } from './engineSettings';
 import { generalImageLauncherCredentials } from './launcherCredentials';
@@ -74,6 +78,24 @@ describe('General Image launcher recipient configuration', () => {
     const backend = createGeneralImageLauncherBackend({ ...alone, plannerProvider: 'agy-cli', plannerExecutable: '/nonexistent/agy' }, environment, 'worker-1', fetcher);
     expect((await backend.status(new AbortController().signal)).imageService).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('takes the agy for images from its own setting, whichever tool plans, and only with agy as an image service', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-images-')), agy = join(root, 'agy');
+    try {
+      const script = '#!/bin/sh\n[ "$1" = --version ] && echo 9.9.9\nexit 0\n';
+      await writeFile(agy, script); await chmod(agy, 0o700);
+      const profile = `${String(script.length)}:${createHash('sha256').update(script).digest('hex')}:9.9.9`;
+      const base = ['--planner-provider', 'openai', '--image-provider', 'agy', '--agy-image-executable', agy];
+      const status = async (args: string[]) => (await createGeneralImageLauncherBackend(generalImageLauncherBackendConfiguration(args), { OPENAI_API_KEY: 'fixture' }, 'worker-1', vi.fn<typeof fetch>(async () => Response.json({ data: [] })))
+        .status(new AbortController().signal)).imageService;
+      expect(await status([...base, '--agy-image-executable-profile', profile])).toMatchObject({ provider: 'agy' });
+      // Without an approval the reviewed pin still refuses this build.
+      expect(await status(base)).toBeNull();
+    } finally { await rm(root, { recursive: true, force: true }); }
+    for (const bad of [['--image-provider', 'gemini', '--agy-image-executable', '/opt/agy'], ['--image-provider', 'none', '--agy-image-executable', '/opt/agy'], ['--image-provider', 'agy', '--agy-image-executable', 'agy']]) {
+      expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'openai', ...bad])).toThrow('--agy-image-executable');
+    }
   });
 
   it('never picks agy images by itself, and starts them with no key session', async () => {

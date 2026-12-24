@@ -182,9 +182,10 @@ export const DESKTOP_ENGINE_PLANNERS = Object.freeze(['claude-cli', 'codex-cli',
 export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
 /**
  * What may make pictures for the engine, in the order the Power screen lists them; `none` keeps only the free tools on
- * this Mac. A new source is one entry here plus its words in `PICTURE_SOURCES` (accountsCopy.ts).
+ * this Mac, and `agy` is the Antigravity the person signed in to themselves: no key, and only ever their own choice. A new
+ * source is one entry here plus its words in `PICTURE_SOURCES` (accountsCopy.ts).
  */
-export const DESKTOP_ENGINE_PICTURES = Object.freeze(['gemini', 'openai', 'none'] as const);
+export const DESKTOP_ENGINE_PICTURES = Object.freeze(['gemini', 'openai', 'agy', 'none'] as const);
 export type DesktopEnginePictures = (typeof DESKTOP_ENGINE_PICTURES)[number];
 export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
 export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
@@ -196,7 +197,7 @@ export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-co
  *
  * `pictures` (absent from an older main process): `saved` is the person's choice, null until they make one, when the key
  * switches alone decide as before. `chosen` is what the next start uses: null when nothing can make pictures and nobody
- * chose that, which includes a saved key that is gone or switched off. `choices` lists every source this shell can run,
+ * chose that, which includes a saved key that is gone or switched off, and a saved `agy` that is not installed. `choices` lists every source this shell can run,
  * ready or not.
  *
  * `keysInUse`: the providers whose key the running engine was started with, empty when none runs. A key switched off or

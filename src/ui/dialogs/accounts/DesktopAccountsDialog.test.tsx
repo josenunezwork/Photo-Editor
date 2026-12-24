@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAccountList, DesktopEngineConfigure, DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
-import { ACCOUNTS_COPY as COPY, HELPER_STATE_COPY, KEY_TEST_COPY, powerSuggestion, thinkingRequest, type KeyTestResult } from './accountsCopy';
+import { ACCOUNTS_COPY as COPY, HELPER_STATE_COPY, PICTURE_SOURCES, KEY_TEST_COPY, powerSuggestion, thinkingRequest, type KeyTestResult } from './accountsCopy';
 import { DesktopAccountsDialog } from './DesktopAccountsDialog';
 import type { DesktopAccountsActions, RestartOutcome } from './desktopAccountsActions';
 import type { AccountsKeyStore } from './useDesktopAccounts';
@@ -415,6 +415,75 @@ describe('Power screen choices', () => {
     expect(requests(f)).toEqual([{ pictures: 'none' }]);
     expect(card('pictures').getAttribute('data-power-source')).toBe('none');
     expect(document.querySelector('[data-power-badge="pictures"]')).toBeNull();
+  });
+
+  describe('Antigravity for pictures', () => {
+    const choices = ['gemini', 'openai', 'agy', 'none'] as const;
+    const OFF: DesktopEngineSetup = { ...FREE, pictures: { chosen: 'none', choices, saved: 'none' } };
+    const ON: DesktopEngineSetup = { ...FREE, pictures: { chosen: 'agy', choices, saved: 'agy' } };
+    const open = async (setup: DesktopEngineSetup, next: DesktopEngineSetup | null, agy: Partial<DesktopAccountList['clis'][number]> = {}) => {
+      const f = fakeHost();
+      f.engine.setup.mockResolvedValue({ ok: true as const, value: setup } as never);
+      f.accounts.list.mockResolvedValue({ ok: true as const, value: { clis: LIST.clis.map(cli => (cli.id === 'agy' ? { ...cli, installed: true, ...agy } : cli)) } });
+      f.actions.configureEngine.mockResolvedValue(next);
+      await mount(f);
+      return f;
+    };
+
+    it('is chosen only after a question that says who gets the photo, what they may do with it and what it costs', async () => {
+      const f = await open(OFF, ON);
+      fireEvent.click(card('pictures'));
+      fireEvent.click(choice('agy'));
+      await flush();
+      expect(f.actions.configureEngine).not.toHaveBeenCalled();
+      const question = row('[data-power-spend="pictures"]');
+      expect(question.textContent).toMatch(/photo.*Google.*Antigravity account.*improve its products.*opt out.*your plan.*AI credits/u);
+      expect(question.getAttribute('aria-label')).toMatch(/Google/u);
+      expect(document.activeElement).toBe(within(question).getByRole('button', { name: COPY.notNow }));
+      fireEvent.click(within(question).getByRole('button', { name: COPY.useAntigravity }));
+      await flush();
+      expect(requests(f)).toEqual([{ pictures: 'agy' }]);
+      expect(card('pictures').textContent).toContain(PICTURE_SOURCES.agy.name);
+      expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('plain');
+      expect(row('[data-cli-row="agy"]').querySelector('[data-power-badge="pictures"]')).not.toBeNull();
+    });
+
+    it('Not Now changes nothing', async () => {
+      const f = await open(OFF, ON);
+      fireEvent.click(card('pictures'));
+      fireEvent.click(choice('agy'));
+      fireEvent.click(within(row('[data-power-spend]')).getByRole('button', { name: COPY.notNow }));
+      await flush();
+      expect(f.actions.configureEngine).not.toHaveBeenCalled();
+      expect(card('pictures').getAttribute('data-power-source')).toBe('none');
+    });
+
+    it('says which key stops being used, and asks no such question for thinking', async () => {
+      const f = await open({ ...PAID, planner: { ...PAID.planner, choices: ['claude-cli', 'agy-cli'] }, pictures: { chosen: 'openai', choices, saved: 'openai' } }, ON);
+      fireEvent.click(card('pictures'));
+      fireEvent.click(choice('agy'));
+      expect(row('[data-power-spend]').textContent).toContain(COPY.otherKeyStops('OpenAI key'));
+      fireEvent.click(card('thinking'));
+      fireEvent.click(choice('agy-cli'));
+      await flush();
+      expect(requests(f)).toEqual([{ planner: 'agy-cli' }]);
+    });
+
+    it('cannot be chosen while it is not installed, and a saved choice then says pictures are off', async () => {
+      const gone: DesktopEngineSetup = { ...FREE, pictures: { chosen: null, choices, saved: 'agy' } };
+      await open(gone, ON, { installed: false });
+      expect(card('pictures').textContent).toContain(COPY.picturesNoTool(PICTURE_SOURCES.agy.name));
+      fireEvent.click(card('pictures'));
+      expect(row('[data-power-choice="agy"]').getAttribute('data-power-ready')).toBe('false');
+    });
+
+    it('no suggestion names it, even if its sign-in could be confirmed', () => {
+      const agy = [{ id: 'agy' as const, installed: true, signedIn: 'yes' as const }, { id: 'claude' as const, installed: true, signedIn: 'yes' as const }];
+      const never: DesktopEngineSetup = { ...SETUP, planner: { chosen: null, choices: ['claude-cli', 'agy-cli'] }, pictures: { chosen: null, choices: ['agy', 'gemini', 'none'], saved: null } };
+      expect(powerSuggestion(never, { clis: agy, savedKeys: new Set(), keyTests: {} })?.request).toEqual({ planner: 'claude-cli' });
+      expect(powerSuggestion(never, { clis: agy, savedKeys: new Set(['gemini'] as const), keyTests: {} })?.request).toMatchObject({ pictures: 'gemini' });
+      expect(powerSuggestion({ ...never, planner: { ...never.planner, chosen: 'claude-cli' } }, { clis: agy, savedKeys: new Set(), keyTests: {} })).toBeNull();
+    });
   });
 
   it('paying for thinking never turns on paid pictures that nobody chose', () => {

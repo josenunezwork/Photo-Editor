@@ -56,7 +56,10 @@ export const ENGINE_SETTINGS_FLAGS = Object.freeze([
   'critic-provider', 'critic-executable', 'critic-executable-profile', 'critic-model',
   'routine-reasoning-effort', 'repair-reasoning-effort', 'critic-reasoning-effort', 'expert-critic-reasoning-effort',
   'planner-turn-timeout-sec', 'model-service-tier', 'model-concurrency', 'model-repair-calls',
-  'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of', 'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
+  'image-provider', 'image-providers', 'image-cost-micros', 'image-best-of',
+  // The installed agy that makes images when another tool plans; whatever build is there at the start is the one approved for the run.
+  'agy-image-executable',
+  'sam31-python', 'sam31-checkpoint', 'sam31-code-root', 'sam31-coreml',
   'lama-python', 'lama-weights', 'lama-runner',
   // For catalogue runs only (scripts/catalogue/secondOutline.ts): never reaches the worker.
   'outline-python', 'outline-weights',
@@ -115,12 +118,14 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
   const imageProviderOverride = flag(args, 'image-provider') ?? flag(args, 'image-providers')?.split(',')[0]?.trim();
   // A person who saves `image-provider none` keeps their saved spending ceiling for when images are on again.
   const imagesOff = (imageProviderOverride ?? settings['image-provider']) === 'none';
+  const imageRoute = flag(args, 'image-provider') ?? flag(args, 'image-providers') ?? settings['image-provider'] ?? settings['image-providers'];
   for (const flag of ENGINE_SETTINGS_FLAGS) {
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
     if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
     if (imagesOff && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
     if ((imageProviderOverride === 'openai' || imageProviderOverride === 'agy') && flag === 'image-best-of') continue;
+    if (flag === 'agy-image-executable' && !imageRoute?.split(',').some(value => value.trim() === 'agy')) continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
     if (!cliPlanner && !cliCritic && flag === 'planner-turn-timeout-sec') continue;
@@ -226,6 +231,14 @@ export async function resolveInstalledProfiles(
     const at = criticProfile === INSTALLED_PROFILE ? resolved.indexOf('--critic-executable-profile') : -1;
     if (at >= 0) resolved.splice(at, 2);
   } else if (isCliProvider(critic) && (criticProfile === INSTALLED_PROFILE || (criticProfile === null && plannerInstalled))) await accept('critic', critic);
+  const agyImages = flag(args, 'agy-image-executable');
+  if (agyImages !== null && !args.includes('--agy-image-executable-profile')) {
+    // Images are extra: an agy that cannot be read leaves them on the reviewed pin, which refuses it, and the engine still starts.
+    const profile = await resolveProfile('agy-cli', agyImages).catch(() => null);
+    if (profile !== null) resolved.push('--agy-image-executable-profile', FOLLOWS_INSTALL_PREFIX + profile);
+    notes.push(profile === null ? 'The agy for images could not be checked, so it makes none in this run.'
+      : `Using the agy build that is installed for images, not the reviewed pin: ${profile.split(':').slice(0, 2).join(' bytes, sha256 ')}.`);
+  }
   return { args: resolved, notes };
 }
 
@@ -278,6 +291,8 @@ export const RESOLVED_SETUP_RULES: Readonly<Record<keyof ResolvedEngineSetup, Re
   maxConcurrentModelCalls: 'same',
   imageProvider: 'same',
   imageProviders: 'same',
+  agyImageExecutable: 'same',
+  agyImageExecutableProfile: 'same',
   imageCost: 'same',
   geminiImageModel: 'same',
   geminiRegionalMask: 'same',
@@ -333,6 +348,7 @@ const ENGINE_SETTINGS_FLAG_COVERAGE: Readonly<Record<(typeof ENGINE_SETTINGS_FLA
   'image-providers': 'imageProviders',
   'image-cost-micros': 'imageCost',
   'image-best-of': 'retired',
+  'agy-image-executable': 'agyImageExecutable',
   'sam31-python': 'sam31Python',
   'sam31-checkpoint': 'sam31Checkpoint',
   'sam31-code-root': 'sam31CodeRoot',
@@ -349,6 +365,7 @@ const KNOWN_VALUE_FLAGS: ReadonlySet<string> = new Set([
   ...Object.keys(ENGINE_SETTINGS_FLAG_COVERAGE).map(name => `--${name}`),
   '--port', '--gemini-image-model', '--gemini-regional-mask', '--operation-plan-reasoning-effort',
   '--compute-slots', '--max-active-tasks', '--task-timeout-sec', '--accept-installed', '--restart-settings',
+  '--agy-image-executable-profile',
 ]);
 const KNOWN_BOOLEAN_FLAGS: ReadonlySet<string> = new Set(['--phase-timing']);
 
@@ -653,6 +670,7 @@ function inMemoryProfileResolver(running: ResolvedEngineSetup): (provider: strin
   if (running.criticProvider !== undefined && running.criticProvider !== running.plannerProvider) {
     record(running.criticProvider, running.criticExecutable, running.criticExecutableProfile);
   }
+  record('agy-cli', running.agyImageExecutable, running.agyImageExecutableProfile);
   return async (provider, executable) => known.get(`${provider}\0${executable}`) ?? unknownInstalledProfile(provider);
 }
 

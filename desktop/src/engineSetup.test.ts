@@ -422,7 +422,7 @@ describe('pictures choice', () => {
       const text = world.writes.get(PREFS());
       expect((await prepareBundledStart(deps()))?.env).toEqual(env);
       expect(world.writes.get(nodePath.join(userData, ENGINE_SETTINGS_FILE))).toBe(before(planner));
-      expect((await engineSetup(deps())).reply.pictures).toEqual({ chosen, choices: ['gemini', 'openai', 'none'], saved: null });
+      expect((await engineSetup(deps())).reply.pictures).toEqual({ chosen, choices: ['gemini', 'openai', 'agy', 'none'], saved: null });
       // Nothing rewrites the file until the person picks, and a planner pick alone adds no pictures choice.
       expect(world.writes.get(PREFS())).toBe(text);
     }
@@ -520,14 +520,71 @@ describe('pictures choice', () => {
     const channel = DESKTOP_CHANNELS['engine.setup'];
     expect(channel.response(reply)).toEqual(reply);
     expect(channel.response({ ...reply, keyUse: { openai: true, gemini: false } })).toBeUndefined();
-    expect(channel.response({ ...reply, pictures: { ...reply.pictures, chosen: 'agy' } })).toBeUndefined();
+    expect(channel.response({ ...reply, pictures: { ...reply.pictures, chosen: 'something-newer' } })).toBeUndefined();
     expect(channel.response({ ...reply, pictures: { ...reply.pictures, key: 'k' } })).toBeUndefined();
     const { pictures: _pictures, ...older } = reply;
     expect(channel.response(older)).toEqual(older);
     const configure = DESKTOP_CHANNELS['engine.configure'];
     expect(configure.request({ pictures: 'none' })).toEqual({ pictures: 'none' });
-    expect(configure.request({ pictures: 'agy' })).toBeUndefined();
+    expect(configure.request({ pictures: 'agy' })).toEqual({ pictures: 'agy' });
+    expect(configure.request({ pictures: 'something-newer' })).toBeUndefined();
     expect(configure.request({ pictures: null })).toBeUndefined();
+  });
+});
+
+describe('pictures through the person’s own Antigravity', () => {
+  const AGY = nodePath.join(HOME, '.local', 'bin', 'agy');
+  const PREFS = () => nodePath.join(userData, ENGINE_PREFERENCES_FILE);
+  const settings = () => JSON.parse(world.writes.get(nodePath.join(userData, ENGINE_SETTINGS_FILE)) ?? '{}') as Record<string, string>;
+  const savePrefs = (value: unknown) => { world.writes.set(PREFS(), JSON.stringify(value)); };
+  beforeEach(() => {
+    world.executables.add('/opt/homebrew/bin/claude').add(AGY);
+    world.signedIn.add('claude');
+    world.stored.set('openai', FAKE_OPENAI).set('gemini', FAKE_GEMINI);
+  });
+
+  it('choosing it writes that service alone and switches on no key; one allowed before is switched off', async () => {
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, pictures: 'gemini' });
+    expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('saved');
+    expect(readPreferences(deps())).toEqual({ planner: 'claude-cli', pictures: 'agy', keyUse: { openai: false, gemini: false } });
+    expect(await prepareBundledStart(deps())).toEqual({ env: {}, keys: [] });
+    expect(settings()).toEqual({
+      'planner-provider': 'claude-cli', 'planner-executable': '/opt/homebrew/bin/claude', 'planner-executable-profile': 'installed', sandbox: 'optional',
+      'image-provider': 'agy', 'credential-source': 'environment', 'agy-image-executable': AGY,
+    });
+    const { reply } = await engineSetup(deps());
+    expect(reply.pictures).toMatchObject({ chosen: 'agy', saved: 'agy' });
+    expect(DESKTOP_CHANNELS['engine.setup'].response(reply)).toEqual(reply);
+  });
+
+  it('is never chosen by the app: with it installed and nothing saved, nothing is chosen, written or handed over', async () => {
+    world.signedIn.add('agy');
+    for (const pictures of [undefined, null]) {
+      savePrefs({ planner: 'agy-cli', keyUse: { openai: false, gemini: false }, ...(pictures === undefined ? {} : { pictures }) });
+      const before = world.writes.get(PREFS());
+      expect((await engineSetup(deps())).reply.pictures).toMatchObject({ chosen: null, saved: null });
+      await prepareBundledStart(deps());
+      expect(settings()).not.toHaveProperty('image-provider');
+      expect(settings()).not.toHaveProperty('agy-image-executable');
+      expect(world.writes.get(PREFS())).toBe(before);
+    }
+  });
+
+  it('when agy is gone, pictures are off, never a paid key; it cannot be chosen until it is back', async () => {
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, pictures: 'agy' });
+    world.executables.delete(AGY);
+    expect((await engineSetup(deps())).reply.pictures).toMatchObject({ chosen: null, saved: 'agy' });
+    expect((await prepareBundledStart(deps()))?.env).toEqual({});
+    expect(settings()['image-provider']).toBe('none');
+    expect(settings()).not.toHaveProperty('agy-image-executable');
+    expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('unavailable-pictures');
+  });
+
+  it('names no second program when agy also does the thinking', async () => {
+    savePrefs({ planner: 'agy-cli', keyUse: { openai: false, gemini: false }, pictures: 'agy' });
+    await prepareBundledStart(deps());
+    expect(settings()).toMatchObject({ 'planner-executable': AGY, 'image-provider': 'agy' });
+    expect(settings()).not.toHaveProperty('agy-image-executable');
   });
 });
 

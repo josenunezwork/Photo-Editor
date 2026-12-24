@@ -10,8 +10,9 @@
 //   claude and codex can say yes, so agy is never picked by itself), else null ("Add an account"). A key provider
 //   (each planner turn costs money) is only ever the planner when picked explicitly, and only while its key switch
 //   is on. The reply's `planner.saved` is the saved choice, so the UI can tell it from an automatic pick.
-// - Pictures: the person's saved choice (`gemini`, `openai` or `none`), written to the settings file as
-//   `image-provider`. A saved key that is gone or switched off means `none`, never the other provider's key. With
+// - Pictures: the person's saved choice (`gemini`, `openai`, `agy` or `none`), written to the settings file as
+//   `image-provider`. A saved key that is gone or switched off, or an agy that is not installed, means `none`, never
+//   another source. `agy` is only ever the person's choice and needs no key; its sign-in is never read here. With
 //   nothing saved the key switches decide, exactly as before the choice existed, and no `image-provider` is written.
 // - Keys: `<userData>/engine-preferences.json` holds `{ planner, keyUse, pictures? }` and never a key. A key reaches the
 //   engine only in the fork's environment, only for a provider whose switch is on (default off) and, once a pictures
@@ -99,6 +100,8 @@ export interface SetupDetail {
   readonly socket: string | null;
   /** The chosen CLI planner's executable, else null. */
   readonly plannerExecutable: string | null;
+  /** agy, when it makes pictures and something else does the thinking (else it is the planner's); absent otherwise. */
+  readonly picturesExecutable?: string;
   readonly preferences: EnginePreferences;
 }
 
@@ -246,12 +249,13 @@ export function choosePlanner(
 }
 
 /**
- * What makes pictures at the next start: the saved choice while usable, null when a saved key is not. With nothing saved,
- * the first provider the engine itself would pick from the allowed keys (Gemini before OpenAI, as
- * `defaultEngineImageService`), else null.
+ * What makes pictures at the next start: the saved choice while usable, null when a saved key, or agy, is not. With
+ * nothing saved, the first provider the engine itself would pick from the allowed keys (Gemini before OpenAI, as
+ * `defaultEngineImageService`), else null: an installed agy is never picked.
  */
-export function choosePictures(saved: DesktopEnginePictures | undefined, stored: readonly DesktopKeyProvider[], keyUse: KeyUse): DesktopEnginePictures | null {
+export function choosePictures(saved: DesktopEnginePictures | undefined, stored: readonly DesktopKeyProvider[], keyUse: KeyUse, agyInstalled: boolean): DesktopEnginePictures | null {
   const usable = (provider: DesktopKeyProvider) => keyUse[provider] && stored.includes(provider);
+  if (saved === 'agy') return agyInstalled ? saved : null;
   if (saved !== undefined) return !isKeyProvider(saved) || usable(saved) ? saved : null;
   return usable('gemini') ? 'gemini' : usable('openai') ? 'openai' : null;
 }
@@ -290,6 +294,8 @@ export async function engineSetup(deps: EngineSetupDeps): Promise<SetupDetail> {
   // The sign-in probes run only when an automatic pick is needed.
   const signedIn = savedAvailable ? NO_SIGN_INS : await confirmedSignIns(deps);
   const chosen = choosePlanner(preferences.planner, choices, preferences.keyUse, signedIn);
+  const agy = clis.find(entry => entry.planner === 'agy-cli')?.path;
+  const pictures = choosePictures(preferences.pictures, keyProviders, preferences.keyUse, agy !== undefined);
   const nativeModels = readModelsConfig({ userDataPath: deps.userDataPath, home: deps.home, readText: deps.readText }) === null ? 'not-configured' : 'configured';
   return {
     reply: {
@@ -297,7 +303,7 @@ export async function engineSetup(deps: EngineSetupDeps): Promise<SetupDetail> {
       sandbox: sandbox.state,
       planner: { chosen, choices, saved: preferences.planner },
       pictures: {
-        chosen: choosePictures(preferences.pictures, keyProviders, preferences.keyUse),
+        chosen: pictures,
         choices: [...DESKTOP_ENGINE_PICTURES],
         saved: preferences.pictures ?? null,
       },
@@ -306,6 +312,7 @@ export async function engineSetup(deps: EngineSetupDeps): Promise<SetupDetail> {
     },
     socket: sandbox.socket,
     plannerExecutable: clis.find(entry => entry.planner === chosen)?.path ?? null,
+    ...(pictures === 'agy' && chosen !== 'agy-cli' && agy !== undefined ? { picturesExecutable: agy } : {}),
     preferences,
   };
 }
@@ -328,6 +335,8 @@ export function engineSettingsFor(detail: SetupDetail): Record<string, string> |
     settings['image-provider'] = detail.reply.pictures?.chosen ?? 'none';
     // The engine can also take keys from a session file on this computer; a choice made here is about this app's own keys.
     settings['credential-source'] = 'environment';
+    // With another tool thinking, the engine has to be told which agy the person's choice is about.
+    if (detail.picturesExecutable !== undefined) settings['agy-image-executable'] = detail.picturesExecutable;
   }
   return settings;
 }
@@ -389,11 +398,13 @@ export async function configureEngine(deps: EngineSetupDeps, request: DesktopEng
   // The slow probes run outside the queue; only the read-then-write of the preferences file is serialised.
   const detail = request.planner === undefined ? null : await engineSetup(deps);
   const pictureKey = isKeyProvider(request.pictures) ? request.pictures : null;
+  const agyMissing = request.pictures === 'agy' && !(await installedClis(deps)).some(entry => entry.planner === 'agy-cli');
   const pictureKeyStored = pictureKey === null || (await storedKeys(deps.keys)).includes(pictureKey);
   const key = deps.userDataPath;
   const run = (configureQueue.get(key) ?? Promise.resolve()).then(async (): Promise<ConfigureResult> => {
     const next = nextPreferences(readPreferences(deps), request);
     if (request.planner !== undefined && detail !== null && !plannerAvailable(request.planner, detail.reply.planner.choices, next.keyUse)) return 'unavailable-planner';
+    if (agyMissing) return 'unavailable-pictures';
     if (pictureKey !== null && (!pictureKeyStored || !next.keyUse[pictureKey])) return 'unavailable-pictures';
     await writePreferences(deps, next);
     return 'saved';

@@ -63,6 +63,9 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly imageProvider: GeneralImageProvider;
   readonly imageProviders?: readonly GeneralImageProvider[];
+  /** The agy that makes images, when the run's planner or critic does not name it: an absolute path, and the build approved for this run. */
+  readonly agyImageExecutable?: string;
+  readonly agyImageExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
   readonly imageCost: number | null;
   /**
    * Gemini image model routing. 'nano-banana-3' (default, owner 2026-12-08) sends every call to Nano Banana 3;
@@ -172,6 +175,9 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const imageProviders = rawImageProviders === null ? undefined : parseImageProviderOrder(rawImageProviders);
   const imageProvider = imageServiceDisabled ? 'openai' : (imageProviders?.[0] ?? singleImageProvider ?? 'openai');
   if (imageProvider !== 'openai' && imageProvider !== 'gemini' && imageProvider !== 'agy') throw new Error('Invalid --image-provider value.');
+  const agyImageExecutable = stringArgument('--agy-image-executable');
+  if (agyImageExecutable !== null && (imageServiceDisabled || !(imageProviders ?? [imageProvider]).includes('agy') || !isAbsolute(agyImageExecutable))) throw new Error('--agy-image-executable needs an absolute path and agy as an image provider.');
+  const agyImageExecutableProfile = agyImageExecutable === null ? null : parseExecutableProfile(stringArgument('--agy-image-executable-profile'), 'agy-cli', '--agy-image-executable-profile');
   const rawCost = stringArgument('--image-cost-micros');
   // agy bills no call, so agy alone is on without a price, and a saved price for another provider does not apply to it.
   const agyOnly = !imageServiceDisabled && (imageProviders ?? [imageProvider]).every(provider => provider === 'agy');
@@ -224,6 +230,8 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     ...(modelServiceTier === null ? {} : { modelServiceTier }),
     imageProvider,
     ...(imageProviders ? { imageProviders } : {}),
+    ...(agyImageExecutable === null ? {} : { agyImageExecutable }),
+    ...(agyImageExecutableProfile === null ? {} : { agyImageExecutableProfile }),
     imageCost,
     ...(geminiImageModel === 'lite-first' || geminiImageModel === 'nano-banana-2.1' ? { geminiImageModel } : {}),
     ...(geminiRegionalMask === null ? {} : { geminiRegionalMask }),
@@ -446,8 +454,9 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
     const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
     if (provider === 'agy') {
-      // The run's agy planner (or critic) names the build and its approval; a run without one uses the reviewed pin.
-      const [executable, profile] = configuration.plannerProvider === 'agy-cli' ? [configuration.plannerExecutable, configuration.plannerExecutableProfile]
+      // The image setting, else the run's agy planner (or critic), names the build and its approval; a run without one uses the reviewed pin.
+      const [executable, profile] = configuration.agyImageExecutable !== undefined ? [configuration.agyImageExecutable, configuration.agyImageExecutableProfile]
+        : configuration.plannerProvider === 'agy-cli' ? [configuration.plannerExecutable, configuration.plannerExecutableProfile]
         : effectiveCriticProvider === 'agy-cli' ? [configuration.criticExecutable, configuration.criticExecutableProfile] : [];
       return archive(createAgyImageService({
         ...(executable ? { executablePath: executable } : {}),

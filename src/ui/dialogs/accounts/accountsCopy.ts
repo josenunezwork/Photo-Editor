@@ -27,6 +27,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   /** Said with that question when the same save stops another key from being used. */
   otherKeyStops: (name: string) => `The ${name} will no longer be used.`,
   useKey: 'Use This Key',
+  useAntigravity: 'Use Antigravity',
   notNow: 'Not Now',
   useSetup: 'Use This Setup',
   choiceFailed: 'Couldn’t save this choice. Try again.',
@@ -43,6 +44,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   restartFailed: 'Saved, but the image engine didn’t restart. Turn it on again from Ask.',
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
+  picturesNoTool: (name: string) => `${name} isn’t ready on this Mac, so pictures are off`,
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
   paidImagesOff: 'Paid images are off in Preferences',
   backup: (name: string) => `${name} if it fails`,
@@ -196,7 +198,10 @@ export const KEY_NAMES = Object.freeze({ openai: 'OpenAI key', gemini: 'Google G
 
 /** The account behind a source: a stored key, a signed-in tool, or nothing. */
 export type SourceAccount = { readonly key: DesktopKeyProvider } | { readonly cli: DesktopAccountCliId } | null;
-export interface PowerSource<Id extends string> { readonly id: Id; readonly name: string; readonly cost: string; readonly account: SourceAccount }
+export interface PowerSource<Id extends string> { readonly id: Id; readonly name: string; readonly cost: string; readonly account: SourceAccount;
+  /** For a source with no key to spend: what the person must know before choosing it, the first line first, and the button that says yes. */
+  readonly consent?: { readonly lines: readonly string[]; readonly yes: string };
+}
 
 const SUBSCRIPTION = 'Your subscription · no extra cost';
 const PER_REQUEST = 'You pay for each request';
@@ -214,10 +219,18 @@ export const THINKING_SOURCES: readonly PowerSource<DesktopEnginePlanner>[] = Ob
  * Words for each entry of the contract's `DESKTOP_ENGINE_PICTURES`; the list and its order come from the shell's reply.
  * The Gemini price is the owner's rounded figure for a whole photo (2026-12-23), not a quote: the engine's own limit and
  * receipt say what a picture did cost. OpenAI's depends on size and quality, so no figure is given.
+ * Antigravity's lines follow Google's terms and plans page as read on 2026-12-24 (docs/adr/draft-pw-agy-in-app.md).
  */
 export const PICTURE_SOURCES = Object.freeze({
   gemini: { id: 'gemini', name: KEY_NAMES.gemini, cost: 'About $0.16 a picture', account: { key: 'gemini' } },
   openai: { id: 'openai', name: KEY_NAMES.openai, cost: 'You pay for each picture', account: { key: 'openai' } },
+  agy: { id: 'agy', name: CLI_NAMES.agy, cost: 'Uses your plan · best for small edits', account: { cli: 'agy' }, consent: {
+    lines: [
+      'When you send a request, Ask can send your photo or parts of it, and an instruction based on your words, to Google through your Antigravity account.',
+      'Google may review what is sent and use it to improve its products unless you opt out in Antigravity’s settings. It uses your plan, and is not billed unless AI credits are turned on.',
+    ],
+    yes: ACCOUNTS_COPY.useAntigravity,
+  } },
   none: { id: 'none', name: 'Off', cost: 'Only free tools on this Mac', account: null },
 } satisfies { readonly [Id in DesktopEnginePictures]: PowerSource<Id> });
 
@@ -287,11 +300,15 @@ export function engineInputs(setup: DesktopEngineSetup | null): string {
   return JSON.stringify(setup === null ? null : [setup.planner.chosen, setup.pictures?.chosen ?? null, setup.keyUse.openai, setup.keyUse.gemini]);
 }
 
+/** The sources a suggestion may name, in the order the list shows them. */
+const KEY_PICTURES = [PICTURE_SOURCES.gemini, PICTURE_SOURCES.openai] as const;
+
 export interface PowerSuggestion { readonly line: string; readonly spend: string | null; readonly request: DesktopEngineConfigure }
 
 /**
  * One setup built from what is ready, while either job has nothing. Thinking is only ever a signed-in tool, never a key;
- * a key is only ever suggested for pictures, with what it costs beside the button that says yes to it.
+ * a key is only ever suggested for pictures, with what it costs beside the button that says yes to it. Antigravity is
+ * never suggested for pictures: the person asks for it by name.
  */
 export function powerSuggestion(setup: DesktopEngineSetup, facts: AccountFacts): PowerSuggestion | null {
   const needsThinking = setup.planner.chosen === null;
@@ -302,12 +319,12 @@ export function powerSuggestion(setup: DesktopEngineSetup, facts: AccountFacts):
   const thinking = needsThinking ? signedIn[0] : signedIn.find(source => source.id === setup.planner.chosen);
   if (needsThinking && thinking === undefined) return null;
   const pictures = needsPictures
-    ? setup.pictures?.choices.map(id => PICTURE_SOURCES[id]).find(source => source.account !== null && accountState(source.account, facts) === 'ready')
+    ? KEY_PICTURES.filter(source => setup.pictures?.choices.includes(source.id)).find(source => accountState(source.account, facts) === 'ready')
     : undefined;
   if (pictures === undefined) {
     return needsThinking && thinking ? { line: `Use ${thinking.name} for thinking`, spend: null, request: thinkingRequest(thinking.id, setup) } : null;
   }
-  const key = pictures.account === null ? '' : pictures.account.key === 'gemini' ? 'your Gemini key' : 'your OpenAI key';
+  const key = pictures.account.key === 'gemini' ? 'your Gemini key' : 'your OpenAI key';
   return {
     line: thinking ? `Use ${thinking.name} for thinking and ${key} for pictures` : `Use ${key} for pictures`,
     spend: `${ACCOUNTS_COPY.picturesSpend} ${pictures.cost}.`,
