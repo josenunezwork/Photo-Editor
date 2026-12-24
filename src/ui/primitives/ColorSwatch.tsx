@@ -1,11 +1,11 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 
-import { ColorPickerPanel, normalizeHex, rememberPickerColor } from './ColorPickerPopover';
-import { escapeBelongsToActiveDraft } from './draftInput';
+import { ColorPickerPanel, normalizeHex } from './ColorPickerPopover';
 import { Tooltip } from './Tooltip';
+import { useColorPickVisit } from './useColorPickVisit';
 
 interface ColorSwatchProps {
   /** `#rrggbb` (or `#rrggbbaa` with `alpha`). */
@@ -60,47 +60,14 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const reason = disabled ? disabledReason?.trim() || null : null;
   const describedBy = clsx(description ? descriptionId : null, reason ? reasonId : null) || undefined;
   const [open, setOpen] = useState(false);
-  const openedWith = useRef(value);
-  const latest = useRef(value);
-  const eyedropping = useRef(false);
-  const cancelled = useRef(false);
-  // Over mixed colors a pick counts even when it is the first of them.
-  const pickedOverMixed = useRef(false);
-  /** The colour last confirmed with Enter in this visit, and whether another was tried after it. */
-  const confirmed = useRef<string | null>(null);
-  const triedSince = useRef(false);
-  latest.current = value;
+  const visit = useColorPickVisit({ mixed, onCancel, onChange, onClose, value });
 
   const onOpenChange = (next: boolean) => {
     if (next && (disabled || reason)) return;
-    if (next) {
-      openedWith.current = value;
-      cancelled.current = false;
-      pickedOverMixed.current = false;
-      confirmed.current = null;
-      triedSince.current = false;
-    } else {
-      eyedropping.current = false;
-      // Only a colour the user actually picked joins the recent row. Run onClose before
-      // rememberPickerColor so callers with an owned recent-color workflow commit once cleanly.
-      if (!cancelled.current && (latest.current !== openedWith.current || pickedOverMixed.current)) { onClose?.(latest.current); rememberPickerColor(latest.current); }
-    }
+    if (next) visit.begin();
+    else visit.end();
     setOpen(next);
     onOpenChanged?.(next);
-  };
-  /** Radix closes the popover right after this. */
-  const cancelPick = () => {
-    if (confirmed.current !== null) {
-      // Not a cancel: the close that follows settles the confirmed colour, before React has rendered it back into `value`.
-      if (triedSince.current) {
-        onChange(confirmed.current);
-        latest.current = confirmed.current;
-      }
-      return;
-    }
-    cancelled.current = true;
-    if (onCancel) onCancel();
-    else if (latest.current !== openedWith.current) onChange(openedWith.current);
   };
 
   const shown = normalizeHex(value, alpha) ?? value;
@@ -139,20 +106,14 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           aria-label={SWATCH_COPY.picker(label)}
           className="z-dialog max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
-          // The first Escape reverts a half-typed value; the next one closes the picker and drops a colour that was only tried.
-          onEscapeKeyDown={(event) => { if (eyedropping.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault(); else cancelPick(); }}
-          // OS screen picking blurs the window; keep the popover open until EyeDropper settles.
-          onFocusOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
-          onInteractOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
+          {...visit.contentProps}
           sideOffset={6}
         >
           <ColorPickerPanel
             alpha={alpha}
             mixed={mixed}
-            onChange={(next) => { pickedOverMixed.current ||= mixed; triedSince.current = true; onChange(next); }}
-            onConfirm={(hex) => { confirmed.current = hex; triedSince.current = false; }}
+            {...visit.panelProps}
             onDone={() => onOpenChange(false)}
-            onEyedroppingChange={(active) => { eyedropping.current = active; }}
             value={value}
           />
         </Popover.Content>

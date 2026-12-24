@@ -10,8 +10,8 @@ import { gradientOffsetAt, gradientStopPoint, STOP_REMOVE_DISTANCE_PX } from '@/
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { snapAngleEndpoint } from '@/ui/canvas/hooks/gestureGeometry';
 import type { GradientEditControls } from '@/ui/canvas/hooks/useGradientEdit';
-import { ColorPickerPanel, rememberPickerColor } from '@/ui/primitives/ColorPickerPopover';
-import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { ColorPickerPanel } from '@/ui/primitives/ColorPickerPopover';
+import { useColorPickVisit } from '@/ui/primitives/useColorPickVisit';
 
 import { gradientLineCopy as COPY } from './gradientLineCopy';
 
@@ -324,20 +324,17 @@ function HandleColor({ alpha = false, children, label, onChange, value }: {
   value: string;
 }) {
   const [open, setOpen] = useState(false);
-  const openedWith = useRef(value);
   const openedFrom = useRef<Element | null>(null);
-  const eyedropping = useRef(false);
+  const visit = useColorPickVisit({ onChange, value });
+  const close = () => {
+    visit.end();
+    setOpen(false);
+  };
   return (
-    <Popover.Root
-      onOpenChange={(next) => {
-        if (!next && value !== openedWith.current) rememberPickerColor(value);
-        setOpen(next);
-      }}
-      open={open}
-    >
+    <Popover.Root onOpenChange={(next) => { if (!next) close(); }} open={open}>
       <Popover.Anchor asChild>
         {children(() => {
-          openedWith.current = value;
+          visit.begin();
           openedFrom.current = document.activeElement;
           setOpen(true);
         })}
@@ -352,16 +349,14 @@ function HandleColor({ alpha = false, children, label, onChange, value }: {
             event.preventDefault();
             if (openedFrom.current instanceof HTMLElement) openedFrom.current.focus();
           }}
-          onEscapeKeyDown={(event) => { if (eyedropping.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault(); }}
-          onFocusOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
-          onInteractOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
+          {...visit.contentProps}
           side="right"
           sideOffset={10}
         >
           <ColorPickerPanel
             alpha={alpha}
-            onChange={onChange}
-            onEyedroppingChange={(active) => { eyedropping.current = active; }}
+            {...visit.panelProps}
+            onDone={close}
             value={value}
           />
         </Popover.Content>
