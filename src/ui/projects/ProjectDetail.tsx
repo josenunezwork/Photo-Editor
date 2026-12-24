@@ -283,6 +283,7 @@ import { removeRejectedDocumentsInBatches, type RejectRemovalResult } from './re
 import { getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from './projectDocumentLinkage';
 import { openProjectPhotoWithGuard } from './openProjectPhotoGuard';
 import { openProjectPhotoTab } from './openProjectPhotoTab';
+import { showProjectPhotoTabForOpen } from './showProjectPhotoTab';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_COPY, LINKED_FILE_PERMISSION_DENIED_ERROR, linkedReadFailureMessage, projectLedgerSavedSummary, projectSavedResult, projectVersionDescription, versionHistoryLabel } from './projectDetailCopy';
 import {
@@ -2025,26 +2026,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     warmEditorEntry();
     const openTab = savedCopy ? null : openProjectPhotoTab(requestedProject, ref.id, actions);
     if (openTab) {
-      setWorking(true);
-      let shown = false;
-      try {
-        const result = await openTab.show();
-        shown = result.shown;
-        if (result.shown) {
-          if (!keepHubOpen) documentOpenWorkflow.opened(attempt);
-        } else {
-          const message = result.busy ? PROJECT_OPEN_SESSION_COPY.busy : PROJECT_OPEN_SESSION_COPY.refused;
-          const currentView = documentOpenWorkflow.report(attempt, 'refused', message);
-          if (currentView && result.busy) actions.showToast(message, 'error');
-          if (currentView || !result.busy) onReported?.();
-        }
-      } catch {
-        const message = PROJECT_OPEN_SESSION_COPY.refused;
-        if (documentOpenWorkflow.report(attempt, 'refused', message)) { actions.showToast(message, 'error'); onReported?.(); }
-      } finally {
-        if (documentOpenWorkflow.finish(attempt)) setWorking(false);
-      }
-      return shown;
+      return showProjectPhotoTabForOpen(openTab, { workflow: documentOpenWorkflow, attempt, keepHubOpen, setWorking,
+        showToast: actions.showToast, onReported });
     }
     // A stored thumbnail is shown through the object URL its tile already loaded.
     const transitionSource = isLibraryThumbnailReference(ref.thumbnail) ? peekLibraryThumbnailUrl(ref.thumbnail) : ref.thumbnail;
