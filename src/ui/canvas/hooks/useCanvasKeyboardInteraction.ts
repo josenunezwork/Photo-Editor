@@ -14,6 +14,7 @@ import { rowPassesPasteToCanvas } from '@/lib/shell/shortcutBoundaries';
 import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
 import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { EDITOR_ACTION_ERROR_COPY } from '@/ui/canvas/editorActionErrorCopy';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
@@ -165,10 +166,8 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)) return;
       const state = ports.getViewState();
-      // Behind the Hub the canvas cannot pan, and claiming Space would stop the Hub scrolling.
       if (
-        state.hubOpen
-        || effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
+        effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
         || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
         || ports.isEditableTarget(event.target)
       ) return;
@@ -230,9 +229,14 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
     window.addEventListener('pointerout', onPointerOut, true);
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('focusin', onFocusIn, true);
-    window.addEventListener('keydown', onKeyDownCapture, true);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUpCapture, true);
+    const removeKeyDownCapture = addCanvasKeyListener(window, 'keydown', onKeyDownCapture, {
+      capture: true, runsBehindHub: 'forgets the pointer-focus note on every key; its Space claim checks hubOpen itself',
+    });
+    // Behind the Hub the canvas cannot pan, and claiming Space would stop the Hub scrolling.
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKeyDown, { isHubOpen: () => ports.getViewState().hubOpen });
+    const removeKeyUpCapture = addCanvasKeyListener(window, 'keyup', onKeyUpCapture, {
+      capture: true, runsBehindHub: 'lets go of a held Space pan; it claims the key only when hubOpen is false',
+    });
     window.addEventListener('blur', onWindowBlur);
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('paste', onPaste);
@@ -241,9 +245,9 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       window.removeEventListener('pointerout', onPointerOut, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('focusin', onFocusIn, true);
-      window.removeEventListener('keydown', onKeyDownCapture, true);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUpCapture, true);
+      removeKeyDownCapture();
+      removeKeyDown();
+      removeKeyUpCapture();
       window.removeEventListener('blur', onWindowBlur);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('paste', onPaste);

@@ -20,6 +20,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
 
 import type { InlineTextEditState } from './interactionTypes';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 interface Ports {
   editRef: MutableRefObject<InlineTextEditState | null>;
@@ -292,12 +293,14 @@ export function useInlineTextFocus({ active, inputRef, onHistoryIntent }: {
       inputRef.current?.focus({ preventScroll: true });
     };
     const onPointerDown = () => { returnPending.current = false; };
-    window.addEventListener('keydown', onKeyDown, true);
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      capture: true, runsBehindHub: 'forgets a pending focus return on every key; it moves focus only when the Hub is closed',
+    });
     window.addEventListener('focusin', onFocusIn);
     window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       returnPending.current = false;
-      window.removeEventListener('keydown', onKeyDown, true);
+      removeKeyDown();
       window.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('pointerdown', onPointerDown, true);
     };

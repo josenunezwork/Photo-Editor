@@ -7,6 +7,7 @@ import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import type { Selection, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { ReviewedSubjectReceiver, SubjectPartsChoice, SubjectPartsReview } from '@/ui/canvas/segmentation-lazy/subjectSelectionCanvas';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 type Controller = ReturnType<typeof import('@/ui/canvas/segmentation-lazy/subjectSelectionCanvas')['createCanvasSubjectSelectionController']>;
 type Ports = { editIsActive: () => boolean; notify: (message: string) => void; markDirty: () => void; canWarm: () => boolean };
@@ -52,14 +53,15 @@ export function useSubjectSelectionCommand(renderer: RefObject<Compositor>, edit
     mounted.current = true;
     const track = (event: KeyboardEvent | PointerEvent) => { modifiers.current = { shiftKey: event.shiftKey, altKey: event.altKey }; };
     const reset = () => { modifiers.current = { shiftKey: false, altKey: false }; };
-    window.addEventListener('keydown', track, true);
-    window.addEventListener('keyup', track, true);
+    const trackBehindHub = 'records Shift and Alt for the next subject selection; changes nothing';
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', track, { capture: true, runsBehindHub: trackBehindHub });
+    const removeKeyUp = addCanvasKeyListener(window, 'keyup', track, { capture: true, runsBehindHub: trackBehindHub });
     window.addEventListener('pointerdown', track, true);
     window.addEventListener('blur', reset);
     return () => {
       mounted.current = false; active.current?.abort(); controller.current?.dispose(); controller.current = null; loading.current = null;
-      window.removeEventListener('keydown', track, true);
-      window.removeEventListener('keyup', track, true);
+      removeKeyDown();
+      removeKeyUp();
       window.removeEventListener('pointerdown', track, true);
       window.removeEventListener('blur', reset);
     };

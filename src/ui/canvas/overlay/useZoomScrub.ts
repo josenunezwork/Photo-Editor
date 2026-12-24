@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 import { createOncePerFrame } from '@/lib/platform/oncePerFrame';
-import { editorSurfaceKeysSuspended } from '@/lib/shell/keymap';
 import { isScrubGesture, scrubMultiplier } from '@/lib/shell/scrubGesture';
 import { finishViewportGlide, glideViewportChange } from '@/lib/shell/viewportGlide';
 import { clampViewportZoom } from '@/lib/shell/viewportZoom';
@@ -9,6 +8,7 @@ import { zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { fitToWindowViewport } from '@/state/slices/viewportSlice';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 /** Pointer travel that doubles the zoom. */
 const PX_PER_DOUBLING = 110;
@@ -46,7 +46,7 @@ export function useZoomScrub(inputRef: RefObject<HTMLInputElement | null>) {
     if (!scrubbing) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       const drag = dragRef.current;
-      if (event.key !== 'Escape' || !drag || editorSurfaceKeysSuspended()) return;
+      if (event.key !== 'Escape' || !drag) return;
       event.preventDefault();
       event.stopPropagation();
       drag.frames.drop();
@@ -57,8 +57,7 @@ export function useZoomScrub(inputRef: RefObject<HTMLInputElement | null>) {
       if (drag.followed) fitToWindow();
       else setViewport(drag.from);
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    return addCanvasKeyListener(window, 'keydown', onKeyDown, { capture: true });
   }, [scrubbing]);
 
   const end = (event: PointerEvent<HTMLElement>, cancelled: boolean) => {

@@ -14,6 +14,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { GestureDrawing } from './GestureDrawing';
 import { toolLesson } from './toolHintLessons';
 import { useToolHintMemory } from './toolHintMemory';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 const DRAG_PX = 6;
 const DONE_MS = MOTION_MS.reveal;
@@ -51,14 +52,15 @@ function useGestureMade(onMade: (tool: ToolId) => void): void {
     workspace.addEventListener('pointerdown', onDown, true);
     window.addEventListener('pointerup', onEnd, true);
     window.addEventListener('pointercancel', onEnd, true);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('keyup', onKey, true);
+    const spaceBehindHub = 'remembers whether Space is held, so a pan is not taken for the tool’s gesture; changes nothing';
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKey, { capture: true, runsBehindHub: spaceBehindHub });
+    const removeKeyUp = addCanvasKeyListener(window, 'keyup', onKey, { capture: true, runsBehindHub: spaceBehindHub });
     return () => {
       workspace.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('pointerup', onEnd, true);
       window.removeEventListener('pointercancel', onEnd, true);
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('keyup', onKey, true);
+      removeKeyDown();
+      removeKeyUp();
     };
   }, []);
 }
