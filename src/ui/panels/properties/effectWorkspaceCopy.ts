@@ -13,6 +13,7 @@ export const EFFECT_WORKSPACE_COPY = {
   moveDown: 'Move Down',
   duplicate: 'Duplicate',
   delete: 'Delete',
+  reset: 'Reset',
   noSettings: 'This adjustment has no settings.',
   lutFile: 'LUT file',
   lutUntitled: 'Imported LUT',
@@ -111,11 +112,6 @@ export function effectStackCountText(matching: number, total: number): string {
 /** The full position, for accessible names and tooltips where the name is not beside it. */
 export function effectStackPositionText(position: number, total: number): string {
   return 'Adjustment ' + position.toString() + ' of ' + total.toString();
-}
-
-/** "1 of 4": the visible position beside the adjustment's name. */
-export function effectStackShortPositionText(position: number, total: number): string {
-  return position.toString() + ' of ' + total.toString();
 }
 
 export function effectDragDestinationText(label: string, position: number, total: number): string {

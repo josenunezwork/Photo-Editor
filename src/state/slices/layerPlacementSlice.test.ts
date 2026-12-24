@@ -595,6 +595,19 @@ describe('layer styles only go where they can be seen', () => {
     expect(store().documentByteAdmissionWarning).toBeNull();
   });
 
+  it('replaces what the last preset added, keeps styles added by hand, and one Undo brings the first back', () => {
+    install([raster('pixels')], 'pixels');
+    store().addLayerStyle('stroke');
+    store().swapLayerStylePreset('soft-shadow');
+    const first = layerById('pixels').styles;
+
+    store().swapLayerStylePreset('neon');
+    expect(layerById('pixels').styles.map((style) => style.type)).toEqual(['stroke', 'outer-glow', 'stroke']);
+
+    store().undo();
+    expect(layerById('pixels').styles).toEqual(first);
+  });
+
   it('refuses a Type Style preset on a locked text layer with a plain reason', () => {
     install([textLayer('title', true)], 'title');
     const before = layerById('title').text;

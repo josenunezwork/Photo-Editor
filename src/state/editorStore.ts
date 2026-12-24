@@ -1104,6 +1104,8 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   rotateDocument: (clockwise: boolean | 'half') => void;
   duplicateLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions, scale?: number) => void;
+  /** A person choosing a preset: it takes the place of the styles the last preset added. Recipes use `applyLayerStylePreset`, which only adds. */
+  swapLayerStylePreset: (presetId: string) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
   saveLayerStylePreset: (candidate: LayerStylePreset) => LayerStylePresetSaveResult;
@@ -4255,7 +4257,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     set({ documentByteAdmissionWarning: { id: nextDocumentByteAdmissionWarningId, message } });
   };
 
-  const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions) => {
+  /** Styles a preset added this session. Style ids are never reused, so an undone or redone preset stays known. */
+  const presetStyleIds = new Set<string>();
+  const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions, swap = false) => {
     if (preset.styles.length === 0) return;
     const target = activeLayerOf(get().document);
     const refusal = target ? layerStyleTargetRefusal(target) : null;
@@ -4264,11 +4268,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
     const styles = instantiateStylePreset(preset);
+    for (const style of styles) presetStyleIds.add(style.id);
+    const kept = (current: Layer) => (swap ? current.styles.filter((style) => !presetStyleIds.has(style.id)) : current.styles);
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
       return !layer || layer.type !== 'raster'
         ? document
-        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...kept(current), ...styles] }));
     }, undefined, undefined, undefined, undefined, options);
   };
 
@@ -8577,7 +8583,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       get,
       createId,
       customPresetLabel,
-      applyLayerStylePreset: (preset, options) => applyLayerStylePresetDefinition(preset, options as DocumentMutationOptions),
+      applyLayerStylePreset: (preset, options, swap) => applyLayerStylePresetDefinition(preset, options as DocumentMutationOptions, swap),
     }), createTextStylePresetSlice({
       set,
       get,
