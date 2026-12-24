@@ -150,7 +150,7 @@ import {
   recoverySavepointCovers,
   type StoredSession,
   type StoredTiledSession,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { hydrateRecoverySavedSelections } from '@/lib/platform/recoverySavedSelections';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';

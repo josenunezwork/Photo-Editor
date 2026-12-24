@@ -4,6 +4,8 @@ import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes
  * raw 8-bit source/mask/selection tiles in IndexedDB. It avoids repeatedly PNG
  * encoding and rewriting a complete `.gimpshop` ZIP while preserving read and
  * restore support for version-1 archive records.
+ *
+ * Loads after the first screen: start-up code calls it through `lazySessionRecovery.ts`.
  */
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -12,13 +14,12 @@ import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes
 // 3. Checkpoint writing — archives and tiled snapshots
 // 4. Inventory and consumption — coherent one-use restoration snapshots
 // 5. Exact cleanup — witnessed deletion and live-owner protection
-// 6. Presentation and codecs — summaries, capture, validation and legacy reads
+// 6. Codecs — capture, validation and legacy reads
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
-import { normalizeLayoutFrames } from '@/model/LayoutFrame';
-import { cloneTextContent, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
+import { cloneTextContent, layerSourceSize, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelection';
 import type { SavedViewport } from '@/model/EditorValueTypes';
@@ -28,6 +29,8 @@ import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { recoveryCopyIsHeld } from './recoveryHold';
+import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
+import { isTiledRecoverySession, recoveryCheckpointWitnessFromOffer, recoveryLayoutFrames, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import {
   captureRecoverySavedSelections,
@@ -41,6 +44,11 @@ import {
   getRecoveryResourcePoolSize,
 } from './recoveryResourceClient';
 export { getRecoveryResourcePoolSize };
+export { hasRecoverySavepoint, noteRecoverySavepoint, recoverySavepointCovers } from './recoverySavepoints';
+export {
+  isTiledRecoverySession, migrateRecoveryDocumentMetadata, recoveryAgeLabel, recoveryCheckpointNewerThanSave,
+  recoveryCheckpointWitnessFromOffer, recoveryLayoutFrames, recoverySummary,
+} from './recoverySessionOffer';
 import {
   expandMask8ToRgba8,
   mask8ToFloat32,
@@ -66,8 +74,6 @@ import {
   type TileDocumentSnapshot,
   type TileResourceReadSpec,
 } from './tileStore';
-import { countNoun } from '@/lib/shell/copyFormat';
-import { whenFragment, whenText } from '@/lib/shell/timeFormat';
 
 // ── 1. Recovery contracts ─────────────────────────────────────────
 
@@ -133,48 +139,6 @@ export type MigratedRecoveryDocumentMetadata = Omit<Document, 'selection'> & {
   adjustmentAreas?: readonly SavedSelection[];
   selection: RecoverySelectionMetadata | null;
 };
-
-/** `createDocument`'s own default; a record without one predates per-document DPI. */
-const RECOVERY_DEFAULT_DPI = 72;
-/** Matches `recoverySummary`'s fallback, so a nameless record restores as it was listed. */
-const RECOVERY_DEFAULT_NAME = 'Untitled';
-
-/**
- * Additive recovery-field migration. A literal tiled-v2 checkpoint written
- * before layout frames is still a valid recovery record and must restore with
- * an empty guide-layout list rather than relying on an undefined UI field.
- */
-export function recoveryLayoutFrames(document: Pick<Document, 'height' | 'width'> & { layoutFrames?: Document['layoutFrames'] }): Document['layoutFrames'] {
-  return normalizeLayoutFrames(document.layoutFrames ?? [], { w: document.width, h: document.height });
-}
-
-/**
- * The one place a stored recovery document becomes a complete `Document`.
- * `restoreTiledSession` spreads this result straight into the editor and never
- * calls `createDocument`, so none of that constructor's defaults ever apply:
- * every field an older record can omit has to be filled in here.
- */
-export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): MigratedRecoveryDocumentMetadata {
-  const sources = cloneEmbeddedSources(document.originalEmbeddedSources);
-  assertEmbeddedSourceBindings(document.layers, sources);
-  return {
-    ...document,
-    activeLayerId: document.activeLayerId ?? null,
-    annotations: document.annotations ?? [],
-    dpi: document.dpi ?? RECOVERY_DEFAULT_DPI,
-    embeddedColorProfile: document.embeddedColorProfile ?? null,
-    guides: document.guides ?? [],
-    layers: normalizeLayerTextStyles(document.layers),
-    layoutFrames: recoveryLayoutFrames(document),
-    // Present assets are already admitted by `normalizeStoredLutDocument` on the
-    // load path; this only covers a record written before LUT assets existed.
-    lutAssets: document.lutAssets ?? cloneLutAssets(null),
-    originalEmbeddedSources: sources,
-    name: document.name ?? RECOVERY_DEFAULT_NAME,
-    revision: document.revision ?? 1,
-    selection: document.selection ?? null,
-  };
-}
 
 /** Tile edge used for content-addressed tiled recovery of large raster layers (>= 4 MP). */
 export const RECOVERY_CAS_TILE_SIZE = 512;
@@ -376,8 +340,6 @@ const DB_NAME = 'gimpshop-recovery';
 const DB_VERSION = 1;
 const STORE = 'session';
 const KEY = 'current';
-const TILED_DOCUMENT_PREFIX = 'recovery-v2/';
-const TILED_PAYLOAD_KIND = 'tiled-v2';
 const tileStore = new IndexedDbTileStore({ reuseConnection: true });
 const lastSavedDocumentByTab = new Map<string, SavedTabResourceState>();
 const clearGenerationByTab = new Map<string, number>();
@@ -386,94 +348,6 @@ let recoveryMutationQueue: Promise<void> = Promise.resolve();
 
 function tabClearGeneration(tabId: string): number {
   return clearGenerationByTab.get(tabId) ?? 0;
-}
-
-interface RecoverySavepoint {
-  readonly document: Document;
-  /** The named selections saved with the document, when the save captured them. */
-  readonly savedSelections?: readonly SavedSelection[];
-  /**
-   * False when the destination keeps no named selections (a Library editable
-   * snapshot stores the document and its pixels only). Such a save covers a
-   * checkpoint only while the tab has no named selections to lose.
-   */
-  readonly storesSavedSelections: boolean;
-  readonly savedAt: number;
-  /** Re-checked at every decision: a Library save can stop counting when its photo changes. */
-  readonly stillSaved: () => boolean;
-}
-
-/** The last confirmed save each tab completed (on-disk file handle or Library project; never an unconfirmed browser download). */
-const savepointByTab = new Map<string, RecoverySavepoint>();
-
-function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is RecoverySavepoint {
-  if (!savepoint) return false;
-  try {
-    return savepoint.stillSaved();
-  } catch {
-    return false;
-  }
-}
-
-/** Whether the save stored exactly this document and these named selections, whatever has happened to it since. */
-function savepointStored(savepoint: RecoverySavepoint, document: Document, savedSelections?: readonly SavedSelection[]): boolean {
-  if (savepoint.document !== document) return false;
-  // The checkpoint is the only copy of named selections the save did not store.
-  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
-  return !savepoint.savedSelections || !savedSelections || savepoint.savedSelections === savedSelections;
-}
-
-/**
- * True only while `document` (and its named selections) is exactly what this tab
- * last saved and that save still stands. Pass it as `cleanupRecoveryCheckpoint`'s
- * `admit` to remove a checkpoint after a save without touching later edits.
- */
-export function recoverySavepointCovers(
-  tabId: string,
-  document: Document | null | undefined,
-  savedSelections?: readonly SavedSelection[],
-): boolean {
-  const savepoint = savepointByTab.get(tabId);
-  if (!document || !savepoint || recoveryCopyIsHeld(tabId)) return false;
-  return savepointStored(savepoint, document, savedSelections) && savepointHolds(savepoint);
-}
-
-/**
- * Records that `document` was just saved for `tabId`. From now on a checkpoint
- * of that exact document is not written (the save holds it), and a checkpoint of
- * a later document records that it is newer than this save.
- */
-export function noteRecoverySavepoint(
-  tabId: string,
-  document: Document,
-  options: {
-    readonly savedSelections?: readonly SavedSelection[];
-    readonly storesSavedSelections?: boolean;
-    readonly stillSaved?: () => boolean;
-    readonly savedAt?: number;
-  } = {},
-): void {
-  const storesSavedSelections = options.storesSavedSelections ?? true;
-  savepointByTab.set(tabId, {
-    document,
-    savedSelections: storesSavedSelections ? options.savedSelections : undefined,
-    storesSavedSelections,
-    savedAt: options.savedAt ?? Date.now(),
-    stillSaved: options.stillSaved ?? (() => true),
-  });
-}
-
-/** Whether the tab already has this exact savepoint, so a repeated notice can be ignored. */
-export function hasRecoverySavepoint(tabId: string, document: Document): boolean {
-  return savepointByTab.get(tabId)?.document === document;
-}
-
-/** A checkpoint written after a save of the same tab holds edits newer than that save. */
-export function recoveryCheckpointNewerThanSave(session: StoredSession): boolean {
-  return isTiledRecoverySession(session)
-    && typeof session.lastDocumentSaveAt === 'number'
-    && Number.isFinite(session.lastDocumentSaveAt)
-    && session.savedAt >= session.lastDocumentSaveAt;
 }
 
 /** Startup must verify which of these matching captures actually landed on disk. */
@@ -534,10 +408,6 @@ function enqueueRecoveryMutation<T>(work: () => Promise<T>): Promise<T> {
   const settled = (): void => recoveryInventoryListeners.forEach((listener) => listener());
   recoveryMutationQueue = pending.then(settled, settled);
   return pending;
-}
-
-function recoveryTileDocumentId(tabId: string): string {
-  return TILED_DOCUMENT_PREFIX + encodeURIComponent(tabId);
 }
 
 let recoveryCheckpointSequence = 0;
@@ -669,10 +539,6 @@ function layerMaskResourceId(layerId: string): string {
 
 function selectionResourceId(): string {
   return 'selection/document';
-}
-
-export function isTiledRecoverySession(session: StoredSession): session is StoredTiledSession {
-  return 'kind' in session && session.kind === TILED_PAYLOAD_KIND;
 }
 
 // ── 3. Checkpoint writing ─────────────────────────────────────────
@@ -913,7 +779,7 @@ async function runTiledRecoverySave({
       departureCandidate = { tabId, checkpointId, document, savedSelections: savedSelectionsRef };
       pendingRecoveryCapture = departureCandidate;
       const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
-      const savepoint = savepointByTab.get(tabId);
+      const savepoint = recoverySavepoint(tabId);
       // A copy made while a Save dialog is open can be the saved document itself; it holds no edits newer than the save.
       const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt
         && !savepointStored(savepoint, document, savedSelections) ? savepoint.savedAt : undefined;
@@ -2099,18 +1965,6 @@ export async function captureRecoveryCheckpointWitness(tabId = KEY): Promise<Rec
   }
 }
 
-/** Reads only the offered identity; this never adopts a checkpoint from storage. */
-export function recoveryCheckpointWitnessFromOffer(session: StoredSession): RecoveryCheckpointWitness | null {
-  if (!isTiledRecoverySession(session) || typeof session.checkpointId !== 'string'
-    || session.checkpointId.length === 0) return null;
-  try {
-    if (session.tileDocumentId !== recoveryTileDocumentId(session.tabId)) return null;
-  } catch {
-    return null;
-  }
-  return { tabId: session.tabId, checkpointId: session.checkpointId, tileDocumentId: session.tileDocumentId };
-}
-
 /**
  * Deletes only the checkpoint named by a previously captured witness. Reviewed
  * deletion also checks admission inside the transaction; neither path adopts a newer autosave.
@@ -2290,20 +2144,7 @@ export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
   }
 }
 
-// ── 6. Presentation and codecs ─────────────────────────────────────────
-
-/** Human summary of a recoverable session, e.g. "Untitled · 1600 × 1000 · 7 layers". */
-export function recoverySummary(meta: SessionRecoveryMeta): string {
-  const name = meta.name.trim() || 'Untitled';
-  const layers = countNoun(meta.layerCount, 'layer');
-
-  return name + ' · ' + meta.width.toString() + ' × ' + meta.height.toString() + ' · ' + layers;
-}
-
-/** How long ago a copy was saved, as it reads inside a sentence: "just now", "3 min ago", "yesterday", "Dec 3". */
-export function recoveryAgeLabel(savedAt: number, now: number): string {
-  return whenFragment(whenText(savedAt, now));
-}
+// ── 6. Codecs ─────────────────────────────────────────
 
 function emptySaveResult(status: TiledRecoverySaveStatus): TiledRecoverySaveResult {
   return {

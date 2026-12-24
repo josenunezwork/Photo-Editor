@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
-import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/sessionRecovery';
+import { onRecoveryInventoryChange, readRecoveryInventory } from '@/lib/platform/lazySessionRecovery';
 
 /** Re-reads after mount for a reload, whose previous page can still hold a checkpoint's owner lock. */
 export const RECOVERY_REREAD_DELAYS_MS = [1000, 4000] as const;

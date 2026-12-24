@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import { loadRecoveryLayerMasks, loadUnreadRecoveryMasks, type RecoveryMaskAnswer, type StoredTiledSession } from '@/lib/platform/sessionRecovery';
+import { loadRecoveryLayerMasks, loadUnreadRecoveryMasks, type RecoveryMaskAnswer, type StoredTiledSession } from '@/lib/platform/lazySessionRecovery';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
