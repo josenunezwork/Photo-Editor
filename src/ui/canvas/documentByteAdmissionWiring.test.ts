@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const CONTENT_AWARE_SCALE = readFileSync(fileURLToPath(new URL('./hooks/useContentAwareScale.ts', import.meta.url)), 'utf8');
 const GEOMETRY_TRANSACTION = readFileSync(fileURLToPath(new URL('./manualGeometryTransaction.ts', import.meta.url)), 'utf8');
 const DOCUMENT_IO = readFileSync(fileURLToPath(new URL('./hooks/useDocumentIO.ts', import.meta.url)), 'utf8');
 
@@ -113,7 +114,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
   });
 
   it('routes scaleImage to the shared checked geometry executor', () => {
-    const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useCallback');
+    const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useContentAwareScale(');
 
     expect(slice).toContain("executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) }");
   });
@@ -136,7 +137,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
   });
 
   it('contentAwareScale reserves its final redo buffer before deferred readback, cooperative carve, upload, and History publication', () => {
-    const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const contentAwareScale = useCallback', 'const extractImagePalette = useCallback');
+    const slice = callbackSlice(CONTENT_AWARE_SCALE, 'useContentAwareScale', 'const contentAwareScale = useCallback', 'return contentAwareScale;');
 
     expectContentAwareScaleAdmissionPrecedes(slice);
   });

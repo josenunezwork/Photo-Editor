@@ -769,6 +769,7 @@ describe('chunk-policy.methodEngine', () => {
 const METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/automation/generalImage/catalogueSetSummary.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
+  'src/lib/automation/generalImage/methodLookPresentation.ts',
   'src/lib/automation/generalImage/methodEscalation.ts',
   'src/lib/automation/generalImage/methodInvocation.ts',
   'src/lib/automation/generalImage/methodLibrary.ts',
@@ -778,6 +779,7 @@ const METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/automation/generalImage/methodModelCopy.ts',
   'src/lib/automation/generalImage/methodQualification.ts',
   'src/lib/automation/generalImage/methodSampleProof.ts',
+  'src/lib/automation/core/methodSampleWitness.ts',
   'src/lib/automation/generalImage/methodUnavailable.ts',
   'src/lib/marketplace/brandMarks.ts',
   'src/lib/marketplace/cornerGraphic.ts',
