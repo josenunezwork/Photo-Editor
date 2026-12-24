@@ -19,7 +19,7 @@ import type { AutomationJobCoordinatorContextValue } from '@/automationRuntime/A
  *   and unit tests that wrap a component in `AutomationJobCoordinatorProvider`.
  *   Those consumers see the value on their very first render, exactly as before.
  * - **The channel** serves consumers mounted outside it — `AutomationPanel`,
- *   `AutomationJobsDialog`, `AutomationWorkspaceHost`. Each of those lives in a
+ *   `ActivityDialog`, `AutomationWorkspaceHost`. Each of those lives in a
  *   lazily-loaded chunk opened by a user action long after boot, so the value is
  *   always published by the time they render.
  */

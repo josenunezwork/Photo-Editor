@@ -9,7 +9,7 @@ import { LOOK_CHANGE_COPY } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), use: vi.fn(), kept: vi.fn() }));
 vi.mock('./projectMethodFlow', async importOriginal => ({
@@ -43,7 +43,7 @@ async function openLooks(use: ReadonlyMap<string, LookVersionUse> | null,
   ports.coverage.mockReturnValue(new Map());
   ports.use.mockResolvedValue(use);
   ports.kept.mockResolvedValue(kept);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={selectedIds} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={selectedIds} /></TooltipProvider>);
   await screen.findByText(method.name);
   const row = document.querySelector<HTMLElement>(`[data-project-method-saved="${method.methodId}"]`)!;
   return { project, row, version, newer };

@@ -3,7 +3,7 @@ import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleP
 import { readPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClassical';
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
-import { runCatalogueRequest, type CatalogueRequest, type CatalogueResponse } from '@/ui/projects/catalogue-check-lazy/catalogueWorkerRequests';
+import { runCatalogueRequest, type CatalogueRequest, type CatalogueResponse } from '@/ui/projects/consistency/catalogueWorkerRequests';
 import { assessProjectSampleSubject, type ProjectSampleSubject } from './projectMethodSampleSubject';
 
 export interface ProjectSampleSubjectRequest {

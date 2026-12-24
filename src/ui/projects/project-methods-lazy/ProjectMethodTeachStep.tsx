@@ -1,5 +1,5 @@
 /**
- * Agentic-only `view === 'teach-step'` flow inside `ProjectMethodsDialog`.
+ * Agentic-only `view === 'teach-step'` flow inside `ProjectLooksDialog`.
  *
  * Lets a person describe a new step for a saved look and label 6–8 project
  * photos split into tuning samples and unseen held-out test photos ($0, on-device), review the

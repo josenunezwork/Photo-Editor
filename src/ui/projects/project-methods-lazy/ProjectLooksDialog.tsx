@@ -113,7 +113,7 @@ import { methodSize, NEW_LOOK_SETTINGS, proofSampleFix, readSource, readSourceWi
 
 // ── 1. Props, limits and helpers ────────────────────────────────────────
 
-export interface ProjectMethodsDialogProps {
+export interface ProjectLooksDialogProps {
   readonly project: LibraryProject;
   readonly selectedIds: readonly string[];
   readonly actions: CanvasActions | null;
@@ -333,7 +333,7 @@ function reviewReturnFocus(): HTMLElement | null {
   return null;
 }
 
-export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
+export function ProjectLooksDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, reviewTogether, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, startLook, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectLooksDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
   const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
