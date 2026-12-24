@@ -369,7 +369,7 @@ describe('geminiImageService.liteModel', () => {
       expect(current.body?.response_format).toEqual(previous.body?.response_format);
       expect(selectGeminiFullFramePlan(1500, 1000, null, 'Recolor.', '1K', 'off', PREVIOUS_MODEL)?.canvas).toMatchObject({ width: 1264, height: 848 });
       expect(selectGeminiFullFramePlan(1500, 1000, null, 'Recolor.', '1K', 'off', DEFAULT_MODEL)?.canvas).toMatchObject({ width: 1248, height: 832 });
-      expect(selectGeminiFullFramePlan(1600, 1200, null, 'Recolor.', 'auto', 'auto', DEFAULT_MODEL)).toMatchObject({ imageSize: '2K', canvas: { ratio: '3:2', width: 2496, height: 1664 } });
+      expect(selectGeminiFullFramePlan(1600, 1200, null, 'Recolor.', 'auto', 'auto', DEFAULT_MODEL)).toMatchObject({ imageSize: '2K', canvas: { ratio: '4:3', width: 2336, height: 1752 } });
       expect(selectGeminiFullFramePlan(1000, 1250, null, 'Recolor.', '1K', 'off', DEFAULT_MODEL)?.canvas).toMatchObject({ ratio: '4:5', width: 895, height: 1120 });
     });
 

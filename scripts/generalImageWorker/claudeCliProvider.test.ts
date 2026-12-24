@@ -1,4 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -6,7 +9,7 @@ import { formatGeneralImageProviderStateHeader } from '@/lib/automation/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
 import { CLAUDE_CLI_NOT_SIGNED_IN, CLAUDE_CLI_TOO_OLD, CLAUDE_CLI_USAGE_LIMIT, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
 import { diagnoseClaudeFailureStream, projectClaudeRequest } from './claudeCliProtocol';
-import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { executableIdentity, runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 
 vi.mock('./claudeCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./claudeCliProtocol')>(); return { ...actual, projectClaudeRequest: vi.fn(actual.projectClaudeRequest) }; });
@@ -36,6 +39,26 @@ const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: 
 const signal = () => new AbortController().signal;
 beforeEach(() => { vi.mocked(verifyClaudeExecutable).mockResolvedValue(identity); vi.mocked(runClaudeCliProcess).mockResolvedValue(success()); });
 afterEach(() => { vi.resetAllMocks(); });
+
+describe('Claude CLI process', () => {
+  it('starts with the folder it was checked in first, so an npm copy finds its own node, and with no provider key', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-claude-path-')));
+    try {
+      const seen = join(root, 'env.json'), real = join(root, 'lib/claude'), asked = join(root, 'bin/claude');
+      await mkdir(join(root, 'lib'), { mode: 0o755 }); await mkdir(join(root, 'bin'), { mode: 0o755 });
+      await writeFile(real, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env));`, { mode: 0o755 });
+      await symlink(real, asked);
+      vi.stubEnv('PATH', '/usr/bin:/bin'); vi.stubEnv('ANTHROPIC_API_KEY', 'fixture-only'); vi.stubEnv('CODEX_HOME', '/fixture');
+      const { runClaudeCliProcess: run } = await vi.importActual<typeof import('./claudeCliProcess')>('./claudeCliProcess');
+      const result = await run({ executable: { path: real, requestedPath: asked, identity: executableIdentity(await stat(real)) }, model: MODEL, effort: 'low', maxOutputTokens: 100,
+        maxBudgetUsd: 1, system: 'fixture', schemaText: '{}', input: '', deadline: performance.now() + 9000 }, signal());
+      expect(result.receipt).toMatchObject({ exitCode: 0, failure: null });
+      const env = JSON.parse(await readFile(seen, 'utf8')) as Record<string, string | undefined>;
+      expect(env.PATH).toBe(`${join(root, 'bin')}:/usr/bin:/bin`);
+      expect([env.ANTHROPIC_API_KEY, env.CODEX_HOME, env.MAX_STRUCTURED_OUTPUT_RETRIES]).toEqual([undefined, undefined, '3']);
+    } finally { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); }
+  });
+});
 
 describe('Claude CLI routing policy', () => {
   it('is admitted by the shared policy parser with Opus on every route and nominal ceilings', () => {
