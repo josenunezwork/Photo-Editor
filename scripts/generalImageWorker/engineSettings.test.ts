@@ -975,6 +975,14 @@ describe('engineSettings.optionalSandbox', () => {
       expect(optional.args).toContain('--qualified-python-tools');
     });
 
+    it('keeps the second outline model from the worker, and never stops a start for it', async () => {
+      const plain = await prepareEngineLaunch(base, fakePorts(true).ports);
+      const started = await prepareEngineLaunch(mergeEngineSettings(base, parseEngineSettings('{"outline-python":"/nowhere/python"}')), fakePorts(true).ports);
+      expect(started.args).toEqual(plain.args);
+      expect(started.checks.filter(check => check.name !== 'Second outline')).toEqual(plain.checks);
+      expect(started.checks.find(check => check.name === 'Second outline')).toMatchObject({ ok: true, detail: expect.stringContaining('Not used') });
+    });
+
     it('refuses an invalid sandbox value, in a settings file and on a launch', async () => {
       expect(() => parseEngineSettings('{"sandbox":"maybe"}')).toThrow(/sandbox/);
       expect(parseEngineSettings('{"sandbox":"optional"}')).toEqual({ sandbox: 'optional' });

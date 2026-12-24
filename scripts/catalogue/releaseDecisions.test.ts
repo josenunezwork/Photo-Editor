@@ -176,7 +176,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
   };
   for (const [index, name] of names.entries()) await put(name, index + 1);
   const made = { prepare: [] as string[], method: [] as string[], people: [] as string[] };
-  const set = { engine: 'v1', logo: 1, overlay: false, killMethod: false, prepareFails: '' };
+  const set = { engine: 'v1', logo: 1, overlay: false, killMethod: false, prepareFails: '', secondOutline: false };
   const render = (by: string, source: Buffer) => Buffer.concat([Buffer.from(picture(200)), Buffer.from(by), source]);
   const emit = async (folder: string, path: string, by: string, source: Buffer) => {
     const bytes = render(by, source);
@@ -189,6 +189,8 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
     for (const list of Object.values(made)) list.length = 0;
     const ports: Parameters<typeof runCatalogueRelease>[1] = {
       engine: async () => set.engine,
+      secondOutlines: async () => set.secondOutline ? [{ name: 'other', identity: 'other', asks: () => true,
+        open: async () => ({ runtime: '1', close: async () => {}, outline: async ({ width, height }) => ({ alpha: new Uint8Array(width * height) }) }) }] : [],
       prepare: async options => {
         const { listings } = JSON.parse(await readFile(options.listings, 'utf8')) as { listings: { id: string; images: { path: string }[] }[] };
         const rows = [];
@@ -445,6 +447,10 @@ describe('a release whose photos change', () => {
     const paid = await changing(['hold.png']);
     await paid.run({ paidOutlineCapMicros: 1 });
     await look(paid.out);
+    const again = await changing(['hold.png']);
+    again.set.secondOutline = true;
+    await again.run();
+    await look(again.out);
     // One photo that Prepare releases and one that it holds: every file a run writes, and each of them half written.
     for (let at = 1, stopped = true; stopped; at++) {
       const world = await changing(['p1.png', 'hold.png']);

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cc36e7eb1a99fe84992ce64410cd9115dc35be6d",
-  "editorRevision": "cc36e7eb1a99fe84992ce64410cd9115dc35be6d",
+  "qualifiedBase": "072a014ee098405d2bcfc51086eae7e1a75cf2d4",
+  "editorRevision": "072a014ee098405d2bcfc51086eae7e1a75cf2d4",
   "files": [
     {
       "path": "index.html",
@@ -1501,8 +1501,8 @@
     },
     {
       "path": "scripts/generalImageWorker/engineSettings.ts",
-      "sha256": "69b655854eb91d2d275b9cf94551453e376fc4d00f099108fbca92532510fc7f",
-      "bytes": 80567
+      "sha256": "d9e19d2d3a540e502eec3416dd8eb8542c39806ebec33aa0ed25742206647892",
+      "bytes": 81590
     },
     {
       "path": "scripts/generalImageWorker/finiteChildContext.ts",
@@ -3571,8 +3571,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentHeadlessKit.ts",
-      "sha256": "9dd54d9695b7022ba107c8b61b5811b2f64151aa8ef9e66a44d58261a75e0ed8",
-      "bytes": 13248
+      "sha256": "0a8fb898fec408d472773c04016de904fd68cd7f6edc0f145f8b1e9bcc4be288",
+      "bytes": 12690
     },
     {
       "path": "src/lib/automation/agent/agentImageInspection.ts",

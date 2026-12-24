@@ -279,6 +279,13 @@ Use `--in /shop/photos --runs /shop/runs.json` in place of the single-run
 paths rooted at `/shop/photos`, such as `lockers/front.jpg`. The receipt
 identifies each folder and its look digest.
 
+## A second try at photos without an outline
+
+If you set up a [second outline model](../OUTLINE_LOCAL_SETUP.md), a run also tries it on photos it held only because it
+could not outline the product. The pictures are in the `second-outline` folder and listed in `second-outline.json`. In
+`receipt.json` those photos stay held, and nothing packages them. Compare each picture with its original.
+A run with `--mattes` skips this.
+
 ## Continue a run
 
 Ctrl+C stops a run cleanly: it starts no new photo and finishes those in hand, which can take a minute. A second Ctrl+C
