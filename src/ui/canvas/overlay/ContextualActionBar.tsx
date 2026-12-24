@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { Lightbulb, MoreHorizontal, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -58,6 +58,9 @@ const GHOST_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 sh
 const ARRIVE_CLASS = '[animation:mo-reveal_var(--mo-enter)_var(--ease-out)_backwards]';
 /** Shorter than one frame: development StrictMode runs every cleanup once at mount, before the strip was drawn. */
 const DRAWN_MS = 16;
+/** Two presses this close in time and place are one double-click. */
+const DOUBLE_PRESS_MS = 500;
+const DOUBLE_PRESS_PX = 5;
 
 export function ContextualActionBar({
   ask = null,
@@ -76,6 +79,7 @@ export function ContextualActionBar({
   const seatRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const drawnTextRef = useRef(new WeakMap<Element, string>());
+  const lastPressRef = useRef<{ button: Element | null; time: number; x: number; y: number } | null>(null);
   const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS });
   const askShown = ask !== null && onAsk !== undefined;
   const stepMetas = contextualActionBarItemMetas(suggestions);
@@ -115,6 +119,28 @@ export function ContextualActionBar({
       onPreviewRef.current?.(suggestion);
     }, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
   }, [endPreview]);
+
+  /*
+    The first press of a double-click can change the row, which slides another
+    button under the pointer; the second press must do nothing there. Clicks
+    carry their count. The More menu opens on the press, which carries none, so
+    presses are compared by hand. The menu's own rows are React children of the
+    seat but not DOM ones, and stay out of this.
+  */
+  const seatPressGuard = {
+    onClickCapture: (event: MouseEvent<HTMLDivElement>) => {
+      if (event.detail > 1 && event.currentTarget.contains(event.target as Node)) event.stopPropagation();
+    },
+    onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
+      const target = event.target as Element;
+      if (!event.currentTarget.contains(target)) return;
+      const last = lastPressRef.current;
+      const press = { button: target.closest('button'), time: event.timeStamp, x: event.clientX, y: event.clientY };
+      lastPressRef.current = press;
+      if (last && last.button !== press.button && press.time - last.time < DOUBLE_PRESS_MS
+        && Math.hypot(press.x - last.x, press.y - last.y) < DOUBLE_PRESS_PX) event.stopPropagation();
+    },
+  };
   const metasKey = actionMetas.map((action) => action.id + action.label).concat(askShown ? ask.label : '').join();
 
   // A changed set of suggestions, a collapse or an unmount ends any audition:
@@ -209,7 +235,7 @@ export function ContextualActionBar({
 
   if (collapsed) {
     return (
-      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef}>
+      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
             aria-expanded={false}
@@ -244,7 +270,7 @@ export function ContextualActionBar({
   ];
 
   return (
-    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef}>
+    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
         className={ARRIVE_CLASS + ' floating-material pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border'}
@@ -263,9 +289,7 @@ export function ContextualActionBar({
               data-contextual-action={action.id}
               data-contextual-action-previews={action.suggestion.preview ? 'true' : undefined}
               onBlur={endPreview}
-              onClick={(event) => {
-                // The first press may already have put a different step in this seat.
-                if (event.detail > 1) return;
+              onClick={() => {
                 endPreview();
                 onRun(action.suggestion);
               }}
