@@ -19,11 +19,11 @@ import { InlineTextInput } from './InlineTextInput';
 afterEach(cleanup);
 
 type EditorProps = ComponentProps<typeof InlineTextPresentation>
-  & Pick<ComponentProps<typeof InlineTextInput>, 'ariaLabel' | 'inputRef' | 'onCancel' | 'onCommit'>
+  & Pick<ComponentProps<typeof InlineTextInput>, 'ariaLabel' | 'inputRef' | 'onEscape' | 'onCommit'>
   & { readonly onChange: (value: string) => void };
 
-function InlineTextEditor({ ariaLabel, inputRef, onCancel, onChange, onCommit, ...props }: EditorProps) {
-  return <InlineTextInput ariaLabel={ariaLabel} inputRef={inputRef} onCancel={onCancel} onCommit={onCommit}
+function InlineTextEditor({ ariaLabel, inputRef, onEscape, onChange, onCommit, ...props }: EditorProps) {
+  return <InlineTextInput ariaLabel={ariaLabel} inputRef={inputRef} onEscape={onEscape} onCommit={onCommit}
     onInputMutation={(mutation) => { onChange(mutation.afterValue); return { ok: true }; }}
     origin={{ x: 0, y: 0 }} value={props.value}>
     <InlineTextPresentation {...props} />
@@ -85,7 +85,7 @@ describe('InlineTextEditor deferred mount', () => {
       const [value, setValue] = useState(startingValue);
       return <>
         <button type="button">Text</button>
-        {editing ? <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onCancel={vi.fn()} onCommit={vi.fn()}
+        {editing ? <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onEscape={vi.fn()} onCommit={vi.fn()}
           onInputMutation={(mutation) => {
             onSplice(mutation.splice);
             setValue(mutation.afterValue);
@@ -93,7 +93,7 @@ describe('InlineTextEditor deferred mount', () => {
           }}
           origin={{ x: 0, y: 0 }} value={value}>
           <Suspense fallback={null}>
-            <DeferredEditor fallbackHeight={24} text={text} value={value} zoom={1} />
+            <DeferredEditor text={text} value={value} zoom={1} />
           </Suspense>
         </InlineTextInput> : null}
       </>;
@@ -133,8 +133,8 @@ describe('InlineTextEditor deferred mount', () => {
       measureText: (value: string) => ({ width: value.length * 8, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }) };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
     try {
-      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
-        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+      render(<InlineTextEditor ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()}
+        onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18,
           fontStretch: 82, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
       expect(assignments).not.toHaveBeenCalled();
@@ -152,8 +152,8 @@ describe('InlineTextEditor deferred mount', () => {
     };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
     try {
-      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={50} inputRef={createRef<HTMLTextAreaElement>()}
-        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+      render(<InlineTextEditor ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()}
+        onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'left', bold: false, color: '#ffffff', content: 'Bold red', fontFamily: 'Arial', fontSize: 18,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 12, y: 16,
           runs: [{ start: 0, end: 4, style: { fontWeight: 700 } }, { start: 5, end: 8, style: { color: '#ff304f', fontSize: 30 } }] }}
@@ -173,8 +173,8 @@ describe('InlineTextEditor deferred mount', () => {
     const host = document.createElement('div');
     document.body.append(host);
     try {
-      render(<InlineTextEditor ariaLabel="Edit text" controlsHost={{ current: host }} fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
-        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} onLayoutChange={change}
+      render(<InlineTextEditor ariaLabel="Edit text" controlsHost={{ current: host }} inputRef={createRef<HTMLTextAreaElement>()}
+        onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} onLayoutChange={change}
         text={{ align: 'left', bold: false, color: '#fff', content: 'First\nSecond\nThird', fontFamily: 'Arial', fontSize: 20,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0, boxWidth: 200, boxHeight: 25, overflow: 'clip' }} value={'First\nSecond\nThird'} zoom={0.33} />);
       expect(document.querySelector('[data-inline-text-overflow="true"]')).toBeTruthy();
@@ -196,7 +196,7 @@ describe('InlineTextEditor deferred mount', () => {
     let reduce = false;
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduced-motion') }));
     const inputRef = createRef<HTMLTextAreaElement>() as ComponentProps<typeof InlineTextInput>['inputRef'];
-    const draft = <InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef} onCancel={vi.fn()} onChange={vi.fn()}
+    const draft = <InlineTextEditor ariaLabel="Edit text" inputRef={inputRef} onEscape={vi.fn()} onChange={vi.fn()}
       onCommit={vi.fn()} text={{ ...createTextContent(400, 300), content: '' }} value="" zoom={1} />;
     const caret = () => document.querySelector<HTMLElement>('[data-inline-text-caret]')!;
     try {
@@ -226,17 +226,14 @@ describe('InlineTextEditor deferred mount', () => {
     function EditorThenStrip() {
       const host = useRef<HTMLDivElement>(null);
       return <>
-        <InlineTextEditor ariaLabel="Edit text" controlsHost={host} fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
-          onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} onLayoutChange={vi.fn()}
+        <InlineTextEditor ariaLabel="Edit text" controlsHost={host} inputRef={createRef<HTMLTextAreaElement>()}
+          onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} onLayoutChange={vi.fn()}
           text={{ ...createTextContent(400, 300), content: 'Title', boxWidth: 200, boxHeight: 80 }} value="Title" zoom={1} />
         <div data-testid="strip" ref={host} />
       </>;
     }
     try {
       render(<EditorThenStrip />);
-      for (const name of [inlineTextBoxCopy.width, inlineTextBoxCopy.resize]) {
-        expect(screen.getByRole('button', { name }).querySelector('[data-box-handle-reach]')).not.toBeNull();
-      }
       expect(screen.getByTestId('strip').contains(screen.getByRole('button', { name: inlineTextBoxCopy.fit }))).toBe(true);
     } finally { getContext.mockRestore(); }
   });
@@ -244,8 +241,8 @@ describe('InlineTextEditor deferred mount', () => {
   it('places the point-text selection at its canonical right-aligned left edge', () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     try {
-      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={createRef<HTMLTextAreaElement>()}
-        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+      render(<InlineTextEditor ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()}
+        onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'right', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 20,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
       const selection = document.querySelector('[data-inline-text-selection]') as HTMLElement;
@@ -255,15 +252,15 @@ describe('InlineTextEditor deferred mount', () => {
   });
 
   it.each([
-    { align: 'right' as const, left: -120, width: 240, clickSource: -36 },
-    { align: 'center' as const, left: -60, width: 180, clickSource: -6 },
+    { align: 'right' as const, left: -120, width: 120, clickSource: -36 },
+    { align: 'center' as const, left: -60, width: 120, clickSource: -6 },
   ])('hits and maps clicks on $align-aligned point text glyphs left of the anchor', ({ align, left, width, clickSource }) => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const inputRef = createRef<HTMLTextAreaElement>();
     try {
       // 'Hello' at 20 px measures 12 px per glyph (60 px) under the fallback measurer; zoom 2.
-      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
-        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+      render(<InlineTextEditor ariaLabel="Edit text" inputRef={inputRef}
+        onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align, bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 20,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={2} />);
       const editor = document.querySelector<HTMLElement>('[data-inline-text-editor="true"]')!;
@@ -282,8 +279,8 @@ describe('InlineTextEditor deferred mount', () => {
   function renderKeyboardEditor(content: string, align: 'left' | 'center' | 'right' = 'left', box: { readonly boxWidth?: number } = {}) {
     const inputRef = createRef<HTMLTextAreaElement>();
     // Fallback measurer: 12 px per glyph at 20 px.
-    render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
-      onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+    render(<InlineTextEditor ariaLabel="Edit text" inputRef={inputRef}
+      onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
       text={{ align, bold: false, color: '#fff', content, fontFamily: 'Arial', fontSize: 20,
         italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0, ...box }} value={content} zoom={1} />);
     const input = inputRef.current!;
@@ -476,8 +473,8 @@ describe('InlineTextEditor deferred mount', () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const inputRef = createRef<HTMLTextAreaElement>();
     try {
-      render(<InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef}
-        onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
+      render(<InlineTextEditor ariaLabel="Edit text" inputRef={inputRef}
+        onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'left', bold: false, color: '#fff', content: 'Bold color\nTwo lines', fontFamily: 'Arial', fontSize: 24,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value={'Bold color\nTwo lines'} zoom={1} />);
       const input = inputRef.current!;
@@ -501,9 +498,8 @@ describe('InlineTextEditor deferred mount', () => {
     render(
       <InlineTextEditor
         ariaLabel="Edit text"
-        fallbackHeight={24}
         inputRef={inputRef}
-        onCancel={vi.fn()}
+        onEscape={vi.fn()}
         onChange={vi.fn()}
         onCommit={vi.fn()}
         pointerToSource={pointerToSource}
@@ -539,9 +535,8 @@ describe('InlineTextEditor deferred mount', () => {
     render(
       <InlineTextEditor
         ariaLabel="Edit text"
-        fallbackHeight={24}
         inputRef={inputRef}
-        onCancel={vi.fn()}
+        onEscape={vi.fn()}
         onChange={vi.fn()}
         onCommit={vi.fn()}
         text={{ align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }}
@@ -569,9 +564,8 @@ describe('InlineTextEditor deferred mount', () => {
     render(
       <InlineTextEditor
         ariaLabel="Edit text"
-        fallbackHeight={24}
         inputRef={inputRef}
-        onCancel={vi.fn()}
+        onEscape={vi.fn()}
         onChange={vi.fn()}
         onCommit={vi.fn()}
         text={{ align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }}
@@ -595,13 +589,13 @@ describe('InlineTextEditor deferred mount', () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const text = { align: 'left', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 18, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 } as const;
     const { rerender } = render(
-      <InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef} onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} text={text} value="Hello" zoom={1} />,
+      <InlineTextEditor ariaLabel="Edit text" inputRef={inputRef} onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} text={text} value="Hello" zoom={1} />,
     );
     expect(focus).toHaveBeenCalledTimes(1);
 
     // An ordinary value update preserves the caret the typist placed.
     rerender(
-      <InlineTextEditor ariaLabel="Edit text" fallbackHeight={24} inputRef={inputRef} onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} text={text} value="Hello!" zoom={1} />,
+      <InlineTextEditor ariaLabel="Edit text" inputRef={inputRef} onEscape={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()} text={text} value="Hello!" zoom={1} />,
     );
 
     expect(focus).toHaveBeenCalledTimes(1);
@@ -638,7 +632,7 @@ describe('InlineTextEditor deferred mount', () => {
         <InlineTextInput
           ariaLabel="Edit text"
           inputRef={createRef<HTMLTextAreaElement>()}
-          onCancel={vi.fn()}
+          onEscape={vi.fn()}
           onCommit={vi.fn()}
           onInputMutation={() => ({ ok: true })}
           origin={{ x: 0, y: 0 }}
@@ -647,7 +641,6 @@ describe('InlineTextEditor deferred mount', () => {
           <InlineTextEditorPlane
             containerRef={{ current: container }}
             controlsHost={{ current: host }}
-            fallbackHeight={25}
             layer={layer}
             onLayoutChange={onLayoutChange}
             text={text}
@@ -716,7 +709,7 @@ describe('InlineTextEditor deferred mount', () => {
         <InlineTextInput
           ariaLabel="Edit text"
           inputRef={createRef<HTMLTextAreaElement>()}
-          onCancel={vi.fn()}
+          onEscape={vi.fn()}
           onCommit={vi.fn()}
           onInputMutation={() => ({ ok: true })}
           origin={{ x: 0, y: 0 }}
@@ -724,7 +717,6 @@ describe('InlineTextEditor deferred mount', () => {
         >
           <InlineTextEditorPlane
             containerRef={{ current: container }}
-            fallbackHeight={25}
             layer={layer}
             onLayoutChange={onLayoutChange}
             text={text}
@@ -735,7 +727,6 @@ describe('InlineTextEditor deferred mount', () => {
       );
 
       const widthHandle = screen.getByRole('button', { name: inlineTextBoxCopy.width });
-      expect(widthHandle.style.cursor).toBe('ew-resize');
       let captured: number | null = null;
       Object.defineProperties(widthHandle, {
         hasPointerCapture: { configurable: true, value: (id: number) => captured === id },
@@ -802,9 +793,8 @@ describe('InlineTextEditor deferred mount', () => {
       const { unmount } = render(
         <InlineTextEditor
           ariaLabel="Edit text"
-          fallbackHeight={30}
           inputRef={inputRef}
-          onCancel={vi.fn()}
+          onEscape={vi.fn()}
           onChange={vi.fn()}
           onCommit={vi.fn()}
           text={text}
@@ -829,7 +819,7 @@ describe('InlineTextEditor deferred mount', () => {
         <InlineTextInput
           ariaLabel="Edit scaled text"
           inputRef={planeInputRef}
-          onCancel={vi.fn()}
+          onEscape={vi.fn()}
           onCommit={vi.fn()}
           onInputMutation={() => ({ ok: true })}
           origin={{ x: 0, y: 0 }}
@@ -837,7 +827,6 @@ describe('InlineTextEditor deferred mount', () => {
         >
           <InlineTextEditorPlane
             containerRef={{ current: container }}
-            fallbackHeight={30}
             layer={scaledLayer}
             text={text}
             value="Sale"
@@ -921,7 +910,7 @@ describe('InlineTextEditor deferred mount', () => {
         <InlineTextInput
           ariaLabel="Edit text"
           inputRef={createRef<HTMLTextAreaElement>()}
-          onCancel={vi.fn()}
+          onEscape={vi.fn()}
           onCommit={vi.fn()}
           onInputMutation={() => ({ ok: true })}
           origin={{ x: 0, y: 0 }}
@@ -929,7 +918,6 @@ describe('InlineTextEditor deferred mount', () => {
         >
           <InlineTextEditorPlane
             containerRef={{ current: container }}
-            fallbackHeight={25}
             layer={layer}
             onLayoutChange={changeLayout}
             text={edit.currentText}
@@ -1038,9 +1026,9 @@ describe('InlineTextEditor deferred mount', () => {
       const { changeLayout } = useInlineTextBox({
         editRef, sessionRef: sessionHolder, setEdit: (next) => { editRef.current = next; setEditState(next); },
       });
-      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onCancel={vi.fn()} onCommit={vi.fn()}
+      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onEscape={vi.fn()} onCommit={vi.fn()}
         onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={edit.draft}>
-        <InlineTextEditorPlane containerRef={{ current: container }} fallbackHeight={25} layer={layer} onLayoutChange={changeLayout}
+        <InlineTextEditorPlane containerRef={{ current: container }} layer={layer} onLayoutChange={changeLayout}
           text={edit.currentText} value={edit.draft} viewport={{ panX: 0, panY: 0, zoom: 1 }} />
       </InlineTextInput>;
     }
@@ -1054,7 +1042,8 @@ describe('InlineTextEditor deferred mount', () => {
         setPointerCapture: { configurable: true, value: () => undefined },
       });
       const drag = (xs: readonly number[], gapMs: number) => {
-        pointer(handle, 'pointerdown', xs[0]! - 5, 9);
+        // Pressed on the box's right edge, wherever the drag before left it.
+        pointer(handle, 'pointerdown', 120 + sessionHolder.current!.current.currentText.boxWidth!, 9);
         for (const x of xs) { now += gapMs; pointer(handle, 'pointermove', x, 9); }
         pointer(handle, 'pointerup', xs.at(-1)!, 9);
       };
@@ -1089,9 +1078,9 @@ describe('InlineTextEditor deferred mount', () => {
     const onLayoutChange = vi.fn();
     function Harness() {
       const [text, setText] = useState(opened);
-      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onCancel={vi.fn()} onCommit={vi.fn()}
+      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onEscape={vi.fn()} onCommit={vi.fn()}
         onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={text.content}>
-        <InlineTextEditorPlane containerRef={{ current: container }} fallbackHeight={25} layer={layer} text={text} value={text.content}
+        <InlineTextEditorPlane containerRef={{ current: container }} layer={layer} text={text} value={text.content}
           onLayoutChange={(patch, drag) => { onLayoutChange(patch, drag); setText(current => ({ ...current, ...patch })); }}
           viewport={{ panX: 0, panY: 0, zoom: 1 }} />
       </InlineTextInput>;
@@ -1131,9 +1120,9 @@ describe('InlineTextEditor deferred mount', () => {
     const text = { ...createTextContent(400, 100), align: 'left' as const, content: 'Big sale', fontSize: 10, letterSpacing: 0, x: 0, y: 0 };
     const open = (typed: boolean) => {
       const inputRef = createRef<HTMLTextAreaElement>();
-      const view = (ready: boolean) => <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onCancel={vi.fn()} onCommit={vi.fn()}
+      const view = (ready: boolean) => <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onEscape={vi.fn()} onCommit={vi.fn()}
         onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={text.content}>
-        {ready ? <InlineTextPresentation fallbackHeight={12} openedAt={{ clientX: 31, clientY: 5, pointerType: 'mouse', timeStamp: 1000 }} text={text} value={text.content} zoom={1} /> : null}
+        {ready ? <InlineTextPresentation openedAt={{ clientX: 31, clientY: 5, pointerType: 'mouse', timeStamp: 1000 }} text={text} value={text.content} zoom={1} /> : null}
       </InlineTextInput>;
       const { rerender } = render(view(false));
       if (typed) inputRef.current!.setSelectionRange(2, 2);

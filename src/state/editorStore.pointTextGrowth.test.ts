@@ -112,6 +112,19 @@ describe('native point-text source growth', () => {
     expect(useEditorStore.getState().document).toBe(before);
   });
 
+  it('keeps words dragged up and left past their own pixels while they were edited, in one Undo step', () => {
+    setup();
+    useEditorStore.getState().addTextLayer({ content: 'Hi', fontSize: 24, position: { x: 50, y: 30 } });
+    const before = useEditorStore.getState().document!;
+    const layer = before.layers.find(entry => entry.id === before.activeLayerId)!;
+    expect(useEditorStore.getState().commitTextSplices(layer.id, { documentId: before.id, expectedDocument: before, baseRevision: before.revision,
+      baseContent: 'Hi', finalContent: 'Hi', splices: [], layout: { x: layer.text!.x - 20, y: layer.text!.y - 10 } })).toBe('committed');
+    const moved = useEditorStore.getState().document!.layers.find(entry => entry.id === layer.id)!;
+    expect([moved.offset.x + moved.text!.x, moved.offset.y + moved.text!.y]).toEqual([30, 20]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
   it('disposes the placeholder source when its new placement is cancelled', () => {
     const { bridge } = setup();
     const dispose = vi.fn();

@@ -39,16 +39,7 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
 
   return (
     <>
-      {tool === 'transform' ? (
-        <ToggleGroup
-          items={[{ label: transformGeometryCopy.scale, value: 'scale' }, { label: transformGeometryCopy.distort, value: 'distort' }]}
-          label={transformGeometryCopy.mode}
-          onValueChange={(value) => updateToolOptions({ transformMode: value === 'distort' ? 'distort' : 'scale' })}
-          value={mode}
-        />
-      ) : null}
       <div className="flex items-center gap-2">
-        {tool === 'move' ? <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.position}</span> : null}
         <div data-geometry-position-field="true" className={`w-[88px] max-[1180px]:w-[80px] ${FIELD_SEAT}`}>
           <NumberInput
             {...workflow.field('x', shownGeometry(position?.x ?? 0))}
@@ -93,6 +84,14 @@ function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'mo
             unit="°"
           />
         </div>
+      ) : null}
+      {tool === 'transform' ? (
+        <ToggleGroup
+          items={[{ label: transformGeometryCopy.scale, value: 'scale' }, { label: transformGeometryCopy.distort, value: 'distort' }]}
+          label={transformGeometryCopy.mode}
+          onValueChange={(value) => updateToolOptions({ transformMode: value === 'distort' ? 'distort' : 'scale' })}
+          value={mode}
+        />
       ) : null}
       {tool === 'transform' && layer ? <LayerTransformFields key={layer.id} layer={layer} inline /> : null}
       <span aria-atomic="true" className="sr-only" id={workflow.noticeId} role="status">{workflow.notice}</span>

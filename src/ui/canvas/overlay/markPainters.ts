@@ -3,6 +3,7 @@
  * marks"). Everything takes screen-space points; nothing here reads the viewport or the store.
  */
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { readoutParts } from '@/ui/canvas/canvasHudText';
 import { HANDLE_FILL, inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 
 const CASING_ALPHA = 0.6;
@@ -126,26 +127,69 @@ export function drawTargetMark(context: CanvasRenderingContext2D, at: LocalPoint
 
 // ── Readouts ──────────────────────────────────────────────────────────────
 
-export const READOUT_FONT = "11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
-export const READOUT_TEXT = '#ececf0';
-const READOUT_RADIUS = 5;
+/**
+ * The one plate for a measurement on the photo, the same in both appearances because it lies on the photo. Painted by
+ * `drawReadout`; `PhotoPlate` is its twin for a readout that has to be an element.
+ */
+export const READOUT = {
+  font: "500 11px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif",
+  fill: 'rgba(28,28,31,0.92)',
+  /** Light, inside the edge: it draws the plate's outline where the photo is as dark as the plate. */
+  edge: 'rgba(255,255,255,0.16)',
+  text: '#f2f2f5',
+  quietText: 'rgba(236,236,240,0.62)',
+  height: 22,
+  padX: 8,
+  radius: 6,
+} as const;
 
-/** A readout's text width with every digit as wide as the widest, so the plate holds still while the number runs. */
-export function readoutTextWidth(context: CanvasRenderingContext2D, text: string): number {
-  return context.measureText(text.replace(/\d/gu, '0')).width;
+/** Walks a readout's runs, each digit in a cell as wide as a zero, so the plate and its text hold still while the number runs. */
+function eachReadoutRun(context: CanvasRenderingContext2D, text: string, visit: (run: string, x: number, quiet: boolean) => void): number {
+  const cell = context.measureText('0').width;
+  let x = 0;
+  for (const part of readoutParts(text)) {
+    for (const run of part.text.match(/\d|\D+/gu) ?? []) {
+      const width = context.measureText(run).width;
+      const digit = /^\d$/u.test(run);
+      visit(run, digit ? x + (cell - width) / 2 : x, part.quiet);
+      x += digit ? cell : width;
+    }
+  }
+  return x;
 }
 
-/** The dark plate behind a readout, the same in both appearances because it lies on the photo. */
-export function drawReadoutPlate(context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): void {
+interface ReadoutSize { readonly width: number; readonly height: number }
+
+/** Paints `text` on its plate where `place` puts a box of that size. `lead` keeps room before the text for a drawn mark. */
+export function drawReadout(
+  context: CanvasRenderingContext2D,
+  text: string,
+  place: (size: ReadoutSize) => LocalPoint,
+  lead = 0,
+): { left: number; right: number; top: number; bottom: number } {
+  const { edge, fill, font, height, padX, quietText, radius, text: ink } = READOUT;
+  context.save();
+  context.font = font;
+  context.textAlign = 'left';
+  context.textBaseline = 'middle';
+  const width = Math.ceil(eachReadoutRun(context, text, () => undefined)) + padX * 2 + lead;
+  const at = place({ width, height });
+  const x = Math.round(at.x);
+  const y = Math.round(at.y);
   context.setLineDash([]);
   context.lineWidth = 1;
-  context.fillStyle = 'rgba(31,31,34,0.94)';
+  context.fillStyle = fill;
   context.beginPath();
-  context.roundRect(x, y, width, height, READOUT_RADIUS);
+  context.roundRect(x, y, width, height, radius);
   context.fill();
-  // Light, inside the edge: it draws the plate's outline where the photo is as dark as the plate.
-  context.strokeStyle = 'rgba(255,255,255,0.16)';
+  context.strokeStyle = edge;
   context.beginPath();
-  context.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, READOUT_RADIUS - 0.5);
+  context.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, radius - 0.5);
   context.stroke();
+  eachReadoutRun(context, text, (run, runX, quiet) => {
+    context.fillStyle = quiet ? quietText : ink;
+    context.fillText(run, x + padX + lead + runX, y + height / 2 + 0.5);
+  });
+  context.restore();
+  return { left: x, right: x + width, top: y, bottom: y + height };
 }

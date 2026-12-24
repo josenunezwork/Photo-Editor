@@ -213,7 +213,6 @@ import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle'
 import {
   clampRectToDocument,
   cropCursorClass,
-  cropPressTurns,
   cropTurnCursor,
   cursorClassForTransformHandle,
   turningCursorClass,
@@ -309,6 +308,7 @@ import { useCropPutAway } from './useCropPutAway';
 import { SHOWS_PEN_PATH, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
+import { madeTextAt } from '@/ui/canvas/madeFrame';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
@@ -7308,7 +7308,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) : null;
+      const target = rectHasArea(cropRect) ? cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) : null;
 
       if (target && target !== 'draw') {
         const started = startRectPointer(event, {
@@ -7327,7 +7327,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (started) setCropHoverTarget(target);
         return;
       }
-      if (!target && rectHasArea(cropRect) && cropPressTurns(cropRect, docPoint, viewport.zoom, document)) {
+      if (!target && rectHasArea(cropRect)) {
         if (startRectPointer(event, {
           ...interaction, current: docPoint, turn: { pointerId: event.pointerId, start: docPoint, baseAngle: interaction.angle ?? 0 },
         })) setCropHoverTarget(cropTurnCursor(docPoint, document));
@@ -7588,7 +7588,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'text') {
-      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
+      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint)
+        ?? madeTextAt(document, useEditorStore.getState().selectedLayerIds, docPoint, viewport.zoom);
 
       if (existingTextLayer) {
         // Consume an existing text target even if its edit cannot start, so
@@ -8208,7 +8209,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
           if (!rectHasArea(cropRect)) return null;
-          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? cropTurnCursor(docPoint, document) : null);
+          return cropTargetAt(cropRect, docPoint, viewport.zoom, document, interaction.angle, event.metaKey || event.ctrlKey) ?? cropTurnCursor(docPoint, document);
         })()
       : null;
 

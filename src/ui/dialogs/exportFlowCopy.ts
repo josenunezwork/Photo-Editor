@@ -4,15 +4,23 @@ import { exportDeliveryFormatLabel } from './exportFormatSetCopy';
 
 export const EXPORT_FLOW_COPY = {
   previewMode: 'Preview mode',
-  actualPixels: 'Actual pixels (100%)',
-  fit: 'Fit whole image',
+  previewFrame: 'Export preview',
+  actualPixels: '100%',
+  fit: 'Fit',
+  zoom: 'Preview zoom',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  original: 'Original',
+  holdOriginal: 'Hold for Original',
+  holdOriginalHint: 'Press and hold to see the photo before compression',
+  originalNeedsActual: 'Choose 100% to compare with the original',
+  lossless: 'Keeps every pixel exactly as it is.',
   wholeSourcePreview: 'Whole image source preview',
-  samplePreview: 'Encoded region at actual pixels',
-  regionEstimate: 'Estimated from encoded sample tiles; the final file size may differ.',
-  presets: 'Export preset',
-  presetPlaceholder: 'Choose a preset',
+  samplePreview: 'Middle of the photo at actual pixels',
+  regionEstimate: 'Estimated from parts of the photo; the final size may differ.',
+  presets: 'Presets',
   lastUsed: 'Last used',
-  modifiedPreset: 'Modified settings',
+  lastUsedHint: 'The settings of your last export',
   savePreset: 'Save Preset Changes',
   presetSaved: 'Preset saved on this device.',
   presetFailed: 'Preset could not be saved on this device.',
@@ -23,7 +31,6 @@ export const EXPORT_FLOW_COPY = {
   stripLocation: 'Include author and copyright',
   stripAll: 'Leave them out',
   privacy: 'Location and camera details are always removed. Only the author and copyright below can be kept.',
-  resampler: 'Resize keeps the proportions and uses high-quality smoothing.',
   longEdge: 'Long edge',
   outputSize: 'Output size',
   moreSizes: 'Scale, width and height',
@@ -39,6 +46,12 @@ export const EXPORT_FLOW_COPY = {
 export function exportFillNote(format: string): string {
   return format.toUpperCase() + ' has no transparency; transparent areas are filled with this color.';
 }
+
+const PRESET_CHIPS: Readonly<Record<string, string>> = {
+  web: 'Web', shop: 'Shop', jpeg: 'Full size', png: 'PNG', webp: 'WebP',
+};
+/** The short name on the chip; `exportQuickPresetLabel` says what it holds. */
+export const exportQuickPresetChip = (preset: QuickExportPreset): string => PRESET_CHIPS[preset.id] ?? preset.name;
 
 export function exportQuickPresetLabel(preset: QuickExportPreset): string {
   const original = QUICK_EXPORT_PRESETS.find((value) => value.id === preset.id);
