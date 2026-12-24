@@ -13,6 +13,7 @@ import {
   DESKTOP_EVENTS,
   type DesktopBridge,
 } from '../../src/lib/platform/host/desktopBridgeContract';
+import { watchWindowLook, WINDOW_LOOK_CHANNEL } from './windowChrome';
 
 export interface IpcRendererLike {
   invoke(channel: string, payload: unknown): Promise<unknown>;
@@ -52,3 +53,5 @@ export function createBridge(ipc: IpcRendererLike): DesktopBridge {
 
 // The tests mock `electron`, so this line exposes the bridge to a spy there.
 contextBridge.exposeInMainWorld(DESKTOP_BRIDGE_GLOBAL, createBridge(ipcRenderer));
+
+if (typeof document !== 'undefined') watchWindowLook(document, look => { ipcRenderer.send(WINDOW_LOOK_CHANNEL, look); });

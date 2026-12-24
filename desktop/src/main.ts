@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell, webContents, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, webContents, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -33,6 +33,8 @@ import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
 import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
+import { attachWindowChrome, isWindowLook, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
+import { MIN_SIZE, placeWindow, readWindowState, rememberWindow } from './windowState';
 import {
   APP_ENTRY_URL,
   APP_SCHEME,
@@ -509,20 +511,38 @@ async function run(): Promise<void> {
   openRouter.attach(paths => { app.emit(OPEN_PATHS_EVENT, paths); });
   const hash = initialHash(sections);
 
+  const statePath = nodePath.join(app.getPath('userData'), 'window-state.json');
+  const savedState = throwaway ? null : readWindowState(statePath);
+  const mainScreen = screen.getPrimaryDisplay();
+  const workAreas = [mainScreen, ...screen.getAllDisplays().filter(display => display.id !== mainScreen.id)].map(display => display.workArea);
   window = new BrowserWindow({
     show: false,
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 600,
+    ...placeWindow(savedState?.bounds ?? null, workAreas),
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
     title: 'GIMPshop',
-    backgroundColor: '#1c1c1e',
+    titleBarStyle: 'hidden',
+    trafficLightPosition: TRAFFIC_LIGHTS,
+    backgroundColor: windowBackground(false),
     webPreferences: createWebPreferences({
       preload: nodePath.join(__dirname, 'preload.js'),
       devTools: !app.isPackaged || process.env.GIMPSHOP_DESKTOP_DEVTOOLS === '1',
     }),
   });
-  if (!throwaway) window.once('ready-to-show', () => window?.show());
+  const applyLook = attachWindowChrome(window);
+  ipcMain.on(WINDOW_LOOK_CHANNEL, (event, look: unknown) => {
+    if (isAppContents(event.sender) && isWindowLook(look)) applyLook(look);
+  });
+  if (!throwaway) {
+    rememberWindow(window, statePath);
+    window.once('ready-to-show', () => {
+      const target = window;
+      if (target === null || target.isDestroyed()) return;
+      if (savedState?.maximized) target.maximize();
+      target.show();
+      if (savedState?.fullScreen) target.setFullScreen(true);
+    });
+  }
   let hiddenNoticeShown = null as InstanceType<typeof Notification> | null;
   window.on('close', createWindowCloseHandler({
     reason: keptAliveBy,
