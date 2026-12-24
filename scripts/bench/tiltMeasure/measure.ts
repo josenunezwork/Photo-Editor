@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import jpeg from 'jpeg-js';
 import { measurePerspectiveCorrection } from '@/lib/automation/generalImage/perspectiveStraighten';
 import { measureProductTilt } from '@/lib/marketplace/productTilt';
-import { measureCataloguePhoto } from '@/ui/projects/catalogue-check-lazy/catalogueMeasurement';
+import { measureCataloguePhoto } from '@/ui/projects/consistency/catalogueMeasurement';
 import { readSmbLockerPhotoNames, smbMailboxPhotoNames } from '../../../tests/runner/smb-development-photo-files';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');

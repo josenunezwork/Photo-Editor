@@ -6,8 +6,8 @@ import { sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
 import { countOutcome, deliveryReportCsv, deliveryReportText, type ReportOutcome, type ReportSection, type ReportWords } from '@/lib/library/deliverables/deliveryReport';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
-import { DELIVERABLES_COPY } from '@/ui/projects/deliverables-lazy/deliverablesCopy';
-import type { ShownDeliveryReport } from '@/ui/projects/deliverables-lazy/deliveryReports';
+import { DELIVERABLES_COPY } from '@/ui/projects/destinations/deliverablesCopy';
+import type { ShownDeliveryReport } from '@/ui/projects/destinations/deliveryReports';
 
 const COPY = DELIVERABLES_COPY.report;
 const WORDS: ReportWords = { title: COPY.of, when: at => exactTimeText(at), where: COPY.where, outcome: COPY.outcome, columns: COPY.columns };

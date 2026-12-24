@@ -61,7 +61,7 @@ src/
             host/     # stable Ask subscription and private canvas-session entry
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
-      projectMission/ # project recipe runner and batch model
+      applyRecordedSteps/ # project recipe runner and batch model
       shared/         # cross-lane registries, navigation, and presentation helpers
     creativeStudio/  # lazy zero-authority creative planning surface
     dialogs/         # shared editor dialogs
@@ -71,9 +71,9 @@ src/
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
-      catalogue-check-lazy/ # on-device photo measurements and the Check Consistency dialog
+      consistency/ # on-device photo measurements and the Check Consistency dialog
       duplicates-lazy/ # on-device duplicate matching and removal review
-      deliverables-lazy/ # project destinations: strip, export window, report
+      destinations/ # project destinations: strip, export window, report
       home-lazy/       # project templates and the long projects list
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs

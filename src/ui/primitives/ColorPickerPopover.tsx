@@ -334,7 +334,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
       </div>
       <div className="flex items-center gap-3">
         {/* Now over before, as in the loupe: the lower half is where the person started, and puts it back. */}
-        <div className="checkerboard relative flex h-10 w-10 shrink-0 flex-col overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]">
+        <div className="checkerboard relative flex h-10 w-10 shrink-0 flex-col overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--control-edge)]">
           <span aria-hidden="true" className="h-5 w-full" data-color-picker-now="" style={halfStyle(shownHex)} />
           <Tooltip content={goBackLabel} side="left">
             <button

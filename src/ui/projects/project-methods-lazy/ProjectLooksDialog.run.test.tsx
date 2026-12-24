@@ -16,7 +16,7 @@ import { subscribeProjectReviewPhotos } from '@/lib/library/projectPhotoSelectio
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { ProjectMethodsDialog, type ProjectMethodsDialogProps } from './ProjectMethodsDialog';
+import { ProjectLooksDialog, type ProjectLooksDialogProps } from './ProjectLooksDialog';
 import * as brandMarks from './projectMethodBrandMarks';
 import { handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMethodProofSheetCopy';
@@ -109,8 +109,8 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectMethodsDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone'>, onClose = vi.fn()) {
-  return render(<TooltipProvider><ProjectMethodsDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
+function mount(props: Pick<ProjectLooksDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone'>, onClose = vi.fn()) {
+  return render(<TooltipProvider><ProjectLooksDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
 }
 
 function holdBrandMarkLearning() {
@@ -125,7 +125,7 @@ it('returns focus to the project when a section review has no connected opener',
     const [open, setOpen] = useState(true);
     return <TooltipProvider>
       <button data-project-detail-back type="button">Projects</button>
-      {open ? <ProjectMethodsDialog actions={null} project={withReview} selectedIds={[]}
+      {open ? <ProjectLooksDialog actions={null} project={withReview} selectedIds={[]}
         reviewJobId="previous-run" reviewSection="checks" onClose={() => setOpen(false)} /> : null}
     </TooltipProvider>;
   }
@@ -145,7 +145,7 @@ it('returns focus to the button that opens a review now when the one pressed was
       <button data-project-detail-back type="button">Projects</button>
       <button data-project-methods-open type="button">Looks</button>
       <button data-project-method-review-open="true" key={String(open)} onClick={() => setOpen(true)} type="button">Full Review</button>
-      {open ? <ProjectMethodsDialog actions={null} project={withReview} selectedIds={[]}
+      {open ? <ProjectLooksDialog actions={null} project={withReview} selectedIds={[]}
         reviewJobId="previous-run" reviewSection="checks" onClose={() => setOpen(false)} /> : null}
     </TooltipProvider>;
   }
@@ -657,7 +657,7 @@ it('counts smaller photos in the run scope and selects just those photos without
   const select = vi.fn();
   const unsubscribe = subscribeProjectReviewPhotos(select);
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
     fireEvent.click(screen.getByRole('radio', { name: COPY.runSelection(3) }));
     expect(screen.queryByRole('button', { name: COPY.selectSmallerPhotos })).toBeNull();
@@ -677,7 +677,7 @@ it('warns in the apply confirmation when a saved look is much smaller than origi
   const select = vi.fn();
   const unsubscribe = subscribeProjectReviewPhotos(select);
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={close} project={{ ...project, documents }} selectedIds={ids.slice(2)} /></TooltipProvider>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
     fireEvent.click(screen.getByRole('radio', { name: COPY.runSelection(3) }));
     expect(screen.queryByText(/Smaller than the original/)).toBeNull();
@@ -698,7 +698,7 @@ it('counts smaller photos only inside a fixed group and keeps the look-wide expo
   const select = vi.fn();
   const unsubscribe = subscribeProjectReviewPhotos(select);
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} onExportKept={vi.fn()} project={{ ...project, documents }}
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} onExportKept={vi.fn()} project={{ ...project, documents }}
       selectedIds={[]} targetPhotoIds={ids.slice(1, 4)} /></TooltipProvider>);
     const applyToGroup = await screen.findByRole('button', { name: COPY.applySelected });
     expect(screen.queryByRole('button', { name: COPY.reviewMore })).toBeNull();
@@ -924,7 +924,7 @@ it('scopes Try Again from a need-check group to just those photos through proof,
   const onReviewJob = vi.fn();
   const { container } = render(
     <TooltipProvider>
-      <ProjectMethodsDialog actions={null} onClose={vi.fn()} onReviewJob={onReviewJob} project={project} reviewJobId="reviewed-all" selectedIds={[]} />
+      <ProjectLooksDialog actions={null} onClose={vi.fn()} onReviewJob={onReviewJob} project={project} reviewJobId="reviewed-all" selectedIds={[]} />
     </TooltipProvider>,
   );
 
@@ -974,7 +974,7 @@ it('selects just a need-check group’s photos in the project and closes without
   try {
     render(
       <TooltipProvider>
-        <ProjectMethodsDialog actions={null} onClose={close} project={project} reviewJobId="reviewed-all" selectedIds={[]} />
+        <ProjectLooksDialog actions={null} onClose={close} project={project} reviewJobId="reviewed-all" selectedIds={[]} />
       </TooltipProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: COPY.selectGroupInProject(2) }));
@@ -1483,11 +1483,11 @@ it('does not auto-pick the new-photos scope when every uncovered arrival is left
 
   // Coverage resolves while the only uncovered arrival is left alone: pendingAutoNewScope must not switch to 'new'.
   ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 4, total: 5, prepared: 0, newPhotoIds: [arrivalId] }]]));
-  view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} leftAlone={leftAlone} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  view.rerender(<TooltipProvider><ProjectLooksDialog actions={null} leftAlone={leftAlone} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   expect(screen.getByText(COPY.runProjectLeavingAlone(4, 1))).toBeTruthy();
 
   // If the left-alone set later clears on this view, scope stays on project instead of flipping to a stale 'new' choice.
-  view.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} leftAlone={{ lookId: method.methodId, ids: new Set() }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  view.rerender(<TooltipProvider><ProjectLooksDialog actions={null} leftAlone={{ lookId: method.methodId, ids: new Set() }} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   const radios = screen.getAllByRole<HTMLInputElement>('radio');
   const projectOption = radios.find(radio => radio.labels?.[0]?.textContent === COPY.runProject(5))!;
   const newOption = radios.find(radio => radio.labels?.[0]?.textContent === COPY.runNew(1))!;
