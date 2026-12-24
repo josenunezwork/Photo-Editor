@@ -38,7 +38,7 @@ export function LookRenameField({ label, onCancel, onCommit }: LookRenameFieldPr
   };
 
   return (
-    <div className="col-span-2 grid gap-1">
+    <div className="col-span-full grid gap-1">
       <input aria-describedby={error ? errorId : undefined} aria-invalid={error !== null} aria-label={lookRenameLabel(label)}
         className={TEXT_FIELD_CLASS.panel} onBlur={() => commit(false)}
         onChange={(event) => { setDraft(event.currentTarget.value); setError(null); }}

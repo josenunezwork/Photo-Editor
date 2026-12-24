@@ -5,7 +5,7 @@ import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
@@ -167,7 +167,8 @@ import { effectRowDropPosition, useEffectStackDragWorkflow } from './properties/
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { LookStrengthRow } from './properties/LookStrengthRow';
-import { LOOK_CELL_BUTTON_CLASS, LookCell, LookFavoriteButton } from './properties/LookCell';
+import { LOOK_GRID_CLASS, LOOK_PRESET_AUDITION_HELP_ID, LOOK_TILE, LookCell, LookFavoriteButton, LookPresetButton } from './properties/LookCell';
+import { useSmallPhotoPictures } from './properties/useSmallPhotoPictures';
 import { LookMoreMenu, type LookMenuAction } from './properties/LookMoreMenu';
 import { LookRenameField } from './properties/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './properties/lookListCopy';
@@ -251,7 +252,6 @@ function isCancelableOnEscape(type: AdjustmentOpType): boolean {
 
 const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
-const LOOK_PRESET_AUDITION_HELP_ID = 'look-preset-audition-help';
 const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
 const LOOK_MOVE_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
@@ -584,6 +584,22 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   // One Tab stop for the whole grid: the look last reached, or the first one listed.
   const [rovingLookId, setRovingLookId] = useState<string | null>(null);
   const tabbableLookId = orderedLooks.some((preset) => preset.id === rovingLookId) ? rovingLookId : orderedLooks[0]?.id;
+  const [settledLookStrength, setSettledLookStrength] = useState(lookStrengthPercent);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledLookStrength(lookStrengthPercent), 150);
+    return () => window.clearTimeout(timer);
+  }, [lookStrengthPercent]);
+  // Every look, not only the ones found, so typing in the search never starts the pictures over.
+  const lookVariants = useMemo(() => [...customPresets, ...OP_PRESETS].map((preset) =>
+    ({ key: preset.id, kind: 'look' as const, preset, strength: settledLookStrength / 100 })), [customPresets, settledLookStrength]);
+  const lookPictures = useSmallPhotoPictures({
+    enabled: active && canAddToLayer && inspectorDisclosures.looks,
+    document,
+    layerId: activeLayerId,
+    readSource: actions?.smallPhotoSource,
+    tile: LOOK_TILE,
+    variants: lookVariants,
+  });
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
   const totalLookPresetCount = OP_PRESETS.length + customPresets.length;
   const lookPresetEmptyState = visibleLookPresetCount === 0 ? effectPresetSearchEmptyState(lookPresetSearch) : null;
@@ -1079,7 +1095,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     } else if (LOOK_MOVE_KEYS.includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       event.stopPropagation();
-      const next = nextLookIndex(lookGroups.map((group) => group.presets.length), orderedLooks.indexOf(preset), event.key);
+      const next = nextLookIndex(lookGroups.map((group) => group.presets.length), orderedLooks.indexOf(preset), event.key, lookColumns(event.currentTarget));
       if (next === null) lookPresetSearchInputRef.current?.focus();
       else focusLook(orderedLooks[next]);
     }
@@ -1142,10 +1158,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     const tabbable = preset.id === tabbableLookId;
 
     return (
-      <LookCell key={preset.id} previewing={previewing}>
+      <LookCell key={preset.id}>
         <LookPresetButton
-          label={presetMeta.ariaLabel}
-          onApply={() => applyLookPreset(preset)}
+          ariaLabel={presetMeta.ariaLabel}
+          index={orderedLooks.indexOf(preset)}
+          label={preset.label}
+          onClick={() => applyLookPreset(preset)}
           onBlur={() => handleLookPresetBlur(preset.id)}
           onFocus={() => handleLookPresetFocus(preset)}
           onKeyDown={(event) => handleLookPresetKeyDown(preset, event)}
@@ -1155,11 +1173,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           onPointerLeave={() => handleLookPresetPointerLeave(preset.id)}
           presetId={preset.id}
           previewing={previewing}
-          tabbable={tabbable}
           refusal={disabled ? presetMeta.tooltip : null}
-        >
-          {preset.label}
-        </LookPresetButton>
+          shelf={lookPictures}
+          tabIndex={tabbable ? 0 : -1}
+        />
         {saved ? (
           <LookMoreMenu favorite={favorite} label={preset.label} onAction={(action) => runLookMenuAction(preset, action)} tabbable={tabbable} />
         ) : (
@@ -1691,7 +1708,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               <div aria-label={LOOK_GROUP_LABEL[group.id]} data-look-group={group.id} key={group.id} role="group">
                 {lookGroups.length > 1 || group.id !== 'built-in'
                   ? <p aria-hidden="true" className="pb-1 text-[11px] text-secondary">{LOOK_GROUP_LABEL[group.id]}</p> : null}
-                <div className="grid grid-cols-2 gap-1">{group.presets.map(renderLookCell)}</div>
+                <div className={LOOK_GRID_CLASS}>{group.presets.map(renderLookCell)}</div>
               </div>
             ))}
             <TooltipButton
@@ -2955,6 +2972,13 @@ function TextEditorSection({
   );
 }
 
+/** How many looks the grid shows across right now: it follows the dock's width. */
+function lookColumns(look: HTMLElement): number | undefined {
+  const grid = look.closest('[data-look-cell]')?.parentElement;
+  const columns = grid ? window.getComputedStyle(grid).gridTemplateColumns.split(' ').filter((track) => track.endsWith('px')).length : 0;
+  return columns || undefined;
+}
+
 function lookElement(root: HTMLElement | null, presetId: string): HTMLElement | undefined {
   return [...root?.querySelectorAll<HTMLElement>('[data-look-preset-id]') ?? []]
     .find((element) => element.dataset.lookPresetId === presetId);
@@ -2964,87 +2988,6 @@ function lookElement(root: HTMLElement | null, presetId: string): HTMLElement | 
 function clearSearchInto(ref: { current: HTMLInputElement | null }, clear: () => void): void {
   try { ref.current?.focus({ preventScroll: true }); } catch { /* Clearing still runs if focus is refused. */ }
   clear();
-}
-
-function LookPresetButton({
-  children,
-  label,
-  onApply,
-  onBlur,
-  onFocus,
-  onKeyDown,
-  onPointerCancel,
-  onPointerDown,
-  onPointerEnter,
-  onPointerLeave,
-  presetId,
-  previewing,
-  refusal,
-  tabbable,
-}: {
-  children: ReactNode;
-  label: string;
-  onApply: () => void;
-  onBlur: () => void;
-  onFocus: (event: FocusEvent<HTMLButtonElement>) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
-  onPointerCancel: () => void;
-  onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
-  onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => void;
-  onPointerLeave: () => void;
-  presetId: string;
-  previewing: boolean;
-  /** Why this look cannot be used now; null when it can. */
-  refusal: string | null;
-  tabbable: boolean;
-}) {
-  const controlClassName = clsx(
-    LOOK_CELL_BUTTON_CLASS,
-    'leading-7 [@media(pointer:coarse)]:leading-[44px]',
-    refusal !== null && 'cursor-default !text-[color:var(--button-disabled-text)]',
-  );
-
-  if (refusal !== null) {
-    return (
-      <Tooltip content={refusal} side="bottom">
-        <span
-          aria-disabled="true"
-          aria-label={label}
-          className={controlClassName}
-          data-look-preset-id={presetId}
-          data-look-previewing="false"
-          onKeyDown={onKeyDown}
-          role="button"
-          tabIndex={tabbable ? 0 : -1}
-        >
-          {children}
-        </span>
-      </Tooltip>
-    );
-  }
-
-  // No tooltip on a look that works: the photo itself is the answer, and a bubble would cover the looks below.
-  return (
-    <button
-      aria-describedby={LOOK_PRESET_AUDITION_HELP_ID}
-      aria-label={label}
-      className={controlClassName}
-      data-look-preset-id={presetId}
-      data-look-previewing={previewing ? 'true' : 'false'}
-      onBlur={onBlur}
-      onClick={onApply}
-      onFocus={onFocus}
-      onKeyDown={onKeyDown}
-      onPointerCancel={onPointerCancel}
-      onPointerDown={onPointerDown}
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-      tabIndex={tabbable ? 0 : -1}
-      type="button"
-    >
-      {children}
-    </button>
-  );
 }
 
 function TextStyleToggleButton({
