@@ -187,7 +187,7 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const open = async () => {
     const [{ openLocalPersonModel }, { openCatalogueSubjectSupport }] = await Promise.all([import('./localPersonEvidence'), import('./localMethod')]);
-    const person = openLocalPersonModel(lent?.runModel);
+    const person = openLocalPersonModel('subject', undefined, lent?.runModel);
     const { support, close } = lent ? { support: await lent.support(), close: async () => {} }
       : await openCatalogueSubjectSupport({ method, ...(sharedSegmenter ? { segmenter: sharedSegmenter } : {}) });
     const segmenter = support.segmenter;

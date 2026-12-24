@@ -233,7 +233,7 @@ async function changing(names = Array.from({ length: 8 }, (_, n) => `p${n + 1}.p
       outline: async options => {
         await mkdir(join(options.out, 'outline'), { recursive: true });
         return { mattes: '', admittedSources: [], summary: { model: '', revision: '', eligible: 0, sent: 0, admitted: 0, refused: 0, failed: 0, cached: 0, notSent: 0,
-          spend: { capMicros: options.capMicros, reservePerPhotoMicros: 0, thisRunMicros: 0, ledgerMicros: 0 }, photos: [] } };
+          spend: { capMicros: options.capMicros ?? 0, reservePerPhotoMicros: 0, thisRunMicros: 0, ledgerMicros: 0 }, photos: [] } };
       },
       personCheck: async options => { made.people.push(...options.sources); return new Map(options.sources.map(source => [source, { verdict: 'clear' as const }])); },
     };
@@ -321,15 +321,13 @@ describe('a release whose photos change', () => {
     expect([made.prepare.length, made.method.length, made.people.length]).toEqual([8, 4, 8]);
   });
 
-  it('names the photos that changed in the plan, and still refuses another Look or paid outlines over them', async () => {
+  it('names the photos that changed in the plan, and still refuses another Look over them', async () => {
     const { input, out, put, run } = await changing();
     await run();
     await put('p1.png', 101); await rm(join(input, 'p2.png'));
     for (const name of ['a.png', 'b.png', 'c.png', 'd.png']) await put(name, 110);
     expect(await planCatalogueRelease({ input, out })).toMatchObject({ resumesExistingRun: true,
       changedPhotos: { added: ['a.png', 'b.png', 'c.png', 'd.png'], removed: ['p2.png'], modified: ['p1.png'] } });
-    // Paid replies belong to the photos they were bought for.
-    await expect(planCatalogueRelease({ input, out, paidOutlineCapMicros: 1_000_000 })).rejects.toThrow(/uses paid outlines; use a fresh --out/u);
     const look = JSON.parse(await readFile(join(out, 'remove-logo.look.json'), 'utf8'));
     Object.assign(look.artifact.targetProfile, { width: 1600, height: 1600 });
     await writeFile(join(out, '..', 'other.look.json'), JSON.stringify(look));

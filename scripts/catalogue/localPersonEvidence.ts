@@ -30,10 +30,11 @@ async function runOwnPersonModel({ module, model }: { module: LiteRtNodeModule; 
 }
 
 /**
- * The role batch needs only the bundled people check, so the optional object model is never loaded. With `runModel` the
- * same model runs where it is already loaded, on the input prepared here.
+ * The role batch needs only the bundled people check, so the optional object model is never loaded. `skin` reads bare skin
+ * instead of the whole person with clothes and what they hold. `threshold` is the least confidence a pixel counts at.
+ * With `runModel` the same model runs where it is already loaded, on the input prepared here.
  */
-export function openLocalPersonModel(runModel?: LocalModelRun) {
+export function openLocalPersonModel(kind: 'subject' | 'skin' = 'subject', threshold = 0.55, runModel?: LocalModelRun) {
   let state: Promise<{ module: LiteRtNodeModule; model: LiteRtNodeCompiledModel }> | undefined;
   return {
     async segmentPeople(frame: Parameters<LocalObjectModelPorts['segmentPeople']>[0]) {
@@ -43,7 +44,7 @@ export function openLocalPersonModel(runModel?: LocalModelRun) {
         const binding = { source: frame, document: frame, documentId: 'local-role-method', revision: 0, generation: 0,
           sourceDigest: await sha256Bytes(frame.rgba), width: frame.width, height: frame.height };
         const candidate = await createLocalSegmentationSelectionCandidate({ binding, rgba: frame.rgba,
-          kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess, logits });
+          kind, threshold, backend: 'wasm', preprocess, logits });
         const alpha = readLocalSegmentationSelectionCandidateAlpha8(candidate);
         if (!alpha) throw new Error('Local person evidence is unavailable.');
         return alpha;

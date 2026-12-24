@@ -1,6 +1,7 @@
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
 import { EXIT_CODES_HELP, exitCodes } from '../run/exitCodes';
 import { batchWrite } from './batchJournal';
-import { classCascadeSpendCap } from './classCascadePaid';
+import { classCascadeSending, classCascadeSpendCap } from './classCascadePaid';
 import { CatalogueUsageError } from './spec';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
 import {
@@ -44,7 +45,10 @@ again. A picture that another one takes the place of is moved to .replaced-outpu
 --report fix).
 Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
---class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.
+${QUALITY_CHOICE_ON ? `--class-cascade sends clean plates to Gemini only from a folder a person chose Best quality for, within that limit and at most $3.
+--paid or --spend-cap USD (default and maximum $3) counts for one run where nobody has chosen, and can lower a saved limit. --no-paid keeps
+it local. --quality ask|mac: choose again, or send nothing in this run. --paid-batch is not available with the choice.`
+  : '--class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.'}
 Each clean plate sends Google (gemini-nano-banana-3) one crop of the photo around the artwork at the photo's own resolution,
 at least 512 px a side and at most one megapixel, with a black and white mask of the same size and a fixed instruction.
 A photo that cannot take that crop is sent the earlier way (gemini-nano-banana-2.1): the artwork's box with its margin,
@@ -95,6 +99,7 @@ async function main() {
   let paid = false;
   let noPaid = false;
   let paidBatch = false;
+  let quality: 'ask' | 'mac' | undefined;
   let cleanPlateEnvelope = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   const setFormats = (raw: string | undefined) => {
@@ -124,6 +129,7 @@ async function main() {
     if (key === '--class-cascade' && !classCascade) { classCascade = true; continue; }
     if (key === '--paid' && !paid) { paid = true; continue; }
     if (key === '--no-paid' && !noPaid) { noPaid = true; continue; }
+    if (QUALITY_CHOICE_ON && key === '--quality' && !quality && (argv[i + 1] === 'ask' || argv[i + 1] === 'mac')) { quality = argv[++i] as 'ask' | 'mac'; continue; }
     if (key === '--paid-batch' && !paidBatch) { paidBatch = true; continue; }
     if (key === '--clean-plate-envelope' && !cleanPlateEnvelope) { cleanPlateEnvelope = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
@@ -175,7 +181,9 @@ async function main() {
   if (paidBatch && !classCascade) throw new Error('--paid-batch requires --class-cascade');
   if (paidBatch && noPaid) throw new Error('--paid-batch cannot be combined with --no-paid');
   if (cleanPlateEnvelope && (!classCascade || noPaid)) throw new Error('--clean-plate-envelope requires --class-cascade with paid clean plates');
-  const spendCap = classCascadeSpendCap({ classCascade, paid, noPaid, spendCap: explicitSpendCap });
+  const paidFlags = { classCascade, paid: paid || paidBatch, noPaid, spendCap: explicitSpendCap };
+  classCascadeSpendCap(paidFlags);
+  if (quality && (!classCascade || paid || noPaid || explicitSpendCap !== undefined)) throw new Error('--quality requires --class-cascade and cannot be combined with --paid, --no-paid or --spend-cap');
   if (classCascade && (resume || railExtrusion || ghostSuppression || toneHarmonisation)) {
     throw new Error('--class-cascade runs all local refinements and requires a fresh output');
   }
@@ -188,12 +196,14 @@ async function main() {
       throw new Error('Cohort mask removal requires --remove-shared-overlay, --input, --out, --text-census, --text-artwork and a local worker image.');
     }
     if (classCascade) {
+      const { spendCap, ...sending } = await classCascadeSending(input, { ...paidFlags, paidBatch, ...(quality ? { quality } : {}) });
       exit.accepted();
       const { removeCatalogueClassCascade } = await import('./catalogueRemovalCascade');
-      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch,
+      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch, ...sending,
         ...(cleanPlateEnvelope ? { cleanPlateRoute: 'envelope' as const } : {}),
         ...(waitMinutes === undefined ? {} : { batchWaitMs: Math.round(Number(waitMinutes) * 60_000) }) });
       process.stdout.write(JSON.stringify(summary) + '\n');
+      if (sending.door && 'quality' in summary && summary.quality) process.stderr.write((await import('../quality/cropDoor')).cropLines(summary.quality).join('\n') + '\n');
       if ('pendingBatchJob' in summary) {
         process.stderr.write(`Batch job ${summary.pendingBatchJob} is still pending (reservation held). On-device results were written. `
           + `Collect with: npm run catalogue:fix -- --input ${input} --out ${out} --collect-batch ${summary.pendingBatchJob}\n`);

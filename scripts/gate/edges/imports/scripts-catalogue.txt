@@ -1,5 +1,4 @@
 dynamic scripts/catalogue/auditSet.ts -> src/ui/projects/project-methods-lazy/projectMethodHandBuilt.ts
-dynamic scripts/catalogue/paidOutline.ts -> scripts/engine-eval/imggenCoreFlowPilot.ts
 value scripts/catalogue/catalogueRailCrossings.ts -> scripts/engine-eval/removalMaskAtlas.ts
 value scripts/catalogue/catalogueRemovalCascade.ts -> scripts/engine-eval/imageIo.ts
 value scripts/catalogue/catalogueRemovalCascade.ts -> scripts/engine-eval/imggenPilotRegistration.ts

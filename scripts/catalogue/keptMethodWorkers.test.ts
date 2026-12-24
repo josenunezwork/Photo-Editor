@@ -65,15 +65,19 @@ it('asks fresh models only about photos the kept workers could not judge, after 
   expect([...readings]).toEqual([['a', answers.a], ['b', { verdict: 'unavailable', error: 'fresh worker' }], ['c', { verdict: 'unavailable', error: 'fresh worker' }], ['d', answers.d]]);
 });
 
-it('ends the kept workers before a second-outline model takes the memory', async () => {
+it('ends the kept workers before a second-outline model or a paid outline takes the memory', async () => {
   const steps: string[] = [];
   const { kept, stages } = keepingMethodWorkers({
     method: async options => { options.keepWorkers!.keep({ readers: [], close: async () => { steps.push('closed'); } }); return []; },
+    outline: async (options: { capMicros?: number }) => { steps.push('outline ' + String(options.capMicros)); },
     secondOutlines: async () => [{ name: 'm', identity: 'i', asks: () => true, open: async () => { steps.push('model'); throw new Error('stop'); } }],
   });
   await stages.method({ method: null, input: '', out: '' });
   const [model] = await stages.secondOutlines!();
   await expect(model!.open()).rejects.toThrow('stop');
+  await stages.method({ method: null, input: '', out: '' });
+  await stages.outline!({});
+  await stages.outline!({ capMicros: 1 });
   await kept.close();
-  expect(steps).toEqual(['closed', 'model']);
+  expect(steps).toEqual(['closed', 'model', 'outline undefined', 'closed', 'outline 1']);
 });
