@@ -1,0 +1,12 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "example-slider-strip",
+  "description": "To copy: the layer opacity slider dragged to a third of its range, eight frames of the drag in one picture.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "wait", "anchor": "layers-panel" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "drag", "role": "slider", "name": "Opacity for layer scene", "slide": 0.33, "steps": 30, "ms": 900, "strip": { "name": "opacity-drag", "frames": 8, "of": { "role": "region", "name": "Layers" }, "margin": 24 } }
+  ]
+}

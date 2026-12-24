@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
-import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
+import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
 import { seedLocalModels } from './models';
 
 export interface StageOptions {
@@ -198,8 +198,7 @@ export class Stage {
   /** Drags a slider from its current value through fractions of its range, pausing at each. */
   async slide(slider: Locator, fractions: readonly number[], each = 900, hold = 250): Promise<void> {
     const own = await this.box(slider);
-    // A bar slider is its own track; a thumb's track is the nearest sized ancestor.
-    const track = own.width > 60 ? own : await this.box(slider.locator('xpath=ancestor::*[@data-orientation][1]'));
+    const track = await sliderTrackBox(slider, own);
     const value = await slider.evaluate((element) => {
       const read = (name: string) => Number(element.getAttribute(`aria-value${name}`));
       return (read('now') - read('min')) / (read('max') - read('min'));

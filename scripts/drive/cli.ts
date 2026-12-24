@@ -1,7 +1,8 @@
-// `npm run app:drive -- <scenario> [options]`: drive the real app through a JSON scenario with a real
-// mouse and keyboard, and save 2x frames and run.json. Scenarios: scripts/drive/scenarios/*.json.
+// `npm run app:drive -- <scenario> [options]`: drive the real app through a JSON scenario or a script with a
+// real mouse and keyboard, and save 2x frames and run.json. Scenarios: scripts/drive/scenarios/*.json.
 import { DRIVE_USAGE, parseDriveArgs } from './lib/args';
 import { blockedHostsLine } from './lib/egress';
+import type { RunRecord } from './lib/runner';
 import { driveScenario, listScenarios, loadScenario } from './lib/session';
 
 async function main(): Promise<number> {
@@ -20,13 +21,20 @@ async function main(): Promise<number> {
     for (const name of await listScenarios()) console.log(`${name.padEnd(24)} ${(await loadScenario(name)).description}`);
     return 0;
   }
-  const { outDir, record } = await driveScenario(options);
+  const { outDir, record, before } = await driveScenario(options);
+  if (before) report(before.record, 'before ');
+  report(record, before ? 'after ' : '');
+  for (const sheet of before?.sheets ?? []) console.log(`pairs: ${sheet}`);
+  if (before?.failure) console.error(`no pairs: ${before.failure}`);
+  console.log(`out: ${outDir}`);
+  return Math.max(record.exitCode, before?.record.exitCode ?? 0, before?.failure ? 1 : 0);
+}
+
+function report(record: RunRecord, which: string): void {
   const steps = record.steps.filter((step) => step.ok).length;
-  console.log(`${record.ok ? 'OK' : 'FAILED'} ${record.scenario}: ${steps.toString()}/${record.steps.length.toString()} steps, ${record.shots.length.toString()} shot(s), ${record.frames.toString()} frame(s), ${record.pageErrors.length.toString()} page error(s)`);
+  console.log(`${which}${record.ok ? 'OK' : 'FAILED'} ${record.scenario}: ${steps.toString()}/${record.steps.length.toString()} steps, ${record.shots.length.toString()} shot(s), ${record.frames.toString()} frame(s), ${record.pageErrors.length.toString()} page error(s)`);
   if (record.failure) console.error(record.failure);
   console.log(blockedHostsLine(record.blockedRequests));
-  console.log(`out: ${outDir}`);
-  return record.exitCode;
 }
 
 main().then((code) => process.exit(code), (error: unknown) => {
