@@ -7,7 +7,7 @@ const FOLLOW_FADE_PER_1024 = 32;
 
 /**
  * The app's paste zone as the planes the composition reads, on the window the reply covers. Call it only once the reply
- * is here: the request is built from the mask, and must come out the same with and without a paste zone.
+ * is here: where the reply may be written must not shape what is sent (`pasteZoneTargetPlanes` is the part that may).
  */
 export function pasteZonePlanes(
   zone: GeneralImagePasteZone, focus: Readonly<{ x: number; y: number; width: number; height: number }> | null,
@@ -26,6 +26,18 @@ export function pasteZonePlanes(
 /** The request's paste zone as planes; null when it has none (an older app) or one too complex to send. */
 export function sentPasteZone(zone: GeneralImageServiceRequest['pasteZone'], focus: Parameters<typeof pasteZonePlanes>[1]): ReturnType<typeof pasteZonePlanes> | null {
   return zone && zone !== PASTE_ZONE_TOO_COMPLEX ? pasteZonePlanes(zone, focus) : null;
+}
+
+/**
+ * The target and the protected parts alone, for the tagged mask of a request that has no soft-zone picture (a photo too
+ * large to carry one). Null when there is no zone, or none of the target is in the window: the mask is then built from
+ * the sent mask, as before.
+ */
+export function pasteZoneTargetPlanes(zone: GeneralImageServiceRequest['pasteZone'], window: Parameters<typeof pasteZoneLabels>[1]): GenerativeSoftZone | null {
+  if (!zone || zone === PASTE_ZONE_TOO_COMPLEX) return null;
+  const labels = pasteZoneLabels(zone, window), plane = (flag: number) => Uint8Array.from(labels, label => label & flag ? 255 : 0);
+  const core = plane(PASTE_ZONE.target);
+  return core.some(Boolean) ? { core, protectedPixels: plane(PASTE_ZONE.protected) } : null;
 }
 
 /** For the paid receipt: why a reply was pasted without a paste zone although the app had one. */

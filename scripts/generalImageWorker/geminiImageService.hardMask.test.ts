@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { buildRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX } from '@/lib/automation/generalImage/pasteZone';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
@@ -251,6 +253,93 @@ describe('hard-mask planning and mask content', () => {
       expect(dish.safe.neighbourOverlap).toBe(true);
     });
   });
+});
+
+// A soft-zone picture has no room beside a photo over about 2.8 megapixels; the paste zone travels at every size.
+describe('the mask sent for a photo too large for a soft-zone picture', () => {
+  type Rgb = readonly [number, number, number];
+  type Test = (x: number, y: number) => boolean;
+  const size = { width: 2000, height: 2000 };
+  const TARGET: Rgb = [200, 40, 50], NEIGHBOUR: Rgb = [250, 240, 120], PRODUCT: Rgb = [30, 120, 60];
+  const box = (x0: number, y0: number, x1: number, y1: number): Test => (x, y) => x >= x0 && x < x1 && y >= y0 && y < y1;
+  const target = box(900, 900, 1100, 1040), beside = box(1130, 900, 1260, 1036), above = box(900, 734, 1100, 870);
+  const nothing: Test = () => false;
+  /** A drawn photo and the zone the engine builds for removing the target, in both the forms the app can send it. */
+  function drawn(objects: readonly (readonly [Test, Rgb])[], protectedPart: Test = nothing, core: Test = target, { width, height } = size) {
+    const rgba = new Uint8Array(width * height * 4), plane = (test: Test) => Uint8Array.from({ length: width * height }, (_, i) => test(i % width, Math.floor(i / width)) ? 1 : 0);
+    let seed = 12345;
+    const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed % 7) - 3; };
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const n = noise(), light = 170 + 30 * (x / width);
+      rgba.set(target(x, y) ? [...TARGET, 255] : [...objects.find(([on]) => on(x, y))?.[1] ?? [light + n, light - 10 + n, light - 25 + n], 255], (y * width + x) * 4);
+    }
+    const zone = buildRemovalZone({ width, height, core: plane(target), castShadow: null, solidProduct: null, plaques: plane(protectedPart), people: null, relightPer1024Px: 100 })!; // PAID_REMOVAL_RELIGHT_PER_1024_PX
+    const mask = new Uint8Array(rgba.length), picture = new Uint8Array(rgba.length), labels = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = y * width + x, at = (y - zone.roi.y) * zone.roi.width + x - zone.roi.x, within = x >= zone.roi.x && x < zone.roi.x + zone.roi.width && y >= zone.roi.y && y < zone.roi.y + zone.roi.height;
+      const write = within && zone.zone[at], keep = within && zone.protect[at], on = core(x, y);
+      if (write) mask.fill(255, i * 4, i * 4 + 4);
+      picture.set([on ? 255 : 0, keep ? 255 : 0, 0, 255], i * 4);
+      labels[i] = keep ? PASTE_ZONE.protected : (on ? PASTE_ZONE.target : 0) | (write ? PASTE_ZONE.write : 0);
+    }
+    const photo = { source: asset('source', width, height, rgba), mask: asset('mask', width, height, mask) };
+    const softZone = encodeGeneralImagePixels(width, height, picture)!, pasteZone = encodePasteZone(labels, width, height)!;
+    const send = async (zones: Partial<GeneralImageServiceRequest>, mode: GeminiImageServiceOptions['regionalMask'] = 'hard-mask') => {
+      const { body } = await run({ mode, extra: { ...photo, ...zones } });
+      expect(body).not.toBeNull();
+      return body!;
+    };
+    return { softZone, pasteZone, send };
+  }
+  const tagged = (body: Body) => images(body).some(part => part.annotations);
+  /** White pixels of the sent mask, in all and on each colour of the sent crop. */
+  async function under(body: Body) {
+    expect(tagged(body)).toBe(true);
+    const [base, mask] = await Promise.all(images(body).map(part => decodePngPixels(Buffer.from(part.data!, 'base64'))));
+    const on = (rgb: Rgb) => {
+      let pixels = 0, white = 0;
+      for (let i = 0; i < base!.data.length; i += 4) if (rgb.every((value, c) => base!.data[i + c] === value)) { pixels++; if (mask!.data[i]) white++; }
+      return { pixels, white };
+    };
+    let white = 0;
+    for (let i = 0; i < mask!.data.length; i += 4) if (mask!.data[i]) white++;
+    return { white, target: on(TARGET), neighbour: on(NEIGHBOUR), product: on(PRODUCT) };
+  }
+
+  it('covers the target and leaves out a neighbour 30 px away and a protected part, from the same crop', async () => {
+    const { pasteZone, softZone, send } = drawn([[beside, NEIGHBOUR], [above, PRODUCT]], above);
+    const today = await send({}), body = await send({ pasteZone });
+    const wide = await under(today), tight = await under(body);
+    // Without the target's outline the mask is the whole write zone: this is what the paste zone is read for.
+    expect(wide.neighbour.white).toBeGreaterThan(3000);
+    expect(wide.white / wide.target.pixels).toBeGreaterThan(2.5);
+    expect(tight.neighbour).toEqual({ pixels: wide.neighbour.pixels, white: 0 });
+    expect(tight.product.pixels).toBeGreaterThan(10_000);
+    expect(tight.product.white).toBe(0);
+    expect(tight.target).toEqual({ pixels: 200 * 140, white: 200 * 140 });
+    expect(tight.white / tight.target.pixels).toBeLessThan(2);
+    // Only the mask picture differs: the brief, the crop and its bytes, the size and the settings are the same.
+    const maskless = (sent: Body) => JSON.stringify({ ...sent, input: sent.input.filter(part => part !== images(sent)[1]) });
+    expect(maskless(body)).toBe(maskless(today));
+    // The two forms of one zone give one request, and the picture is the one read where both travel.
+    const picture = await send({ softZone });
+    expect(JSON.stringify(body) === JSON.stringify(picture)).toBe(true);
+    const shifted = drawn([[beside, NEIGHBOUR], [above, PRODUCT]], above, box(900, 900, 960, 1040)).pasteZone;
+    expect(JSON.stringify(await send({ softZone, pasteZone: shifted })) === JSON.stringify(picture)).toBe(true);
+  }, 60_000);
+
+  it('sends the older request where the zone is too complex, or names no target in the crop', async () => {
+    const { send } = drawn([[beside, NEIGHBOUR]]), today = JSON.stringify(await send({}));
+    expect(JSON.stringify(await send({ pasteZone: PASTE_ZONE_TOO_COMPLEX })) === today).toBe(true);
+    expect(JSON.stringify(await send({ pasteZone: drawn([[beside, NEIGHBOUR]], nothing, nothing).pasteZone })) === today).toBe(true);
+  }, 60_000);
+
+  it('gives a shadow lying apart from the target to the envelope, whose own request does not read the paste zone', async () => {
+    const { pasteZone, send } = drawn([[box(920, 1064, 1080, 1100), [80, 72, 60]]]);
+    const body = await send({ pasteZone });
+    expect(tagged(body)).toBe(false);
+    expect(JSON.stringify(body) === JSON.stringify(await send({}, 'envelope'))).toBe(true);
+  }, 60_000);
 });
 
 describe('an object that touches the target (touchingObjects)', () => {

@@ -1089,7 +1089,8 @@ it('sends the same bytes and holds and charges the same with a paste-back area w
   // Smaller than 1024 x 768 the crop is enlarged for sending, and this fixture's grain fails the alignment check.
   const { pasteZone, send, changed } = scene(1024, 768);
   const past = (x: number, y: number) => inside(MARK, x, y) && !inside(SENT, x, y);
-  const before = await send('gemini', {}), after = await send('gemini', { pasteZone: pasteZone((x, y) => inside(WIDE, x, y) && !inside(HELD, x, y)) });
+  // The same target in both: the mask is drawn from it, and where the reply may be written changes nothing that is sent.
+  const before = await send('gemini', { pasteZone: pasteZone((x, y) => inside(SENT, x, y)) }), after = await send('gemini', { pasteZone: pasteZone((x, y) => inside(WIDE, x, y) && !inside(HELD, x, y)) });
   expect(before.sent.length).toBeGreaterThan(1000);
   expect(after.sent === before.sent, 'the same bytes are sent').toBe(true);
   expect(before.result.reservedMicros).toBeGreaterThan(0);
