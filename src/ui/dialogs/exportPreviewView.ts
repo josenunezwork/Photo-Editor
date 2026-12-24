@@ -1,5 +1,7 @@
 export interface PreviewBox { readonly width: number; readonly height: number }
 
+export interface PreviewRect extends PreviewBox { readonly left: number; readonly top: number }
+
 export interface ExportPreviewViewState {
   readonly mode: 'fit' | 'free';
   /** Screen pixels per pixel of the exported file; used in free mode. */
@@ -29,6 +31,10 @@ export interface ExportPreviewView {
   /** Reported by the frame: where Fit is, so stepping out ends there. */
   setFitZoom: (zoom: number) => void;
   getZoom: () => number;
+  /** The part of the file inside the frame, in the file's pixels; reported by the frame, null until it is measured. */
+  getShown: () => PreviewRect | null;
+  setShown: (shown: PreviewRect | null) => void;
+  subscribeShown: (listener: () => void) => () => void;
 }
 
 const MAX_ZOOM = 8;
@@ -39,6 +45,8 @@ const FIT: ExportPreviewViewState = { mode: 'fit', zoom: 1, x: 0.5, y: 0.5, glid
 export function createExportPreviewView(): ExportPreviewView {
   let state = FIT;
   let fitZoom = 1;
+  let shown: PreviewRect | null = null;
+  const shownListeners = new Set<() => void>();
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of [...listeners]) listener(); };
   const set = (next: ExportPreviewViewState) => {
@@ -65,6 +73,14 @@ export function createExportPreviewView(): ExportPreviewView {
       publish();
     },
     getZoom,
+    getShown: () => shown,
+    setShown: (next) => {
+      if (next === shown || (next && shown && next.left === shown.left && next.top === shown.top
+        && next.width === shown.width && next.height === shown.height)) return;
+      shown = next;
+      for (const listener of [...shownListeners]) listener();
+    },
+    subscribeShown: (listener) => { shownListeners.add(listener); return () => shownListeners.delete(listener); },
   };
 }
 

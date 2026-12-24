@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { clsx } from 'clsx';
 
 import type { ExportPreviewBackdrop } from '@/lib/export/exportSizePresets';
-import { exportPreviewLayout, exportPreviewPan, exportPreviewZoomAt, type ExportPreviewView, type PreviewBox } from './exportPreviewView';
+import { splitCompareVisibleSpan, splitCompareX } from '@/ui/canvas/overlay/resultSplitGeometry';
+import { ExportPreviewDivider } from './ExportPreviewDivider';
+import { exportPreviewLayout, exportPreviewPan, exportPreviewZoomAt, type ExportPreviewView, type PreviewBox, type PreviewRect } from './exportPreviewView';
+import type { ExportPreviewPatch } from './useExportPreviewDetail';
 
 /** Space kept round a fitted picture, px. */
 const FIT_MARGIN = 16;
@@ -46,17 +49,25 @@ interface ExportPreviewViewportProps {
   /** The file's own fill, for a picture that stands in for it without one. */
   fill?: 'white' | 'black';
   updating?: boolean;
-  /** The same picture before compression, drawn over this one while it is held. */
+  /** Part of the file at its own pixels, drawn over a picture too small to show them. */
+  patch?: ExportPreviewPatch | null;
+  patchAlt?: string;
+  /** The same picture before compression. */
   original?: string | null;
+  /** The original covers the picture while it is held. */
+  held?: boolean;
+  /** Names the export's side of the divider; null when there is no divider. */
+  splitName?: string | null;
   onError?: () => void;
   children?: ReactNode;
 }
 
 /** A picture that is fitted, zoomed at the pointer and dragged. Two viewports sharing one view show the same place. */
-export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, fill, updating = false, original = null, onError, children }: ExportPreviewViewportProps) {
+export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, fill, updating = false, patch = null, patchAlt = '', original = null, held = false, splitName = null, onError, children }: ExportPreviewViewportProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [frame, setFrame] = useState<PreviewBox>(NO_BOX);
   const [grabbing, setGrabbing] = useState(false);
+  const [fraction, setFraction] = useState(0.5);
   const state = useSyncExternalStore(view.subscribe, view.get);
   const picture = useDecodedPicture(src);
   const width = size?.width ?? picture?.width ?? 0;
@@ -78,6 +89,12 @@ export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, f
   }, []);
 
   useEffect(() => { view.setFitZoom(layout.fitZoom); }, [layout.fitZoom, view]);
+  useEffect(() => {
+    const { left, top, zoom } = layout;
+    const x = Math.max(0, -left / zoom), y = Math.max(0, -top / zoom);
+    const right = Math.min(width, (frame.width - left) / zoom), bottom = Math.min(height, (frame.height - top) / zoom);
+    view.setShown(frame.width > 0 && right > x && bottom > y ? { left: x, top: y, width: right - x, height: bottom - y } : null);
+  });
 
   // React's own wheel listener is passive, and a pinch must not zoom the page.
   useEffect(() => {
@@ -144,14 +161,30 @@ export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, f
   };
 
   const solid = fill ?? (backdrop === 'transparent' ? null : backdrop);
-  // The squares keep their size on screen at any zoom.
+  // The squares keep their size on screen at any zoom, and a patch's squares line up with the picture's.
   const square = 16 / layout.zoom;
-  const pictureStyle: CSSProperties = solid ? { backgroundColor: SOLID[solid] } : {
+  const backing = (at: PreviewRect): CSSProperties => solid ? { backgroundColor: SOLID[solid] } : {
     backgroundColor: '#f7f7f8',
     backgroundImage: 'repeating-conic-gradient(#d5d5d8 0% 25%, #f7f7f8 0% 50%)',
+    backgroundPosition: `${-at.left}px ${-at.top}px`,
     backgroundSize: `${square}px ${square}px`,
   };
-  const imageClass = clsx('absolute inset-0 h-full w-full max-w-none select-none object-contain', layout.zoom >= 2 && '[image-rendering:pixelated]');
+  const imageClass = clsx('absolute inset-0 h-full w-full max-w-none select-none', layout.zoom >= 2 && '[image-rendering:pixelated]');
+  const whole: PreviewRect = { left: 0, top: 0, width, height };
+  const layer = (content: ReactNode) => <div
+    className={clsx('absolute left-0 top-0 origin-top-left', state.glide && 'transition-transform duration-[var(--motion-glide)] ease-pro')}
+    style={{ width, height, transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.zoom})` }}
+  >{content}</div>;
+  // Half a screen pixel inside the picture, so no light line shows round its edge at a fractional zoom. The original
+  // gets the same inset backing: a backing on the image itself paled its partly covered edge rows.
+  const picturePart = (at: PreviewRect, image: ReactNode) => <div className="absolute" style={{ left: at.left, top: at.top, width: at.width, height: at.height }}>
+    <div aria-hidden="true" className="absolute" style={{ ...backing(at), inset: 0.75 / layout.zoom }} />
+    {image}
+  </div>;
+  const originalPart = patch ? patch.original ? { at: patch, src: patch.original } : null : original ? { at: whole, src: original } : null;
+  const span = splitName !== null && !held && picture && originalPart
+    ? splitCompareVisibleSpan({ left: layout.left, top: layout.top, width: width * layout.zoom, height: height * layout.zoom }, frame) : null;
+  const dividerX = span ? splitCompareX(span, fraction) : 0;
   return (
     <div
       aria-label={label}
@@ -170,20 +203,16 @@ export function ExportPreviewViewport({ view, src, alt, label, size, backdrop, f
       style={backdrop === 'transparent' ? undefined : { backgroundColor: SOLID[backdrop] }}
       tabIndex={0}
     >
-      <div
-        className={clsx('absolute left-0 top-0 origin-top-left', state.glide && 'transition-transform duration-[var(--motion-glide)] ease-pro')}
-        style={{
-          width, height, transform: `translate(${layout.left}px, ${layout.top}px) scale(${layout.zoom})`,
-        }}
-      >
-        {/* Half a screen pixel inside the picture, so no light line shows round its edge at a fractional zoom. */}
-        {picture ? <div aria-hidden="true" className="absolute" style={{ ...pictureStyle, inset: 0.75 / layout.zoom }} /> : null}
-        {picture ? <img alt={alt} className={imageClass} data-export-preview-updating={updating || undefined}
-          decoding="sync" draggable={false} onError={onError} src={picture.src} /> : null}
-        {/* The held original gets the same inset backing: a backing on the image itself paled its partly covered edge rows. */}
-        {picture && original ? <div aria-hidden="true" className="absolute" style={{ ...pictureStyle, inset: 0.75 / layout.zoom }} /> : null}
-        {picture && original ? <img alt="" className={imageClass} decoding="sync" draggable={false} src={original} /> : null}
-      </div>
+      {layer(picture ? <>
+        {picturePart(whole, <img alt={alt} className={clsx(imageClass, 'object-contain')} data-export-preview-updating={updating || undefined}
+          decoding="sync" draggable={false} onError={onError} src={picture.src} />)}
+        {patch ? picturePart(patch, <img alt={patchAlt} className={imageClass} data-export-preview-patch="" decoding="sync" draggable={false} src={patch.src} />) : null}
+      </> : null)}
+      {picture && originalPart && (held || span) ? <div aria-hidden="true" className="pointer-events-none absolute inset-0"
+        style={span ? { clipPath: `inset(0 ${(frame.width - dividerX).toString()}px 0 0)` } : undefined}>
+        {layer(picturePart(originalPart.at, <img alt="" className={clsx(imageClass, 'object-contain')} decoding="sync" draggable={false} src={originalPart.src} />))}
+      </div> : null}
+      {span ? <ExportPreviewDivider exportName={splitName ?? ''} onFraction={setFraction} span={span} x={dividerX} /> : null}
       {children}
     </div>
   );

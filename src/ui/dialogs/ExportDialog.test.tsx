@@ -864,7 +864,7 @@ describe('ExportDialog', () => {
       expect(whole.getAttribute('src')).toBe(createSnapshot().dataUrl);
       expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-source')).toBe('source');
       expect(screen.getByText(EXPORT_FLOW_COPY.regionEstimate)).toBeTruthy();
-      expect(screen.getByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
+      expect(screen.getAllByText('≈ ' + formatExportBytes(800_000)).length).toBeGreaterThan(0);
       expect(actions.snapshotComposite).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ maxEdge: 960, scope: 'document' }));
       expect(finishRead).toBeUndefined();
       expect(vi.mocked(actions.readExportPreviewPixels).mock.calls.every(([request]) => request.rect || request.rects)).toBe(true);
@@ -924,7 +924,7 @@ describe('ExportDialog', () => {
           sample: { width: 6000, height: 4000 },
           options: { format: 'jpeg', quality: 0.92, flattenAlpha: true, matte: [255, 255, 255], resolution: useEditorStore.getState().document!.dpi },
         });
-        expect(await screen.findByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
+        expect((await screen.findAllByText('≈ ' + formatExportBytes(800_000))).length).toBeGreaterThan(0);
         if (readsPixels) expect(screen.getByRole('img', { name: 'Campaign ' + EXPORT_FLOW_COPY.wholeSourcePreview.toLowerCase() })).toBeTruthy();
       } finally {
         cleanup(); vi.unstubAllGlobals();
@@ -1308,7 +1308,7 @@ describe('ExportDialog', () => {
     const actions = createCanvasActions();
     renderExportDialog({ actions, initialFormat: 'jpeg' });
 
-    expect(await screen.findByText('2.0 KB')).toBeTruthy();
+    expect((await screen.findAllByText('2.0 KB')).length).toBeGreaterThan(0);
     expect(actions.snapshotComposite).toHaveBeenCalledWith({
       background: 'white',
       maxEdge: 1_200,
@@ -1334,7 +1334,7 @@ describe('ExportDialog', () => {
       (sizeField('Height') as HTMLInputElement).value,
     ).toBe('400'));
     expect(screen.getByRole('button', { name: exportQueueEditLabel(0, 600, 400) })).toBeTruthy();
-    expect(await screen.findByText('1.0 KB')).toBeTruthy();
+    expect((await screen.findAllByText('1.0 KB')).length).toBeGreaterThan(0);
     await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ scale: 0.5 }),
