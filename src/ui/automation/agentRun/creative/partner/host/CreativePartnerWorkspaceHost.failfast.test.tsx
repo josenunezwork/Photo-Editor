@@ -15,7 +15,7 @@ import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
-import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
+import { ENGINE_FAILURE_COPY, engineProblemFixTime } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { GeneralImageTaskHostProps } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskHost';
@@ -108,6 +108,11 @@ const mount = () => render(
     </EditorCommandRegistryProvider>
   </TooltipProvider>,
 );
+/** What the connected engine answers from now on. */
+const answer = (worker: GeneralImageWorkerStatus) => act(async () => {
+  engineConnection.state = { phase: 'connected', worker };
+  engineConnection.listeners.forEach(listener => listener());
+});
 async function submit(text: string) {
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
   fireEvent.change(composer, { target: { value: text } });
@@ -126,7 +131,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   cleanup();
-  engineFailFastGuard.clear();
+  engineFailFastGuard.recordSuccess();
   generalImageSessionSetup.clear();
   resetAskAreaState();
   useProjectContextHandoffStore.setState({ pending: null, assignmentOccupied: false });
@@ -278,6 +283,29 @@ describe('CreativePartnerWorkspaceHost respects engineFailFastGuard when paused 
       engineConnection.listeners.forEach(listener => listener());
     });
     expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it.each<[string, (until: number) => Promise<void>, GeneralImageWorkerStatus]>([
+    ['a stop here named, until another engine answers', async until => { act(() => { engineFailFastGuard.recordLimit(workerStatus.workerId, until); }); }, { ...workerStatus, workerId: 'restarted' }],
+    ['another tab used up, until the engine’s status says no more of it', until => answer({ ...workerStatus, providerState: { kind: 'quota', since: Date.now(), until } }), workerStatus],
+  ])('a held request waits by its time for a plan %s, and never says the engine is back before', async (_, usedUp, after) => {
+    installSession();
+    pause();
+    generalImageSessionSetup.set(remembered);
+    useEditorStore.setState({ document: createBlankDocument(9, 5, 'Product') });
+    mount();
+    await submit('Put it on a beach');
+    const said = () => document.querySelector('[data-ask-engine-paused] [data-engine-failure-sentence]')?.textContent ?? null;
+    await waitFor(() => expect(said()).toBe(ENGINE_FAILURE_COPY.paused));
+    const until = Date.now() + 120 * 60_000;
+    await usedUp(until);
+    // The pause's minute ends, or the provider is ready again; the plan is still out.
+    act(() => { engineFailFastGuard.clear(); });
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(said()).toContain(engineProblemFixTime(until, Date.now()));
+    expect(document.body.textContent).not.toContain(ENGINE_FAILURE_COPY.back);
+    await answer(after);
+    expect(said()).toBe(ENGINE_FAILURE_COPY.back);
   });
 
   it('a mount with the provider already ready keeps the pause', async () => {

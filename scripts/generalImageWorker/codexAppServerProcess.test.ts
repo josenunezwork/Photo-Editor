@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalCause } from './codexAppServerProcess';
+import { CodexAppServerRunner, codexAppServerCanFallBack, codexAppServerRefusalCause, codexLimitNotice } from './codexAppServerProcess';
 
 const runners: CodexAppServerRunner[] = [], roots: string[] = [];
 type Fault = 'wrong-account' | 'durable-fork' | 'tool-call' | 'wrong-turn' | 'tool-approval' | 'hang'
   | 'rpc-error-once' | 'upstream-retry' | 'upstream-retry-exhausted' | 'usage-limit' | 'billing' | 'unauthorized-rpc' | 'unauthorized-stream' | 'schema-rejected'
-  | 'rate-limit' | 'http-429';
+  | 'rate-limit' | 'http-429' | 'scripted';
 async function fixture(fault?: Fault) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-app-test-'));
   roots.push(root);
@@ -63,7 +63,16 @@ async function fixture(fault?: Fault) {
       if (fault === 'hang' && params.input.at(-1).text === 'Hang') return;
       if (fault === 'tool-call') return notify('item/started', { item: { type: 'commandExecution', id: 'tool' } });
       if (fault === 'tool-approval') return send({ id: 999, method: 'item/commandExecution/requestApproval', params: identity });
-      if (fault === 'usage-limit') return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      if (fault === 'usage-limit') {
+        // Field names and seconds from Codex's own protocol text; that the notice comes before the error is assumed.
+        send({ method: 'account/rateLimits/updated', params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1794380400 }, secondary: { usedPercent: 41, windowDurationMins: 10080, resetsAt: 1794900000 } } } });
+        return notify('error', { willRetry: true, error: { codexErrorInfo: 'usageLimitExceeded' } });
+      }
+      if (fault === 'scripted') {
+        const script = JSON.parse(params.input.at(-1).text);
+        for (const rateLimits of script.notices ?? []) send({ method: 'account/rateLimits/updated', params: { rateLimits } });
+        if (script.error) return notify('error', { willRetry: false, error: script.error });
+      }
       if (fault === 'schema-rejected') return notify('error', { willRetry: false, error: { codexErrorInfo: 'other', message: "HTTP 400 invalid_json_schema: Missing 'within'" } });
       if (fault === 'rate-limit') return notify('error', { willRetry: false, error: { codexErrorInfo: 'rateLimitExceeded' } });
       if (fault === 'http-429') return notify('error', { willRetry: false, error: { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } } });
@@ -199,15 +208,63 @@ describe('Codex app-server lifecycle', () => {
     const result = await run();
     expect(result.usageLimited).toBe(true);
     expect(result.quotaExhausted).toBe(true);
+    expect(result.quotaResetsAtMs).toBe(1_794_380_400_000);
     expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.receipt).toMatchObject({ failure: 'protocol-error', protocolFailure: { category: 'error', serverError: 'usageLimitExceeded', serverWillRetry: true } });
     expect(result.restartAfter).toBeUndefined();
     expect((await events()).filter(event => event.startup)).toHaveLength(1);
   });
 
+  it('takes the reset only from a used-up window, and from the last one when both are', () => {
+    const window = (usedPercent: number, resetsAt?: number) => ({ usedPercent, windowDurationMins: 300, ...(resetsAt === undefined ? {} : { resetsAt }) });
+    const read = (primary: unknown, secondary: unknown = null) => codexLimitNotice({ rateLimits: { primary, secondary } }).resetsAtMs;
+    expect(read(window(100, 50), window(104, 70))).toBe(70_000);
+    expect(read(window(99, 50), window(100, 70))).toBe(70_000);
+    for (const value of [read(window(99, 50), window(41, 70)), read(window(100, 50), window(100)), read(null), codexLimitNotice(null).resetsAtMs, codexLimitNotice({}).resetsAtMs]) expect(value).toBeNull();
+  });
+
+  describe('the reset of the limit that stopped the turn', () => {
+    // Field names and sentences from Codex's own program text: it names any limit but the plan's own in its sentence.
+    const used = (resetsAt: number, usedPercent = 100) => ({ usedPercent, windowDurationMins: 10080, resetsAt });
+    const plan = { limitId: 'codex', limitName: null, primary: { ...used(1_794_380_400), windowDurationMins: 300 }, secondary: used(1_794_900_000, 41) };
+    const other = { limitId: 'codex_other', limitName: 'GPT-6.2-Mini', primary: used(1_794_900_000), secondary: null };
+    const stopped = (message?: string) => ({ codexErrorInfo: 'usageLimitExceeded', ...(message ? { message } : {}) });
+    const billing = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 402 } } };
+    const own = stopped('You\u2019ve hit your usage limit. Upgrade to Pro or try again at 3:40 PM.');
+    const named = (name: string) => stopped(`You\u2019ve hit your usage limit for ${name}. Switch to another model now, or try again at 3:40 PM.`);
+
+    it.each<[string, unknown[], unknown, number | undefined]>([
+      ['the plan\u2019s own limit beside a later notice for another one', [plan, other], own, 1_794_380_400_000],
+      ['the plan\u2019s own limit beside a nameless one that is not used up', [plan, { ...other, limitName: null, primary: used(1_794_900_000, 12) }], own, 1_794_380_400_000],
+      ['the limit the sentence names', [other, plan], named('gpt-6.2-mini'), 1_794_900_000_000],
+      ['the latest notice of that limit', [plan, { ...plan, primary: used(1_794_390_000) }, other], own, 1_794_390_000_000],
+      ['no time for a named limit without a notice', [plan, other], named('GPT-6.1 Spark'), undefined],
+      ['no time when the name in the sentence cannot be made out', [plan], stopped('You\u2019ve hit your usage limit for GPT-6.2-Mini, so switch to another model'), undefined],
+      ['no time when only another limit is used up', [{ ...plan, primary: used(1_794_380_400, 80) }, other], own, undefined],
+      ['no time when another used-up limit had no name to give', [plan, { ...other, limitName: null }], own, undefined],
+      ['no time when the error has no words and two limits are used up', [other, plan], stopped(), undefined],
+      ['no time for a billing stop beside a used-up plan', [plan], billing, undefined],
+    ])('is %s', async (_name, notices, error, expected) => {
+      const { run } = await fixture('scripted');
+      const result = await run({ prompt: JSON.stringify({ notices, error }) });
+      expect(result.quotaExhausted).toBe(true);
+      expect(result.quotaResetsAtMs).toBe(expected);
+    });
+
+    it.each([['a billing stop', billing], ['a limit stop with no notice of its own', stopped()]])('is not carried from an earlier turn into %s', async (_name, error) => {
+      const { run } = await fixture('scripted');
+      const first = await run({ prompt: JSON.stringify({ notices: [plan] }) }), second = await run({ prompt: JSON.stringify({ error }) });
+      expect(first.receipt.failure).toBeNull();
+      expect(second.receipt.pid).toBe(first.receipt.pid);
+      expect(second.quotaExhausted).toBe(true);
+      expect(second).not.toHaveProperty('quotaResetsAtMs');
+    });
+  });
+
   it('classifies checkout or billing HTTP 402 as terminal even when the event says it will retry', async () => {
     const { run, events } = await fixture('billing');
     const result = await run();
+    expect(result).not.toHaveProperty('quotaResetsAtMs');
     expect(result.receipt.protocolFailure).toMatchObject({ httpStatus: 402, serverWillRetry: true });
     expect(codexAppServerRefusalCause(result)).toBe('provider-quota');
     expect(result.restartAfter).toBeUndefined();
