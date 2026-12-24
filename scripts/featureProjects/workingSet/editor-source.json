@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "446a15fecd23bde932e20d9aa4558a9aee12ba76",
-  "editorRevision": "446a15fecd23bde932e20d9aa4558a9aee12ba76",
+  "qualifiedBase": "01022142fe4690f5402cf2e7e33116c776f55286",
+  "editorRevision": "01022142fe4690f5402cf2e7e33116c776f55286",
   "files": [
     {
       "path": "index.html",
@@ -2941,8 +2941,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "40e7a423f8cca371b9d51981a312116af756bb7cf825d0285ea7cf885fbd8ea9",
-      "bytes": 515474
+      "sha256": "a9e08f0d639061ecad8b892a631b1f7ac02d98556b3c4c4af69bdad0d8532e66",
+      "bytes": 515611
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.unionPaid.fixture.ts",
@@ -2976,8 +2976,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/secondDraftRepeat.ts",
-      "sha256": "7995d64ce9e0f91d56f941a1198c5335b8c70123e0490a4b095d0f941ffc2013",
-      "bytes": 10243
+      "sha256": "f30ea6cddcda7e7933af891d4f4258c1e4e1e0ccb2c66650865611bdbef2e675",
+      "bytes": 10452
     },
     {
       "path": "src/automationRuntime/generalImage/wholePhotoStop.ts",
@@ -6401,8 +6401,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidRemovalBrief.ts",
-      "sha256": "7bf3d9705dc41f7b7cf56c5b98e5a4a36caaefbe7c1542fc3ba859c346ee399b",
-      "bytes": 9618
+      "sha256": "387c3cbe08ca6e7ca16e184fea9d31796b3a9e5127afaf1f189d64e4014203ea",
+      "bytes": 9689
     },
     {
       "path": "src/lib/automation/generalImage/paidRescueApplicability.ts",
