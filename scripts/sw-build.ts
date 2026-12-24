@@ -525,13 +525,13 @@ export function isOnDemandWorkerAssetPath(path: string): boolean {
 }
 
 /**
- * First Open File needs the decode worker, its shared codec imports, and the exact PNG decoder in image-codecs.
+ * First Open File needs the decode worker and the exact PNG decoder in image-codecs.
  * The selection fills' worker (9 kB gzip) is here too: both fills must work offline the first time they are used.
  * So is every other file under an on-demand root that scripts/offline-plan.ts decides to install with the app:
  * recovery, autosave, export and the everyday tools. The bundle gate reads this one predicate for all of them.
  */
 export function isInstallPrecachedImageDecodeAssetPath(path: string): boolean {
-  return /^(?:worker-lazy\/(?:codec-worker-(?:decode|pack)|selectionFill\.worker)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path)
+  return /^(?:worker-lazy\/(?:codec-worker-decode|selectionFill\.worker)|image-codecs-lazy\/image-codecs)-[\w-]{8}\.js$/u.test(path)
     || (!isUnservedBuildFile(path) && offlineTier(path) === 'install');
 }
 /**

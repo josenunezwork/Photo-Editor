@@ -6,7 +6,7 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './exportEncoders';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
 import type { PixelBuffer } from './exportFormats';
-import { installSizePackWorker } from './pngSizePack/sizePack.worker';
+import { isRecord } from '@/lib/guards';
 
 /** PNG decodes without a canvas, so straight alpha is not premultiplied; other formats go through an unconverted bitmap. */
 async function decodeBlobPixels(blob: Blob): Promise<PixelBuffer> {
@@ -103,4 +103,19 @@ scope.onmessage = ({ data: request }) => {
 };
 
 // Instances remain isolated: the name chooses the closed protocol before any message arrives.
-if (self.name === 'process' || self.name === 'zip') installSizePackWorker();
+if (self.name === 'process' || self.name === 'zip') {
+  // The size-pack code is stored in the background, not at install, so it loads here only for the workers that need it.
+  // Requests that arrive first wait for it: a worker drops a message that finds no handler.
+  const waiting: MessageEvent<unknown>[] = [];
+  // The page matches a failure by the zip's id or the pack's generation.
+  const key = self.name === 'zip' ? 'id' : 'generation';
+  const failureReply = (data: unknown) => {
+    const value = isRecord(data) ? data[key] : undefined;
+    return { [key]: typeof value === 'string' ? value : '', failed: true };
+  };
+  self.onmessage = (event: MessageEvent<unknown>) => { waiting.push(event); };
+  void import('./pngSizePack/sizePack.worker').then(
+    ({ installSizePackWorker }) => { installSizePackWorker(failureReply); },
+    () => { self.onmessage = (event: MessageEvent<unknown>) => self.postMessage(failureReply(event.data)); },
+  ).then(() => { for (const event of waiting.splice(0)) self.onmessage?.(event); });
+}

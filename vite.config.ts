@@ -811,9 +811,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterDialog.tsx' },
   { chunk: 'native-selection', match: 'exact', path: 'src/lib/automation/agent/selection/agentColorRangeSelection.ts' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
+  { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
+  { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
+  { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterPreviewHost.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogPreviewParams.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterLoupe.tsx' },
@@ -885,7 +885,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/pixelOps/recipeSubjectCutoutCopy.ts' },
   ...EDITOR_FIRST_USE_SOURCE_PATHS.map(path => ({ chunk: 'editor-first-use' as const, match: 'exact' as const, path })),
   ...FORM_CONTROLS_SOURCE_PATHS.map(path => ({ chunk: 'form-controls' as const, match: 'exact' as const, path })),
-  ...SHORTCUT_SHEET_SOURCE_PATHS.map(path => ({ chunk: 'shortcut-sheet' as const, match: 'exact' as const, path })),
+  ...SHORTCUT_SHEET_SOURCE_PATHS.map(path => ({ chunk: 'menu-rare-shortcut-sheet' as const, match: 'exact' as const, path })),
   ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS.map((path) => ({
     chunk: 'editor-core' as const,
     match: 'exact' as const,
@@ -1107,7 +1107,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/canvas/hooks/replaceContentsRun.ts',
     'src/ui/canvas/hooks/replaceContentsStage.ts',
     'src/ui/canvas/manualGeometryTransaction.ts',
-    'src/ui/canvas/pixelOps/matchColorRun.ts',
     'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',
     'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
@@ -1300,12 +1299,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-files', match: 'exact', path: 'src/lib/project/projectArchiveZip.ts' },
   { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/projectBackupDetails.ts' },
   { chunk: 'project-files', match: 'exact', path: 'src/ui/projects/ProjectRestoreDialog.tsx' },
-  { chunk: 'project-files', match: 'exact', path: 'src/ui/canvas/hooks/oversizedOpen.ts' },
-  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedArchive.ts' },
-  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedDocument.ts' },
-  { chunk: 'project-files', match: 'exact', path: 'src/lib/project/oversizedPng.ts' },
-  { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/OversizedFileDialogHost.tsx' },
-  { chunk: 'project-files', match: 'exact', path: 'src/ui/dialogs/oversizedFileCopy.ts' },
   // The rules a backup's looks are read by, on their own because Project Methods lists those looks.
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/library/lookText.ts' },
   { chunk: 'project-backup-rules', match: 'exact', path: 'src/lib/library/projectBackupLooks.ts' },
@@ -1380,7 +1373,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
-  { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeDialogCopy.ts' },
+  { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/colorRangeDialogCopy.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
   { chunk: 'guide-workflow', match: 'prefix', path: 'src/ui/canvas/guide-workflow-lazy/' },
   { chunk: 'layer-clipping', match: 'prefix', path: 'src/ui/panels/layer-clipping-lazy/' },
@@ -1562,7 +1555,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-pixel-ops', match: 'prefix', path: 'src/lib/pixelOps/' },
   // These native pixel calculations share the installed first-use pixel-operation chunk.
   { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/medianCut.ts' },
-  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/matchColor.ts' },
+  { chunk: 'menu-rare-match-color', match: 'exact', path: 'src/lib/matchColor.ts' },
   { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/tools/paint/redEye.ts' },
 
   { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
@@ -1961,10 +1954,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // A spill always serializes its tiles and opens storage, so neither operation waits on a second fetch.
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillSerialization.ts' },
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillStorage.ts' },
-  // Color Range's dialog and shared calculation are one installed first-use feature.
-  { chunk: 'color-range-dialog', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialogHost.tsx' },
-  { chunk: 'color-range-dialog', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
-  { chunk: 'color-range-dialog', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
   // The first layer thumbnail uses both retention and PBO readback; checked uploads share that GL boundary.
   { chunk: 'compositor-readback-async', match: 'exact', path: 'src/engine/asyncTextureReadback.ts' },
   { chunk: 'compositor-readback-async', match: 'exact', path: 'src/engine/TextureUploadVerifier.ts' },

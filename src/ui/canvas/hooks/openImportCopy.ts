@@ -70,7 +70,7 @@ export function recentAccessFallbackMessage(name: string): string {
 }
 
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
-export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download' | 'tiff-download';
+export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download';
 
 /**
  * Matched by `name`, `code` and message, never `instanceof`: importing a decoder here would pull it into
@@ -88,18 +88,28 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
       return code === 'too-large' ? 'too-large' : code === 'unsupported' ? 'raw' : null;
     }
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
-    // The TIFF decoder is stored in the background, so before that it can be out of reach offline.
-    if (fileName !== undefined && /\.tiff?$/iu.test(fileName) && isModulePreloadError(at)) return 'tiff-download';
+    // These readers are stored in the background, so before that they can be out of reach offline. A `.gimpshop` file
+    // needs one only when it is too large to open whole.
+    if (fileName !== undefined && isModulePreloadError(at)) {
+      if (/\.tiff?$/iu.test(fileName)) return 'tiff-download';
+      if (/\.ora$/iu.test(fileName)) return 'ora-download';
+      if (/\.gimpshop$/iu.test(fileName)) return 'large-download';
+    }
     if (at.name === 'PhotoshopLimitError') return 'too-large';
   }
   return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
 }
 
+const DOWNLOADED_KINDS = {
+  'raw-download': 'camera RAW photos', 'heic-download': 'HEIC photos', 'tiff-download': 'TIFF photos',
+  'ora-download': 'OpenRaster files', 'large-download': 'documents this large',
+} as const satisfies Partial<Record<OpenDecodeReason, string>>;
+
 /** One sentence on what happened, then one action. */
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
   const subject = fileName ? imageSubject(fileName) : 'This file';
-  if (reason === 'heic-download' || reason === 'raw-download' || reason === 'tiff-download') {
-    return `${subject} was not opened because ${reason === 'raw-download' ? 'camera RAW photos' : reason === 'tiff-download' ? 'TIFF photos' : 'HEIC photos'} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
+  if (reason in DOWNLOADED_KINDS) {
+    return `${subject} was not opened because ${DOWNLOADED_KINDS[reason as keyof typeof DOWNLOADED_KINDS]} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   }
   if (reason === 'too-large') return `${subject} is larger than the editor can open. The file is unchanged. Export a smaller copy, then open that.`;
   return reason === 'tiff-layout'
@@ -107,7 +117,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'xcf' | 'drawing' | 'layered' | 'oversized';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download' | 'xcf' | 'drawing' | 'layered' | 'oversized';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -126,6 +136,8 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   'raw-download': 'camera RAW needs an internet connection the first time',
   'heic-download': 'HEIC needs an internet connection the first time',
   'tiff-download': 'TIFF needs an internet connection the first time',
+  'ora-download': 'OpenRaster needs an internet connection the first time',
+  'large-download': 'too large to open without an internet connection the first time',
   layered: 'has its own layers: open it in a tab',
   drawing: 'drawing or page: export it as PNG',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',

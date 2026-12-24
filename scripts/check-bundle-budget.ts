@@ -1791,7 +1791,7 @@ export function evaluatePrecacheStaticImportBoundary(
 
 /** One reviewed install-precached chunk that no precached code reaches, and why it stays precached. */
 export interface PrecacheOrphanAllowance {
-  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-pack`). */
+  /** Hash-free dist path, as `logicalChunkStem` prints it (e.g. `worker-lazy/codec-worker-export`). */
   readonly stem: string;
   readonly reason: string;
 }
@@ -1800,12 +1800,7 @@ export interface PrecacheOrphanAllowance {
  * Reviewed precache orphans. Add an entry only when the chunk must stay precached for a reason the chunk graph cannot
  * show; otherwise pin its modules into a first-use chunk their importers already load.
  */
-export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([
-  {
-    stem: 'worker-lazy/codec-worker-pack',
-    reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
-  },
-]);
+export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Object.freeze([]);
 
 /**
  * Orphans below this size each are tolerated without an allowance, up to the total below: Rollup names these tiny
