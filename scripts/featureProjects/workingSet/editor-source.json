@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "bbfa63217cb9c71c3e1234a569562420bc8b2421",
-  "editorRevision": "bbfa63217cb9c71c3e1234a569562420bc8b2421",
+  "qualifiedBase": "2fe9ebf66132a90941ffd12d4ee1899206afcbd7",
+  "editorRevision": "2fe9ebf66132a90941ffd12d4ee1899206afcbd7",
   "files": [
     {
       "path": "index.html",
@@ -11841,13 +11841,13 @@
     },
     {
       "path": "src/lib/shell/contextualActionBar.ts",
-      "sha256": "fe84f6c0fef8b43b01a71f8d7e04fab14e7550779e40a8fa1dcdcbe6c2a62642",
-      "bytes": 10402
+      "sha256": "7e35c72c4d61fa4635cc486d04409531fb810d9bc5baf27782ddb29b697d5a7c",
+      "bytes": 10128
     },
     {
       "path": "src/lib/shell/contextualCommands.ts",
-      "sha256": "60afbf2448b0b3d5c2736cedf46cfd9590dcc919cf9b847698df8773197869bb",
-      "bytes": 13100
+      "sha256": "40843ed1be504b6f3935f2fc637ad6541ec290f18716cff3d1207423f387b4a9",
+      "bytes": 15480
     },
     {
       "path": "src/lib/shell/copyFormat.ts",
@@ -17196,13 +17196,13 @@
     },
     {
       "path": "src/ui/canvas/overlay/ContextualActionBar.tsx",
-      "sha256": "4e4022824850e1b49c215c11d2db84819a3afbc2c32afd38a8683d238de0516d",
-      "bytes": 10501
+      "sha256": "05a885fc64ff6375ee1b64051c20da097ef27f168897d2969b77d09ddf104682",
+      "bytes": 14993
     },
     {
       "path": "src/ui/canvas/overlay/ContextualActionBarMount.tsx",
-      "sha256": "4fc477954d125b9aaa3ae893c8830efd8b433e58b2a68eb21239f8d2069410e0",
-      "bytes": 5930
+      "sha256": "691c27f9470a6f64854dd66e8f4fc12d17634b85eeaa637769a378b14b4e234a",
+      "bytes": 6197
     },
     {
       "path": "src/ui/canvas/overlay/CropActionStrip.tsx",
@@ -19271,8 +19271,8 @@
     },
     {
       "path": "src/ui/layout/CommandPalette.tsx",
-      "sha256": "2861219277be7bd5ca8071d5742f2c5cdafccf435f077c99f35acdc7b7f57731",
-      "bytes": 65031
+      "sha256": "c60bc19221ff8467c848b20e7cd6e65573528d7b150262ba37306490b22bbb10",
+      "bytes": 65090
     },
     {
       "path": "src/ui/layout/CropSessionOptions.tsx",
@@ -19376,8 +19376,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "ccee945b525ae7a2dc57f526ec93c8a5f002aecdceafa7c7377a300738fe6ac1",
-      "bytes": 287596
+      "sha256": "cab22a6546f969e58b5319988253f448961645e94ecc3e7eed2317e51511c662",
+      "bytes": 287629
     },
     {
       "path": "src/ui/layout/MoveArrangeControls.tsx",
