@@ -5,19 +5,16 @@ import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { historyTimelineRowIsVisible, historyTimelineScrollports } from './historyTimelineScroll';
 import {
-  Bookmark,
-  BookmarkPlus,
   CircleHelp,
   History as HistoryPanelIcon,
   LocateFixed,
   MoreHorizontal,
-  RotateCcw,
-  RotateCw,
   Search,
   ExternalLink,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { AddBookmark, Bookmark, Record as RecordGlyph, Redo, SaveSteps, Undo } from '@/ui/icons/glyphs/history';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
 import {
@@ -39,6 +36,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
+import { countNoun } from '@/lib/shell/copyFormat';
 import {
   MAX_HISTORY_BOOKMARKS,
   MAX_HISTORY_BOOKMARK_NAME_LENGTH,
@@ -109,19 +107,19 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 
 import {
   HISTORY_BOOKMARK_CANCEL,
+  HISTORY_BOOKMARK_CREATE_DETAIL,
   HISTORY_BOOKMARK_CREATE_SUBMIT,
   HISTORY_BOOKMARK_CREATE_TITLE,
   HISTORY_BOOKMARK_CURRENT_BADGE,
   HISTORY_BOOKMARK_CURRENT_TOOLTIP,
   HISTORY_BOOKMARK_LIMIT_TOAST,
+  HISTORY_BOOKMARK_EDIT_FIRST_HINT,
   HISTORY_BOOKMARK_NAME_HEADING,
   HISTORY_BOOKMARK_NAME_INPUT_LABEL,
   HISTORY_BOOKMARK_NAME_REQUIRED_TOAST,
   HISTORY_BOOKMARK_COUNT_SHOWN_FROM,
-  HISTORY_BOOKMARK_NEW_BUTTON,
   HISTORY_BOOKMARK_RENAME_SUBMIT,
   HISTORY_BOOKMARK_RENAME_TITLE,
-  HISTORY_CLEAR_FILTERS_BUTTON,
   HISTORY_CLEAR_FILTERS_LABEL,
   HISTORY_CLEAR_LABEL,
   HISTORY_CLEAR_SURFACE_NAME,
@@ -213,7 +211,7 @@ import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
-import { BUTTON_CHIP, BUTTON_CHIP_GHOST, BUTTON_ICON } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP_TOGGLE, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { setHistoryRecordingDocument, useHistoryRecordingStore } from './HistoryPanelRecording';
 import { HISTORY_RECIPE_WORKFLOW_COPY } from './historyRecipeWorkflowCopy';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
@@ -579,13 +577,15 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const emptyState = !hasDocument || filteredEntries.length === 0
     ? historyPanelEmptyState({ filtering, hasDocument, query: historySearch })
     : null;
+  // A refused button stays focusable, so its tooltip and name can say why it waits.
   const recipeRecorderDisabled = !hasDocument || history.undoStack.length === 0;
   const recipeRecorderTooltip = history.undoStack.length > 0
     ? HISTORY_RECIPE_READY_HINT
     : history.redoStack.length > 0
       ? HISTORY_RECIPE_REDO_FIRST_HINT
       : HISTORY_RECIPE_EDIT_FIRST_HINT;
-  // The Record seat stays focusable with no photo open, so its tooltip and name say why it waits.
+  const createBookmarkRefusal = !hasDocument || entries.length === 1 ? HISTORY_BOOKMARK_EDIT_FIRST_HINT
+    : activeBookmarks.length >= MAX_HISTORY_BOOKMARKS ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS) : null;
   const recordHint = documentId === null ? HISTORY_RECORD_NO_DOCUMENT_HINT : HISTORY_RECORD_HINT;
   const clearHistoryFilters = (event: MouseEvent<HTMLButtonElement>) => {
     const origin = event.currentTarget;
@@ -1324,41 +1324,61 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           </div>
         </div>
       ) : null}
-      <div className="flex items-center gap-1">
+      {/* Stays in reach over a long timeline: the newest step, the one to bookmark, is at the far end of it. */}
+      <div className="sticky top-0 z-10 -mx-3 -my-1 flex items-center gap-1 bg-panel px-3 py-1 [:root:not([data-theme=light])_[data-experience-mode=essentials]_&]:bg-app" data-history-actions="">
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
             disabled={draftUndo !== null ? draftUndo === '' : !hasDocument || history.undoStack.length === 0}
-            icon={RotateCcw}
+            icon={Undo}
             keepsCanvasFocus={draftUndo !== null}
             meta={undoMeta}
             onClick={() => { if (!undoCanvasDraft()) undo('press'); }}
           />
           <HistoryActionButton
             disabled={draftRedo !== null ? draftRedo === '' : !hasDocument || history.redoStack.length === 0}
-            icon={RotateCw}
+            icon={Redo}
             keepsCanvasFocus={draftRedo !== null}
             meta={redoMeta}
             onClick={() => { if (!redoCanvasDraft()) redo('press'); }}
           />
         </div>
-        {recordedSession ? null : (
-          <Tooltip content={recordHint} side="bottom">
-            <button
-              className={BUTTON_CHIP}
-              aria-disabled={documentId === null || undefined}
-              aria-label={HISTORY_RECORD_LABEL + ': ' + recordHint}
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[var(--hairline)]" />
+        <div className="flex items-center gap-0.5">
+          <HistoryActionButton
+            data-history-snapshot-create=""
+            detail={createBookmarkRefusal ?? HISTORY_BOOKMARK_CREATE_DETAIL}
+            disabled={createBookmarkRefusal !== null}
+            icon={AddBookmark}
+            meta={{ ariaLabel: createBookmarkRefusal ? HISTORY_SNAPSHOT_CREATE_LABEL + ': ' + createBookmarkRefusal : HISTORY_SNAPSHOT_CREATE_LABEL, tooltip: HISTORY_SNAPSHOT_CREATE_LABEL }}
+            onClick={openCreateBookmarkDialog}
+          />
+          <HistoryActionButton
+            data-history-save-steps=""
+            detail={recipeRecorderTooltip}
+            disabled={recipeRecorderDisabled}
+            icon={SaveSteps}
+            meta={{ ariaLabel: recipeRecorderDisabled ? RECIPE_RECORDER_LABEL + ': ' + recipeRecorderTooltip : RECIPE_RECORDER_LABEL, tooltip: RECIPE_RECORDER_LABEL }}
+            onClick={(event) => {
+              // The recorder opens only from a focused opener, and a click does not focus a button in Safari.
+              event.currentTarget.focus({ preventScroll: true });
+              openRecipeReview(event.currentTarget);
+            }}
+          />
+          {recordedSession ? null : (
+            <HistoryActionButton
               data-testid="drive-history-record"
+              detail={recordHint}
+              disabled={documentId === null}
+              icon={RecordGlyph}
+              meta={{ ariaLabel: HISTORY_RECORD_LABEL + ': ' + recordHint, tooltip: HISTORY_RECORD_LABEL }}
               onClick={() => {
                 if (documentId === null) return;
                 const stack = useEditorStore.getState().history.undoStack;
                 setRecordedSession({ documentId, startIndex: stack.length, anchor: stack[stack.length - 1] ?? null });
               }}
-              type="button"
-            >
-              <span>{HISTORY_RECORD_LABEL}</span>
-            </button>
-          </Tooltip>
-        )}
+            />
+          )}
+        </div>
         <div className="ml-auto flex items-center gap-0.5">
           {historyFindBelowThreshold ? (
             <HistoryFindToggle
@@ -1506,22 +1526,17 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                       side="bottom"
                     >
                       <button
+                        aria-label={filter.label + ', ' + countNoun(count, 'step')}
                         aria-pressed={active}
-                        className={clsx(
-                          'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
-                          active
-                            ? 'bg-accent-surface-strong text-primary'
-                            : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
-                        )}
+                        className={clsx(BUTTON_CHIP_TOGGLE, '!gap-1 !px-1.5')}
                         onClick={() => {
                           setHistoryFindOpen(true);
                           setHistoryKindFilter(active ? null : filter.icon);
                         }}
                         type="button"
                       >
-                        <Icon aria-hidden="true" className="h-3 w-3" />
-                        {filter.label}
-                        <span className="numeric text-[11px] opacity-80">{countLabel}</span>
+                        <Icon aria-hidden="true" className="h-4 w-4" />
+                        <span className="numeric text-[11px]">{countLabel}</span>
                       </button>
                     </Tooltip>
                   );
@@ -1531,12 +1546,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <Tooltip content={HISTORY_CLEAR_FILTERS_LABEL} side="bottom">
                   <button
                     aria-label={HISTORY_CLEAR_FILTERS_LABEL}
-                    className={BUTTON_CHIP_GHOST}
+                    className={BUTTON_ICON_SMALL}
                     onClick={clearHistoryFilters}
                     type="button"
                   >
-                    <X aria-hidden="true" className="h-3 w-3" />
-                    {HISTORY_CLEAR_FILTERS_BUTTON}
+                    <X aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
               ) : null}
@@ -1572,7 +1586,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       <div
         aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
-        className={clsx('select-none', scrubbing && '[&_[data-history-phase]:not([aria-current])]:!bg-transparent cursor-ns-resize [&_*]:!cursor-ns-resize [&_*]:!transition-none')}
+        className={clsx('select-none [&_[data-history-index]]:scroll-mt-10', scrubbing && '[&_[data-history-phase]:not([aria-current])]:!bg-transparent cursor-ns-resize [&_*]:!cursor-ns-resize [&_*]:!transition-none')}
         data-history-scrubbing={scrubbing ? '' : undefined}
         onBlur={(event) => {
           const nextTarget = event.relatedTarget;
@@ -1669,16 +1683,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           {stats.undoCount >= stats.maxDepth ? <p className="basis-full text-secondary">{historyStepLimitNote(stats.maxDepth)}</p> : null}
         </div>
       ) : null}
-      {hasDocument && !(entries.length === 1 && snapshotDiscovery.bookmarks.length === 0 && !bookmarkNotice && bookmarkStorageState === 'persistent') ? (
+      {hasDocument && (resolvedBookmarks.length > 0 || bookmarkNotice || bookmarkStorageState !== 'persistent') ? (
         <HistoryBookmarks
           bookmarks={snapshotDiscovery.bookmarks}
-          createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
           currentIndex={currentIndex}
           filtering={filtering}
           notice={bookmarkNotice}
           retainedCount={resolvedBookmarks.length}
           storageState={bookmarkStorageState}
-          onCreate={openCreateBookmarkDialog}
           onDelete={removeBookmark}
           onJump={jumpToBookmark}
           onRename={openRenameBookmarkDialog}
@@ -1775,13 +1787,11 @@ export {
 
 function HistoryBookmarks({
   bookmarks,
-  createDisabled,
   currentIndex,
   filtering,
   notice,
   retainedCount,
   storageState,
-  onCreate,
   onDelete,
   onJump,
   onRename,
@@ -1789,13 +1799,11 @@ function HistoryBookmarks({
   onReview,
 }: {
   bookmarks: ResolvedHistoryBookmark[];
-  createDisabled: boolean;
   currentIndex: number;
   filtering: boolean;
   notice: string | null;
   retainedCount: number;
   storageState: HistoryBookmarkStorageState;
-  onCreate: () => void;
   onDelete: (bookmark: HistoryBookmark) => void;
   onJump: (bookmark: HistoryBookmark) => void;
   onRename: (bookmark: HistoryBookmark) => void;
@@ -1804,13 +1812,6 @@ function HistoryBookmarks({
 }) {
   const newestFirst = [...bookmarks].reverse();
   const roving = useRovingRows(newestFirst.map((bookmark) => bookmark.id), BOOKMARK_ROW_STOPS, { part: 'jump' });
-  const createLabel = createDisabled
-    ? historySnapshotLimitLabel(MAX_HISTORY_BOOKMARKS)
-    : HISTORY_SNAPSHOT_CREATE_LABEL;
-  const createButtonClass = clsx(
-    'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]',
-    createDisabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
-  );
 
   return (
     <section aria-describedby="history-snapshots-explainer" aria-labelledby="history-snapshots-heading" className="overflow-hidden rounded-floating bg-control-fill">
@@ -1835,21 +1836,6 @@ function HistoryBookmarks({
             </span>
           ) : null}
         </div>
-        <Tooltip content={createLabel} side="left">
-          <button
-            aria-disabled={createDisabled || undefined}
-            aria-label={createLabel}
-            className={createButtonClass}
-            data-history-snapshot-create
-            onClick={() => {
-              if (!createDisabled) onCreate();
-            }}
-            type="button"
-          >
-            <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {HISTORY_BOOKMARK_NEW_BUTTON}
-          </button>
-        </Tooltip>
       </div>
       {/* The explainer is a "?" tooltip on screen; screen readers hear it as the section's description. */}
       <p className="sr-only" id="history-snapshots-explainer">
@@ -2120,7 +2106,7 @@ function HistoryBookmarkNameDialog({
   return (
     <Dialog
       footer={footer}
-      icon={creating ? BookmarkPlus : Pencil}
+      icon={creating ? AddBookmark : Pencil}
       onOpenChange={onOpenChange}
       open={open}
       subtitle={creating ? HISTORY_SNAPSHOT_CHOICE_BOUNDARY : undefined}
@@ -2223,20 +2209,23 @@ function HistoryEmptyState({
 }
 
 function HistoryActionButton({
-  buttonRef,
+  detail,
   disabled,
   icon: Icon,
   keepsCanvasFocus = false,
   meta,
   onClick,
+  ...data
 }: {
-  buttonRef?: RefObject<HTMLButtonElement>;
+  /** The tooltip's second line: what the button does, or why it cannot. */
+  detail?: string;
   disabled: boolean;
   /** While a draft is open: a click leaves the caret in the text, so typing goes on where it stopped. */
   keepsCanvasFocus?: boolean;
   icon: LucideIcon;
-  meta: HistoryPanelActionMeta;
-  onClick: () => void;
+  meta: Pick<HistoryPanelActionMeta, 'ariaLabel' | 'tooltip'>;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  [data: `data-${string}`]: string;
 }) {
   const actionClassName = clsx(
     HISTORY_SMALL_ACTION_CLASS,
@@ -2244,19 +2233,19 @@ function HistoryActionButton({
   );
 
   return (
-    <Tooltip content={meta.tooltip} side="bottom">
+    <Tooltip content={meta.tooltip} detail={detail} side="bottom">
       <button
+        {...data}
         aria-disabled={disabled || undefined}
         aria-label={meta.ariaLabel}
         className={actionClassName}
-        onClick={() => {
-          if (!disabled) onClick();
+        onClick={(event) => {
+          if (!disabled) onClick(event);
         }}
         onMouseDown={keepsCanvasFocus ? (event) => event.preventDefault() : undefined}
-        ref={buttonRef}
         type="button"
       >
-        <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+        <Icon aria-hidden="true" className="h-4 w-4" />
       </button>
     </Tooltip>
   );
@@ -2302,7 +2291,7 @@ function HistoryFindToggle({
         ref={buttonRef}
         type="button"
       >
-        <Search aria-hidden="true" className="h-3.5 w-3.5" />
+        <Search aria-hidden="true" className="h-4 w-4" />
       </button>
     </Tooltip>
   );
