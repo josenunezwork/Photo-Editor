@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, webContents, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, webContents } from 'electron';
 
 import {
   createEmitter,
@@ -27,13 +27,14 @@ import {
   type InvokeEventLike,
   type LoadedSections,
 } from './ipcRouter';
+import { APP_MENU_NAME, createAppMenu } from './appMenu';
 import { batchProofRequest, createBatchCommand } from './batch/command';
 import { electronBatchDeps } from './batch/electron';
 import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
 import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
-import { attachWindowChrome, isWindowLook, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
+import { attachWindowChrome, attachWindowTitle, isWindowLook, keepFullScreenKey, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
 import { MIN_SIZE, placeWindow, readWindowState, rememberWindow } from './windowState';
 import {
   APP_ENTRY_URL,
@@ -129,8 +130,6 @@ export function registerOpenHandlers(target: OpenEventApp, router: OpenPathRoute
   target.on('second-instance', (_event, args) => { router.push(pathsFromArgv(args.slice(1))); });
 }
 
-/** The name in the macOS app menu. Not `app.setName`: that would rename the keychain item `safeStorage` keys use. */
-export const APP_MENU_NAME = 'GIMPshop';
 /** The window event the page listens for (the same string as `OPEN_SETTINGS_EVENT` in src/ui/dialogs/accounts/settingsEntry.ts). */
 export const OPEN_SETTINGS_EVENT = 'gimpshop-open-settings';
 
@@ -146,47 +145,6 @@ export const QUIT_WITHDRAWN_EVENT = 'gimpshop-desktop-quit-withdrawn';
 /** A fixed script, no input: tells the page the work sheet's Quit Anyway was chosen, or taken back. */
 export function quitAnswerScript(answered: boolean): string {
   return `window.dispatchEvent(new Event('${answered ? QUIT_ANSWERED_EVENT : QUIT_WITHDRAWN_EVENT}')); true`;
-}
-
-/**
- * The View menu. Not Electron's `viewMenu` role: that adds Reload (which an unsaved page refuses) and
- * the zoom items, whose Cmd+= / Cmd+- / Cmd+0 belong to the canvas. Reload and the developer tools
- * are only in unpackaged builds.
- */
-export function viewMenu(isPackaged: boolean, runBatch?: () => void): MenuItemConstructorOptions {
-  const developer: MenuItemConstructorOptions[] = isPackaged ? [] : [
-    { role: 'reload' },
-    { role: 'toggleDevTools' },
-    ...(runBatch ? [{ label: 'Run a Folder Batch (Developer)…', click: () => runBatch() }] : []),
-    { type: 'separator' },
-  ];
-  return { label: 'View', submenu: [...developer, { role: 'togglefullscreen' }] };
-}
-
-/** The app menu: "GIMPshop" with Settings… (Cmd+,), then File, Edit, View and Window. */
-export function appMenuTemplate(openSettings: () => void, isPackaged = true, runBatch?: () => void): MenuItemConstructorOptions[] {
-  return [
-    {
-      label: APP_MENU_NAME,
-      submenu: [
-        { label: `About ${APP_MENU_NAME}`, role: 'about' },
-        { type: 'separator' },
-        { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => openSettings() },
-        { type: 'separator' },
-        { role: 'services' },
-        { type: 'separator' },
-        { label: `Hide ${APP_MENU_NAME}`, role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
-        { label: `Quit ${APP_MENU_NAME}`, role: 'quit' },
-      ],
-    },
-    { role: 'fileMenu' },
-    { role: 'editMenu' },
-    viewMenu(isPackaged, runBatch),
-    { role: 'windowMenu' },
-  ];
 }
 
 const openRouter = createOpenPathRouter();
@@ -446,7 +404,7 @@ async function run(): Promise<void> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- sections are optional CommonJS bundles found at run time.
     load: path => require(path) as unknown,
     context,
-    windowSection: createWindowSection({ getWindow, focusApp: () => app.focus({ steal: true }) }),
+    windowSection: createWindowSection({ getWindow, focusApp: () => app.focus({ steal: true }), showMenu: request => appMenu.show(request) }),
     onLoadFailed: name => process.stderr.write(`desktop: section ${name} failed to load\n`),
   });
   const route = createRoute({ getWindow, sections });
@@ -471,6 +429,26 @@ async function run(): Promise<void> {
     const end = await batch.run({ input, out });
     void dialog.showMessageBox({ message: end.stopped ? 'Stopped. Finished photos are saved.' : `The batch ended (exit ${String(end.exitCode)}).`, detail: out });
   };
+
+  /** The window's page, brought back into view first: a hidden or minimised window still has its menus. */
+  const pageInView = () => {
+    if (window === null || window.isDestroyed()) return null;
+    if (window.isMinimized()) window.restore();
+    showHiddenWindow(window);
+    return window.webContents;
+  };
+  const appMenu = createAppMenu({
+    isPackaged: app.isPackaged,
+    openSettings: () => { void pageInView()?.executeJavaScript(openSettingsScript(), true).catch(() => undefined); },
+    choose: (id) => {
+      // The empty script carries the person's click to the page: a file panel or the clipboard opens only for one.
+      void pageInView()?.executeJavaScript('true', true).then(() => { context.emit('window.menuCommand', { id }); }).catch(() => undefined);
+    },
+    editText: (action) => { pageInView()?.[action](); },
+    ...(existsSync(batchFolder) ? {
+      runBatch: () => { void runChosenBatch().catch((error: unknown) => { dialog.showErrorBox('The batch did not start', String(error)); }); },
+    } : {}),
+  }, Menu);
 
   const keptAliveBy = (): AliveReason | null => (batch.running() ? 'work' : aliveReason(sections.sections.values()));
   const unloadGuard = createUnloadGuard({
@@ -530,6 +508,8 @@ async function run(): Promise<void> {
     }),
   });
   const applyLook = attachWindowChrome(window);
+  attachWindowTitle(window, APP_MENU_NAME);
+  keepFullScreenKey(window);
   ipcMain.on(WINDOW_LOOK_CHANNEL, (event, look: unknown) => {
     if (isAppContents(event.sender) && isWindowLook(look)) applyLook(look);
   });
@@ -565,16 +545,9 @@ async function run(): Promise<void> {
     },
     windowClose: () => unloadGuard.windowClose(),
   }));
+  window.webContents.on('did-navigate', () => appMenu.clear());
+  window.webContents.on('render-process-gone', () => appMenu.clear());
   window.webContents.on('will-prevent-unload', event => unloadGuard.willPreventUnload(event));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(() => {
-    const target = window;
-    if (target === null || target.isDestroyed()) return;
-    target.show();
-    void target.webContents.executeJavaScript(openSettingsScript(), true).catch(() => undefined);
-  }, app.isPackaged, existsSync(batchFolder) ? () => {
-    void runChosenBatch().catch((error: unknown) => { dialog.showErrorBox('The batch did not start', String(error)); });
-  } : undefined)));
-
   if (isSmoke) {
     const win = window;
     win.webContents.once('did-finish-load', () => {

@@ -28,6 +28,11 @@ type Unsubscribe = () => void;
 export interface PlatformWindowSection {
   /** Brings the editor window forward; never throws. */
   focus(): void;
+  /** Only where the system has a menu bar of its own: shows one menu's rows there, and hears which row a person chose. */
+  readonly systemMenu?: {
+    readonly show: Call<'window.menu'>;
+    onCommand(listener: (chosen: DesktopEventTable['window.menuCommand']) => void): Unsubscribe;
+  };
 }
 
 /** Keeps a run going while the app is in the background. */

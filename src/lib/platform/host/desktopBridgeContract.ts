@@ -109,6 +109,25 @@ export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** Most items one `photos.pick` may ask for or answer. */
 export const DESKTOP_MAX_PHOTOS = 100;
 
+/** The menus the system menu bar may carry, as the editor names and orders them. */
+export const DESKTOP_MENUS = Object.freeze(['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help'] as const);
+export type DesktopMenu = (typeof DESKTOP_MENUS)[number];
+/** Most rows one `window.menu` request may carry, and the longest label. */
+export const DESKTOP_MAX_MENU_ROWS = 250;
+export const DESKTOP_MAX_MENU_LABEL_LENGTH = 80;
+/** One command in the system menu. Main shows it and sends its id back; it never learns what the command does. */
+export interface DesktopMenuCommand {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+  /** The editor's own spelling, always with Cmd: `Shift+Cmd+E`. */
+  readonly shortcut?: string;
+  /** The submenus it sits in, outermost first, joined by ` › `. */
+  readonly folder?: string;
+}
+/** All rows of one menu, in order; `null` is a dividing line. */
+export interface DesktopMenuRequest { readonly menu: DesktopMenu; readonly rows: readonly (DesktopMenuCommand | null)[] }
+
 export interface DesktopProgress { readonly done: number; readonly total: number; readonly held: number }
 export interface DesktopNamedFile { readonly name: string; readonly bytes: Uint8Array }
 export interface DesktopSegmentPoint { readonly x: number; readonly y: number; readonly positive: boolean }
@@ -539,6 +558,50 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   };
 };
 
+// --- System menu checks -------------------------------------------------------------------------
+
+/** An editor command id, or one of the page's `text.*` ids for the system's own text editing. */
+const MENU_COMMAND_ID = /^(?:editor|text)\.[a-z0-9]+(?:[.-][a-z0-9]+)*$/u;
+const MENU_SHORTCUT = /^(?=.*Cmd\+)(?:(?:Alt|Cmd|Shift)\+){1,3}[A-Z0-9+\-;'/[\],.]$/u;
+const MENU_FOLDER_SEPARATOR = ' › ';
+
+function isMenuCommandId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 128 && MENU_COMMAND_ID.test(value);
+}
+
+/** Words only: a slash or backslash must stand between spaces ("Pinch / Bulge"), so no label can hold a path or an address. */
+function isMenuLabel(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= DESKTOP_MAX_MENU_LABEL_LENGTH
+    && !CONTROL_OR_FORMAT.test(value) && !/[^ ][\\/]|[\\/][^ ]/u.test(value);
+}
+
+function isMenuFolder(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const names = value.split(MENU_FOLDER_SEPARATOR);
+  return names.length <= 3 && names.every(isMenuLabel);
+}
+
+function isMenuRow(value: unknown): value is DesktopMenuCommand | null {
+  return value === null || (hasExactKeys(value, ['id', 'label', 'enabled'], ['shortcut', 'folder'])
+    && isMenuCommandId(value.id) && isMenuLabel(value.label) && typeof value.enabled === 'boolean'
+    && (!hasKey(value, 'shortcut') || (typeof value.shortcut === 'string' && MENU_SHORTCUT.test(value.shortcut)))
+    && (!hasKey(value, 'folder') || isMenuFolder(value.folder)));
+}
+
+const menuRequest: Parse<DesktopMenuRequest> = input => {
+  if (!hasExactKeys(input, ['menu', 'rows']) || !isOneOf(DESKTOP_MENUS, input.menu) || !arrayOf(input.rows, DESKTOP_MAX_MENU_ROWS, isMenuRow)) return undefined;
+  const ids = input.rows.flatMap(row => (row === null ? [] : [row.id]));
+  if (new Set(ids).size !== ids.length) return undefined;
+  return {
+    menu: input.menu,
+    rows: input.rows.map(row => (row === null ? null : {
+      id: row.id, label: row.label, enabled: row.enabled,
+      ...(row.shortcut === undefined ? {} : { shortcut: row.shortcut }),
+      ...(row.folder === undefined ? {} : { folder: row.folder }),
+    })),
+  };
+};
+
 // --- Request and response parsers ------------------------------------------------------------
 
 type Parse<T> = (input: unknown) => T | undefined;
@@ -573,6 +636,8 @@ export const DESKTOP_CHANNELS = Object.freeze({
     },
   },
   'window.focus': { section: 'window', request: empty, response: nothing },
+  // The rows of one system menu. Display only: a row can hold an id, words, a key and on or off, nothing that runs.
+  'window.menu': { section: 'window', request: menuRequest, response: nothing },
   'folders.pick': {
     section: 'folders',
     request: empty,
@@ -989,6 +1054,8 @@ export function parseResponse<C extends DesktopChannel>(channel: C, input: unkno
 // --- Events ----------------------------------------------------------------------------------
 
 export interface DesktopEventTable {
+  /** A person chose a row of the system menu. The page runs it only if its own command list has that id, switched on. */
+  readonly 'window.menuCommand': { readonly id: string };
   readonly 'folders.changed': { readonly grantId: string; readonly paths: readonly string[] };
   readonly 'engine.changed': DesktopEngineStatus;
   readonly 'notify.clicked': { readonly tag: string };
@@ -998,6 +1065,12 @@ export interface DesktopEventTable {
 export type DesktopEvent = keyof DesktopEventTable;
 
 export const DESKTOP_EVENTS = Object.freeze({
+  'window.menuCommand': {
+    section: 'window',
+    parse: (input: unknown): DesktopEventTable['window.menuCommand'] | undefined => (
+      hasExactKeys(input, ['id']) && isMenuCommandId(input.id) ? { id: input.id } : undefined
+    ),
+  },
   'folders.changed': {
     section: 'folders',
     parse: (input: unknown): DesktopEventTable['folders.changed'] | undefined => (

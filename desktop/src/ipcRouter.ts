@@ -27,6 +27,7 @@ import {
   type DesktopErrorCode,
   type DesktopEvent,
   type DesktopEventTable,
+  type DesktopMenuRequest,
   type DesktopRequest,
   type DesktopSection as DesktopSectionName,
 } from '../../src/lib/platform/host/desktopBridgeContract';
@@ -271,12 +272,16 @@ export interface WindowSectionDeps {
   readonly getWindow: () => AppWindowLike | null;
   /** `app.focus({ steal: true })`: macOS ignores a plain focus from a background app. */
   readonly focusApp: () => void;
+  /** Shows one menu's rows in the system menu bar (appMenu.ts). */
+  readonly showMenu?: (request: DesktopMenuRequest) => void;
 }
 
-/** Built in: brings the app window forward (restore, show, focus, then steal app focus). */
+/** Built in: brings the app window forward (restore, show, focus, then steal app focus), and fills the system menu bar. */
 export function createWindowSection(deps: WindowSectionDeps): DesktopSection {
+  const { showMenu } = deps;
   return {
     handlers: {
+      ...(showMenu ? { 'window.menu': (request: DesktopMenuRequest) => { showMenu(request); return null; } } : {}),
       'window.focus': () => {
         const window = deps.getWindow();
         if (window === null || window.isDestroyed()) throw new DesktopSectionError('unavailable');
