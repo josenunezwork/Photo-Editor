@@ -116,8 +116,8 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
-import { detachedProjectPhotos, getProjectDocumentLink, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectHub';
@@ -154,6 +154,8 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
+import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
@@ -422,6 +424,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const stopLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) noteProjectSavepoints(); });
     return () => { stopReceipts(); stopLibrary(); };
   }, [noteProjectSavepoints]);
+  useSavedProjectPhotoMark({ opened: projectDocumentsAtOpen, readSave: readProjectCollectionSave, recordSave: recordProjectCollectionSave });
+  useUnfinishedEditUnloadGuard({ inlineTextEditRef, sourceDocumentEditIsActive });
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -639,7 +643,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (options.repairPublicationStillAllowed && !options.repairPublicationStillAllowed()) throw new Error('The document tab could not be opened.');
           flushSync(() => announceAskPhotoOpened(nextDocument.id));
           setLoadedDocument(nextDocument, {
-            dirty: false,
+            // A pasted picture is in no file: until it is saved, this tab holds the only copy.
+            dirty: options.pasted === true,
             savedProjectName: null,
             transitionToken,
             reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
@@ -1255,7 +1260,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(`This device could not make a ${safeWidth} × ${safeHeight} px canvas. Try a smaller size.`);
       }
       setLoadedDocument(nextDocument, {
-        dirty: true,
+        dirty: false,
         savedProjectName: null,
         startContext: 'blank-canvas',
         transitionToken,
@@ -1850,18 +1855,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     const publicationEffects: OpenPublicationEffect[] = [];
+    const title = file.name.replace(/\.[^.]+$/, '') || 'Image';
+    // Cmd+V arrives without `pasted`: only the name paste gives, and no place in Recents, tell it from a file.
+    const pasted = options.pasted ?? (options.recordRecent === false && title === PASTED_IMAGE_NAME);
     const opened = await runAsNewDocumentTab(
-      file.name.replace(/\.[^.]+$/, '') || 'Image',
+      title,
       async (transitionToken) => {
         await openImage(
           file,
           'open',
-          { ...options, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
+          { ...options, pasted, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
       },
       {
-        origin: { kind: 'opened-file', name: file.name },
+        origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
         retainBusyOnSuccess,
         onFailure: options.onOpenFailure,
         executionGateAlreadyOwned: options.executionGateAlreadyOwned,
@@ -2558,13 +2566,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const closeDocumentTab = useCallback(async (tabId: string, observer?: DocumentTabTransitionObserver, storagePressure = false) => {
     let outcome: DocumentTabTransitionOutcome = { disposition: 'refused', code: 'busy' };
     let observationError: unknown;
+    // The tab strip, which passes an observer, says why in its own notice; a second one on top hid it.
+    const refuse = (code: DocumentTabTransitionOutcome['code'], reason: string) => {
+      outcome = { disposition: 'refused', code, reason };
+      if (!observer) showToast(reason, 'refused');
+    };
+    const refuseWhileEditing = (): boolean => {
+      if (!sourceDocumentEditIsActive() && deferHeavyWorkRef.current.size === 0) return false;
+      refuse('edit', documentTabChangeBlockedMessage());
+      return true;
+    };
     try {
       if (tabOperationBusyRef.current || closeInFlightRef.current) return;
-      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-        outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-        showToast(outcome.reason!, 'info');
-        return;
-      }
+      if (refuseWhileEditing()) return;
       const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
       if (!closingTab) {
         outcome = { disposition: 'refused', code: 'missing' };
@@ -2644,8 +2658,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const refuseWhileSaving = (): boolean => {
         const saving = saveInFlightRef.current;
         if (!saving.has(tabId) && !(saving.size > 0 && documentFileHandlesRef.current.has(tabId))) return false;
-        outcome = { disposition: 'refused', code: 'save', reason: PROJECT_SAVE_CLOSE_REASON };
-        showToast(PROJECT_SAVE_CLOSE_REASON, 'info');
+        refuse('save', PROJECT_SAVE_CLOSE_REASON);
         return true;
       };
       if (refuseWhileSaving()) return;
@@ -2663,8 +2676,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
           if (!currentTab || activeDocumentTabIdRef.current !== tabId
             || useEditorStore.getState().document !== copy.document) {
-            outcome = { disposition: 'refused', code: 'changed', reason: CLOSE_DOCUMENT_DIALOG_COPY.copyChanged };
-            showToast(outcome.reason!, 'info');
+            refuse('changed', CLOSE_DOCUMENT_DIALOG_COPY.copyChanged);
             return;
           }
           if (beforeCopyTabId !== tabId) {
@@ -2700,11 +2712,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           outcome = { disposition: 'cancelled', code: 'none' };
           return;
         }
-        if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-          outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-          showToast(outcome.reason!, 'info');
-          return;
-        }
+        if (refuseWhileEditing()) return;
         if (closeChoice.action === 'switch-to-save') await switchDocumentTab(tabId, observer ? (observation) => {
           observeDocumentTabTransition(observer, () => observation.phase === 'settled'
             ? { phase: 'switch-to-save', outcome: observation.outcome } : observation);
@@ -2734,11 +2742,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         // No save can start once this close holds the editor, below.
         if (refuseWhileSaving()) return;
-        if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-          outcome = { disposition: 'refused', code: 'edit', reason: documentTabChangeBlockedMessage() };
-          showToast(outcome.reason!, 'info');
-          return;
-        }
+        if (refuseWhileEditing()) return;
         const currentClosingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
         if (!currentClosingTab) {
           outcome = { disposition: 'refused', code: 'missing' };
@@ -2749,8 +2753,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const closingDocument = tabId === activeId ? source.document : currentClosingTab.session?.document ?? null;
         const closingHistory = tabId === activeId ? source.history : currentClosingTab.session?.history ?? null;
         if (closingDocument !== confirmationDocument || closingHistory !== confirmationHistory) {
-          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
-          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          refuse('changed', EFFECT_DRAFT_COPY.closeChanged);
           return;
         }
         transitionToken = source.acquireDocumentTransition();
@@ -2775,8 +2778,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (!releaseCorrespondence()) throw new Error(EFFECT_DRAFT_COPY.closeChanged);
         await waitForFileChecks();
         if (fileLosses() !== lossesKnown) {
-          outcome = { disposition: 'refused', code: 'changed', reason: EFFECT_DRAFT_COPY.closeChanged };
-          showToast(EFFECT_DRAFT_COPY.closeChanged, 'info');
+          refuse('changed', EFFECT_DRAFT_COPY.closeChanged);
           return;
         }
 

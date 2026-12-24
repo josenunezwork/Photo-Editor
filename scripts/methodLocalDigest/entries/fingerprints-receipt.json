@@ -1,14 +1,14 @@
 {
-  "base": "b0990de41073f4daff78b2779b7f8a53542843e7a0565fc91a436c62b1a32fa6",
-  "result": "678dce4991ade6eedcfe841d12f1c5801b3e66c393483d7a19d2302a5e4055fb",
+  "base": "678dce4991ade6eedcfe841d12f1c5801b3e66c393483d7a19d2302a5e4055fb",
+  "result": "0cac01e8136077241bb49aa8d9588ff35ac26d729bf54652928cb04f1d6f241f",
   "declarations": [
     {
-      "lane": "pq-second-try",
+      "lane": "names-closed",
       "files": [
-        "src/lib/automation/generalImage/sources/types.ts"
+        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Adds one type-only `declare readonly replyDetail?: string` field and its comment to SourceUnavailableError. It emits no code: esbuild's output for the file before and after is byte-identical, so no saved Look can render differently."
+      "reason": "The only change is one import path: src/ui/projects/catalogue-check-lazy/ is now src/ui/projects/consistency/, moved with git mv and otherwise the same bytes apart from its own import paths. No code that decides pixels, mattes, tones or holds changed."
     }
   ]
 }

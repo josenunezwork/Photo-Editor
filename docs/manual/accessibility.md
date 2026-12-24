@@ -333,6 +333,7 @@ operable:
 | Action | Key | Notes |
 | --- | --- | --- |
 | Nudge the active layer | ← → ↑ ↓ | Move tool only; 1 px, or 10 px with Shift |
+| Nudge the selected pixels | ← → ↑ ↓ | Move tool with an area selected; 1 px, or 10 px with Shift |
 | Nudge a guide | ← → ↑ ↓ | Focus the guide first, Move tool active; Shift for 10 px |
 | Delete a focused guide | Delete | |
 | Commit a Free Transform | Enter | |

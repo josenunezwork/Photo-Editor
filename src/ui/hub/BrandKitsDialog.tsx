@@ -55,7 +55,7 @@ type FocusReturn = { readonly kitId: string } | 'new';
 /** A refusal: under the form field it is about, or above the list when it is about no field. */
 interface DialogError { readonly text: string; readonly field?: 'name' | 'look' | 'swatches' }
 
-interface BrandKitsDialogProps {
+export interface BrandKitsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** Test seam; the browser's localStorage otherwise. */

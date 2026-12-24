@@ -248,7 +248,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
   return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>{body}</SurfaceFrame>;
 }
 
-interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
+export interface SurfaceControls { loadOpen?: boolean; onLoadClose?: () => void }
 
 /**
  * Surfaces whose first open waited visibly on their code (Export about 450 ms, Preferences about 150 ms on a 60 ms
@@ -270,12 +270,12 @@ export function retryableSurface<Props extends object>(load: () => Promise<{ def
   function RetryableSurface(props: Props & SurfaceControls) {
     const { loadOpen, onLoadClose, ...surfaceProps } = props;
     const controls = props as SurfaceControls & { open?: boolean; active?: boolean; onClose?: () => void; onOpenChange?: (open: boolean) => void; request?: unknown; title?: string };
-    const closed = loadOpen === false || controls.open === false || controls.active === false;
+    // A surface latched on `request` is closed while it is null: without this its load failure could never be dismissed.
+    const closed = loadOpen === false || controls.open === false || controls.active === false || controls.request === null;
     const title = controls.title ?? name;
     const close = onLoadClose ?? controls.onClose ?? (controls.onOpenChange ? () => controls.onOpenChange?.(false) : undefined);
     const surface = createElement(Surface, surfaceProps as Props);
-    // A surface latched on `request` is closed while it is null.
-    const waiting = wait !== false && !closed && controls.request !== null;
+    const waiting = wait !== false && !closed;
     return <LazySurfaceBoundary visible={!closed} name={title} onRetry={Surface.retry} presentation={presentation} catches={catches} group={group} onClose={close}>
       {presentation === 'dialog' && wait !== false
         ? <Suspense fallback={waiting ? <DialogWait name={title} shape={wait} onClose={close} /> : null}>{surface}</Suspense>
