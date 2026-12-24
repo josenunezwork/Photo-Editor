@@ -5,7 +5,7 @@ import { batchRead, missing, refuseHeldOutPath } from '../batchJournal';
 import { canonical, hash } from '../identity';
 import { inside, json, outputPath } from '../storage';
 import { agentIsDone, looksAt, MOST_LOOKS, readRounds, standingAnswers, type Standing } from './accepted';
-import { FAULTS, isLeftover, seeded, shuffled, withFault, type Fault } from './faults';
+import { COMMONEST, FAULTS, isLeftover, seeded, shuffled, withFault, type Fault } from './faults';
 import { canShowAt, packJpeg, pictureReader, type Raster, type Size } from './picture';
 import type { ReviewCandidate, ReviewPhoto, ReviewRun } from './runs';
 import { AGENTS_MAY_ACCEPT, NOTICE, PERSON_ONLY } from './trust';
@@ -14,11 +14,11 @@ import { readTruths, saveTruth, type PackTruth, type TruthItem } from './truth';
 
 /** Checks per pack: "more than one faulty" says little about a handful of pictures and is far too strict on hundreds, so a large batch gets further packs. */
 export const PACK_PHOTOS = 60;
-const CHECKS = 8;
+const CHECKS = 9;
 export const FEWEST_CHECKS = 6;
 const CLEAN = 2;
 /** Of the faulty ones, how many show something left over from the photo, and how few a pack may have: most stuck pictures fail that way. */
-const LEFTOVER = 3;
+const LEFTOVER = 4;
 const FEWEST_LEFTOVER = 2;
 /** The one date of every file and folder in a pack, so that none tells when it was made. */
 const FILE_DATE = new Date(Date.UTC(2020, 0, 1));
@@ -218,8 +218,8 @@ async function drawChecks(run: ReviewRun, shapes: readonly Shape[], seen: Set<st
   const kinds = new Map<Fault, number>(), used = (fault: Fault) => kinds.get(fault) ?? 0;
   const spoil = (drawn: Drawn, check: 'clean' | 'faulty', leftover: boolean, wanted: number): Packed | null => {
     const whole = drawn.candidates[0]!, made: Drawn['candidates'][number][] = check === 'clean' ? [whole] : [];
-    // The wanted sort first, and of those the rarest so far.
-    for (const fault of shuffled(FAULTS, random).sort((a, b) => Number(isLeftover(b) === leftover) - Number(isLeftover(a) === leftover) || used(a) - used(b))) {
+    // The wanted sort first, of those the rarest so far, and the commonest leftover before the others: no pack goes without it.
+    for (const fault of shuffled(FAULTS, random).sort((a, b) => Number(isLeftover(b) === leftover) - Number(isLeftover(a) === leftover) || used(a) - used(b) || Number(b === COMMONEST) - Number(a === COMMONEST))) {
       if (made.length >= wanted) break;
       const raster = withFault(whole.raster, drawn.photo, fault, random);
       if (raster) made.push({ raster, from: whole.from, fault });
@@ -242,7 +242,7 @@ async function drawChecks(run: ReviewRun, shapes: readonly Shape[], seen: Set<st
   const checks: Packed[] = [];
   for (let index = 0; index < CHECKS; index++) { const made = await next(index < CLEAN ? 'clean' : 'faulty', index < CLEAN + LEFTOVER); if (made) checks.push(made); }
   const leftovers = checks.filter(({ check, candidates }) => check === 'faulty' && candidates.every(({ fault }) => fault && isLeftover(fault))).length;
-  return checks.length >= FEWEST_CHECKS && leftovers >= FEWEST_LEFTOVER && checks.some(({ check }) => check === 'clean') ? shuffled(checks, random) : [];
+  return checks.length >= FEWEST_CHECKS && leftovers >= FEWEST_LEFTOVER && kinds.has(COMMONEST) && checks.some(({ check }) => check === 'clean') ? shuffled(checks, random) : [];
 }
 
 const howTo = (pack: string, kind: ReviewRun['kind'], personOnly: boolean) => {

@@ -78,7 +78,8 @@ figure { margin: 0 } figcaption { font-size: 13px; opacity: .75; margin-bottom: 
 img { display: block; width: 100%; height: min(60vh, 560px); object-fit: contain; background: #c8c8c8; border-radius: 8px }
 </style>
 <header><h1>First pictures accepted by an agent</h1>
-<p>${entries.length} of ${FIRST}. Is each picture good enough to publish? Your answer always beats the agent’s.</p></header>
+<p>${entries.length} of ${FIRST}. Is each picture good enough to publish? Your answer always beats the agent’s.
+This page keeps every picture, also one that stopped counting later: when an agent failed a check in the same run, or you decided otherwise.</p></header>
 ${entries.map(({ at, name, source, run, kind, key }, index) => `<article><h2><span>${index + 1}</span>${escaped(source)}</h2>
 <p class="by">Accepted by ${escaped(name)} on ${dayHere(at)} in ${escaped(run)}</p>
 <div class="pair">${[['photo', 'Photo'], ['picture', 'Accepted picture']].map(([file, label]) => `<figure><figcaption>${label}</figcaption><a href="${key}-${file}.jpg"><img src="${key}-${file}.jpg" alt="${label}"></a></figure>`).join('')}</div>

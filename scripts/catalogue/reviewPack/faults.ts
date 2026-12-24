@@ -5,10 +5,12 @@ import type { Raster } from './picture';
  * Small, visible faults for the hidden checks, each from the method text's "never publish" list. They are made on the
  * shrunk picture, so their size is what the reviewer sees.
  */
-export const FAULTS = ['bite', 'cut-end', 'blur', 'old-backdrop', 'hard-shadow', 'badge'] as const;
+export const FAULTS = ['bite', 'cut-end', 'blur', 'old-backdrop', 'pale-backdrop', 'hard-shadow', 'badge'] as const;
 export type Fault = typeof FAULTS[number];
 /** What was left in the picture though it is not for sale: the usual faults of stuck pictures. The others damage the product. */
-export const isLeftover = (fault: Fault): boolean => fault === 'old-backdrop' || fault === 'hard-shadow' || fault === 'badge';
+export const isLeftover = (fault: Fault): boolean => fault.endsWith('-backdrop') || fault === 'hard-shadow' || fault === 'badge';
+/** What stuck pictures keep most often. Without it, the checks say nothing about a reviewer who overlooks it. */
+export const COMMONEST: Fault = 'pale-backdrop';
 
 /** Numbers from 0 to 1 that are the same for the same seed on every machine. */
 export function seeded(seed: string): () => number {
@@ -77,11 +79,11 @@ function paint(rgba: Uint8Array, pixel: number, color: Color, amount: number) {
  * How much of the picture has to look clearly different, at the least. By eye over every fault on 28 real Ready pictures:
  * smaller blurs and cuts were missed or looked natural, and a check that a careful person fails says nothing.
  */
-const SEEN: Readonly<Record<Fault, number>> = { bite: 0.001, 'cut-end': 0.0035, blur: 0.0035, 'old-backdrop': 0.006, 'hard-shadow': 0.01, badge: 0.01 };
-function visible(before: Raster, after: Uint8Array, share: number): boolean {
+const SEEN: Readonly<Record<Fault, number>> = { bite: 0.001, 'cut-end': 0.0035, blur: 0.0035, 'old-backdrop': 0.006, 'pale-backdrop': 0.025, 'hard-shadow': 0.01, badge: 0.01 };
+function visible(before: Raster, after: Uint8Array, share: number, levels: number): boolean {
   let count = 0;
   for (let pixel = 0; pixel < before.width * before.height; pixel++) {
-    if (Math.max(...[0, 1, 2].map(channel => Math.abs(before.rgba[pixel * 4 + channel]! - after[pixel * 4 + channel]!))) >= 24) count++;
+    if (Math.max(...[0, 1, 2].map(channel => Math.abs(before.rgba[pixel * 4 + channel]! - after[pixel * 4 + channel]!))) >= levels) count++;
   }
   return count >= share * before.width * before.height;
 }
@@ -94,17 +96,20 @@ function bite(picture: Raster, background: Color, { mask, area }: Product, rando
     const at = outline[Math.floor(random() * outline.length)]!, cx = at % width, cy = (at - cx) / width;
     // Half of the circle lies outside the product.
     const radius = Math.max(12, Math.sqrt(2 * area * (0.005 + 0.008 * random()) / Math.PI));
+    // Uneven, as an outline that went wrong: a perfect circle would name itself.
+    const turn = random() * 2 * Math.PI;
+    const edgeAt = (x: number, y: number) => { const angle = Math.atan2(y - cy, x - cx); return radius * (0.88 + 0.08 * Math.sin(angle * 3 + turn) + 0.04 * Math.sin(angle * 7 + turn * 2)); };
     const inside: number[] = [];
     for (let y = Math.max(0, Math.floor(cy - radius)); y <= Math.min(height - 1, cy + radius); y++) {
-      for (let x = Math.max(0, Math.floor(cx - radius)); x <= Math.min(width - 1, cx + radius); x++) if (Math.hypot(x - cx, y - cy) < radius) inside.push(y * width + x);
+      for (let x = Math.max(0, Math.floor(cx - radius)); x <= Math.min(width - 1, cx + radius); x++) if (Math.hypot(x - cx, y - cy) < edgeAt(x, y)) inside.push(y * width + x);
     }
     const gone = inside.filter(pixel => mask[pixel]);
     // Not in a shadow, not on something as pale as the background, and not the whole of a small part. Where the edge is
     // ragged, as on a heap of tea, one more gap looks natural: a plain edge crosses the circle in two radii.
-    if (gone.length < area * 0.003 || gone.length > area * 0.03 || gone.length < inside.length * 0.25 || gone.filter(atEdge).length > radius * 2.6
+    if (gone.length < area * 0.003 || gone.length > area * 0.03 || gone.length < inside.length * 0.25 || gone.filter(atEdge).length > radius * 2.2
       || gone.reduce((sum, pixel) => sum + difference(rgba, pixel, background), 0) / gone.length < 45) continue;
     const out = new Uint8Array(rgba);
-    for (const pixel of inside) paint(out, pixel, background, Math.min(1, radius - Math.hypot(pixel % width - cx, Math.floor(pixel / width) - cy)));
+    for (const pixel of inside) paint(out, pixel, background, Math.min(1, edgeAt(pixel % width, Math.floor(pixel / width)) - Math.hypot(pixel % width - cx, Math.floor(pixel / width) - cy)));
     return out;
   }
   return null;
@@ -114,11 +119,26 @@ const apart = (a: Color, b: Color) => Math.max(...a.map((value, channel) => Math
 /** Grounds that shop photos often have: gray paper, wood, sand, blue cloth. */
 const GROUNDS: readonly Color[] = [[168, 170, 173], [150, 112, 78], [205, 186, 154], [96, 122, 150]];
 
-function oldBackdrop(picture: Raster, background: Color, { mask, left, top, right, bottom }: Product, photo: Raster, random: () => number): Uint8Array | null {
+/** How far a pale leftover is from the picture's ground. Six of fifteen stuck pictures of one real run kept pieces 13 to 29 levels from white. */
+const PALEST = 14, STRONGEST = 28;
+/** A little of the photo's own ground in the picture's, or a gray where the two are alike. */
+function paleColor(background: Color, photo: Raster, random: () => number): Color {
+  const own = border(photo), far = apart(own.color, background), levels = PALEST + 1 + (STRONGEST - PALEST - 1) * random();
+  const toward: Color = own.share >= 0.3 && far >= 8 ? own.color : background[1] > 127 ? [0, 0, 0] : [255, 255, 255];
+  const amount = levels / apart(toward, background);
+  return [0, 1, 2].map(channel => Math.round(background[channel]! + amount * (toward[channel]! - background[channel]!))) as unknown as Color;
+}
+/** A strong color all along one part of the outline. */
+function strongColor(background: Color, photo: Raster, random: () => number): Color {
   const own = border(photo), plain = own.share >= 0.3 && apart(own.color, background) >= 40;
   // A photo on the same ground as its picture has none of its own to leave behind.
-  const color = plain ? own.color : shuffled(GROUNDS.filter(ground => apart(ground, background) >= 40), random)[0]!;
-  const { width, height, rgba } = picture, thick = Math.max(4, Math.round(Math.max(width, height) * (0.014 + 0.01 * random())));
+  return plain ? own.color : shuffled(GROUNDS.filter(ground => apart(ground, background) >= 40), random)[0]!;
+}
+
+/** Ground of the photo that stayed beside a part of the product: a thin sliver of a strong color, or a broad pale patch with an uneven edge. */
+function oldBackdrop(picture: Raster, background: Color, { mask, left, top, right, bottom }: Product, photo: Raster, pale: boolean, random: () => number): Uint8Array {
+  const color = (pale ? paleColor : strongColor)(background, photo, random);
+  const { width, height, rgba } = picture, share = pale ? 0.1 + 0.05 * random() : 0.014 + 0.01 * random(), thick = Math.max(4, Math.round(Math.max(width, height) * share)), waves = random() * 2 * Math.PI;
   let edge = [...mask.keys()].filter(at => mask[at]);
   const reach = new Uint8Array(mask), band: number[] = [], start = random() * 2 * Math.PI, span = Math.PI * (0.35 + 0.25 * random());
   const cx = (left + right) / 2, cy = (top + bottom) / 2;
@@ -133,7 +153,10 @@ function oldBackdrop(picture: Raster, background: Color, { mask, left, top, righ
       }
     }
     edge = next;
-    band.push(...next.filter(at => (Math.atan2(Math.floor(at / width) - cy, at % width - cx) - start + 4 * Math.PI) % (2 * Math.PI) < span));
+    band.push(...next.filter(at => {
+      const angle = Math.atan2(Math.floor(at / width) - cy, at % width - cx), uneven = 0.75 + 0.15 * Math.sin(angle * 7 + waves) + 0.1 * Math.sin(angle * 17 + waves * 3);
+      return (angle - start + 4 * Math.PI) % (2 * Math.PI) < span && (!pale || step < thick * uneven);
+    }));
   }
   const out = new Uint8Array(rgba);
   for (const pixel of band) paint(out, pixel, color, 1);
@@ -215,7 +238,7 @@ function cutEnd(picture: Raster, background: Color, { mask, left, top, right, bo
 }
 
 function blur(picture: Raster, { mask, left, top, right, bottom }: Product): Uint8Array | null {
-  const { width, rgba } = picture, size = Math.max(36, Math.round(Math.min(right - left, bottom - top) * 0.15));
+  const { width, rgba } = picture, size = Math.max(40, Math.round(Math.min(right - left, bottom - top) * 0.17));
   const gray = (pixel: number) => (rgba[pixel * 4]! + rgba[pixel * 4 + 1]! * 2 + rgba[pixel * 4 + 2]!) / 4;
   let best = 0, bx = 0, by = 0;
   for (let y = top; y + size <= bottom; y += size >> 2) for (let x = left; x + size <= right; x += size >> 2) {
@@ -247,7 +270,7 @@ function blur(picture: Raster, { mask, left, top, right, bottom }: Product): Uin
     from = to;
   }
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const pixel = (by + y) * width + bx + x, fade = Math.min(1, Math.min(x, y, size - 1 - x, size - 1 - y) / (size * 0.12));
+    const pixel = (by + y) * width + bx + x, fade = Math.max(0, Math.min(1, (size / 2 - Math.hypot(x - size / 2, y - size / 2)) / (size * 0.12)));
     paint(out, pixel, [from[pixel * 4]!, from[pixel * 4 + 1]!, from[pixel * 4 + 2]!], fade);
   }
   return out;
@@ -260,8 +283,9 @@ export function withFault(picture: Raster, photo: Raster, fault: Fault, random: 
   if (!found) return null;
   const make: Readonly<Record<Fault, () => Uint8Array | null>> = {
     bite: () => bite(picture, color, found, random), 'cut-end': () => cutEnd(picture, color, found, random), blur: () => blur(picture, found),
-    'old-backdrop': () => oldBackdrop(picture, color, found, photo, random), 'hard-shadow': () => hardShadow(picture, found, random), badge: () => badge(picture, color, found, random),
+    'old-backdrop': () => oldBackdrop(picture, color, found, photo, false, random),
+    'pale-backdrop': () => oldBackdrop(picture, color, found, photo, true, random), 'hard-shadow': () => hardShadow(picture, found, random), badge: () => badge(picture, color, found, random),
   };
   const rgba = make[fault]();
-  return rgba && visible(picture, rgba, SEEN[fault]) ? { ...picture, rgba } : null;
+  return rgba && visible(picture, rgba, SEEN[fault], fault === COMMONEST ? PALEST : 24) ? { ...picture, rgba } : null;
 }

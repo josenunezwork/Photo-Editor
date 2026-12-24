@@ -111,10 +111,10 @@ describe('the pack', () => {
       expect(await readFile(join(dir, name), 'utf8')).not.toMatch(/ready-|stuck-|someone|review-check|segmentation|overlay|faulty|\bclean\b/u);
       expect(await readFile(join(dir, name), 'utf8')).not.toContain(root);
     }
-    expect(result).toMatchObject({ items: 11, checked: true, leftOut: { personOrRoom: 1 } });
+    expect(result).toMatchObject({ items: 12, checked: true, leftOut: { personOrRoom: 1 } });
     expect(truth.items.filter(item => item.check === 'clean')).toHaveLength(2);
-    expect(faulty(truth)).toHaveLength(6);
-    expect(new Set(truth.items.map(item => item.source)).size).toBe(11);
+    expect(faulty(truth)).toHaveLength(7);
+    expect(new Set(truth.items.map(item => item.source)).size).toBe(12);
     expect(truth.items.map(item => item.source)).not.toContain('someone.png');
     // Unsure holds come before holds that name a fault.
     const stuck = truth.items.filter(item => !item.check).map(item => item.source);
@@ -166,7 +166,7 @@ describe('the pack', () => {
       const stuck = run.photos.find(photo => photo.source === 'stuck-a.png')!, others = run.photos.filter(photo => photo.state === 'ready');
       return writeReviewPack({ ...run, photos: [...others, ...Array.from({ length: 62 }, (_, n) => ({ ...stuck, source: `many-${n}.png` }))] }, dir, async () => false, () => undefined);
     });
-    expect([PACK_PHOTOS, result.items, result.leftOut.nextPack]).toEqual([60, 68, 2]);
+    expect([PACK_PHOTOS, result.items, result.leftOut.nextPack]).toEqual([60, 69, 2]);
     const reader = pictureReader();
     expect(await reader.read(png(drawn(0, 215, 1500)))).toMatchObject({ width: 1200, height: 1200 });
     expect(await reader.read(png(drawn(0, 215, 300)))).toMatchObject({ width: 300, height: 300 });
@@ -200,7 +200,7 @@ describe('the pack', () => {
       return { sizes, checked: result.checked };
     };
     // Ready pictures of both sizes beside stuck ones of 150 px: the larger ones are shown at 150 as well.
-    expect(await shown(name => /ready-\d$/u.test(name.slice(0, 7)) && Number(name[6]) % 2 === 0)).toEqual({ sizes: { check: Array(8).fill(150), stuck: [150, 150, 150] }, checked: true });
+    expect(await shown(name => /ready-\d$/u.test(name.slice(0, 7)) && Number(name[6]) % 2 === 0)).toEqual({ sizes: { check: Array(9).fill(150), stuck: [150, 150, 150] }, checked: true });
     expect(await shown(name => name.startsWith('stuck'))).toEqual({ sizes: { check: [], stuck: [220, 220, 220] }, checked: false });
     const picture = png(drawn(0, 255, 300));
     expect([[300, 300], [150, 150], [301, 301], [300, 200]].map(([width, height]) => canShowAt(picture, { width: width!, height: height! }))).toEqual([true, true, false, false]);
@@ -239,15 +239,28 @@ describe('an agent\'s answers', () => {
   it('count for nothing when it overlooks one kind of leftover, in every pack; one damaged product is forgiven', async () => {
     for (let round = 0; round < 4; round++) {
       const { pack, answer, out } = await release(), { truth } = await pack(), kinds = spoiled(truth, true).map(item => truth.items.find(entry => entry.item === item)!.candidates[0]!.fault);
-      expect(kinds.sort()).toEqual(['badge', 'hard-shadow', 'old-backdrop']);
-      const { recorded } = await answer(truth, { [spoiled(truth, true)[round % 3]!]: '1' }, { may: true });
-      expect(recorded.round).toMatchObject({ effect: 'check-failed', check: { faultyAccepted: 1, leftover: 3, leftoverAccepted: 1, passed: false } });
+      expect(kinds.sort()).toEqual(['badge', 'hard-shadow', 'old-backdrop', 'pale-backdrop']);
+      const { recorded } = await answer(truth, { [spoiled(truth, true)[round]!]: '1' }, { may: true });
+      expect(recorded.round).toMatchObject({ effect: 'check-failed', check: { faultyAccepted: 1, leftover: 4, leftoverAccepted: 1, passed: false } });
       expect((await namedAnswers(out)).size).toBe(0);
     }
     const { pack, answer } = await release(), { truth } = await pack();
     const { recorded } = await answer(truth, { [spoiled(truth, false)[0]!]: '1' }, { may: true });
     expect(recorded.round).toMatchObject({ effect: 'accepted', check: { faultyAccepted: 1, leftoverAccepted: 0, passed: true } });
-    expect(answersText(recorded).join(' ')).toContain('still passes 22 times in 100');
+    expect(answersText(recorded).join(' ')).toContain('still passes 15 times in 100');
+  });
+
+  it('count for nothing when it overlooks only what stuck pictures keep most often, a pale old backdrop', async () => {
+    const { pack, answer } = await release(), { truth } = await pack(), pale = truth.items.find(item => item.candidates[0]!.fault === 'pale-backdrop')!;
+    expect((await answer(truth, { [pale.item]: '1' }, { may: true })).recorded.round).toMatchObject({ effect: 'check-failed', check: { faultyAccepted: 1, leftoverAccepted: 1 } });
+    // White, light gray, brown and dark grounds: always a broad patch, 13 to 30 levels from the picture's own.
+    for (const [index, ground] of [255, 240, 215, 60].entries()) {
+      const picture = drawn(0, 255, 320), made = withFault(picture, drawn(0, ground, 320), 'pale-backdrop', seeded(String(index)))!;
+      const far = Array.from({ length: 320 * 320 }, (_, pixel) => picture.rgba[pixel * 4]! - made.rgba[pixel * 4]!).filter(value => value !== 0);
+      expect(far.length / 320 ** 2).toBeGreaterThan(0.025);
+      expect(Math.min(...far)).toBeGreaterThanOrEqual(13);
+      expect(Math.max(...far)).toBeLessThanOrEqual(30);
+    }
   });
 
   it('need every item, so that leaving out the odd ones is not a way to pass', async () => {
@@ -271,7 +284,7 @@ describe('an agent\'s answers', () => {
   it('are suggestions while the switch is off, and stay suggestions when it is turned on', async () => {
     const { pack, answer, report, out, root } = await release(), { truth } = await pack();
     const { recorded, again } = await answer(truth);
-    expect(recorded.round).toMatchObject({ effect: 'suggested', check: { faulty: 6, faultyAccepted: 0, clean: 2, cleanAccepted: 2, passed: true } });
+    expect(recorded.round).toMatchObject({ effect: 'suggested', check: { faulty: 7, faultyAccepted: 0, clean: 2, cleanAccepted: 2, passed: true } });
     expect(await report()).toMatchObject({ released: 9, held: 4, exitCode: 2 });
     expect((await report()).rows.find(row => row.source === 'stuck-a.png')).toMatchObject({ status: 'held', outputs: [], suggestedBy: { name: 'claude' } });
     const before = await readFile(join(out, ACCEPTED_BY));
@@ -301,7 +314,7 @@ describe('an agent\'s answers', () => {
     const { pack, answer } = await release(20), one = await pack(), unsure = Object.fromEntries(one.truth.items.map(({ item }) => [item, 'unsure']));
     await answer(one.truth, unsure, { kind: 'person' });
     const two = await pack();
-    expect(two.result.items).toBe(11);
+    expect(two.result.items).toBe(12);
     await answer(one.truth, unsure, { kind: 'person', name: 'Bo' });
     await expect(answer(two.truth, {}, { may: true })).rejects.toThrow('left for an agent');
     expect((await pack()).result).toMatchObject({ dir: null, leftOut: { lookedAtTwice: 3 } });
@@ -334,7 +347,7 @@ describe('an agent\'s answers', () => {
     const { pack, answer, report, out } = await release(), { truth } = await pack(), [first, second] = spoiled(truth, false);
     const { recorded } = await answer(truth, { [first!]: '1', [second!]: '1' }, { may: true });
     expect(recorded.round).toMatchObject({ effect: 'check-failed', check: { faultyAccepted: 2, passed: false } });
-    expect(answersText(recorded).join(' ')).toContain('accepted 2 of 6 faulty');
+    expect(answersText(recorded).join(' ')).toContain('accepted 2 of 7 faulty');
     expect((await namedAnswers(out)).size).toBe(0);
     expect((await report()).rows.every(row => !row.acceptedBy && !row.suggestedBy)).toBe(true);
     await expect(answer(truth, {}, { may: true })).rejects.toThrow('answered already');
@@ -356,7 +369,7 @@ describe('an agent\'s answers', () => {
     const lost = await release(), { truth: whole, dir } = await lost.pack(), [first, second] = faulty(whole);
     for (const item of [first!, second!]) await rm(join(dir, item, '1.jpg'));
     const { recorded } = await lost.answer(whole, { [first!]: '1', [second!]: '1' }, { may: true });
-    expect(recorded.round).toMatchObject({ effect: 'suggested', check: { faulty: 4, damaged: 2, passed: null } });
+    expect(recorded.round).toMatchObject({ effect: 'suggested', check: { faulty: 5, damaged: 2, passed: null } });
     expect(answersText(recorded).join(' ')).toContain('2 of them are gone or changed');
     const few = await release(5), { truth: unchecked, result } = await few.pack();
     expect(result).toMatchObject({ items: 3, checked: false });
@@ -415,6 +428,7 @@ describe('an agent\'s answers', () => {
     for (const [copy, shown] of [['photo', 'photo'], ['picture', '1']]) expect(await readFile(join(place, `${key}-${copy}.jpg`))).toEqual(await readFile(join(dir, itemOf(truth, source), shown + '.jpg')));
     const page = await readFile(join(place, 'index.html'), 'utf8');
     for (const name of ['stuck-a.png', 'stuck-b.png', 'stuck-c.png', `${key}-photo.jpg`, `${key}-picture.jpg`]) expect(page).toContain(name);
+    expect(page).toContain('also one that stopped counting later');
     // A replay names the page again, for an owner who never saw the first output.
     expect(await again()).toMatchObject({ replayed: true, firstAccepts: { page: join(place, 'index.html'), count: 3 } });
     expect(await names()).toEqual(kept);
@@ -552,7 +566,7 @@ describe('the command', () => {
     await reviewStep(['--out', out, '--review-pack', dir]).run(batch);
     expect(batch).not.toHaveBeenCalled();
     expect(said.mock.calls[0]).toEqual([NOTICE]);
-    expect(JSON.parse(String(printed.mock.calls[0]![0]))).toMatchObject({ localOnly: true, providerRequests: 0, reviewPack: { dir, items: 11, checked: true, pack: (await pack()).result.pack } });
+    expect(JSON.parse(String(printed.mock.calls[0]![0]))).toMatchObject({ localOnly: true, providerRequests: 0, reviewPack: { dir, items: 12, checked: true, pack: (await pack()).result.pack } });
     expect(await readFile(join(out, 'report.json'))).toEqual(report);
     for (const extra of [['--jobs', '2'], ['--dry-run']]) await expect(reviewStep(['--out', out, '--review-pack', join(root, 'other'), ...extra]).run(batch)).rejects.toThrow('starts nothing');
     for (const place of [join(out, 'x'), join(root, 'in', 'x')]) await expect(reviewStep(['--out', out, '--review-pack', place]).run(batch)).rejects.toThrow('--review-pack needs');

@@ -421,7 +421,7 @@ anything; every other photo stays with you. An answer counts for the exact pictu
 its picture changes, it asks again. The same answers file twice gives the same result.
 
 Some items are checks: pictures of this release that are known to be good, or were spoiled on purpose. The output says
-how the reviewer did. An agent fails when it accepts two spoiled ones, or a single one with an old backdrop, a hard shadow
+how the reviewer did. An agent fails when it accepts two spoiled ones, or a single one with an old backdrop, also a pale one, a hard shadow
 or a badge left in it. Then no agent has a say in this release. One that refuses most good ones can only suggest, and the
 output names those pictures: look at them again, because the tool may be the one that is wrong. The checks find a careless
 reviewer; they do not prove a good one. An agent has to answer every item, and gets one look at each photo; a later pack

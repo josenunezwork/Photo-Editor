@@ -33,11 +33,13 @@ model's yes is not proof.
 - The pack holds the tested reviewer text word for word, held by its digest in code. It shows every picture framed as it
   would be delivered, so the reviewer also judges its place in the frame.
 - Everything is drawn before anything is written, and every file and folder gets one date, so dates do not tell the checks.
-- About one item in ten, at least six, is a check made from the batch's own Ready pictures: three in four with a fault, the
-  rest untouched. Half of the faulty ones show a damaged product (a bite, a cut end, a blurred part). The other half show
-  what stuck pictures usually fail on, something left over: old backdrop, a hard shadow, a shop badge. One damaged product
+- A pack has nine checks, at least six, made from the batch's own Ready pictures: seven with a fault, two untouched. Three
+  of the faulty ones show a damaged product (a bite, a cut end, a blurred part). The other four show what stuck pictures
+  usually fail on, something left over (a picture that can show no damage gets one of these too): a sliver of old backdrop in a strong color, a broad pale patch of it, a hard
+  shadow, a shop badge. The pale patch is 14 to 28 levels from the ground, as stuck pictures often keep it: in one real
+  pack 6 of 15 did, and a reviewer who overlooked them passed the checks there were before. One damaged product
   accepted is forgiven, a leftover never: a reviewer who overlooks one kind of leftover would accept most stuck pictures.
-  A pack that cannot have six checks, two of them leftovers, has none. Then, or when a check's picture was changed or
+  A pack that cannot have six checks, two of them leftovers and one of those the pale patch, has none. Then, or when a check's picture was changed or
   removed, an agent can only suggest.
 - When an agent fails, no agent has picks in that run, whatever name it used, and no agent gets a second try there.
 - An agent answers every item, or nothing is recorded: an item it left out would pass for one it refused.
@@ -77,9 +79,10 @@ model's yes is not proof.
 ## Before agents may accept
 
 - The review of this change is passed, and the change is on main.
-- Checks with several candidates are one picture with different faults, while a stuck photo's candidates have different
-  outlines, so comparing them could tell the checks. Today's releases have one candidate for each photo; `method run` can
-  have two.
+- Nothing writes a second picture for one photo today, so every item has one candidate. The pack can read one that
+  `method run` would keep (`second-outline.json`). A change that writes it must first settle this, or not land while the
+  switch is on: a check with several candidates is one picture with different faults, while a stuck photo's candidates have
+  different outlines, so comparing them could tell the checks.
 - The comparison of finished pictures with their photos is on main, so that Ready means more than it does today. Before the
   switch goes on, make sure that it does not vouch for a picture that keeps a hard shadow: a careful reviewer refuses that
   one as an untouched check, and a batch with only such pictures ends as suggestions.
@@ -87,8 +90,11 @@ model's yes is not proof.
 ## Consequences
 
 - A release keeps one picture for each stuck photo, that of its last stage. When a second outline replaces the first draft,
-  the pack shows only the second. `method run` keeps both, and its pack shows both.
-
+  the pack shows only the second.
+- A reviewer who looks closely can recognize some faulty checks as painted, such as a badge that is not in the photo. They
+  have to be refused all the same; it only means that the checks test looking, not whether a reviewer behaves alike when
+  unobserved.
+- The page of first accepts keeps a picture that stopped counting later, and says so. The run's own count is what stands.
 - The owner's word is reported by the agent (`--owner-said`) and kept with the answers. The tool cannot check it. It also
   cannot stop an agent on this computer from reading the run folder, where the truth about the checks is, or from hiding
   that it is an agent. The checks find careless work, not dishonest work.
@@ -96,7 +102,7 @@ model's yes is not proof.
 - A run with few pictures good enough for an untouched check gives an agent suggestions only, however well it looks.
 - Checks are photos the device could finish and the others are not, so their grounds are plain more often. That faint hint
   stays. The size of the original photo is also as it is.
-- Six checks are few. A reviewer that accepts one bad picture in three still passes about one time in five, and the output
+- Six checks are few. A reviewer that accepts one bad picture in three still passes about one time in seven, and the output
   says so beside every pass.
 - No check shows a hand or a person. Painting one that looks real is not possible here, so only the method text asks for it.
 - The proof sheet of `method run` does not show these answers: it is part of the identity that decides whether finished
