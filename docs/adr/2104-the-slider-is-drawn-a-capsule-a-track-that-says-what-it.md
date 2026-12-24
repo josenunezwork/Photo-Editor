@@ -1,4 +1,4 @@
-# The slider is drawn: a capsule, a track that says what it measures, a plate while dragging
+# ADR 2104 — The slider is drawn: a capsule, a track that says what it measures, a plate while dragging
 
 Decided under the owner's delegation, 24 December 2026. Amends the Slider paragraph of `docs/DESIGN_SYSTEM.md`.
 
