@@ -60,6 +60,7 @@ import {
 import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
+import { colorName } from '@/lib/shell/colorName';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { isRenderableQuad } from '@/lib/homography';
@@ -4355,12 +4356,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const background = (run.ports.ownTarget === 'background') !== (run.ports.flips && modifierKeysRef.current.altKey);
     const before = drag ? drag.original : background ? paintBackgroundColor(swatches) : paintForegroundColor(swatches);
     const part = (name: string) => loupe.querySelector<HTMLElement>(`[data-picker-loupe-${name}]`);
-    const swatch = part('swatch'), beforeSwatch = part('before'), label = part('hex'), rgb = part('rgb');
+    const swatch = part('swatch'), beforeSwatch = part('before'), label = part('hex'), rgb = part('rgb'), name = part('name');
     if (swatch) swatch.style.backgroundColor = hex ?? before;
     if (beforeSwatch) beforeSwatch.style.backgroundColor = before;
     const text = hex?.toUpperCase() ?? TRANSPARENT_PICK;
     if (label && label.textContent !== text) label.textContent = text;
     if (rgb) rgb.textContent = hex ? rgbReadout(hex) : '';
+    if (name) name.textContent = hex ? colorName(hex) : '';
     loupe.dataset.pickerLoupe = hex ?? '';
     const grid = part('grid');
     if (grid instanceof HTMLCanvasElement) paintPickerLoupe(grid, patch, at, run.ports.size, run.ink);

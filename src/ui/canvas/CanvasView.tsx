@@ -9869,7 +9869,7 @@ export function CanvasView() {
           pointer composites instead of repainting the canvas area. */}
       <div
         aria-hidden="true"
-        className="numeric pointer-events-none absolute left-0 top-0 z-page [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-floating border border-hairline bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-floating will-change-transform [contain:strict]"
+        className="numeric pointer-events-none absolute left-0 top-0 z-page [&:not([hidden])]:flex h-[170px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-floating border border-hairline bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-floating will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
@@ -9887,7 +9887,8 @@ export function CanvasView() {
           <span className="absolute inset-0 rounded-full border border-strong" />
         </div>
         <div className="flex flex-col items-center">
-          <span className="font-medium" data-picker-loupe-hex="" />
+          <span className="font-medium" data-picker-loupe-name="" />
+          <span data-picker-loupe-hex="" />
           <span className="text-secondary" data-picker-loupe-rgb="" />
         </div>
       </div>
