@@ -347,6 +347,8 @@ export interface OfflineDeadCodeAllowance {
 
 const LOOK_IDENTITY = 'The saved-Look digest covers this file, so splitting it needs a digest declaration (scripts/methodLocalDigest/README.md).';
 
+const BRIDGE_HALF = 'Installed code reads one half; the other serves the automation bridge and Ask, whose chunks are stored in the background and run offline from then on. A split would free it.';
+
 /** Reviewed sources whose unreached half stays installed. */
 export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] = Object.freeze([
   { source: 'src/lib/library/creativeCompanionActions.ts', bytes: 5_100, reason: 'Deletes saved companion data. It stays installed so clearing never waits for the network.' },
@@ -359,6 +361,14 @@ export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] =
   { source: 'src/lib/image/tiffIcc.ts', bytes: 1_600, reason: LOOK_IDENTITY },
   { source: 'src/engine/ops/edgeSafeDetail.ts', bytes: 1_500, reason: LOOK_IDENTITY },
   { source: 'src/lib/library/projectGridDerivativeStore.ts', bytes: 1_200, reason: 'Its reader and writer share one database definition with the deletion the installed app runs.' },
+  { source: 'src/lib/automation/project/aiTreatmentPlan.ts', bytes: 9_700, reason: BRIDGE_HALF },
+  { source: 'src/ui/automation/projectMission/projectAutomationModel.ts', bytes: 4_300, reason: BRIDGE_HALF },
+  { source: 'src/lib/library/projectPhotoTriage.ts', bytes: 3_100, reason: BRIDGE_HALF },
+  { source: 'src/lib/automation/recipe/recipeStorage.ts', bytes: 2_200, reason: BRIDGE_HALF },
+  { source: 'src/lib/automation/recipe/recipeVariables.ts', bytes: 2_000, reason: BRIDGE_HALF },
+  { source: 'src/lib/automation/recipe/editorCommands.ts', bytes: 1_800, reason: BRIDGE_HALF },
+  { source: 'src/lib/wholeLayerFilterParams.ts', bytes: 1_200, reason: BRIDGE_HALF },
+  { source: 'src/lib/automation/recipe/recipeValidation.ts', bytes: 1_100, reason: BRIDGE_HALF },
 ]);
 
 /** One source file above this fails: split it, and pin the unreached part beside the on-demand code that calls it. */
