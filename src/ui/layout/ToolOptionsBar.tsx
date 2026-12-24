@@ -14,16 +14,13 @@ import { clsx } from 'clsx';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropOverlaySelect, CropSessionOptions } from './CropSessionOptions';
-import { CROP_PRESETS, MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
-import { useCropSession } from '@/tools/cropSession';
-import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
+import { MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
 import { fontWeightChoices, fontWeightName } from '@/lib/shell/fontWeights';
 import { getLocalFontSessionSnapshot, subscribeLocalFontSession } from '@/lib/shell/localFontSession';
 import { textStyleSummary, wholeTextStyle } from '@/lib/text/textRunFormatting';
 import { linearToSrgbChannel, rgbaToHex } from '@/lib/color/color';
 import type { BlendMode } from '@/model/types';
-import type { Document } from '@/model/Document';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { activeLayerOf, findLayerById, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, normalizeGradientStops, sampleGradientStops } from '@/tools/paint/gradient';
@@ -98,7 +95,7 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import type { CropAspectRatioPreset, MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
@@ -129,10 +126,9 @@ import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 //   2. Tool Options Orchestrator       — Active-tool derivation, handlers, and primary JSX share one store-backed closure.
 //   3. Gradient Editor                 — Stops, presets, ordering, and color controls remain one editable ramp transaction.
 //   4. Text Styling Controls           — Typography, presets, alignment, and style buttons share the text tool state.
-//   5. Layer Geometry                  — Position, rotation, and aspect controls use one numeric interaction vocabulary.
-//   6. Brush Tip Library               — Tip previews, imports, selection, and deletion remain coupled to brush state.
-//   7. Status and Intent Guidance      — Fixed behavior, picker state, sampling warnings, and tool guides explain live options.
-//   8. Vector Color and Numeric Primitives — Vector swatches and compact slider/number fields support the sections above.
+//   5. Brush Tip Library               — Tip previews, imports, selection, and deletion remain coupled to brush state.
+//   6. Status and Intent Guidance      — Fixed behavior, picker state, sampling warnings, and tool guides explain live options.
+//   7. Vector Color and Numeric Primitives — Vector swatches and compact slider/number fields support the sections above.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -192,7 +188,6 @@ export function ToolOptionsBar() {
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const cloneSourceStatusId = useId();
   const options = useEditorStore((state) => state.toolOptions);
-  const customCropRatio = useCropSession((session) => session.custom);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const setTextContent = useEditorStore((state) => state.setTextContent);
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
@@ -1256,17 +1251,10 @@ export function ToolOptionsBar() {
       */}
       {activeTool === 'crop' ? (
         <>
-          <AspectRatioSelect
-            label={toolOptionsBarCopy.cropAspectRatio}
-            crop
-            onChange={(cropAspectRatio) => {
-              if (cropAspectRatio !== 'custom') { selectCropPreset(cropAspectRatio, actions?.startCropPreview); return; }
-              useCropSession.setState({ custom: true, flipped: false });
-              actions?.startCropPreview?.('canvas', undefined, true);
-            }}
-            value={customCropRatio ? 'custom' : options.cropAspectRatio}
+          <CropSessionOptions
+            choose={(preset) => { selectCropPreset(preset, actions?.startCropPreview); }}
+            restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }}
           />
-          <CropSessionOptions restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }} />
           <Separator orientation="vertical" />
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">{toolOptionsBarCopy.cropStartCaption}</span>
@@ -2188,46 +2176,7 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
-// ── 5. Layer Geometry ────────────────────────────────────────────────────────
-
-function AspectRatioSelect<T extends CropAspectRatioPreset | MarqueeAspectRatioPreset | 'custom'>({
-  label,
-  onChange,
-  value,
-  crop = false,
-}: {
-  label: string;
-  onChange: (value: T) => void;
-  value: T;
-  crop?: boolean;
-}) {
-  const pendingCrop = useRef<{ value: T; source: Document | null } | null>(null);
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[11px] text-secondary">Ratio</span>
-      <div className="min-w-0 flex-1">
-        <Select
-          label={label}
-          onChange={(nextValue) => {
-            if (!crop) onChange(nextValue as T);
-            else pendingCrop.current = { value: nextValue as T, source: useEditorStore.getState().document };
-          }}
-          onClosed={() => {
-            const pending = pendingCrop.current;
-            pendingCrop.current = null;
-            const live = useEditorStore.getState();
-            // Crop entry requires a visible canvas; the popup hides it until its exit completes.
-            if (pending && live.activeTool === 'crop' && live.document === pending.source) onChange(pending.value);
-          }}
-          options={crop ? [...CROP_PRESETS, { value: 'custom', label: cropActionStripCopy.custom }] : MARQUEE_RATIO_PRESETS}
-          value={value}
-        />
-      </div>
-    </div>
-  );
-}
-
-// ── 6. Brush Tip Library ───────────────────────────────────────────────────────
+// ── 5. Brush Tip Library ───────────────────────────────────────────────────────
 
 /** The round tip at its real softness, so the picker shows what Hardness does. */
 function RoundTipThumbnail({ hardness, size }: { hardness: number; size: string }) {
@@ -2484,7 +2433,7 @@ function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptio
   );
 }
 
-// ── 7. Status and Intent Guidance ─────────────────────────────────────────────
+// ── 6. Status and Intent Guidance ─────────────────────────────────────────────
 
 /**
  * The readouts below all expand an abbreviated readout into a sentence, and
@@ -2787,7 +2736,7 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
   );
 }
 
-// ── 8. Vector Color and Numeric Primitives ─────────────────────────────────────
+// ── 7. Vector Color and Numeric Primitives ─────────────────────────────────────
 
 const noopTransaction = () => {};
 

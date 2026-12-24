@@ -472,22 +472,6 @@ export function hitCropTarget(rect: RectShape, point: LocalPoint, zoom: number):
   return null;
 }
 
-/** Screen px round a corner, outside the box, where a drag turns the photo: about where Free Transform turns a layer. */
-const CROP_TURN_RADIUS = 26;
-
-/**
- * Whether a press that hit no part of the crop box turns the photo: just outside a corner, or anywhere off the photo.
- * Elsewhere on the photo it draws a new box.
- */
-export function cropPressTurns(rect: RectShape, point: LocalPoint, zoom: number, size: { width: number; height: number }): boolean {
-  if (point.x < 0 || point.y < 0 || point.x >= size.width || point.y >= size.height) return true;
-  const radius = scaled(CROP_TURN_RADIUS, zoom);
-  return (['nw', 'ne', 'se', 'sw'] as const).some((corner) => {
-    const at = cropHandlePoint(rect, corner);
-    return Math.hypot(point.x - at.x, point.y - at.y) <= radius;
-  });
-}
-
 type CropTurnCursor = ReturnType<typeof turningCursorClass>;
 /** What a press on the crop frame would do; a turn is named by its cursor, which faces the way the photo would go. */
 export type CropHoverTarget = RectDragKind | CropTurnCursor;
