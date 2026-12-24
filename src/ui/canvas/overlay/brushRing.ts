@@ -1,5 +1,10 @@
-import type { BrushCursorMetrics } from '@/lib/shell/brushCursor';
+import { changedBrushValue, type BrushCursorMetrics, type BrushInHand } from '@/lib/shell/brushCursor';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { inkAlpha } from '@/ui/canvas/overlay/canvasInk';
+import { overlayPulse, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
+import { MOTION_MS } from '@/ui/primitives/motion';
+
+import { brushRingCopy } from './brushRingCopy';
 
 /** What a brush tool shows at the pointer besides its ring. Replaced, never mutated: the overlay compares it by identity. */
 export interface BrushHud {
@@ -16,6 +21,89 @@ export const TINY_BRUSH_RADIUS = 5;
 
 const FALLOFF_STEPS = 16;
 const TRAIL_MIN_GAP = 3;
+
+const RING_LIGHT = '#ececf0';
+
+// ── The ring's answer to a new size or hardness ───────────────────────────
+
+const ANSWER_PULSE = 'brush-ring';
+const ANSWER_HOLD_MS = 700;
+
+/** The brush as last seen, and the answer its latest change is owed. Kept in a ref, because every change re-runs the overlay effect. */
+export interface BrushRingAnswer {
+  brush: BrushInHand | null;
+  adjusting: BrushHud['adjusting'];
+  /** `performance.now()` at the change: the only clock under reduce motion, where a pulse is over at once. */
+  at: number;
+}
+
+export function newBrushRingAnswer(): BrushRingAnswer {
+  return { brush: null, adjusting: null, at: 0 };
+}
+
+/** Notes the brush in hand, and starts the ring's answer when its size or hardness just changed. `quiet` during a stroke or a resize drag. */
+export function noteBrushInHand(answer: BrushRingAnswer, now: BrushInHand | null, quiet: boolean): void {
+  const changed = changedBrushValue(answer.brush, now);
+  if (answer.brush?.tool !== now?.tool || (changed && quiet)) answer.adjusting = null;
+  answer.brush = now;
+  if (!now || !changed || quiet) return;
+  answer.adjusting = {
+    label: changed === 'size' ? brushRingCopy.size(now.size) : brushRingCopy.hardness(now.hardness ?? 0),
+    hardness: now.hardness ?? 100,
+    linear: now.tool === 'heal',
+  };
+  answer.at = performance.now();
+  overlayPulse(ANSWER_PULSE, ANSWER_HOLD_MS + MOTION_MS.exit);
+}
+
+/** How strongly the answer shows this frame: 1 while it holds, falling to 0 as it leaves. Reduce motion holds it, then drops it. */
+export function brushRingAnswerLevel(answer: BrushRingAnswer, now: number, still: boolean): number {
+  if (!answer.adjusting) return 0;
+  if (still) return now - answer.at < ANSWER_HOLD_MS ? 1 : 0;
+  return Math.min(1, overlayPulseLevel(ANSWER_PULSE) * (ANSWER_HOLD_MS + MOTION_MS.exit) / MOTION_MS.exit);
+}
+
+/** The dab's fill: the paint itself for a tool that lays it, a neutral light for the rest. Weaker than a real dab, so the photo stays readable. */
+export function brushFalloffInk(paint: string | null): (alpha: number) => string {
+  return (alpha) => inkAlpha(paint ?? RING_LIGHT, alpha * (paint ? 0.7 : 0.6));
+}
+
+/**
+ * A point off the ring's lower right, `gap` pixels outside it, for its value plate or its sign. With no room there
+ * it slides in along the same diagonal, so a ring larger than the canvas still says its value.
+ */
+export function brushRingCorner(center: LocalPoint, radius: number, gap: number, limit: { readonly right: number; readonly bottom: number }): LocalPoint {
+  const reach = Math.max(0, Math.min((radius + gap) * Math.SQRT1_2, limit.right - center.x, limit.bottom - center.y));
+  return { x: center.x + reach, y: center.y + reach };
+}
+
+const SIGN_ARM = 3;
+
+/** `+` or `-` at the ring's lower right, where the cursors carry their badges, in the ring's own two inks. */
+export function drawBrushSign(context: CanvasRenderingContext2D, at: LocalPoint, sign: 'plus' | 'minus'): void {
+  const x = Math.round(at.x);
+  const y = Math.round(at.y);
+  context.setLineDash([]);
+  context.beginPath();
+  context.moveTo(x - SIGN_ARM, y);
+  context.lineTo(x + SIGN_ARM, y);
+  if (sign === 'plus') {
+    context.moveTo(x, y - SIGN_ARM);
+    context.lineTo(x, y + SIGN_ARM);
+  }
+  const cap = context.lineCap;
+  context.lineCap = 'square';
+  context.strokeStyle = 'rgba(0,0,0,0.7)';
+  context.lineWidth = 4;
+  context.stroke();
+  context.strokeStyle = inkAlpha(RING_LIGHT, 0.95);
+  context.lineWidth = 2;
+  context.stroke();
+  context.lineCap = cap;
+  context.lineWidth = 1;
+}
+
+// ── The ring ──────────────────────────────────────────────────────────────
 
 /**
  * Opacity of one dab at `distance` (0 centre, 1 rim), for the preview fill only.

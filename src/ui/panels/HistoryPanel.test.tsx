@@ -116,9 +116,7 @@ function addHistoryCommands(count: number) {
 }
 
 describe('HistoryRow visual scrub interaction', () => {
-  it('previews on hover without activating from focus alone', () => {
-    const onPreview = vi.fn();
-    const onPreviewClear = vi.fn();
+  it('asks for its thumbnail on hover, not on focus alone', () => {
     const onRequestThumbnail = vi.fn();
     const onRowFocus = vi.fn();
     render(
@@ -133,8 +131,6 @@ describe('HistoryRow visual scrub interaction', () => {
         onJump={() => undefined}
         onFocus={onRowFocus}
         onKeyDown={() => undefined}
-        onPreview={onPreview}
-        onPreviewClear={onPreviewClear}
         onRequestThumbnail={onRequestThumbnail}
         thumbnail={null}
         thumbnailKey="test-command"
@@ -150,8 +146,6 @@ describe('HistoryRow visual scrub interaction', () => {
     fireEvent.blur(row);
 
     expect(onRequestThumbnail).toHaveBeenCalledOnce();
-    expect(onPreview).toHaveBeenCalledWith(0, 'test-command', 'Brush stroke');
-    expect(onPreviewClear).toHaveBeenCalledOnce();
     expect(onRowFocus).toHaveBeenCalledOnce();
     // The row, not the parent, knows which index and key it renders.
     expect(onRowFocus).toHaveBeenCalledWith(0, 'test-command');
@@ -160,10 +154,8 @@ describe('HistoryRow visual scrub interaction', () => {
   it.each([
     ['Enter', '{Enter}'],
     ['Space', ' '],
-  ])('previews and jumps only after explicit %s activation', async (_keyName, key) => {
+  ])('jumps only after explicit %s activation', async (_keyName, key) => {
     const onJump = vi.fn();
-    const onPreview = vi.fn();
-    const onPreviewClear = vi.fn();
     const onRequestThumbnail = vi.fn();
     const user = userEvent.setup();
     render(
@@ -178,8 +170,6 @@ describe('HistoryRow visual scrub interaction', () => {
           onJump={onJump}
           onFocus={() => undefined}
           onKeyDown={() => undefined}
-          onPreview={onPreview}
-          onPreviewClear={onPreviewClear}
           onRequestThumbnail={onRequestThumbnail}
           thumbnail={null}
           thumbnailKey="test-command"
@@ -191,13 +181,10 @@ describe('HistoryRow visual scrub interaction', () => {
     const row = screen.getByRole('option', { name: /undo to this step: Brush stroke/i });
     row.focus();
     expect(onRequestThumbnail).not.toHaveBeenCalled();
-    expect(onPreview).not.toHaveBeenCalled();
 
     await user.keyboard(key);
 
     expect(onRequestThumbnail).toHaveBeenCalledOnce();
-    expect(onPreview).toHaveBeenCalledWith(0, 'test-command', 'Brush stroke');
-    expect(onPreviewClear).toHaveBeenCalledOnce();
     expect(onJump).toHaveBeenCalledOnce();
     expect(onJump).toHaveBeenCalledWith(0);
   });
@@ -482,11 +469,7 @@ describe('HistoryRow visual scrub interaction', () => {
     await user.keyboard('{Enter}');
 
     expect(schedule.mock.calls.length).toBeGreaterThan(1);
-    expect(previewHistorySnapshot).toHaveBeenNthCalledWith(1, {
-      dataUrl: 'data:image/png;base64,history-preview',
-      label: 'Command 119',
-    });
-    expect(previewHistorySnapshot).toHaveBeenNthCalledWith(2, null);
+    expect(previewHistorySnapshot).not.toHaveBeenCalledWith(expect.objectContaining({ dataUrl: expect.any(String) }));
     expect(useEditorStore.getState().history.undoStack).toHaveLength(119);
   });
 });
@@ -583,8 +566,6 @@ describe('H9-3 — the timeline does not re-render on a revision bump', () => {
     onJump: () => undefined,
     onFocus: () => undefined,
     onKeyDown: () => undefined,
-    onPreview: () => undefined,
-    onPreviewClear: () => undefined,
     onRequestThumbnail: () => undefined,
     thumbnail: null,
     thumbnailKey: 'test-command',

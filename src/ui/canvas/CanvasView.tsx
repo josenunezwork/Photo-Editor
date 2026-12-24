@@ -77,7 +77,8 @@ import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { canvasCursor } from './cursors/canvasCursors';
-import { drawBrushFalloff, drawBrushRing, drawBrushTrail, type BrushHud } from './overlay/brushRing';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushHud } from './overlay/brushRing';
+import { paintBrushRing } from './overlay/brushRingPainter';
 import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
 import { READOUT_FONT, READOUT_TEXT, crisp, crispLine, drawHandle, drawReadoutPlate, drawTargetMark, readoutTextWidth, strokeCased, type HandleState } from './overlay/markPainters';
@@ -293,12 +294,12 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib/shell/brushCursor';
+import { brushCursorMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushCursor';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
-import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -486,7 +487,6 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
-  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   drawGuideSnapMarks,
@@ -1141,8 +1141,10 @@ export interface OverlayLiveSignature {
   readonly brushRingHidden: boolean;
   /** `brushHudRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
   readonly brushHud: BrushHud | null;
-  /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
-  readonly liquifyMark: LiquifyRingMark;
+  /** Which way the brush in hand works, as marks on its ring: the mode, reversed by Alt or by a stroke that began with it. */
+  readonly ringMark: BrushRingMark;
+  /** The ring is answering a new size or hardness. With motion on `motionStep` moves too; under reduce motion only this does. */
+  readonly brushAnswering: boolean;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
   readonly antsCommittedStep: number;
   /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
@@ -1229,7 +1231,8 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
-    && painted.liquifyMark === live.liquifyMark
+    && painted.ringMark === live.ringMark
+    && painted.brushAnswering === live.brushAnswering
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
     && painted.motionStep === live.motionStep
@@ -1880,6 +1883,7 @@ export function CanvasView() {
     activeSpatialDocumentIsolationRef,
   } = documentTabFacadesRef.current;
   const canvasInteractionState = useCanvasInteractionState();
+  const brushAnswerRef = useRef(newBrushRingAnswer());
   const {
     brushCursorRef,
     pressBlockedRef,
@@ -4382,6 +4386,7 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
+    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushHudRef.current?.adjusting != null || sourceDocumentEditIsActive());
     let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
       canvasInk = readCanvasInk();
@@ -4969,6 +4974,7 @@ export function CanvasView() {
           point: { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom },
         });
       }
+      const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
       const liveSignature: OverlayLiveSignature = {
         hoveredHandle: hoveredHandleKey(hovered),
         reducedMotion: prefersReducedMotionRef.current,
@@ -4993,9 +4999,13 @@ export function CanvasView() {
         pressBlocked: pressBlockedRef.current,
         brushRingHidden: brushRingHiddenRef.current,
         brushHud: brushHudRef.current,
-        liquifyMark: activeTool === 'liquify'
-          ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
-          : 'none',
+        ringMark: brushRingMark(activeTool, useEditorStore.getState().toolOptions, {
+          keys: { altKey: altHeldRef.current, shiftKey: false },
+          strokeReversed: liquifyRef.current?.invertMode ?? strokeRef.current?.invertMode
+            ?? (convolveRef.current ? convolveRef.current.mode !== useEditorStore.getState().toolOptions.blurSharpenMode : null),
+          hasSelection: Boolean(document?.selection?.bounds),
+        }),
+        brushAnswering: brushAnswerLevel > 0,
         antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
         antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
@@ -5374,33 +5384,13 @@ export function CanvasView() {
         cloneCursorPreviewRef.current.reset();
       }
 
-      // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
-      // of tools that draw it, and `brushCursorMetrics` already refuses every other
-      // tool, so this gate is only a data-availability check.
-      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
-        const cursor = brushCursorRef.current;
-        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, brushCursorTip);
-
-        const { adjusting = null, trail = null } = liveSignature.brushHud ?? {};
-        if (metrics && (adjusting || !liveSignature.brushRingHidden)) {
-          const ringInk = activeTool === 'eraser' ? '#ef4444' : activeTool === 'clone' || activeTool === 'heal' ? canvasInk.ink : '#ececf0';
-          const light = (alpha: number) => inkAlpha(ringInk, alpha);
-          if (adjusting) drawBrushFalloff(context, cursor, metrics, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
-          if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
-          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
-          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
-            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
-            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
-            context.globalAlpha = 0.55;
-            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
-              drawBrushRing(context, copy, { ...metrics, innerRadius: null }, light);
-            }
-            context.globalAlpha = 1;
-          }
-          drawBrushRing(context, cursor, metrics, light);
-          drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
-          if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
-        }
+      if (document) {
+        paintBrushRing(context, {
+          activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
+          controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
+          pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
+          hud: liveSignature.brushHud, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
+        });
       }
 
       frame = window.requestAnimationFrame(draw);
@@ -10219,6 +10209,8 @@ export function CanvasView() {
   const canvasPointerBoundary = useCanvasPointerBoundary();
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
+    // The dab's preview must not sit over the first strokes.
+    brushAnswerRef.current.adjusting = null;
     // A lost, restoring or failed display shows no photo. A press on that
     // blank surface must not move, paint or pick what the person cannot see.
     if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {
