@@ -135,6 +135,7 @@ import type {
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
@@ -802,7 +803,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
 
-      const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
       const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
@@ -928,8 +929,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
         }
 
+        const opened = documentWithProjectSelection(runtimeProject.document, project.manifest, selection);
         setLoadedDocument(
-          { ...runtimeProject.document, selection },
+          opened,
           {
             dirty: runtimeOptions.dirty ?? false,
             savedProjectName: runtimeOptions.savedProjectName === undefined
@@ -951,6 +953,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
           else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
+          showMissingAreaNotice(opened, opened.id, showToast);
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -4830,6 +4833,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
         setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
         compositor.invalidate();
+        showMissingAreaNotice(runtimeDocument, runtimeDocument.id, showToast);
       } catch (error) {
         failureReason = fileOpenFailure(error, failureReason);
         for (const resourceId of createdResourceIds) {
@@ -4844,7 +4848,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     return failureFeedback.reported === true
       ? { opened: false, reason, failureReported: true }
       : { opened: false, reason };
-  }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, snapshotRgbaToMask]);
+  }, [assertSnapshotResourcePixels, compositorRef, remapImportedProjectIds, runAsNewDocumentTab, setLoadedDocument, showToast, snapshotRgbaToMask]);
 
   const openLibrarySnapshotInTab = useCallback(
     (tileDocumentId: string, title: string, options?: { preserveHubOnOpen?: boolean; executionGateAlreadyOwned?: boolean }): Promise<OpenLibrarySnapshotResult> =>

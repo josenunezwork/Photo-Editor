@@ -1,6 +1,7 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { LineBuffer } from './lineBuffer';
 
 /**
  * Big LaMa on Apple Silicon (MPS) in a warm local child, used by the inpaint:lama Source instead of a Docker tile
@@ -73,7 +74,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
   private isReady = false;
   /** Replies still owed for tiles whose caller cancelled; they are read and dropped, the warm model stays. */
   private readonly staleIds = new Set<string>();
-  private buffer = '';
+  private readonly buffer = new LineBuffer();
   private pending: Pending | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private sequence = 0;
@@ -172,10 +173,9 @@ export class LamaNativeRunner implements NativeLamaInpainter {
   private receive(chunk: Buffer): void {
     if (this.unavailable) return;
     if (this.buffer.length + chunk.byteLength > MAX_LINE_BYTES) { this.fail('output-too-large'); return; }
-    this.buffer += chunk.toString('latin1');
-    let end: number;
-    while ((end = this.buffer.indexOf('\n')) >= 0 && !this.unavailable) {
-      const raw = this.buffer.slice(0, end); this.buffer = this.buffer.slice(end + 1);
+    this.buffer.push(chunk);
+    let raw: string | null;
+    while ((raw = this.buffer.next()) !== null && !this.unavailable) {
       let value: Record<string, unknown>;
       try { value = JSON.parse(raw) as Record<string, unknown>; } catch { this.fail('invalid-output'); return; }
       if (this.ready) {
@@ -200,7 +200,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     if (this.unavailable) return;
     this.unavailable = true;
     this.isReady = false;
-    this.buffer = ''; this.staleIds.clear();
+    this.buffer.clear(); this.staleIds.clear();
     if (counted) {
       this.failures++;
       if (this.readyAt !== null && Date.now() - this.readyAt >= HEALTHY_UPTIME_MS) this.failureCount = 0;

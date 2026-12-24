@@ -25,7 +25,7 @@ import {
   type DesktopEngineSetup,
   type DesktopKeyProvider,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, scrubbedEnvironment } from './aiCliCatalog';
+import { candidatePaths, isSafeExecutable, newestExecutable, scrubbedEnvironment } from './aiCliCatalog';
 import { resolveEngineLaunch } from './engineSupervisor';
 import { readModelsConfig } from './sections/models';
 
@@ -182,14 +182,27 @@ export async function writePreferences(deps: Pick<EngineSetupDeps, 'userDataPath
   await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_PREFERENCES_FILE), text);
 }
 
-/** Installed CLI planners, in default order, with their executables. */
+/**
+ * Installed CLI planners, in default order, with their executables. claude is the newest copy, as `ai.run` uses: an old
+ * one earlier on the list refuses flags the engine always sends. A version is asked only when several copies are
+ * installed; if none answers, the first is kept.
+ */
 async function installedClis(deps: EngineSetupDeps): Promise<Array<{ planner: DesktopEnginePlanner; path: string }>> {
   const paths = candidatePaths(deps.home);
   const found: Array<{ planner: DesktopEnginePlanner; path: string }> = [];
   for (const [kind, planner] of CLI_PLANNERS) {
+    const installed: string[] = [];
     for (const path of paths[kind]) {
-      if (await deps.isExecutable(path)) { found.push({ planner, path }); break; }
+      if (!await deps.isExecutable(path)) continue;
+      installed.push(path);
+      if (kind !== 'claude') break;
     }
+    const newest = installed.length > 1 ? await newestExecutable({
+      isSafe: async () => true,
+      probe: (file, args, timeoutMs) => deps.exec(file, args, { timeoutMs, env: setupEnv(deps) }),
+    }, installed) : null;
+    const path = newest?.path ?? installed[0];
+    if (path !== undefined) found.push({ planner, path });
   }
   return found;
 }

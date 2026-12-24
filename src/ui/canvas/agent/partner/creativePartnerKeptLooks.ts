@@ -67,7 +67,8 @@ export function createCreativePartnerKeptLookMemoryV1(readMask: (layer: Layer) =
     /** After a Keep that replaced the photo: `own` are its looks. Layers it added, or carried on untouched, are as Ask left them. */
     rebase(source: Document, published: Document, own: (prior: readonly CreativePartnerKeptLookV1[]) => readonly CreativePartnerKeptLookV1[]) {
       const { free, looks: prior } = read(source), before = new Set(source.layers.map(layer => layer.id));
-      const now = new Set(published.layers.flatMap(layer => layer.effects.map(effect => effect.id)));
+      // A look kept inside a selection stays as it is there: a later request gets a look of its own beside it.
+      const now = new Set(published.layers.flatMap(layer => layer.effects.filter(effect => !effect.area).map(effect => effect.id)));
       looks = own(prior).filter(look => now.has(look.effectId));
       left = new Map(published.layers.filter(layer => free.has(layer.id) || !before.has(layer.id)).map(layer => [layer.id, structuredClone(layer)]));
       answer = null;

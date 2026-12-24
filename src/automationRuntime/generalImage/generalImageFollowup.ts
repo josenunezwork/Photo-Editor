@@ -1,5 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { composeFollowupGoal } from '@/lib/automation/generalImage/followupGoal';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
 
 export type GeneralImageFollowup = Readonly<{ kind: 'blend'; delta: number }> | Readonly<{ kind: 'retry' | 'undo' | 'refine' }>;
@@ -37,5 +38,5 @@ export function blendGeneralImageResult(source: GeneralImagePixels, result: Gene
 
 export function generalImageFollowupGoal(request: string, reply: string, retry: boolean): string {
   if (retry) return request;
-  return `Previous request: ${request}\nFollow-up: ${reply}\nThe source is the previous result, now the working photo. Refine it rather than restarting. Preserve everything not requested, and keep the same permitted area.`;
+  return composeFollowupGoal(request, reply, 'result');
 }

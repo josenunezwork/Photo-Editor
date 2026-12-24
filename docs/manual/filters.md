@@ -9,7 +9,7 @@ differently enough that it is worth getting the distinction straight before you 
   and the **Image** / **Filter** menus; **3D LUT** is the 62nd, and a new LUT asset is chosen with
   **Import 3D LUT…** at the top of the Add popover. These editable nodes render on the GPU every
   frame, never touch the layer's stored pixels, can be re-ordered, disabled, faded, or deleted at
-  any time, and are clipped by the active selection.
+  any time, and keep the area that was selected when you added them.
 - **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that read the whole
   active raster layer and bake one undoable pixel change; twelve of them change only the selected
   part when something is selected. **Content-Aware Fill** instead writes only
@@ -101,14 +101,13 @@ buttons, or dragged to a new position. The stack header has:
 
 ### Effects and selections
 
-A live selection clips effects. The compositor mixes `original → adjusted` per pixel by the
-selection's coverage value, so a feathered selection gives a feathered filter edge and a partially
-selected pixel gets a partial amount of the effect.
+An effect added while something is selected changes only that area, and keeps it: selecting
+something else or choosing **Select ▸ None** afterwards leaves it as it is. A feathered selection
+gives a feathered filter edge, and a partly selected pixel gets a partial amount of the effect.
 
-This is evaluated against the document's **current** selection every frame — it is not captured
-when you add the node. If you add a Gaussian Blur while a circle is selected and then choose
-**Select ▸ None**, the blur immediately applies to the whole layer. To make a filter permanently
-local to a region, use a layer mask instead of a selection.
+To see or change the area later, use **Select This Area**, **Use Current Selection** and **Cover
+Whole Layer** in the effect's **Adjustment actions** menu. See
+[An adjustment keeps the area it was made in](adjustments.md#an-adjustment-keeps-the-area-it-was-made-in).
 
 ### The 62-operation catalog
 
@@ -577,8 +576,7 @@ Stated plainly, so you are not surprised:
   under *What a photo action does* stay inside it, and **Content-Aware Fill** requires one.
   **Smooth Fill** and **Remove Red-eye** are separate selection-bound Edit commands. To confine one
   of the eleven to a region, run it on a duplicate layer and mask that layer.
-- Effect-node selection clipping is **live**, not captured. Deselecting expands the effect to the
-  whole layer.
+- An effect node keeps the area that was selected when it was added. Deselecting does not change it.
 - **Regional blur used for privacy is cosmetic, not redaction.** The local region treatment lane's
   Regional Blur is explicitly documented as not secure redaction — details may remain recognizable
   or recoverable. Use Opaque Cover for sensitive information.

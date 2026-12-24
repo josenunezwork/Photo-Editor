@@ -6,7 +6,8 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { updateLayer, type Document } from '@/model/Document';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -176,7 +177,12 @@ export function repeatLastFilter(actions?: RepeatFilterCanvasActions): boolean {
   const layer = activeLayerOf(before)!;
   const node: AdjustmentNode = { ...createNewAdjustmentNode(filter.type), params: cloneParams(filter.params), opacity: filter.opacity };
   // The completed-command boundary owns the one committed revision.
-  const after = { ...updateLayer(before, layer.id, (current) => ({ ...current, effects: [...current.effects, node] })), revision: before.revision };
+  const added = addAdjustments(before, layer.id, [node]);
+  if (!added.ok) {
+    showToast?.(added.message, 'info');
+    return false;
+  }
+  const after = { ...added.document, revision: before.revision };
   const witness = bindHistoryRecipeMintWitnessPlanV1(createExactHistoryRecipeMintWitnessV1({
     type: 'minted-effect-add', op: node.type, scope: 'layer',
     params: cloneParams(node.params) as unknown as AutomationMintedStepParams, opacityBps: Math.round(filter.opacity * 10_000),

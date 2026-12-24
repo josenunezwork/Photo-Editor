@@ -70,7 +70,7 @@ import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlic
 import {
   estimateDocumentRetainedBytes, parkDocumentSelection, unparkDocumentSelection, type DocumentSaveDestination,
 } from '@/lib/document/documentTabs';
-import { billRetainedSelectionMask, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
+import { billRetainedSelectionMask, documentPairRetainedBuffers, inheritSelectionCommandEndpoints, registerSelectionCommandEndpoints } from './selectionMemoryBilling';
 import {
   DocumentIdentityWeakMap, encodeSelectionMask8, existingSelectionHistoryEndpoint, selectionHistoryEndpoint,
   selectionMask8ExpectedLength,
@@ -142,7 +142,9 @@ import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import type { PanelDockFocusRequest } from './slices/workspaceSlice';
 import type { CloneSource } from '@/lib/shell/cloneSource';
-import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { Homography } from '@/lib/homography';
+import { addAdjustments, layerUnitMap, moveAdjustmentArea, rebaseAdjustmentAreas, remapAdjustmentAreas } from '@/model/AdjustmentArea';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import {
   bumpRevision,
@@ -201,7 +203,6 @@ import {
   combineSelectionsOwned,
   createFullSelection,
   createSelectionFromMask,
-  documentPairSelectionBuffers,
   invertSelection as invertSelectionMask,
   rasterizePolygon,
   type Selection,
@@ -1159,6 +1160,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   /** Local-file-picker LUT import. Deliberately not exposed to automation. */
   addLutEffect: (asset: LutAsset, expected: { documentId: string; revision: number; layerId: string }, review?: { source: Document; opacity: number; label: string }) => boolean;
   toggleEffect: (layerId: string, nodeId: string) => void;
+  setAdjustmentArea: (layerId: string, nodeId: string, to: 'selection' | 'whole') => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -2767,7 +2769,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     const expectedHistoryBytes = additionalCommandHistoryBytes === 0 ? existingHistoryBytes : estimateRetainedMemory([
       ...commands,
       { label: '', do: () => {}, undo: () => {}, memoryBytes: additionalCommandHistoryBytes,
-        retainedSelectionBuffers: documentPairSelectionBuffers(undoDocument ?? state.document, state.document) },
+        retainedSelectionBuffers: documentPairRetainedBuffers(undoDocument ?? state.document, state.document) },
     ], []);
     const verdict = admitPredictedDocumentByteGrowth({
       beforeDocument: state.document,
@@ -3679,7 +3681,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     savedSelectionHistory.register(command, before.id, beforeEntries, afterEntries);
     // The step is billed only up to the room left, so its layers never push the earlier steps out of History. What it
     // cannot shed, its selections, may still not fit: then it refuses here, before anything changes.
-    command.retainedSelectionBuffers = documentPairSelectionBuffers(before, after);
+    command.retainedSelectionBuffers = documentPairRetainedBuffers(before, after);
     const { undoStack, maxMemoryBytes } = get().history;
     const stackBytes = (memoryBytes: number, spilled?: ReadonlySet<Command>) =>
       estimateRetainedMemory([...undoStack, { ...command, memoryBytes }], [], spilled);
@@ -4198,10 +4200,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return;
     }
 
-    const after = updateLayer(before, layer.id, (current) => ({
-      ...current,
-      effects: [...current.effects, node],
-    }));
+    const added = addAdjustments(before, layer.id, [node]);
+    if (!added.ok) return refuseDocumentEdit(added.message);
+    const after = added.document;
 
     executeCommand({
       label,
@@ -6518,6 +6519,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return { maskProperties: { ...current.maskProperties, offset: { x: horizontal ? -offset.x : offset.x, y: vertical ? -offset.y : offset.y } } };
       };
       const flipMovesMask = Object.keys(flippedMask(layer)).length > 0;
+      const flipMovesAreas = layer.effects.some((node) => node.area);
 
       // Mirrored about the middle of the paint, words or shape, not of the frame, which is often the whole canvas.
       const seen = layerContentBounds(layer);
@@ -6552,6 +6554,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // A turned, bent or masked layer mirrors whole and its frame moves instead.
       const paint = layerContentSourceBox(layer);
       const within = paint && !layer.quad && !layer.hasMask && layer.rotation === 0 ? paint : null;
+      const box = within ?? { x: 0, y: 0, w: layer.sourceSize.w, h: layer.sourceSize.h };
+      const unitMirror: Homography = horizontal
+        ? [-1, 0, (2 * box.x + box.w) / layer.sourceSize.w, 0, 1, 0, 0, 0, 1]
+        : [1, 0, 0, 0, -1, (2 * box.y + box.h) / layer.sourceSize.h, 0, 0, 1];
       const runFlip = () => {
         const live = get().resourceBridge;
         if (within) live?.flipLayer(layer.id, horizontal, vertical, within);
@@ -6578,7 +6584,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         nextOffset = { x: layer.offset.x + moved.x - center.x, y: layer.offset.y + moved.y - center.y };
       }
 
-      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask) {
+      if (nextRotation !== layer.rotation || nextQuad !== layer.quad || nextOffset !== layer.offset || flipMovesMask || flipMovesAreas) {
         runDocumentCommand(
           label,
           (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
@@ -6587,6 +6593,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
                 ...current,
                 offset: nextOffset,
                 rotation: nextRotation,
+                effects: remapAdjustmentAreas(current.effects, unitMirror),
                 ...(nextQuad ? { quad: nextQuad } : {}),
                 ...flippedMask(current),
               }
@@ -6638,20 +6645,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const before = document;
       const after = updateLayer(document, layer.id, (current) => {
-        if (!maskBackup || !current.maskProperties?.offset) {
-          return {
-            ...current,
-            offset: cropped.offset,
-            sourceSize: cropped.sourceSize,
-            size: cropped.size,
-          };
-        }
+        const placed = { ...current, offset: cropped.offset, sourceSize: cropped.sourceSize, size: cropped.size };
+        placed.effects = rebaseAdjustmentAreas(current.effects, layerUnitMap(current, 0, 0), layerUnitMap(placed, 0, 0));
+        if (!maskBackup || !current.maskProperties?.offset) return placed;
         const { offset: _maskOffset, ...restMaskProperties } = current.maskProperties;
         return {
-          ...current,
-          offset: cropped.offset,
-          sourceSize: cropped.sourceSize,
-          size: cropped.size,
+          ...placed,
           maskProperties: Object.keys(restMaskProperties).length > 0 ? restMaskProperties : undefined,
         };
       });
@@ -7014,11 +7013,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const node = createNewAdjustmentNode(type);
       const label = opDisplayLabel(type);
-      const after = updateLayer(before, layer.id, (current) => ({
-        ...current,
-        effects: [...current.effects, node],
-      }));
-
+      const added = addAdjustments(before, layer.id, [node]);
+      if (!added.ok) return refuseDocumentEdit(added.message);
+      const after = added.document;
       const command: Command = {
         icon: 'adjustment',
         label: 'Add ' + label,
@@ -7041,6 +7038,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (review && (before !== review.source || layer.type !== 'raster' || layer.locked
         || hasPendingRasterCommit() || !Number.isFinite(review.opacity) || review.opacity <= 0 || review.opacity > 1)) return false;
       const draft = buildLutEffect(before, layer.id, asset, review?.opacity);
+      if (!draft.ok) { refuseDocumentEdit(draft.message); return false; }
       const { node, addedAsset } = draft;
       const after = review ? { ...draft.after, revision: before.revision + 1 } : draft.after;
       executeCommand({
@@ -7071,10 +7069,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
       if (nodes.length === 0) return;
 
-      const after = updateLayer(before, layer.id, (current) => ({
-        ...current,
-        effects: [...current.effects, ...nodes],
-      }));
+      const added = addAdjustments(before, layer.id, nodes);
+      if (!added.ok) return refuseDocumentEdit(added.message);
+      const after = added.document;
       const lastId = nodes[nodes.length - 1]?.id ?? null;
       executeCommand({
         label: 'Apply ' + captured.label,
@@ -8098,14 +8095,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     toggleEffect: (layerId, nodeId) => {
       const document = get().document;
       const current = document ? findLayerEffect(document, layerId, nodeId) : null;
-      if (current?.disabledReason === 'missing-lut-asset' && !current.enabled) return;
+      if (current && adjustmentUnavailable(current)) return;
       runDocumentCommand(effectActionHistoryLabel(current?.enabled ? 'Hide' : 'Show', current), (document) =>
         updateEffect(document, layerId, nodeId, (node) => (
-          node.disabledReason === 'missing-lut-asset' && !node.enabled
-            ? node
-            : { ...node, enabled: !node.enabled }
+          adjustmentUnavailable(node) ? node : { ...node, enabled: !node.enabled }
         )),
       );
+    },
+    setAdjustmentArea: (layerId, nodeId, to) => {
+      const { document } = get();
+      const moved = document ? moveAdjustmentArea(document, layerId, nodeId, to) : null;
+      if (moved && !moved.ok) return refuseDocumentEdit(moved.message);
+      runDocumentCommand(to === 'whole' ? 'Cover whole layer' : 'Use current selection', (current) => {
+        const next = moveAdjustmentArea(current, layerId, nodeId, to);
+        return next.ok ? next.document : current;
+      });
     },
     duplicateEffect: (layerId, nodeId) => {
       flushPendingRasterCommit();

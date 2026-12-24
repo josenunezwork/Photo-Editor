@@ -1272,6 +1272,7 @@ describe('plannerGenerativeAdmission', () => {
       expect(decidePlannerGenerativeNeed({ ...base, needsNewPixels: { reason: '  ' } })).toEqual({ admitted: false, refusal: 'no-need' });
       expect(decidePlannerGenerativeNeed({ ...base, goal: 'Remove the logo in the corner' }))
         .toEqual({ admitted: false, refusal: 'on-device-request' });
+      expect(decidePlannerGenerativeNeed({ ...base, goal: null })).toEqual({ admitted: false, refusal: 'unreadable-request' });
     });
 
     it('the table covers every reviewer phrasing', () => {

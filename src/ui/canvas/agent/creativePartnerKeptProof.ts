@@ -47,11 +47,11 @@ export function creativePartnerKeptPixelAcceptedV1(a: Uint8Array | Float32Array,
 }
 
 /**
- * Whether a live selection bounds a whole-photo Keep. Every adjustment layer an Ask compile adds ignores the live
- * selection (`adjustmentSelection: 'ignore'`, see `creativePartnerSelectionContext.ts`). Past the longest unchanged
+ * Whether a live selection bounds a whole-photo Keep. Every adjustment layer an Ask compile adds covers the
+ * whole photo (`adjustmentSelection: 'ignore'`, see `creativePartnerSelectionContext.ts`). Past the longest unchanged
  * prefix of layers, when every layer the Keep removes and every layer it adds or rewrites (a later Keep updates the
  * first Keep's layer in place) is such a top-level layer, the edit covers the whole photo and there is no complement
- * to prove. Anything else (effects appended to the photo layer, a layer that follows the selection, a nested layer
+ * to prove. Anything else (effects appended to the photo layer, a layer without that mark, a nested layer
  * whose group would clip it) is still proved against the selection.
  */
 export function selectionClipsKeptWork(document: Document, baseline: Document | undefined): boolean {

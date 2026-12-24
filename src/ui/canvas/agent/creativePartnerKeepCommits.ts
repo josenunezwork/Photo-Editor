@@ -25,6 +25,7 @@ import {
 import {
   fullSizeSubjectAlphaV1,
   denoiseFilterStrengthHV1,
+  areasInSubjectFrameV1,
   renderSubjectFrameOrShadowPixels,
   resolveBackdropRgbForSubjectFrame,
   SUBJECT_FRAME_PREVIEW_MAX_EDGE,
@@ -343,6 +344,9 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   }
 
   const label = creativeAssignmentHistoryLabelV1(graph);
+  // The product moved inside the frame, and every adjustment's area moves with it.
+  const placedLayers = afterModelDocument.layers.map(layer => areasInSubjectFrameV1(layer, rendered.moved, sourcePixels, rendered));
+  const areasMoved = placedLayers.some((layer, index) => layer !== afterModelDocument.layers[index]);
 
   // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
   // and commit as one History command so Undo restores original dimensions and untouched source pixels.
@@ -354,10 +358,10 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
         height: targetHeight,
         sourceSize: { w: rendered.width, h: rendered.height },
       }),
-      effects: hasModelAdjustments ? structuredClone(afterModelDocument.layers[0]?.effects ?? []) : [],
+      effects: hasModelAdjustments ? structuredClone(placedLayers[0]?.effects ?? []) : [],
     };
     const extraLayers = hasModelAdjustments
-      ? afterModelDocument.layers.slice(1).map(layer => ({
+      ? placedLayers.slice(1).map(layer => ({
           ...structuredClone(layer),
           size: { w: targetWidth, h: targetHeight },
         }))
@@ -419,7 +423,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   const finalId = createId('op-final');
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
   // A background kept earlier is drawn into these pixels, so its own layer goes: its mask lies where the product was.
-  const layersChange = hasModelAdjustments || afterModelDocument.layers.length !== beforeDocument.layers.length;
+  const layersChange = hasModelAdjustments || areasMoved || afterModelDocument.layers.length !== beforeDocument.layers.length;
   let witness;
   try {
     witness = commitWholeLayerPixelOpTransaction({
@@ -440,7 +444,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
           ? state.commitCompletedDocumentResourceCommand(
               label,
               beforeDocument,
-              { ...afterModelDocument, revision: beforeDocument.revision },
+              { ...afterModelDocument, layers: placedLayers, revision: beforeDocument.revision },
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],

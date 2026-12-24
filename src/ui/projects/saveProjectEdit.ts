@@ -53,7 +53,8 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   if (!current()) throw new Error(COPY.changed);
   const request = { documentId: document.id, expectedDocument: document, expectedRevision: document.revision };
   const thumbnail = await captureFittingLibraryThumbnail(async () => (await actions.snapshotComposite({ maxEdge: 192, ...request }))?.dataUrl ?? null);
-  if (!thumbnail || !current()) throw new Error(COPY.changed);
+  if (!current()) throw new Error(COPY.changed);
+  if (!thumbnail) throw new Error(COPY.pictureRefused);
 
   const memoryKey = askPhotoConversationKey(projectId, project.createdAt, ref.id);
   const scopes = projectAskPhotoBakeScopes(document.id);

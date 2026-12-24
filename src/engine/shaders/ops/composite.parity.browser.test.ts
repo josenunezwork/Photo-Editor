@@ -7,7 +7,7 @@ type Scenario = 'fade-alpha' | 'selection-alpha' | 'gradient-map' | 'scaled' | '
 /** Native shader readback: no display encoding or Canvas2D alpha round trip. */
 async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
   return page.evaluate(async input => {
-    const [{ Program }, { Texture }, { FboPool }, { FullscreenQuad }, { OpExecutor }, common, composite, regional, { ResourceManager }] = await Promise.all([
+    const [{ Program }, { Texture }, { FboPool }, { FullscreenQuad }, { OpExecutor }, common, composite, regional, areas, homography, layers, selections] = await Promise.all([
       (0, eval)('import("/src/engine/gl/program.ts")') as Promise<typeof import('@/engine/gl/program')>,
       (0, eval)('import("/src/engine/gl/texture.ts")') as Promise<typeof import('@/engine/gl/texture')>,
       (0, eval)('import("/src/engine/gl/fboPool.ts")') as Promise<typeof import('@/engine/gl/fboPool')>,
@@ -16,7 +16,10 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       (0, eval)('import("/src/engine/shaders/common.ts")') as Promise<typeof import('@/engine/shaders/common')>,
       (0, eval)('import("/src/engine/shaders/ops/composite.ts")') as Promise<typeof import('./composite')>,
       (0, eval)('import("/src/engine/shaders/ops/regionalGaussianBlur.ts")') as Promise<typeof import('./regionalGaussianBlur')>,
-      (0, eval)('import("/src/engine/ResourceManager.ts")') as Promise<typeof import('@/engine/ResourceManager')>,
+      (0, eval)('import("/src/model/AdjustmentArea.ts")') as Promise<typeof import('@/model/AdjustmentArea')>,
+      (0, eval)('import("/src/lib/homography.ts")') as Promise<typeof import('@/lib/homography')>,
+      (0, eval)('import("/src/model/Layer.ts")') as Promise<typeof import('@/model/Layer')>,
+      (0, eval)('import("/src/model/Selection.ts")') as Promise<typeof import('@/model/Selection')>,
     ]);
     type Pixel = readonly [number, number, number, number];
     type Uniform = import('@/engine/gl/program').UniformValue;
@@ -30,7 +33,6 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       type: input.fallback ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT };
     const pool = new FboPool(gl, formats), quad = new FullscreenQuad(gl);
     const executor = new OpExecutor(gl, formats, pool, quad);
-    const resources = new ResourceManager(gl, formats);
     const textures: GpuTexture[] = [];
     const programs: InstanceType<typeof Program>[] = [];
     let checkedChannels = 0;
@@ -83,6 +85,9 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       return alpha > 1e-6 ? [(a[0] * alphaA + b[0] * alphaB) / alpha,
         (a[1] * alphaA + b[1] * alphaB) / alpha, (a[2] * alphaA + b[2] * alphaB) / alpha, alpha] : [0, 0, 0, 0];
     };
+    const areaUniforms = (width: number, height: number, map: import('@/lib/homography').Homography): Record<string, Uniform> => ({
+      uAreaSize: [width, height], uAreaMap: homography.homographyToColumnMajor(map, new Float32Array(9)),
+    });
     const geometry = (width: number, height: number): Record<string, Uniform> => ({
       uSourceSize: [width, height], uDocumentSize: [width, height], uLayerOffset: [0, 0],
       uLayerSize: [width, height], uLayerRotation: 0,
@@ -115,7 +120,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
           const actual = input.scenario === 'fade-alpha'
             ? draw(composite.effectFadeFragmentShader, 1, 1, { uInput: original, uAdjusted: adjusted }, { uMix: amount })
             : draw(composite.selectionClipFragmentShader, 1, 1,
-              { uOriginal: original, uAdjusted: adjusted, uSelection: texture(1, 1, [amount, 0, 0, 1], true) }, geometry(1, 1));
+              { uOriginal: original, uAdjusted: adjusted, uArea: texture(1, 1, [amount, 0, 0, 1], true) }, areaUniforms(1, 1, [1, 0, 0, 0, 1, 0, 0, 0, 1]));
           const endpoint = amount === 0 || amount === 1;
           const expected = amount === 0 ? pair.a : amount === 1 ? pair.b : mix(pair.a, pair.b, amount);
           check(actual, expected, pair.name, 1, endpoint);
@@ -123,18 +128,16 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       } else if (input.scenario === 'gradient-map') {
         const source = texture(1, 1, [1, 0, 0, 1]);
         const coverage = 128 / 255;
-        const selection = texture(1, 1, [coverage, 0, 0, 1], true);
-        const effect: import('@/model/AdjustmentNode').AdjustmentNode = {
+        const layer = layers.createRasterLayer({ name: 'Pixel', width: 1, height: 1 });
+        const stamped = areas.stampAdjustmentArea({ layers: [layer], width: 1, height: 1, selection: selections.createSelectionFromMask(1, 1, Float32Array.of(coverage)) }, layer, {
           id: 'alpha-changing-gradient', type: 'gradient-map', enabled: true, opacity: 0.5,
           params: { gradient: { stops: [
             { id: 'start', offset: 0, color: '#0000ff', opacity: 0 },
             { id: 'end', offset: 1, color: '#0000ff', opacity: 0 },
           ] } },
-        };
-        const applied = executor.applyEffects(source, [effect], 1, 1, {
-          texture: selection, documentSize: [1, 1], layerOffset: [0, 0], layerSize: [1, 1],
-          layerRotation: 0, layerIsDocument: false, layerHomography: null, cacheKey: 'fractional-selection',
         });
+        if (!stamped.ok) throw new Error(stamped.message);
+        const applied = executor.applyEffects(source, [stamped.node], 1, 1);
         try {
           if (!applied.framebuffer) throw new Error('Gradient Map did not render');
           assert(applied.texture.internalFormat === formats.internalFormat, 'Actual executor storage');
@@ -150,17 +153,14 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
         const original = texture(width, height, Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 1 : 0));
         const adjusted = texture(width, height, Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 0 || i % 4 === 3 ? 1 : 0));
         const mask = Array.from({ length: docWidth * docHeight }, (_, i) => ((i % docWidth) * 37 + Math.floor(i / docWidth) * 71 + 19) % 256 / 255);
-        resources.updateSelectionTexture(docWidth, docHeight, Float32Array.from(mask));
-        const selection = resources.getSelectionTexture();
-        if (!selection) throw new Error('Selection upload unavailable');
-        assert(selection.internalFormat === (input.fallback ? gl.R8 : gl.R16F), 'Actual selection storage');
         const reviewed = texture(docWidth, docHeight, Array.from({ length: mask.length * 4 }, (_, i) =>
           i % 4 === 0 ? mask[Math.floor(i / 4)] : i % 4 === 3 ? 1 : 0), true);
         for (const offset of [[2.25, 1.25], [-4.25, -2.25]] as const) {
           const uniforms: Record<string, Uniform> = { ...geometry(width, height), uDocumentSize: [docWidth, docHeight],
             uLayerSize: [layerWidth, layerHeight], uLayerOffset: offset, uLayerRotation: angle };
+          const layer = { ...layers.createRasterLayer({ name: 'Placed', width: layerWidth, height: layerHeight }), rotation: angle, offset: { x: offset[0], y: offset[1] } };
           const clipped = draw(composite.selectionClipFragmentShader, width, height,
-            { uOriginal: original, uAdjusted: adjusted, uSelection: selection }, uniforms);
+            { uOriginal: original, uAdjusted: adjusted, uArea: reviewed }, areaUniforms(docWidth, docHeight, areas.layerUnitMap(layer, docWidth, docHeight)));
           const regionalResult = draw(regional.regionalGaussianBlurMixFragmentShader, width, height,
             { uOriginal: original, uBlurred: adjusted, uMask: reviewed }, { ...uniforms, uInvertMask: { kind: 'int', value: 0 } });
           const expected: number[] = [];
@@ -183,7 +183,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Scenario) {
       return { checkedChannels, storage: input.fallback ? 'RGBA8' : 'RGBA16F' };
     } finally {
       programs.forEach(program => program.destroy());
-      executor.dispose(); resources.disposeAll(); pool.dispose(); quad.destroy(); textures.forEach(value => value.destroy());
+      executor.dispose(); pool.dispose(); quad.destroy(); textures.forEach(value => value.destroy());
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
   }, { fallback, scenario });

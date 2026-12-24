@@ -1,17 +1,16 @@
 {
-  "base": "6298c2e60556b52743a6ee34ec74ddd125937df0667c7106efab6ce6381f2c50",
-  "result": "0c6756caa548558763722f86d6b30598e0884876fb502e5195ff34cad142b416",
+  "base": "17c28a19fd36d2a5c070c05aa460e1d62a4dd4b7fdab02ef2ef8b81a524978a9",
+  "result": "240fac33742249402c08598e20c91cfcdc60d05198a606be9d602c4216865fb0",
   "declarations": [
     {
-      "lane": "eng-leftinplace",
+      "lane": "desk-basics",
       "files": [
-        "src/lib/automation/generalImage/layerProgramRunner.ts",
-        "src/lib/automation/generalImage/matteWriteScope.ts",
-        "src/lib/automation/generalImage/sceneModelAnalysis.ts",
-        "src/lib/automation/generalImage/sceneModelBuilder.ts"
+        "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
+        "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
+        "src/lib/automation/project/jobs/projectMethodSourceReader.ts"
       ],
       "kind": "equivalent",
-      "reason": "The only behaviour change is in protectedMarkWriteScope: a found product gives up the finder's own pixels of a removed object to that object's local removal. That code runs only for parts of kind product or product-subpart that listPartMeta returns, and only for a target whose part meta carries objectFind on an atlas with getFoundMask. The atlases a saved Look, role method or recorded automation runs on (catalogueLayerRunner, methodLocalRunner, projectRoleBatch, recordedRoleAtlas) have none of the three, so the scopes are the ones they had. sceneModelBuilder.ts only adds the objectFind field to a part's meta and getFoundMask to its atlas (computed by new functions in sceneModelAnalysis.ts); its masks, parts and scopes are unchanged and nothing else reads either. In layerProgramRunner.ts a reframed atlas carries getFoundMask over when the atlas it wraps has one, and names the methods it leaves out as undefined; for these atlases it answers as before. localRemovalWriteScope is new and called only by the Ask flow."
+      "reason": "Only a photo read through a desktop folder link takes a new way. The reader names that link on its input, and Prepare then compares the photo's size, bytes and pixels as Keep and Review already do, because the link's file date is the time it was read. Snapshots and browser file handles carry no link and keep the whole comparison, date included. Before this every folder photo stopped at the comparison, so no picture made before can differ; projectMethodPhotoPrepare.test.ts shows the folder's stored picture and receipt equal a file handle's, and that other bytes, pixels or size are still held."
     }
   ]
 }

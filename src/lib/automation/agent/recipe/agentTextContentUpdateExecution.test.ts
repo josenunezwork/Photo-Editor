@@ -131,6 +131,16 @@ describe('checked existing text resources', () => {
     expect(useEditorStore.getState().document).toBe(f.document);
   });
 
+  it('refuses a layer whose font is not on this device, which the browser check calls loaded', async () => {
+    const f = fixture();
+    // Every font measures alike here, as a missing one does.
+    Object.assign(document.fonts, { [Symbol.iterator]: () => [][Symbol.iterator]() });
+    f.layer.text = { ...f.layer.text!, fontFamily: '"Not Installed", sans-serif' };
+    expect((await f.execute()).code).toBe('layout-unavailable');
+    expect(f.replace).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
   it('refuses glyph overhang outside the backing even when the advance width fits', async () => {
     const f = fixture(); raster.overhang = true;
     expect((await f.execute()).code).toBe('text-does-not-fit');

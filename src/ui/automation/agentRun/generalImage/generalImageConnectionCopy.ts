@@ -1,5 +1,6 @@
 import type { GeneralImageEnginePinSide, GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
+import { isAppPageOrigin } from '@/lib/platform/host/appPageOrigin';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
 import { generalImageMoney } from './generalImageMoney';
@@ -10,10 +11,12 @@ const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined'
 
 export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin, flags = ''): string {
   const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
-  const page = origin === null ? null : new URL(origin);
-  if (page && (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin)) throw Error('Invalid editor origin.');
+  if (origin !== null && !isAppPageOrigin(origin)) {
+    const page = new URL(origin);
+    if (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin) throw Error('Invalid editor origin.');
+  }
   const port = new URL(GENERAL_IMAGE_WORKER_ORIGIN).port;
-  const passed = [page ? `--origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : '', flags].filter(Boolean).join(' ');
+  const passed = [origin !== null ? `--origin '${origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : '', flags].filter(Boolean).join(' ');
   return `cd '${quotedFolder}' && npm run ${script}${passed ? ` -- ${passed}` : ''}`;
 }
 

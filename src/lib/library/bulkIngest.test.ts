@@ -13,7 +13,7 @@ import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } f
 // DOM-less node env with no real canvas or IndexedDB.
 vi.mock('@/lib/image/open', () => ({ openImageFile: vi.fn() }));
 vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopFile: vi.fn(), readPhotoshopHandleSummary: vi.fn() }));
-vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
+vi.mock('@/lib/project/gimpshop', async (original) => ({ ...await original<typeof import('@/lib/project/gimpshop')>(), parseGimpshopProject: vi.fn() }));
 vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterFile: vi.fn() }));
 vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn(), decodeInterchangePngToPixels: vi.fn() }));
 vi.mock('./projectDocuments', () => ({
@@ -360,8 +360,8 @@ describe('handle vs snapshot strategy', () => {
 
   it('decodes .gimpshop layer and composite PNGs for the snapshot fallback', async () => {
     parseGimpshopProjectMock.mockResolvedValue({
-      document: { width: 4, height: 4, name: 'proj', revision: 2, layers: [{ id: 'l1' }] },
-      manifest: { layers: [{ id: 'l1', rasterAsset: 'layers/l1.png', maskAsset: 'masks/l1.png' }] },
+      document: { width: 4, height: 4, name: 'proj', revision: 2, layers: [{ id: 'l1', effects: [] }] },
+      manifest: { version: 1, document: { selection: null }, layers: [{ id: 'l1', rasterAsset: 'layers/l1.png', maskAsset: 'masks/l1.png' }] },
       files: { 'layers/l1.png': new Uint8Array([1]), 'masks/l1.png': new Uint8Array([2]), 'composite.png': new Uint8Array([3]) },
       compositeAsset: 'composite.png',
     } as never);
@@ -384,7 +384,7 @@ describe('handle vs snapshot strategy', () => {
   it('skips a snapshot-mode file that yields no composite preview', async () => {
     parseGimpshopProjectMock.mockResolvedValue({
       document: { width: 4, height: 4, name: 'proj', revision: 1, layers: [] },
-      manifest: { layers: [] },
+      manifest: { version: 1, document: { selection: null }, layers: [] },
       files: {},
       compositeAsset: null,
     } as never);

@@ -12,6 +12,7 @@
  */
 import { layerClearlyVisibleAt, layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
+import { layerWithMappedAreas, translationMap } from '@/lib/layer/layerSetTransform';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
   documentToSourcePoint,
@@ -290,11 +291,17 @@ export function updateMovedLayerOffsets(
 ): EditorDocument {
   if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
   let changed = false;
-  const layers = document.layers.map((layer) => {
-    const offset = offsets[layer.id];
+  // Areas of the canvas go along only with a picture: an adjustment layer moved by itself leaves its area on the picture below.
+  const carriesPicture = document.layers.some((layer) => layer.type === 'raster' && offsets[layer.id]);
+  const layers = document.layers.map((source) => {
+    const offset = offsets[source.id];
+    const layer = offset && carriesPicture ? layerWithMappedAreas(source, translationMap(dx, dy), document) : source;
     // A group without a mask has nothing of its own to carry: its layers move.
     // Shifting its offset would make a Pass-Through group composite isolated.
-    if (!offset || (layer.type === 'group' && !layer.hasMask)) return layer;
+    if (!offset || (layer.type === 'group' && !layer.hasMask)) {
+      changed ||= layer !== source;
+      return layer;
+    }
     changed = true;
     return movedLayer(layer, offset, dx, dy, maskTargetId);
   });

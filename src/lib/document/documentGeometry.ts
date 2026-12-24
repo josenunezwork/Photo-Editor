@@ -1,10 +1,13 @@
 import { estimateDocumentRetainedBytes } from './documentTabs';
 import { mapLayerMaskOffset, reorientLayerMask, reorientPoint } from './documentReorientation';
 import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
+import { composeHomography, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_HALF_TURN, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
+import { invertHomography } from '@/lib/homography';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
@@ -89,6 +92,13 @@ function isQuarterTurn(kind: DocumentGeometryKind): boolean {
 function isRotation(kind: DocumentGeometryKind): boolean {
   return isQuarterTurn(kind) || kind === 'rotate-180';
 }
+
+/** Where a pixel of a rewritten photo layer came from, as unit positions; null when its own grid was only resampled. */
+const PIXEL_ORIGIN = {
+  'resize-canvas': null, 'crop': null, 'scale-image': null,
+  'flip-horizontal': UNIT_FLIP_HORIZONTAL, 'flip-vertical': UNIT_FLIP_VERTICAL, 'rotate-180': UNIT_HALF_TURN,
+  'rotate-90-cw': UNIT_TURN_CLOCKWISE, 'rotate-90-ccw': UNIT_TURN_COUNTERCLOCKWISE,
+} as const satisfies Record<DocumentGeometryKind, unknown>;
 
 /** The pose angle a whole-document rotation adds to an affine layer. */
 function rotationRadians(kind: DocumentGeometryKind): number {
@@ -363,12 +373,19 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     const styles = transformLayerStyles(layer.styles, operation.kind, styleScale, styleTurn);
     return styles === layer.styles ? layer : { ...layer, styles };
   };
+  // A group's and an adjustment layer's areas lie on the canvas, so they follow the picture as it moves under it.
+  const documentAreas = (effects: AdjustmentNode[]): AdjustmentNode[] => {
+    if (operation.kind === 'scale-image') return effects;
+    const [origin, right, down] = [map({ x: 0, y: 0 }), map({ x: before.width, y: 0 }), map({ x: 0, y: before.height })];
+    const newFromOld = invertHomography([right.x - origin.x, down.x - origin.x, origin.x, right.y - origin.y, down.y - origin.y, origin.y, 0, 0, 1]);
+    return newFromOld ? remapAdjustmentAreas(effects, composeHomography(newFromOld, unitRectMap(0, 0, output.w, output.h))) : effects;
+  };
   const layers: Layer[] = [];
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
-        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
+      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size }, effects: documentAreas(layer.effects) }
+        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(documentAreas(layer.effects), map, { w: before.width, h: before.height }, output) };
       // A canvas that only grows cuts nothing off, so a mask moved apart from its look keeps the move and the part of it outside the photo.
       const cuts = operation.kind === 'crop' || output.w < before.width || output.h < before.height || layer.rotation !== 0;
       const movedCrop = maskCrop && cuts ? movedMaskCrop(layer, maskCrop) : null;
@@ -454,6 +471,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     } else {
       next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'crop' ? operation.angle ?? 0 : 0)) };
     }
+    const pixelOrigin = physical ? PIXEL_ORIGIN[operation.kind] : null;
+    if (pixelOrigin) next = { ...next, effects: remapAdjustmentAreas(next.effects, pixelOrigin) };
     if (!validComputedLayerGeometry(next)) return { kind: 'refused', reason: 'invalid-document' };
     layers.push(withStyles(placeMask(layer, next)));
     resourceEntries.push(resourceEntry(layer, operation,

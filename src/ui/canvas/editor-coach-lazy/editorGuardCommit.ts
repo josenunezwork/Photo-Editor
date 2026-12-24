@@ -38,7 +38,8 @@
  * the only question left is whether the exact staged node can be published.
  */
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
-import { updateLayer, type Document } from '@/model/Document';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import type { Document } from '@/model/Document';
 import type { AgentMutationCheckpoint } from '@/lib/automation/agent/run/agentMutationCheckpoint';
 import type { HistoryState } from '@/state/history';
 
@@ -126,7 +127,7 @@ function refuse(code: Exclude<EditorGuardCommitCodeV1, 'committed'>): EditorGuar
  * Appends the exact staged node to the same active layer the shipped command
  * would target, and restores the SOURCE revision.
  *
- * `updateLayer` bumps the revision through `replaceLayers`, but the executor's
+ * `addAdjustments` bumps the revision through `replaceLayers`, but the executor's
  * canonical-after predicate requires the planned model to carry the before
  * revision — the store owns the N → N+1 increment. Restoring it here is what
  * lets one object be both the auditioned preview and the published plan.
@@ -134,12 +135,8 @@ function refuse(code: Exclude<EditorGuardCommitCodeV1, 'committed'>): EditorGuar
 function appendStagedNode(current: Document, input: EditorGuardCommitInputV1): Document | null {
   const layer = current.layers.find((candidate) => candidate.id === input.layerId);
   if (!layer || layer.type === 'group' || current.activeLayerId !== input.layerId) return null;
-  const bumped = updateLayer(current, input.layerId, (target) => ({
-    ...target,
-    effects: [...target.effects, input.correction.node],
-  }));
-  if (bumped === current) return null;
-  return { ...bumped, revision: current.revision };
+  const added = addAdjustments(current, input.layerId, [input.correction.node]);
+  return added.ok && added.document !== current ? { ...added.document, revision: current.revision } : null;
 }
 
 /**
