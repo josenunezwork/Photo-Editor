@@ -4152,7 +4152,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
    * transaction (mirrors addTextLayer's two-stage allocation guard).
    */
   const insertVectorLayer = (content: VectorContent, baseName: string, label: string,
-    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }) => {
+    placement?: { below: Layer; effects: AdjustmentNode[]; opacity: number }, drawnByHand = false) => {
     const before = get().document;
 
     if (!before) {
@@ -4171,8 +4171,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       layer.effects = placement.effects;
     }
     const index = placement ? before.layers.indexOf(placement.below) : insertionIndexAboveActive(before, layer.parentId);
-    // Every shape, path or shadow is a layer as large as the photo.
-    if (!admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
+    // Every shape or shadow is a layer as large as the photo. The Pen lets go of its path as it hands it over, so refusing
+    // one here would lose what was drawn.
+    if (!drawnByHand && !admitDocumentGrowthOrWarn(before, insertLayer(before, layer, index))) return false;
 
     runDocumentCommand(
       label,
@@ -7812,7 +7813,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      insertVectorLayer(content, 'Path', 'Add path layer');
+      insertVectorLayer(content, 'Path', 'Add path layer', undefined, true);
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();
