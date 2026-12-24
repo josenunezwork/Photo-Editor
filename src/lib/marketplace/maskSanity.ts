@@ -21,6 +21,11 @@ export const MASK_BORDER_CONTACT_MAX = 0.2;
  * (ov_wine-glass_f1b791cf) covered 0.894.
  */
 export const MASK_COVERAGE_MAX = 0.85;
+/**
+ * The ceiling for a product that fills its frame yet stands free of it on a studio backdrop (a cloth laid flat covered
+ * 0.869). A flood that kept the backdrop reaches the frame, or leaves too little of it: the least on record left 0.106.
+ */
+export const FREE_STANDING_COVERAGE_MAX = 0.88;
 /** Below this coverage the mask is specks, not a product. */
 export const MASK_COVERAGE_MIN = 0.002;
 
@@ -55,6 +60,12 @@ export function judgeMaskSanity(borderContact: number, coverage: number): MaskSa
   else if (coverage > MASK_COVERAGE_MAX) reason = `mask covers ${coverage.toFixed(3)} of the frame (> ${MASK_COVERAGE_MAX.toString()})`;
   else if (borderContact > MASK_BORDER_CONTACT_MAX) reason = `mask touches ${borderContact.toFixed(3)} of the frame border (> ${MASK_BORDER_CONTACT_MAX.toString()})`;
   return { borderContact, coverage, sane: reason === null, reason };
+}
+
+/** `sanity` for a mask on a plain studio backdrop: a large product clear of every frame edge gets the higher ceiling. */
+export function judgeOnStudioBackdrop(sanity: MaskSanity): MaskSanity {
+  return sanity.borderContact === 0 && sanity.coverage > MASK_COVERAGE_MAX && sanity.coverage <= FREE_STANDING_COVERAGE_MAX
+    ? { ...sanity, sane: true, reason: null } : sanity;
 }
 
 /** Polarity test for an alpha8 mask (`>= 128` is product) on its own grid. */

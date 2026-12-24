@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "072a014ee098405d2bcfc51086eae7e1a75cf2d4",
-  "editorRevision": "072a014ee098405d2bcfc51086eae7e1a75cf2d4",
+  "qualifiedBase": "d630053831b5226a3ac90ddfc3f7944ec21f2e12",
+  "editorRevision": "d630053831b5226a3ac90ddfc3f7944ec21f2e12",
   "files": [
     {
       "path": "index.html",
@@ -6056,8 +6056,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSam.ts",
-      "sha256": "eed32153ef393b4c920cca49569096515442074e0c188f857db5751ee75a73fb",
-      "bytes": 39317
+      "sha256": "83ef04e3f50706f6a57f25ff2b58cff36142919aa8dbec01a874622a74623b8b",
+      "bytes": 40360
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts",
@@ -6071,8 +6071,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/methodLocalSubject.ts",
-      "sha256": "d597f08ea178086582666564fcd2014bb4444fe0d1a8ac356de0de6f9d141e2d",
-      "bytes": 107143
+      "sha256": "59a8e897a9a84ae9e0bfd67022dafa7c2dab1809263341c8ff74cf60650094dd",
+      "bytes": 107763
     },
     {
       "path": "src/lib/automation/generalImage/methodModelCopy.ts",
@@ -10496,8 +10496,8 @@
     },
     {
       "path": "src/lib/marketplace/maskSanity.ts",
-      "sha256": "e2e56db9cf0757c2d0b52edaaa55288bfff5d8c0e8c2ef3196abd2f5513340df",
-      "bytes": 3253
+      "sha256": "f9b1fdb19916f936987df862e856109a43a669c50b9d54daca4810273b87dbf2",
+      "bytes": 3927
     },
     {
       "path": "src/lib/marketplace/morphology.ts",

@@ -1,0 +1,10 @@
+{
+  "lane": "mb-er-shops-holds",
+  "files": [
+    "src/lib/automation/generalImage/methodLocalSam.ts",
+    "src/lib/automation/generalImage/methodLocalSubject.ts",
+    "src/lib/marketplace/maskSanity.ts"
+  ],
+  "kind": "identity-change",
+  "reason": "A photo whose plain-backdrop outline covers 0.85 to 0.88 of the frame, on an even studio border and clear of every frame edge, is no longer always held. The object model and the smooth-backdrop route are asked first, as before, and an outline they deliver stays the same. Only when both refuse, and the object model's own outline fills at least 0.9 of the plain one with no person on it, is the plain outline delivered. Without an object model the photo stays held."
+}
