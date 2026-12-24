@@ -6,7 +6,8 @@ import {
   isTransientRenderRevision,
   nextTransientRenderRevision,
 } from '@/lib/layer/layerBlendPreview';
-import { subjectPhotoContentKey, type SubjectPhotoRenderer } from '@/lib/selection/subjectPhotoKey';
+// Not from subjectPhotoKey: that file loads with the subject selection tool, which is not stored for offline use.
+import { photoLayerRevisions, subjectPhotoModelKey, type SubjectPhotoRenderer } from '@/lib/selection/photoModelKey';
 import type { Document } from '@/model/Document';
 import type { Selection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';
@@ -85,7 +86,7 @@ function selectionIdentity(selection: Selection | null): string | null {
 }
 
 function photoStateKey({ document, layerId, longEdge, source }: SmallPhotoRequest): string {
-  return [longEdge, layerId, subjectPhotoContentKey(document, source.renderer, selectionIdentity(document.selection))].join('|');
+  return [longEdge, layerId, subjectPhotoModelKey(document, selectionIdentity(document.selection)), photoLayerRevisions(document, source.renderer)].join('|');
 }
 
 function variantKey(variant: SmallPhotoVariant): string {
