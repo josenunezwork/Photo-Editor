@@ -2110,6 +2110,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // project-method (w-bundlereds2, w-methodchunk).
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodBrandMarks.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLookPresentation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodCapabilitySessions.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
@@ -2123,6 +2124,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/core/methodSampleWitness.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },
   // The Hub compares saved look identities without loading the pixel runner or the image task.
@@ -2157,6 +2159,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/compositionProtocol.ts',
     'src/lib/automation/generalImage/methodProtocol.ts',
     'src/lib/automation/generalImage/methodRecipeProtocol.ts',
+    'src/lib/automation/generalImage/methodCredentialSafePng.ts',
     'src/lib/automation/generalImage/methodTypes.ts',
     'src/lib/automation/generalImage/methodReferenceWitness.ts',
     'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts',
