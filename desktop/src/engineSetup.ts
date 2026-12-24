@@ -36,6 +36,7 @@ import {
   type DesktopEnginePlanner,
   type DesktopEngineSetup,
   type DesktopKeyProvider,
+  type DesktopPictureService,
 } from '../../src/lib/platform/host/desktopBridgeContract';
 import { candidatePaths, isNativeProgram, isSafeExecutable, newestExecutable, scrubbedEnvironment, statCli } from './aiCliCatalog';
 import { resolveEngineLaunch } from './engineSupervisor';
@@ -361,7 +362,7 @@ function keyForStart(provider: DesktopKeyProvider, detail: SetupDetail): boolean
  * Before each bundled start: writes `<userData>/engine-settings.json` and returns the key variables for the fork's
  * environment (`keyForStart`, and only a stored key). Null when there is no planner: no fork.
  */
-export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[]; readonly pictures: DesktopEnginePictures | null } | null> {
+export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[]; readonly pictures: readonly DesktopPictureService[] } | null> {
   const detail = await engineSetup(deps);
   const settings = engineSettingsFor(detail, deps.userDataPath);
   if (settings === null) return null;
@@ -377,7 +378,11 @@ export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ read
   if (isKeyProvider(pictures) && env[ENGINE_KEY_ENV[pictures]] === undefined) settings['image-provider'] = 'none';
   await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
   const using = settings['image-provider'];
-  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined), pictures: isPictures(using) ? using : null };
+  // As the engine will read it: with nothing named it takes Gemini, then OpenAI, from the keys it is given; and an agy it
+  // refuses at the start stays refused until the next one.
+  const services: readonly DesktopPictureService[] = using === undefined ? (['gemini', 'openai'] as const).filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined)
+    : isKeyProvider(using) ? [using] : using === 'agy' && await agyMakesPictures(deps) ? ['agy'] : [];
+  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined), pictures: services };
 }
 
 /**

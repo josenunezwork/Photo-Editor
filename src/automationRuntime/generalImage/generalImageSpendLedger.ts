@@ -1,7 +1,7 @@
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { imageProviderRefusalOfReason } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
-import { isAgyPlanReceipt, usedAgyPlan } from '@/lib/shell/agyPlan';
+import { usedAgyPlan } from '@/lib/shell/agyPlan';
 import { PICTURE_LIMIT_REST_MS, PICTURE_NO_ROOM_REST_MS, restPictures } from '@/lib/shell/pictureRest';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
 import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
@@ -717,6 +717,8 @@ export function createGeneralImageSpendLedger(
         editPromise.then(
           value => {
             signal.removeEventListener('abort', onAbort);
+            // A picture came, so what this service answered last no longer stands, whether or not the turn was stopped.
+            if (request.imageService) restPictures(request.imageService.provider, null);
             if (detachedOnStop) {
               try {
                 const validCharge =
@@ -778,7 +780,6 @@ export function createGeneralImageSpendLedger(
       }
       recomputeAssignmentReserved();
       const receipt = { ...generalImageReceiptFromResult(service), reservedMicros: reserved };
-      if (isAgyPlanReceipt(receipt)) restPictures('agy', null);
       const overcharged = service.chargedMicros > reserved;
       if (overcharged) state.imageServiceBlocked = 'billing';
       ports.set({

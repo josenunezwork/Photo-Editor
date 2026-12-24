@@ -553,7 +553,7 @@ describe('pictures through the person’s own Antigravity', () => {
     savePrefs({ planner: 'claude-cli', keyUse: { openai: true, gemini: true }, pictures: 'gemini' });
     expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('saved');
     expect(readPreferences(deps())).toEqual({ planner: 'claude-cli', pictures: 'agy', keyUse: { openai: false, gemini: false } });
-    expect(await prepareBundledStart(deps())).toEqual({ env: {}, keys: [], pictures: 'agy' });
+    expect(await prepareBundledStart(deps())).toEqual({ env: {}, keys: [], pictures: ['agy'] });
     expect(settings()).toEqual({
       'planner-provider': 'claude-cli', 'planner-executable': '/opt/homebrew/bin/claude', 'planner-executable-profile': 'installed', sandbox: 'optional',
       'image-provider': 'agy', 'credential-source': 'environment', 'agy-image-executable': AGY, 'agy-image-choice-file': PREFS(),
@@ -601,12 +601,26 @@ describe('pictures through the person’s own Antigravity', () => {
     expect(await configureEngine(deps(), { pictures: 'agy' })).toBe('saved');
   });
 
-  it('the reply may name what the running engine makes pictures with, or that nobody chose it', async () => {
+  it('the reply may name what the running engine makes pictures with, none, or that no engine runs', async () => {
     const { reply } = await engineSetup(deps());
     const parse = DESKTOP_CHANNELS['engine.setup'].response;
-    for (const picturesInUse of ['agy', 'none', null] as const) expect(parse({ ...reply, picturesInUse })).toEqual({ ...reply, picturesInUse });
+    for (const picturesInUse of [['agy'], ['gemini', 'openai'], [], null] as const) expect(parse({ ...reply, picturesInUse })).toEqual({ ...reply, picturesInUse });
     expect(parse(reply)).not.toHaveProperty('picturesInUse');
-    for (const bad of ['other', ['agy'], true]) expect(parse({ ...reply, picturesInUse: bad }), String(bad)).toBeUndefined();
+    for (const bad of ['agy', ['other'], ['none'], ['agy', 'agy'], true]) expect(parse({ ...reply, picturesInUse: bad }), String(bad)).toBeUndefined();
+  });
+
+  it.each([
+    ['a choice', { pictures: 'gemini' }, ['gemini']], ['Off', { pictures: 'none' }, []], ['an older setup with one key', { gemini: true }, ['gemini']],
+    ['an older setup with both keys', { gemini: true, openai: true }, ['gemini', 'openai']], ['an older setup with none', {}, []],
+  ] as const)('a start says which services it can make pictures with: %s', async (_name, saved: { pictures?: string; gemini?: boolean; openai?: boolean }, services) => {
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: saved.openai ?? false, gemini: saved.gemini ?? saved.pictures === 'gemini' }, ...(saved.pictures === undefined ? {} : { pictures: saved.pictures }) });
+    expect((await prepareBundledStart(deps()))?.pictures).toEqual(services);
+  });
+
+  it('a start with an agy the engine will refuse makes no pictures, so a checked one put there later needs a restart', async () => {
+    savePrefs({ planner: 'claude-cli', keyUse: { openai: false, gemini: false }, pictures: 'agy' });
+    world.versions.set(AGY, '1.7.0\n');
+    expect((await prepareBundledStart(deps()))?.pictures).toEqual([]);
   });
 
   it('names no second program when agy also does the thinking', async () => {

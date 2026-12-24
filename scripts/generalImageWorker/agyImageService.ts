@@ -4,7 +4,7 @@
  * the photo leaves the device and every pixel outside the edit area is put back from the source.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
@@ -17,6 +17,7 @@ import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, Gene
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, verifyAgyExecutable, type AgyCliExecutableProfile, type VerifiedClaudeExecutable } from './agyCliProcess';
 import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, type AgyImageFailureReason, agyImagePromptNamesFile, agySignedIn, runAgyImageCall, sweepAgyImageFolders, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
 import { PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
+import { HOMEBREW_TREE, resolveOwnPath } from './codexCliProcess';
 import { createGeminiFrameMapping, mapGeminiFullFrame } from './geminiFrameMapping';
 import { readGeminiPngGeometry } from './geminiHardMask';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
@@ -66,6 +67,13 @@ function stillChosen(file: string | undefined): boolean {
     return isRecord(saved) && saved.pictures === 'agy';
   } catch { return false; }
 }
+
+/**
+ * Why agy may not run from `path`: the rule the Mac app found it by, asked again here because a folder can be opened to
+ * others while the engine runs. A path that leads nowhere is not this rule's to explain.
+ */
+const openToOthers = (path: string): string | null => existsSync(path) && resolveOwnPath(path, HOMEBREW_TREE) === null
+  ? `Other accounts can change the agy at ${path} or a folder on the way to it, so it was not used.` : null;
 
 interface RequestBody { readonly model: string; readonly prompt: string; readonly images: readonly AgyImageInput[]; readonly canvas: Size; readonly aspectRatio?: string }
 interface Size { readonly width: number; readonly height: number }
@@ -169,6 +177,8 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
   async function ready(signal: AbortSignal, askAgain: boolean): Promise<VerifiedClaudeExecutable> {
     const deadline = performance.now() + 15_000;
     if (!stillChosen(options.choiceFile)) return unavailable(TURNED_OFF, 'model-unavailable');
+    const open = openToOthers(path);
+    if (open !== null) return unavailable(open, 'model-unavailable');
     let executable = verified, native = true;
     const profile = options.executableProfile ?? AGY_CLI_PROFILE;
     try {
@@ -201,10 +211,12 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
     return executable;
   }
 
-  /** Before each start inside one edit: the file that was checked is still that file, and agy is still chosen. Its real path is what runs. */
+  /** Before each start inside one edit: the file that was checked is still that file, nobody else can change it, and agy is still chosen. Its real path is what runs. */
   async function program(executable: VerifiedClaudeExecutable, signal: AbortSignal): Promise<string> {
     try { await recheckClaudeExecutable(executable, signal, performance.now() + 15_000); }
     catch { throw signal.aborted ? new AgyImageFailure('stopped', false, 'The image edit was stopped.') : new AgyImageFailure('refused', false, 'The installed agy changed, so it was not used.'); }
+    const open = openToOthers(path);
+    if (open !== null) throw new AgyImageFailure('refused', false, open);
     if (!stillChosen(options.choiceFile)) throw new AgyImageFailure('refused', false, TURNED_OFF);
     return executable.path;
   }

@@ -27,8 +27,13 @@
   the shell's own path rule. The app writes it only when agy makes pictures and another tool thinks.
 - **Off means off.** The engine is also given the app's preferences file (`agy-image-choice-file`) and reads it before every
   start of agy, a second try included. Unless it still says agy, nothing new is sent, also when the engine is too busy to
-  restart or the file cannot be read. A call that has begun may finish. Until the restart Power says "Still using Antigravity
-  until the engine restarts", what may still happen, and offers Restart Engine (`picturesInUse` in the shell's reply).
+  restart or the file cannot be read. A call that has begun may finish. Until the restart Power says that no new pictures
+  go to Antigravity and that one already started may finish, and offers Restart Engine.
+- **Power says what the running engine does.** The shell reports the services an engine was started to use (`picturesInUse`),
+  for an older setup with no saved choice too. One function (`picturesHeld`) compares them with the saved choice; whenever
+  they differ Power says what the engine still does, a key it may still charge first, with Restart Engine.
+- **Nobody else may change agy.** The engine asks the path rule the shell found agy by again before every start, so a folder
+  opened to others while it runs stops agy with nothing sent.
 - **Which versions may.** Only builds on which the image gate was really tried: today 1.6.4 (`AGY_IMAGE_VERSIONS`), whichever
   setting named the build. The version is asked of the program that runs, and the same file is checked again before each
   start and run by its real path. A launcher script is refused by name, since its answer is not that of what it starts next.

@@ -33,8 +33,8 @@ import type {
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
   ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, HELPER_STATE_COPY, KEY_NAMES, KEY_TEST_COPY, PICTURE_SOURCES, PROVIDER_NAMES, SOURCE_STATE_COPY,
-  THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesHeldLine, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
-  thinkingRequest, type AccountFacts, type KeyTestResult, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
+  THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesHeldLine, picturesHeldText, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
+  thinkingRequest, type AccountFacts, type KeyTestResult, type PicturesHeld, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
@@ -231,9 +231,13 @@ export function DesktopAccountsDialog({
     // The list goes and its card takes focus once the choice is saved; a refused save leaves the list to try again.
     if (await apply.save(click, request)) closeList();
   };
+  const held = setup === null || apply.applying?.jobs.includes('pictures') ? null : picturesHeld(setup, facts);
+  // What makes pictures now: while the running engine differs from the choice, what it still sends to.
+  const making: readonly DesktopEnginePictures[] = held !== null ? held.now.filter(id => id !== 'agy')
+    : setup?.pictures?.chosen != null && agyPicturesRefusal(setup.pictures.chosen, facts) === null ? [setup.pictures.chosen] : [];
   const drives = (account: SourceAccount): readonly Job[] => setup === null || account === null ? [] : [
     ...(sameAccount(THINKING_SOURCES.find(source => source.id === setup.planner.chosen)?.account, account) ? ['thinking' as const] : []),
-    ...(setup.pictures?.chosen != null && agyPicturesRefusal(setup.pictures.chosen, facts) === null && sameAccount(PICTURE_SOURCES[setup.pictures.chosen].account, account) ? ['pictures' as const] : []),
+    ...(making.some(id => sameAccount(PICTURE_SOURCES[id].account, account)) ? ['pictures' as const] : []),
   ];
 
   const footer = (
@@ -258,7 +262,6 @@ export function DesktopAccountsDialog({
   const phase = (job: Job) => apply.applying?.jobs.includes(job) ? apply.applying.phase : null;
   const thinking = setup === null ? undefined : THINKING_SOURCES.find(source => source.id === setup.planner.chosen);
   const pictures = setup?.pictures;
-  const held = setup === null || apply.applying?.jobs.includes('pictures') ? null : picturesHeld(setup);
   const toggle = (job: Job) => setChoosing(current => (current === job ? null : job));
   return (
     <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserCog} tone="ask"
@@ -269,19 +272,19 @@ export function DesktopAccountsDialog({
             <PowerCard job="thinking" cardRef={cards.thinking} open={choosing === 'thinking'} phase={phase('thinking')} onToggle={() => toggle('thinking')}
               source={thinking ?? null} {...thinkingLine(thinking, readiness)} />
             {pictures !== undefined ? <PowerCard job="pictures" cardRef={cards.pictures} open={choosing === 'pictures'} phase={phase('pictures')}
-              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff, rest)} /> : null}
+              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff, rest, held)} /> : null}
           </div>
           {choosing === 'thinking' ? <ChoiceList key="thinking" job="thinking" sources={THINKING_SOURCES} current={setup.planner.chosen}
             settled={setup.planner.saved === undefined || setup.planner.saved === setup.planner.chosen} setup={setup} request={id => thinkingRequest(id, setup)} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList} checking={state.checkingClis}
             onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
           {choosing === 'pictures' && pictures !== undefined ? <ChoiceList key="pictures" job="pictures" sources={pictures.choices.map(id => PICTURE_SOURCES[id])}
-            current={pictures.chosen} settled={pictures.saved === pictures.chosen} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
+            current={pictures.chosen} settled={pictures.saved === pictures.chosen} held={held !== null} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
             checking={state.checkingClis} onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
         </div> : null}
         {/* Worth hearing about from anywhere on the screen, so it is not inside the card, which is a button. */}
         <p role="status" className="sr-only">{apply.applying?.phase === 'restarting' ? COPY.restarting : ''}</p>
         {apply.note !== null ? <p role="status" data-power-note className="-mt-2 text-primary">{apply.note}</p> : null}
-        {held !== null ? <PicturesHeld inUse={held} restarting={apply.applying !== null} onRestart={restartNow} onReleased={() => cards.pictures.current?.focus()} /> : null}
+        {held !== null ? <HeldNotice held={held} restarting={apply.applying !== null} onRestart={restartNow} onReleased={() => cards.pictures.current?.focus()} /> : null}
         {/* Seen first, reached after the cards: the cards are what the screen is for, the suggestion a shortcut to them. */}
         {suggestion !== null ? <Suggestion suggestion={suggestion} onUse={click => {
           // The button goes as soon as it is pressed; the card it fills is where its result shows.
@@ -337,10 +340,12 @@ function picturesSource(pictures: Pictures): PowerSource<DesktopEnginePictures> 
   const id = pictures.chosen ?? pictures.saved;
   return id === null ? null : PICTURE_SOURCES[id];
 }
-function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImagesOff: boolean, rest: ReturnType<typeof usePictureRest.getState>['rest']): { readonly line: string; readonly warn: boolean } {
+function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImagesOff: boolean, rest: ReturnType<typeof usePictureRest.getState>['rest'], held: PicturesHeld | null): { readonly line: string; readonly warn: boolean } {
   const pictures = setup.pictures;
   const source = pictures === undefined ? null : picturesSource(pictures);
   if (pictures === undefined || source === null) return { line: '', warn: false };
+  // A key the running engine goes on using can still be charged: that comes before why the choice itself does not work.
+  if (held !== null && held.now.some(id => id !== 'agy')) return { line: picturesHeldLine(held), warn: true };
   const state = accountState(source.account, facts);
   const missing = state === 'not-installed' || state === 'refused';
   if (missing && pictures.chosen === null) return { line: COPY.picturesNoTool(source.name), warn: true };
@@ -353,7 +358,6 @@ function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImages
   // The engine refuses such a version too; here the person hears it before a picture is asked for.
   const refusal = agyPicturesRefusal(pictures.chosen, facts);
   if (refusal !== null) return { line: `${refusal} ${COPY.picturesOffRefused}`, warn: true };
-  const held = picturesHeld(setup);
   if (held !== null) return { line: picturesHeldLine(held), warn: true };
   if (paidImagesOff && source.account !== null) return { line: COPY.paidImagesOff, warn: true };
   if (rest !== null && rest.provider === pictures.chosen) return { line: rest.text, warn: true };
@@ -363,9 +367,9 @@ function picturesLine(setup: DesktopEngineSetup, facts: AccountFacts, paidImages
   return { line: backup ? `${source.cost} · ${COPY.backup(KEY_NAMES.openai)}` : source.cost, warn: false };
 }
 
-/** The running engine still has another source than the one chosen. The restart is the person's to press; this goes with it. */
-function PicturesHeld({ inUse, restarting, onRestart, onReleased }: Readonly<{
-  inUse: DesktopEnginePictures; restarting: boolean; onRestart: (click: Click) => Promise<RestartOutcome | typeof REFUSED>; onReleased: () => void;
+/** The running engine differs from the saved choice. The restart is the person's to press; this goes with it. */
+function HeldNotice({ held, restarting, onRestart, onReleased }: Readonly<{
+  held: PicturesHeld; restarting: boolean; onRestart: (click: Click) => Promise<RestartOutcome | typeof REFUSED>; onReleased: () => void;
 }>) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const restart = async (click: Click) => {
@@ -375,8 +379,8 @@ function PicturesHeld({ inUse, restarting, onRestart, onReleased }: Readonly<{
     else if (outcome === 'next-start') setRefusal(COPY.restartLater);
     else if (outcome !== REFUSED) onReleased();
   };
-  return <div role="group" aria-label={picturesHeldLine(inUse)} data-pictures-held={inUse} className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-4 py-3 text-primary">
-    <p role="status" className="min-w-0 flex-1">{inUse === 'agy' ? COPY.heldAgy : COPY.heldNext}</p>
+  return <div role="group" aria-label={picturesHeldLine(held)} data-pictures-held={held.now.join(' ') || 'none'} className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-floating bg-warn-surface px-4 py-3 text-primary">
+    <p role="status" className="min-w-0 flex-1">{picturesHeldText(held)}</p>
     <button type="button" className={BUTTON_SECONDARY} {...busyRefusal(restarting, (click: Click) => void restart(click))}>{COPY.restartEngine}</button>
     <p role="status" className="w-full empty:hidden">{refusal}</p>
   </div>;
@@ -417,10 +421,12 @@ function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: 
 
 const CHOICE_ROW = 'flex min-h-12 w-full min-w-0 items-center gap-3 rounded px-3 py-2 text-left';
 
-function ChoiceList<Id extends string>({ job, sources, current, settled, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
+function ChoiceList<Id extends string>({ job, sources, current, settled, held = false, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
   job: Job; sources: readonly PowerSource<Id>[]; current: Id | null;
   /** False while `current` is only what the app would use and nobody chose it: picking it then saves it. */
-  settled: boolean; setup: DesktopEngineSetup; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
+  settled: boolean;
+  /** The running engine still does something else than `current`. */
+  held?: boolean; setup: DesktopEngineSetup; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
   choose: (click: Click, request: DesktopEngineConfigure) => Promise<void>; close: () => void; checking: boolean; onCheck: () => Promise<void>;
   actions: DesktopAccountsActions; store: AccountsKeyStore; onStored: () => Promise<void>; onReplaced: (provider: DesktopKeyProvider) => Promise<void>;
 }>) {
@@ -478,7 +484,7 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
             if (asks) { setAsking(source.id); return; }
             void choose(click, request(source.id));
           })}>{words}
-          {isCurrent ? <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary"><Glyph icon={CircleCheck} name="current" className="text-accent" />{COPY.inUse}</span>
+          {isCurrent ? <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary"><Glyph icon={CircleCheck} name="current" className="text-accent" />{held ? COPY.chosen : COPY.inUse}</span>
             : source.account !== null ? <StateWords state={state} /> : null}
         </button> : <div className={CHOICE_ROW}>
           <span className="flex min-w-0 flex-1 items-center gap-3 opacity-dim">{words}</span>

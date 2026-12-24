@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 
 import { safeStorage, utilityProcess } from 'electron';
 
-import { DESKTOP_APP_ORIGIN, type DesktopEnginePictures, type DesktopKeyProvider } from '../../../src/lib/platform/host/desktopBridgeContract';
+import { DESKTOP_APP_ORIGIN, type DesktopKeyProvider, type DesktopPictureService } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { createCliAccounts, nodeCliAccountsDeps } from '../cliAccounts';
 import {
   configureEngine,
@@ -129,7 +129,7 @@ export function createSection(context: SectionContext, injected?: { readonly set
   const sandbox = createSandboxControl(setupDeps);
   // Providers only, never a key: what the last start handed the engine.
   let startedWith = [] as readonly DesktopKeyProvider[];
-  let startedPictures = null as DesktopEnginePictures | null;
+  let startedPictures = null as readonly DesktopPictureService[] | null;
   const supervisor: EngineSupervisor = createEngineSupervisor({
     userDataPath: context.userDataPath,
     resourcesPath: setupDeps.resourcesPath,

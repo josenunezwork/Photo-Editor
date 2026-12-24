@@ -137,14 +137,35 @@ describe('picturesInUse', () => {
     const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
     forked.fork.mockClear().mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
     const files = new Map([['engine-preferences.json', JSON.stringify({ planner: 'claude-cli', keyUse: { openai: false, gemini: false }, pictures: 'agy' })]]);
-    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData,
+    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData, isNative: async () => true,
+      exec: async (file, args) => (file === agy && args[0] === '--version' ? '1.6.4\n' : ''),
       readText: path => files.get(nodePath.basename(path)) ?? null, writeAtomic: async (path, text) => { files.set(nodePath.basename(path), text); } } });
     const ask = async (channel: 'engine.setup' | 'engine.start' | 'engine.configure', request: unknown = null) =>
       DESKTOP_CHANNELS[channel].response(await (created.handlers[channel] as unknown as (request: unknown) => Promise<unknown>)(request));
     expect(await ask('engine.setup')).toMatchObject({ picturesInUse: null, pictures: { chosen: 'agy' } });
     await ask('engine.start');
-    expect(await ask('engine.setup')).toMatchObject({ picturesInUse: 'agy' });
-    expect(await ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: 'agy', pictures: { chosen: 'none', saved: 'none' } });
+    expect(await ask('engine.setup')).toMatchObject({ picturesInUse: ['agy'] });
+    expect(await ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: ['agy'], pictures: { chosen: 'none', saved: 'none' } });
+    child.emit('exit', 0);
+    await vi.waitFor(async () => { expect(await ask('engine.setup')).toMatchObject({ picturesInUse: null }); });
+  });
+});
+
+describe('picturesInUse of an older setup', () => {
+  it('names the key the engine was started with though nobody had chosen, after Off was saved', async () => {
+    const entry = bundledEngineEntry(userData);
+    mkdirSync(nodePath.dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    executables.add('/opt/homebrew/bin/claude');
+    const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
+    forked.fork.mockClear().mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
+    const files = new Map([['engine-preferences.json', JSON.stringify({ planner: 'claude-cli', keyUse: { openai: false, gemini: true } })]]);
+    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData, keys: { list: async () => ['gemini'] as never, get: async () => 'synthetic-invalid-gemini' },
+      readText: path => files.get(nodePath.basename(path)) ?? null, writeAtomic: async (path, text) => { files.set(nodePath.basename(path), text); } } });
+    const ask = async (channel: 'engine.setup' | 'engine.start' | 'engine.configure', request: unknown = null) =>
+      DESKTOP_CHANNELS[channel].response(await (created.handlers[channel] as unknown as (request: unknown) => Promise<unknown>)(request));
+    await ask('engine.start');
+    expect(await ask('engine.configure', { pictures: 'none' })).toMatchObject({ picturesInUse: ['gemini'], pictures: { chosen: 'none', saved: 'none' } });
     child.emit('exit', 0);
     await vi.waitFor(async () => { expect(await ask('engine.setup')).toMatchObject({ picturesInUse: null }); });
   });

@@ -232,6 +232,7 @@ export type DesktopEnginePlanner = (typeof DESKTOP_ENGINE_PLANNERS)[number];
  */
 export const DESKTOP_ENGINE_PICTURES = Object.freeze(['gemini', 'openai', 'agy', 'none'] as const);
 export type DesktopEnginePictures = (typeof DESKTOP_ENGINE_PICTURES)[number];
+export type DesktopPictureService = Exclude<DesktopEnginePictures, 'none'>;
 export const DESKTOP_ENGINE_RUNTIMES = Object.freeze(['bundled', 'repo', 'missing'] as const);
 export const DESKTOP_ENGINE_SANDBOXES = Object.freeze(['ready', 'stopped', 'image-missing', 'not-installed'] as const);
 export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-configured'] as const);
@@ -248,7 +249,9 @@ export const DESKTOP_ENGINE_NATIVE_MODELS = Object.freeze(['configured', 'not-co
  * `keysInUse`: the providers whose key the running engine was started with, empty when none runs. A key switched off or
  * forgotten since is still in it, until the engine restarts. Absent from an older main process.
  *
- * `picturesInUse`: what the running engine was started to make pictures with; null when none runs or nobody had chosen.
+ * `picturesInUse`: the services the running engine was started to make pictures with, in the order it tries them; empty when
+ * it was started to make none. Null when no engine runs, or the app did not start it. Compare it with `pictures.chosen`: a
+ * choice, a key or a tool can change while an engine runs.
  */
 export interface DesktopEngineSetup {
   readonly runtime: (typeof DESKTOP_ENGINE_RUNTIMES)[number];
@@ -257,7 +260,7 @@ export interface DesktopEngineSetup {
   readonly pictures?: { readonly chosen: DesktopEnginePictures | null; readonly choices: readonly DesktopEnginePictures[]; readonly saved: DesktopEnginePictures | null };
   readonly keyUse: { readonly openai: boolean; readonly gemini: boolean };
   readonly keysInUse?: readonly DesktopKeyProvider[];
-  readonly picturesInUse?: DesktopEnginePictures | null;
+  readonly picturesInUse?: readonly DesktopPictureService[] | null;
   readonly nativeModels: (typeof DESKTOP_ENGINE_NATIVE_MODELS)[number];
 }
 /**
@@ -526,6 +529,7 @@ function isEnginePlanner(value: unknown): value is DesktopEnginePlanner {
   return isOneOf(DESKTOP_ENGINE_PLANNERS, value);
 }
 
+const isPictureService = (value: unknown): value is DesktopPictureService => isEnginePictures(value) && value !== 'none';
 function isEnginePictures(value: unknown): value is DesktopEnginePictures {
   return isOneOf(DESKTOP_ENGINE_PICTURES, value);
 }
@@ -580,14 +584,14 @@ const engineSetup: Parse<DesktopEngineSetup> = input => {
   const hasInUse = Object.prototype.hasOwnProperty.call(input, 'keysInUse');
   if (hasInUse && !(arrayOf(inUse, DESKTOP_KEY_PROVIDERS.length, isKeyProvider) && new Set(inUse).size === inUse.length)) return undefined;
   const { picturesInUse } = input;
-  if (picturesInUse != null && !isEnginePictures(picturesInUse)) return undefined;
+  if (picturesInUse != null && !(arrayOf(picturesInUse, DESKTOP_ENGINE_PICTURES.length, isPictureService) && new Set(picturesInUse).size === picturesInUse.length)) return undefined;
   return {
     runtime, sandbox, nativeModels,
     planner: { chosen: planner.chosen, choices: [...planner.choices], ...(hasSaved ? { saved: planner.saved as DesktopEnginePlanner | null } : {}) },
     ...(pictures === undefined ? {} : { pictures }),
     keyUse: switches,
     ...(hasInUse ? { keysInUse: [...inUse as DesktopKeyProvider[]] } : {}),
-    ...(picturesInUse === undefined ? {} : { picturesInUse }),
+    ...(picturesInUse === undefined ? {} : { picturesInUse: picturesInUse === null ? null : [...picturesInUse as DesktopPictureService[]] }),
   };
 };
 

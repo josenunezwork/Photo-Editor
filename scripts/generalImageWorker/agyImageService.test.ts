@@ -144,6 +144,29 @@ describe('agy image service', () => {
     expect(await agy.calls()).toHaveLength(1);
   });
 
+  it('starts agy only while no other account can change it or a folder on its way, asked again before every start', async () => {
+    const OPEN = /Other accounts can change the agy at /;
+    const agy = await fakeAgy(EDIT), { request } = photo();
+    expect(await agy.service.status(never())).toEqual(agyService);
+    await rm(join(agy.root, 'asked-sign-in'));
+    await chmod(agy.root, 0o777);
+    expect((await failureOf(agy.service.status(never()))).message).toMatch(OPEN);
+    const refused = await failureOf(agy.service.imageEdit({ ...request, imageService: agyService }, never()));
+    expect(refused).toMatchObject({ kind: 'model-unavailable', dispatch: 'notSent' });
+    expect(refused.message).toMatch(OPEN);
+    expect(await agy.calls()).toEqual([]);
+    await expect(access(join(agy.root, 'asked-sign-in'))).rejects.toThrow();
+    // Closed again, it works with no restart.
+    await chmod(agy.root, 0o700);
+    await agy.service.imageEdit({ ...request, imageService: agyService }, never());
+    expect(await agy.calls()).toHaveLength(1);
+    const later = await fakeAgy(`fs.chmodSync(root, 0o777); ${NO_ROOM}`);
+    const second = await failureOf(later.service.imageEdit({ ...request, imageService: agyService }, never()));
+    expect(second).toMatchObject({ dispatch: 'sent' });
+    expect(second.message).toMatch(OPEN);
+    expect(await later.calls()).toHaveLength(1);
+  });
+
   describe('once the person chooses something else on the Power screen', () => {
     const chosen = async (pictures: string) => {
       const folder = await mkdtemp(join(tmpdir(), 'gia-agy-choice-')), file = join(folder, 'engine-preferences.json');

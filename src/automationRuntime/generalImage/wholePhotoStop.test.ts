@@ -448,6 +448,22 @@ it.each([
   expect(JSON.stringify(view)).not.toContain('The image service could not complete the request.');
 });
 
+it('a picture from a service ends what the Power screen says it answered last', async () => {
+  const f = fixture({ cap: 150_000, provider: 'gemini' }, [CROP_EDIT], 4);
+  vi.mocked(f.worker.imageEdit).mockImplementationOnce(async () => {
+    throw new GeneralImageImageServiceError('rate', 'sent', undefined, undefined, { chargedMicros: 0, costStatus: 'reported', reservedMicros: 150_000, usageStatus: 'not-billed-provider-docs' }, { provider: 'gemini', reason: 'quota' });
+  });
+  const refused = f.makeController();
+  await refused.start(f.input);
+  await settled(refused);
+  expect(usePictureRest.getState().rest).toMatchObject({ provider: 'gemini' });
+  const next = f.makeController();
+  await next.start(f.input);
+  await settled(next);
+  expect(f.sent()).not.toHaveLength(0);
+  expect(usePictureRest.getState().rest).toBeNull();
+});
+
 it.each([['agy-no-picture', 'sent'], ['agy-too-soft', 'notSent']] as const)('says why in the turn’s own words, with no refusal by the service (%s)', async (reason, dispatch) => {
   const { worker, input, makeController } = fixture({ cap: 1, provider: 'agy' }, [CROP_EDIT], 4);
   vi.mocked(worker.imageEdit).mockImplementation(async () => {

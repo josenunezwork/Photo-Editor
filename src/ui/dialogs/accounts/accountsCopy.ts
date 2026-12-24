@@ -3,7 +3,7 @@
 
 import { AGY_PLAN_USE, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type {
-  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
+  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DesktopPictureService, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';
 
 export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
@@ -20,6 +20,8 @@ export const ACCOUNTS_COPY = Object.freeze({
   nothingChosen: 'Nothing chosen yet',
   choose: 'Choose…',
   inUse: 'In use',
+  /** Instead of that, while the running engine still does something else. */
+  chosen: 'Chosen',
   addKey: 'Add a Key',
   replaceKey: 'Replace Key',
   /** The one question before a key may be spent, said for the job it would pay for. */
@@ -49,12 +51,6 @@ export const ACCOUNTS_COPY = Object.freeze({
   /** Added to why the installed version of a tool is refused for pictures: on the card when it is chosen, in the list when it is not. */
   picturesOffRefused: 'Pictures are off until you choose another source or install a checked version.',
   agyNextStep: 'Install a checked version, or wait for an app update.',
-  /** The running engine still has the source it was started with. */
-  picturesHeld: (name: string) => `Still using ${name} until the engine restarts`,
-  picturesHeldOff: 'Pictures stay off until the engine restarts',
-  heldNext: 'Your new choice is used once the engine restarts.',
-  /** The engine reads the saved choice before every Antigravity picture, so only a call that has begun goes on. */
-  heldAgy: 'No new picture is sent to Antigravity. One already being made may still finish.',
   /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
   paidImagesOff: 'Paid images are off in Preferences',
   backup: (name: string) => `${name} if it fails`,
@@ -289,17 +285,41 @@ export function agyPicturesRefusal(id: DesktopEnginePictures | null, facts: Acco
   return agy === undefined ? null : agyImageVersionRefusal(agy.version);
 }
 
-/**
- * What the running engine still makes pictures with when that is not what was chosen since; null when it is the same, no
- * engine runs, or nobody had chosen when it started.
- */
-export function picturesHeld(setup: DesktopEngineSetup): DesktopEnginePictures | null {
-  const inUse = setup.picturesInUse ?? null, saved = setup.pictures?.saved ?? null;
-  return saved === null || inUse === saved || inUse === (setup.pictures?.chosen ?? 'none') ? null : inUse;
+/** The running engine makes pictures with `now`, the saved choice with `next`; both in the order they are tried, empty for none. */
+export interface PicturesHeld { readonly now: readonly DesktopPictureService[]; readonly next: readonly DesktopPictureService[] }
+
+/** What an engine started now would make pictures with. */
+function picturesNext(setup: DesktopEngineSetup, facts: AccountFacts): readonly DesktopPictureService[] {
+  const { chosen, saved } = setup.pictures ?? { chosen: null, saved: null };
+  if (chosen === null || chosen === 'none' || agyPicturesRefusal(chosen, facts) !== null) return [];
+  // From before there was a choice: with both keys allowed the engine tries Gemini, then OpenAI.
+  return saved === null && chosen === 'gemini' && setup.keyUse.openai && (facts.savedKeys?.has('openai') ?? true) ? ['gemini', 'openai'] : [chosen];
 }
-export function picturesHeldLine(inUse: DesktopEnginePictures): string {
-  const { name, account } = PICTURE_SOURCES[inUse];
-  return account === null ? ACCOUNTS_COPY.picturesHeldOff : ACCOUNTS_COPY.picturesHeld('key' in account ? `the ${name}` : name);
+
+/**
+ * The one comparison of the saved choice with what the running engine was started with. Null while they agree, no engine
+ * runs, or a fact that could make them agree is still being read.
+ */
+export function picturesHeld(setup: DesktopEngineSetup, facts: AccountFacts): PicturesHeld | null {
+  const now = setup.picturesInUse, next = picturesNext(setup, facts);
+  if (now == null || now.join() === next.join()) return null;
+  const reading = setup.pictures?.chosen === 'agy' ? facts.clis === undefined && now.length === 0
+    : setup.pictures?.saved === null && facts.savedKeys === undefined && now[0] === next[0];
+  return reading ? null : { now, next };
+}
+
+const pictureNames = (services: readonly DesktopPictureService[]) => services.map(id => id === 'agy' ? CLI_NAMES.agy : `the ${KEY_NAMES[id]}`).join(' and ');
+/**
+ * What the running engine does, for the card. It rereads the saved choice and the program before every Antigravity
+ * picture, so when anything else is chosen, or agy may not run, no new one starts. A key it was given it goes on using.
+ */
+export function picturesHeldLine({ now }: PicturesHeld): string {
+  return now.length === 0 ? 'Pictures stay off until the engine restarts' : now.includes('agy') ? 'No new pictures go to Antigravity'
+    : `Still using ${pictureNames(now)} until the engine restarts`;
+}
+/** The same beside Restart Engine, with what the restart is for. */
+export function picturesHeldText(held: PicturesHeld): string {
+  return `${picturesHeldLine(held)}.${held.now.includes('agy') ? ` One already started may finish. Restart the engine to ${held.next.length === 0 ? 'finish switching' : `make pictures with ${pictureNames(held.next)}`}.` : ''}`;
 }
 
 /**
