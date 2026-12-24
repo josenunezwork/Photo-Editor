@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "42d264d2a9b6eee9bdd9557fe12f0f33f0e8e13f",
-  "editorRevision": "42d264d2a9b6eee9bdd9557fe12f0f33f0e8e13f",
+  "qualifiedBase": "a05e70d1bea9f3284a3fc37d9a6d3cc6709cff65",
+  "editorRevision": "a05e70d1bea9f3284a3fc37d9a6d3cc6709cff65",
   "files": [
     {
       "path": "index.html",
@@ -7321,8 +7321,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodApplyParallel.ts",
-      "sha256": "fa2ab82339b04118040ca8cf9a5fc3064ccba81892a62476cbbfb4524badbe8c",
-      "bytes": 13419
+      "sha256": "7db51ebc03304629b5042e7c19d98a6e53769c5f42636c9dc5a6e8592cd6783c",
+      "bytes": 13119
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatch.worker.ts",
@@ -7331,8 +7331,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchPool.ts",
-      "sha256": "7baef0418dae0b45d41c2c0fb2f475c729d3a04175b855a2a514f946d55ce9a2",
-      "bytes": 37382
+      "sha256": "fd4d88ae80b847a13401b3b02a731747c8d00fbe5c619d72537ef63380550801",
+      "bytes": 32143
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodBatchProtocol.ts",
@@ -7390,11 +7390,6 @@
       "bytes": 45461
     },
     {
-      "path": "src/lib/automation/project/jobs/projectMethodMemoryBudget.ts",
-      "sha256": "5012e868197246def1ef86cc61cfc8680db8de45d90c136c261c6598886c2925",
-      "bytes": 2522
-    },
-    {
       "path": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
       "sha256": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832",
       "bytes": 1168
@@ -7436,8 +7431,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodRunDriver.ts",
-      "sha256": "57468cfcbe5c4798afb27519b8843f21fd790073251364ad491ce8ed2b6c2a91",
-      "bytes": 7497
+      "sha256": "f59ae5c31ffec6301ccc72d26cf6812a5887ac14dc3d3d2e616efdab7b173e25",
+      "bytes": 7308
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
@@ -11301,8 +11296,8 @@
     },
     {
       "path": "src/lib/run/contract/outcomes.ts",
-      "sha256": "453d555f5795753e6b15d9c6609fc99003c38f3b6af304473ceb38103966be55",
-      "bytes": 19119
+      "sha256": "37d90a05f884809e4d83ee833fff927f88d91943710de0354e759d6bcf21db1a",
+      "bytes": 19252
     },
     {
       "path": "src/lib/run/contract/read.ts",
@@ -24371,8 +24366,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "23a85ed76c3959cedce8286eed54b831f95df8e57296867603bb52f357171b5d",
-      "bytes": 238465
+      "sha256": "9cfa56d9307a7636d13e0154c3a4105157b0a8a936c0e6ad39ac20921c5ececd",
+      "bytes": 238348
     }
   ]
 }
