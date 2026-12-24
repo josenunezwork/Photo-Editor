@@ -2,10 +2,10 @@ import type { KeyboardEvent } from 'react';
 
 /**
  * The controls Right Arrow reaches inside a layer row, in reading order. Marked on the button, because the
- * mask and lock exist only on some rows. The name, pencil and chevron are not marked: Enter and the arrows on
+ * mask and its link exist only on some rows. The name and chevron are not marked: Enter and the arrows on
  * the row itself already do what they do.
  */
-export type LayerRowCell = 'visibility' | 'pixels' | 'mask' | 'lock';
+export type LayerRowCell = 'visibility' | 'pixels' | 'link' | 'mask' | 'delete' | 'solo' | 'lock';
 
 const CELL_SELECTOR = 'button[data-layer-cell]';
 

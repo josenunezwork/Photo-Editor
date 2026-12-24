@@ -30,6 +30,7 @@ vi.mock('./useAskSetController', () => ({
         made.calls.push(`toggle:${id}`);
         tiles(tile => (tile.id === id ? { ...tile, skipped: !tile.skipped } : tile));
       },
+      enginePress: () => () => null,
       startEngine: async (key: string, onlyTileIds?: ReadonlySet<string>) => {
         made.calls.push(`start:${key}`);
         setShown(now => ({ ...now, engineStarted: true }));
@@ -51,7 +52,8 @@ vi.mock('./useAskSetController', () => ({
 vi.mock('./askSetProgress', async importOriginal => ({ ...await importOriginal<typeof import('./askSetProgress')>(), askSetProgress: () => '' }));
 vi.mock('@/ui/projects/catalogue-flow/useObjectModelDownload', () => ({ useObjectModelDownload: () => null }));
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus', () => ({ GeneralImageConnectionStatus: () => null }));
-vi.mock('./group-engine/GroupEngineCard', () => ({
+vi.mock('./group-engine/GroupEngineCard', async importOriginal => ({
+  ...await importOriginal<typeof import('./group-engine/GroupEngineCard')>(),
   // The real card passes the photos it drew; this one passes none, so the press is never read as a click event's members.
   GroupEngineCard: (props: { readonly onApprove: () => void }) => <button type="button" onClick={() => { props.onApprove(); }}>Approve</button>,
 }));

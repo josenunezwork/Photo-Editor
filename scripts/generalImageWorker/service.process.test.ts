@@ -21,7 +21,7 @@ import { digestGeneralImageCollectionManifest } from '@/lib/automation/generalIm
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
-import { ImageServiceFailure } from './imageServiceFailure';
+import { ImageServiceFailure, markImageNoRoomRefusal, markImageQuotaRefusal } from './imageServiceFailure';
 import { createImageProviderFallback } from './imageProviderFallback';
 import { createGeneralImageMixedBackend } from './mixedBackend';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
@@ -1029,6 +1029,42 @@ describe('paired worker HTTP boundary', () => {
   const source={id:'source',name:'Photo',role:'source',width:1,height:1,rgbaBase64:'AAAAAA=='};
   expect((await call('image-edit',{version:GENERAL_IMAGE_PROTOCOL,taskId:'task',intentEpoch:0,prompt:'Change',source,mask:null,maxCostMicros:250000,imageService:selected})).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
+ });
+ it.each([
+  ['no room at Google', markImageNoRoomRefusal, 95_000],
+  ['a used-up plan', markImageQuotaRefusal, 16 * 60_000],
+ ] as const)('finishes a task on the service it was approved for when the rest after %s ends', async (_why, mark, restOver) => {
+  const agy = { provider: 'agy', model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1, executionRevision: 'agy-v1' };
+  const gemini = { provider: 'gemini', model: 'gemini-image', maxCostMicrosPerCall: 250000, executionRevision: 'gemini-v1' };
+  const refusal = new ImageServiceFailure('rate', 'sent'); mark(refusal);
+  const agyEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>().mockRejectedValue(refusal);
+  const geminiEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async ({ source: { width, height, rgbaBase64 } }) => ({ pixels: { width, height, rgbaBase64 }, summary: 'Edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' }));
+  let time = 0, geminiUp = true;
+  const fallback = createImageProviderFallback(['agy', 'gemini'], provider => provider === 'agy' ? { status: async () => agy, imageEdit: agyEdit } : { status: async () => { if (!geminiUp) throw new Error('down'); return gemini; }, imageEdit: geminiEdit }, () => time);
+  const { call } = await fixture(undefined, undefined, false, undefined, {}, planner => createGeneralImageMixedBackend({ planner, imageService: fallback.service, providerRefusal: fallback.refusal }));
+  const source = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: 'AAAAAA==' };
+  const turn = async (taskId: string, imageService: typeof agy) => (await call('turn', { ...payload, taskId, imageService })).status;
+  const approveWholePhoto = async (taskId: string) => (await call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId, turnId: 0 })).status;
+  const edit = async (taskId: string, imageService: typeof agy, maxCostMicros = imageService.maxCostMicrosPerCall) => (await call('image-edit', { version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt: 'Change', source, mask: null, maxCostMicros, imageService })).status;
+  const offered = async () => (await (await call('status')).json() as { imageService: typeof agy }).imageService.provider;
+
+  expect([await turn('task', agy), await approveWholePhoto('task'), await edit('task', agy)]).toEqual([200, 200, 422]);
+  expect(await offered()).toBe('gemini');
+  // The yes given for agy never reaches the billed service.
+  expect(await edit('task', agy)).toBe(409);
+  expect([await turn('approved', gemini), await approveWholePhoto('approved')]).toEqual([200, 200]);
+  time += restOver;
+  // A new task starts on agy again; the approved one still finishes on Gemini, and nowhere else.
+  expect(await offered()).toBe('agy');
+  expect(await turn('unapproved', gemini)).toBe(409);
+  // Naming another service is refused, also at a price that would fit.
+  expect([await edit('approved', agy), await edit('approved', agy, gemini.maxCostMicrosPerCall)]).toEqual([409, 409]);
+  geminiUp = false;
+  expect([await turn('approved', gemini), await edit('approved', gemini), await edit('approved', gemini, agy.maxCostMicrosPerCall)]).toEqual([409, 409, 409]);
+  geminiUp = true;
+  expect([agyEdit.mock.calls.length, geminiEdit.mock.calls.length]).toEqual([1, 0]);
+  expect([await turn('approved', gemini), await edit('approved', gemini)]).toEqual([200, 200]);
+  expect([agyEdit.mock.calls.length, geminiEdit.mock.calls.length]).toEqual([1, 1]);
  });
  it('requires a fresh named recipient and sufficient allowance after an image provider declines', async () => {
   const gemini = { provider: 'gemini', model: 'gemini-image', maxCostMicrosPerCall: 250000, executionRevision: 'gemini-v1' };
