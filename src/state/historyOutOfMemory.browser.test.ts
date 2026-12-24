@@ -147,6 +147,18 @@ describe('a full graphics card', () => {
   }, 60_000);
 });
 
+it('an old graphics error left waiting refuses no edit', async () => {
+  const result = await run<{ left: string[]; same: boolean }>(`
+    open('a');
+    const before = look();
+    card.pending = true;
+    S().deleteActiveLayer(false);
+    const left = steps();
+    S().undo('press');
+    return { left, same: look() === before };`);
+  expect(result).toEqual({ left: ['Delete layer'], same: true });
+}, 60_000);
+
 it('Undo brings back the mask of an adjustment layer whose mask and then layer were deleted', async () => {
   const result = await run<{ left: string[]; same: boolean }>(`
     open('t');

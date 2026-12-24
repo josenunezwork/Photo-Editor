@@ -4823,9 +4823,9 @@ export class Compositor {
    * still whole: done without its copy, a deleted layer could never come back. A layer without pixels needs no copy.
    */
   copyLayerForUndo(sourceId: string, targetId: string): void {
-    if (this.copyLayerTexture(sourceId, targetId) || sourceId === targetId || !this.resources.getTexture(sourceId)) return;
+    // The copy is checked by asking for errors, so one that was already waiting would refuse an ordinary edit.
     discardStaleGlErrors(this.gl);
-    throw outOfGraphicsMemory();
+    if (!this.copyLayerTexture(sourceId, targetId) && sourceId !== targetId && this.resources.getTexture(sourceId)) throw outOfGraphicsMemory();
   }
 
   /**
