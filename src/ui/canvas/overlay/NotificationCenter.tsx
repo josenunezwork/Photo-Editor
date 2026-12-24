@@ -4,7 +4,7 @@ import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-
 import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
-import { isStandingNotification, type EditorNotification } from '@/lib/platform/notifications';
+import { isStandingNotification, NOTICE_KINDS, type EditorNotification, type NoticeKind } from '@/lib/platform/notifications';
 import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from '@/lib/platform/notificationTiming';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
@@ -38,10 +38,10 @@ const ARRIVES: Record<'down' | 'up', CSSProperties> = {
   down: { '--mo-arrive': 'var(--mo-enter)', '--mo-rise': 'calc(-1 * var(--motion-distance))' } as CSSProperties,
   up: { '--mo-arrive': 'var(--mo-enter)' } as CSSProperties,
 };
-const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
-  error: 'bg-danger-surface-strong font-medium',
-  info: 'bg-panel',
-  success: 'bg-success-surface',
+const TOAST_MARK_CLASS: Record<NoticeKind['mark'], string> = {
+  failed: 'bg-danger-surface-strong font-medium',
+  note: 'bg-panel',
+  done: 'bg-success-surface',
 };
 
 const AGE_REFRESH_MS = 30_000;
@@ -115,15 +115,17 @@ export interface NotificationCenterProps {
 }
 
 function toneIcon(tone: EditorNotification['tone'], arriving = false) {
-  if (tone === 'error') {
-    return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
+  const { mark } = NOTICE_KINDS[tone];
+  switch (mark) {
+    case 'failed':
+      return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
+    case 'done':
+      return <CheckCircle2 aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 text-success' + (arriving ? ' animate-done' : '')} />;
+    case 'note':
+      return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
+    default:
+      return mark satisfies never;
   }
-
-  if (tone === 'success') {
-    return <CheckCircle2 aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 text-success' + (arriving ? ' animate-done' : '')} />;
-  }
-
-  return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
 }
 
 interface ToastTimer {
@@ -666,7 +668,7 @@ function NotificationToast({
     </>
   );
   return (
-    <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]} style={ARRIVES[arrives]}>
+    <div className={TOAST_CARD_CLASS + ' ' + TOAST_MARK_CLASS[NOTICE_KINDS[notification.tone].mark]} style={ARRIVES[arrives]}>
       {toneIcon(notification.tone, true)}
       {second ? (
         // Two buttons beside the sentence would squeeze it into a scrolling column, so they sit under it.

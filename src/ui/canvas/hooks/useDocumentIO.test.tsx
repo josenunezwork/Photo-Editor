@@ -695,7 +695,7 @@ describe('useDocumentIO', () => {
       await result.current.openFolderPicker();
       expect(showOpenFilePicker).not.toHaveBeenCalled();
       expect(showDirectoryPicker).not.toHaveBeenCalled();
-      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'info'], [documentTabLimitMessage(), 'info']]);
+      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'refused'], [documentTabLimitMessage(), 'refused']]);
 
       // An empty tab takes the photo itself, so it needs no room.
       Object.assign(full[0]!, last);

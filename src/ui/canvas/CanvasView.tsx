@@ -7273,7 +7273,7 @@ export function CanvasView() {
     const bounds = document?.selection?.bounds;
 
     if (!document || !bounds) {
-      showToast('Make a selection before fitting the view to it.', 'info');
+      showToast('Make a selection before fitting the view to it.', 'refused');
       return;
     }
 
@@ -7303,7 +7303,7 @@ export function CanvasView() {
     const layer = activeRasterLayer(currentDocument);
 
     if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to cut pixels.', 'info');
+      showToast('Select an unlocked raster layer to cut pixels.', 'refused');
       return;
     }
     const blocked = fullResolutionBlockReason(currentDocument.id);
@@ -7546,7 +7546,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
-        showToast(messages.noLayer, 'info');
+        showToast(messages.noLayer, 'refused');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
       }
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
@@ -8140,7 +8140,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
-        showToast(noLayerMsg, 'info');
+        showToast(noLayerMsg, 'refused');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
       }
       const sourceRefusal = bakedFilterSourceRefusal(layer);
@@ -8288,7 +8288,7 @@ export function CanvasView() {
     }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
-      showToast(reason, 'info');
+      showToast(reason, 'refused');
       return canvasActionNoOp(reason, revisionBefore);
     }
     const sourceRefusal = bakedFilterSourceRefusal(layer);
@@ -8400,7 +8400,7 @@ export function CanvasView() {
       const runtime = compositorRef.current;
       const bridge = initial.resourceBridge;
       if (!beforeDocument || !runtime || !bridge || !renderPrecision || sourceDocumentEditIsActive()) {
-        showToast(geometryEditNotReadyMessage, 'info');
+        showToast(geometryEditNotReadyMessage, 'refused');
         return;
       }
       let documentGeometryModule: typeof import('@/lib/document/documentGeometry');
@@ -8783,7 +8783,7 @@ export function CanvasView() {
 
     if (!compositor || !currentDocument) {
       const reason = 'Open an image to extract a palette.';
-      showToast(reason, 'info');
+      showToast(reason, 'refused');
       return canvasActionNoOp(reason, revisionBefore, 'workspace');
     }
 

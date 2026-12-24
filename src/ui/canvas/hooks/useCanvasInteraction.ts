@@ -4032,7 +4032,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     // A line is exempt: it has no Fill or Stroke switch and always gets its stroke below.
     if (toolOptions.shapeKind !== 'line' && !style.fill.enabled && !style.stroke.enabled) {
-      showToast('Turn on Fill or Stroke, then draw the shape again.', 'info');
+      showToast('Turn on Fill or Stroke, then draw the shape again.', 'refused');
       return;
     }
 
@@ -4163,7 +4163,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const layer = pickerSampleLayer(currentDocument);
 
           if (!layer) {
-            report?.(PICKER_NO_PIXEL_LAYER, 'info');
+            report?.(PICKER_NO_PIXEL_LAYER, 'refused');
             return null;
           }
 

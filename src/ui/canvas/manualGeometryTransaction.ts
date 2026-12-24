@@ -96,7 +96,7 @@ export async function executeCheckedGeometry({
   }
   let token: DocumentIsolationToken;
   try { token = prepared.acquireDocumentIsolation(beforeDocument.id, { mode: 'strict' }); }
-  catch { showToast(geometryEditBusyMessage, 'info'); return; }
+  catch { showToast(geometryEditBusyMessage, 'refused'); return; }
   let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
   let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
   let released = false;
