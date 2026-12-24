@@ -1,6 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { rgbaToHex } from '@/lib/color/color';
-import { colorName } from '@/lib/color/colorName';
+import { colorName } from '@/lib/shell/colorName';
 import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
 import { useEditorStore } from '@/state/editorStore';
 import { readCanvasInk } from '@/ui/canvas/overlay/canvasInk';

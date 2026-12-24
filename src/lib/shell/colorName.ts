@@ -1,11 +1,17 @@
-import { linearRgbToOklab } from '@/lib/marketplace/color';
-
-import { hexToRgba, normalizeHexColor, srgbToLinear } from './color';
+import { hexToRgba, normalizeHexColor, srgbToLinear } from '@/lib/color/color';
 
 /** Where each hue word ends, in OKLab degrees; past the last one it is pink again. */
 const HUES: readonly (readonly [end: number, word: string])[] = [
   [14, 'pink'], [36, 'red'], [75, 'orange'], [115, 'yellow'], [165, 'green'], [210, 'teal'], [283, 'blue'], [318, 'purple'], [344, 'magenta'],
 ];
+
+/** `linearRgbToOklab` of the marketplace colors, which sits a layer above this one; four digits are plenty for a word. */
+function oklab(red: number, green: number, blue: number): { l: number; a: number; b: number } {
+  const l = Math.cbrt(0.4122 * red + 0.5363 * green + 0.0515 * blue);
+  const m = Math.cbrt(0.2119 * red + 0.6807 * green + 0.1074 * blue);
+  const s = Math.cbrt(0.0883 * red + 0.2817 * green + 0.63 * blue);
+  return { l: 0.2105 * l + 0.7936 * m - 0.0041 * s, a: 1.978 * l - 2.4286 * m + 0.4506 * s, b: 0.0259 * l + 0.7828 * m - 0.8087 * s };
+}
 
 const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
@@ -17,7 +23,7 @@ export function colorName(hex: string): string {
   const normalized = normalizeHexColor(hex);
   if (!normalized) return '';
   const rgb = hexToRgba(normalized);
-  const { l, a, b } = linearRgbToOklab(srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b));
+  const { l, a, b } = oklab(srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b));
   const strength = Math.hypot(a, b);
   if (l < 0.2 && strength < 0.05) return 'Black';
   if (strength < 0.02) return l > 0.985 ? 'White' : l > 0.94 ? 'Off-white' : l > 0.75 ? 'Light gray' : l > 0.48 ? 'Gray' : 'Dark gray';

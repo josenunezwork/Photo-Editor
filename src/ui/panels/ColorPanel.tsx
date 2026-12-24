@@ -25,7 +25,7 @@ import {
 } from '@/lib/color/colorContrast';
 import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
-import { colorName } from '@/lib/color/colorName';
+import { colorName } from '@/lib/shell/colorName';
 import {
   hueControlMeta,
   hueFromUnit,
@@ -36,7 +36,7 @@ import {
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches } from '@/lib/color/colorTones';
-import { clearTriedColor, tryColor, useTriedColor } from '@/lib/color/triedColor';
+import { clearTriedColor, tryColor, useTriedColor } from '@/lib/shell/triedColor';
 import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
