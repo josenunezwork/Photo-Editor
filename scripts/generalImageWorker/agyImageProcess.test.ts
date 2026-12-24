@@ -97,7 +97,7 @@ describe('agy image call', () => {
   });
 
   it('finds anything that could name a place on this device', () => {
-    for (const place of ['/Users/a/b.jpg', '../../../Users/a/b.jpg', './../a/b.jpg', '//Users/a/b.jpg', '/./Users/a/b.jpg', '$HOME', '${HOME}', '~a', '~', '(~a)', 'a\\b.jpg', 'FILE:x', '/System/Volumes/Data/b.jpg', '1/2 inch']) {
+    for (const place of ['/Volumes/a/b.jpg', '../../../Volumes/a/b.jpg', './../a/b.jpg', '//Volumes/a/b.jpg', '/./Volumes/a/b.jpg', '$HOME', '${HOME}', '~a', '~', '(~a)', 'a\\b.jpg', 'FILE:x', '/System/Volumes/Data/b.jpg', '1/2 inch']) {
       expect({ place, found: agyImagePromptNamesFile(`Blend in ${place} here`) }).toEqual({ place, found: true });
     }
     expect(agyImagePromptNamesFile('Remove the $5 tag, the 24-7 sign and the "a.b" label; keep 50% of the glow.')).toBe(false);
