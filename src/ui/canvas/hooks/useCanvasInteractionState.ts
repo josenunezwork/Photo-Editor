@@ -145,7 +145,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const [transformHoverCursor, setTransformHoverCursor] = useState<string | null>(null);
   const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
   const [wandPreviewSelection, setWandPreviewSelection] = useState<Selection | null>(null);
-  interactionRef.current = interaction;
+  interactionRef.current = interaction?.type === 'crop' && interaction.applying ? null : interaction;
 
   return {
     brushCursorRef,

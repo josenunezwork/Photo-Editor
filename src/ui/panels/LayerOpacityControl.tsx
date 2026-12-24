@@ -39,6 +39,9 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
   const typing = layerId !== null && typingFor === layerId;
   const readoutPress = useRef({ x: 0, openedAt: 0 });
   const thumbHost = useRef<HTMLDivElement>(null);
+  // From a press or a step key until the pointer or the focus leaves: a tooltip whose delay was already running would
+  // otherwise open over the layer rows in the middle of the change.
+  const [quiet, setQuiet] = useState(false);
   const leaveField = () => {
     setTypingFor(null);
     // After the field has settled: focus leaving it early would commit what Escape is dropping.
@@ -95,9 +98,12 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
     }
   };
   return <div data-layer-opacity-control="true" aria-disabled={!layerId}
-    className={clsx('flex h-8 items-center gap-2 rounded px-1 transition-colors duration-150 ease-pro',
+    className={clsx('flex h-8 items-center gap-2 rounded px-1 [container-type:inline-size] transition-colors duration-150 ease-pro',
+      // In the Pro dock the panel's top edge would cut the slider's value bubble in half; the number beside it says the same.
+      '[[data-pro-dock-scroll]_&_[data-slider-bubble]]:hidden',
       !layerId && 'cursor-default')}
     onPointerDownCapture={event => {
+      setQuiet(true);
       readoutPress.current.x = event.clientX;
       if (event.button === 0 && !gesture.current.scrub && event.target instanceof Element
         && event.target.closest('[data-scrub-readout]')) {
@@ -106,7 +112,11 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
     }}
     onPointerUpCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
     onPointerCancelCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
-    onLostPointerCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}>
+    onLostPointerCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
+    onPointerLeave={() => { if (gesture.current.pointer === null) setQuiet(false); }}
+    onBlur={() => { if (gesture.current.pointer === null) setQuiet(false); }}>
+    {/* The slider and the readout already carry the name; this is the word for the eye, where the row has room (the Pro header gives the control 104 px). */}
+    <span aria-hidden="true" className={clsx('hidden shrink-0 text-[12px] [@container(min-width:200px)]:inline', layerId ? 'text-secondary' : 'text-muted')} data-layer-opacity-label="">Opacity</span>
     <div className="min-w-0 flex-1" ref={thumbHost}
       onKeyDownCapture={event => {
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -126,6 +136,7 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
           return;
         }
         if (STEP_KEYS.has(event.key)) {
+          setQuiet(true);
           if (gesture.current.keys.size === 0 && gesture.current.pointer === null) {
             if (gesture.current.handle) finish();
             start();
@@ -165,7 +176,7 @@ export function LayerOpacityControl({ layerId, value: settledValue, mixed: settl
       }}
       onPointerCancelCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
       onLostPointerCapture={event => { if (gesture.current.pointer === event.pointerId) endGesture(); }}>
-      <Slider deferKeyboardCommit ariaLabel={label} label={label} tooltip={tooltip} disabled={!layerId}
+      <Slider deferKeyboardCommit ariaLabel={label} label={label} disabledTooltip={tooltip} tooltip={quiet ? undefined : tooltip} disabled={!layerId}
         value={value} valueText={layerId ? mixed ? LAYER_OPACITY_DRAFT_COPY.mixed : value.toString() + '%' : '--'}
         onChange={next => {
           if (!mixed && next === value) return;

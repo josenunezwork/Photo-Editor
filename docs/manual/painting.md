@@ -126,13 +126,14 @@ These single-key shortcuts are ignored while the focus is in a text field, so ty
 a brush-tip name never switches tools.
 
 **Workspace placement.** In the **Pro** workspace the toolbar shows all 27 tools directly. When the
-window is too short for one column, the rail widens to two columns, filled top to bottom (the first
-column, then the second), so with a mouse or trackpad every tool is visible at 1440 × 900 and 1280 × 720. Only if two columns
-still do not fit does a chevron appear above and below the tool list, each disabled once you reach
+window is too short for one column, the rail widens to two columns, read across and
+then down, with a hairline between families (move and transform, select, crop, paint, fill, retouch,
+type, pen and shape, and view), so with a mouse or trackpad every tool is visible at 1440 × 900. If two columns
+still do not fit, as at 1280 × 720, a chevron appears above and below the tool list, each disabled once you reach
 that end, with the cut edge faded; the rail can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
-(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Pencil, Clone, Healing
+(`…`) button at the bottom of the palette, each with its icon and key under Select, Paint, Retouch and Draw: Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Pencil, Clone, Healing
 Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Every
 Essentials tool (including Zoom, Hand, and **More tools**) fits without rail scrolling at
 1280 × 720, with the same 36 px mouse targets. Nothing
