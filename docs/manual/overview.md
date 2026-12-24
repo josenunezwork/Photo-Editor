@@ -185,16 +185,16 @@ With the hub closed and a document open, the window is laid out top to bottom:
   bottom of the window. On the right: the **Ask** button (accessible name **Open Ask**), the hosted
   account button
   (hosted builds), the Essentials/Pro control, the editor-handoff button (Pro only), the command
-  center launcher. The document's name is on its tab and its zoom in the view bar, so the top bar
+  center launcher. The document's name is on its tab and its zoom in the view bar and status bar, so the top bar
   does not repeat them.
 - **Tool options bar** — the options for the current tool, using whole words (`Threshold`,
-  `Opacity`, `Spacing`, `Feather`, `Subtract`, `Intersect`). When space is tight, extra controls
-  move together into **More** and return to the bar when space is available; keyboard focus can
+  `Opacity`, `Spacing`, `Feather`, `Subtract`, `Intersect`). Rarely changed options wait in
+  **More**, and more of them move there when space is tight; keyboard focus can
   also reach every option.
 - **Toolbar** (left column) — the tools. In Essentials it ends with **More tools**, and Zoom, Hand,
-  and **More tools** all fit without rail scrolling at 1280 × 720; in Pro, when one
-  column is too tall for the window, the rail becomes two columns, and only if those still do not
-  fit do scroll controls appear above and below it.
+  and **More tools** all fit without rail scrolling at 1280 × 720; in Pro the
+  rail is one column in which related tools share a button — hold it to see the others — and scroll
+  controls appear above and below it only when the window is too short for the column.
 - **Document tab strip** — the Home button (**Back to Projects**), one tab per open
   document, and a new-tab button. Up to **24** documents stay open at once, each with its own GPU
   resources, history, viewport, active layer, and dirty state.
@@ -220,18 +220,13 @@ With the hub closed and a document open, the window is laid out top to bottom:
   **Collapse All Panels** and **Expand All Panels**
   fold or open the whole Pro accordion; in Essentials they stay registered for command
   compatibility but explain that one focused panel always stays open.
-- **Status bar** — the save state (with the unsaved marker) and the Hint line in Essentials. It
-  does not repeat the zoom, the document name or the active tool: the view bar, the document tab
-  and the toolbar hold those. Pro adds the color pipeline, document size and DPI, stack composition,
-  retained memory, layer and target readouts, cursor coordinates, and selection stats. It is a single
-  row, so the Pro fields arrive in priority order as the window widens rather than competing for the
-  same strip: the save state always; the layer readout at 768 px;
-  the **Hint** at 1024 px, where it holds a 380 px slot of its own so a whole sentence fits; target
-  and color pipeline at 1440 px, so neither crowds the Hint at 1280 px — the paint target is still
-  stated in the Layers panel and inside the tool hint at narrower windows; selection, document size
-  and DPI at 1536 px; stack composition and `Mem` at 1760 px; and the geometry and cursor readouts —
-  the two the canvas, rulers, and Adjust already answer — at 1920 px. Nothing is dropped for good, and any readout the bar has to shorten
-  still carries its full text in its tooltip and its accessible name.
+- **Status bar** — one row in three parts. On the left, the save state; press it for save details. A mask
+  or Quick Mask you are painting, and a running comparison, are named beside it. In the middle, one
+  gesture for the current tool and a **?** button with everything else the tool can do, its shortcuts
+  and the **Show hints** switch. On the right, the selection's size, the photo's size (opens **Image
+  Size**), and the zoom (switches between 100% and the whole
+  photo). Pro adds the cursor position and the color depth, which opens **About this photo**: size,
+  print resolution, color, contents, memory and the active layer.
 
 The **Next** strip responds to the newest edit and avoids suggesting that same edit again.
 Hover or keyboard-focus a previewable suggestion to see it on the photo without writing History;

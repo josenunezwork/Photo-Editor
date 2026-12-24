@@ -1,5 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { ProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';

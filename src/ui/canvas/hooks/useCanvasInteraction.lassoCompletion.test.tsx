@@ -10,6 +10,7 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { pickTool } from '@/test/pickTool';
 import { Toolbar } from '@/ui/layout/Toolbar';
 import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -80,15 +81,26 @@ const dialogs = {
 // The editor keymap owns Undo and Redo; the canvas owns its drafts.
 function Keymap() { useGlobalKeymap(null, dialogs); return null; }
 
-function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso', compositor: Compositor | null = null) {
-  useEditorStore.getState().setActiveTool(tool);
-  render(<TooltipProvider><Toolbar /><Keymap /><Canvas compositor={compositor} /></TooltipProvider>);
+function openCanvas(compositor: Compositor | null, withRail: boolean) {
+  render(<TooltipProvider>{withRail && <Toolbar />}<Keymap /><Canvas compositor={compositor} /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
-  screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
-  const toolButton = screen.getByRole('button', { name: tool === 'lasso' ? /^Lasso tool/ : /^Magnetic Lasso tool/i });
   canvas.setPointerCapture = vi.fn();
   canvas.hasPointerCapture = () => true;
   canvas.releasePointerCapture = vi.fn();
+  return canvas;
+}
+
+function openEditor(tool: 'lasso' | 'magneticLasso' = 'lasso', compositor: Compositor | null = null) {
+  pickTool(tool);
+  return { canvas: openCanvas(compositor, false) };
+}
+
+/** Leaves focus on the rail's button, as a real press does. */
+function openEditorFromRail(tool: 'lasso' | 'magneticLasso') {
+  pickTool(tool);
+  const canvas = openCanvas(null, true);
+  screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
+  const toolButton = screen.getByRole('button', { name: tool === 'lasso' ? /^Lasso tool/ : /^Magnetic Lasso tool/i });
   toolButton.focus();
   fireEvent.click(toolButton);
   expect(document.activeElement).toBe(toolButton);
@@ -166,8 +178,8 @@ describe('anchored lasso completion', () => {
     screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
     canvas.setPointerCapture = vi.fn(); canvas.hasPointerCapture = () => true; canvas.releasePointerCapture = vi.fn();
     // The slot shows the tool used last in it, so use this one once and put it down.
-    act(() => useEditorStore.getState().setActiveTool(TOOLS.find(([, label]) => label === name)![0]));
-    act(() => useEditorStore.getState().setActiveTool('hand'));
+    pickTool(TOOLS.find(([, label]) => label === name)![0]);
+    pickTool('hand');
     const button = screen.getByRole('button', { name });
     act(() => button.focus());
     if (how === 'Enter' || how === 'Space') { if (fireEvent.keyDown(button, { key: how === 'Enter' ? 'Enter' : ' ' })) fireEvent.click(button); } else fireEvent.click(button);
@@ -209,7 +221,7 @@ describe('anchored lasso completion', () => {
     ['lasso', 'Polygon lasso select'],
     ['magneticLasso', 'Magnetic lasso select'],
   ] as const)('gives Enter to the %s trace after using the tool rail', (tool, label) => {
-    const { canvas } = openEditor(tool);
+    const { canvas } = openEditorFromRail(tool);
     const before = useEditorStore.getState();
     corners.slice(0, 3).forEach((point) => click(canvas, point));
     expect(canvas.dataset.vertices).toBe('3');
@@ -339,9 +351,9 @@ describe('anchored lasso completion', () => {
       chord();
       chord();
       expect(canvasDraftRedoLabel()).toBe('Lasso point');
-      act(() => useEditorStore.getState().setActiveTool('brush'));
+      pickTool('brush');
       expect(canvasDraftRedoLabel()).toBeNull();
-      act(() => useEditorStore.getState().setActiveTool(tool));
+      pickTool(tool);
       expect(canvasDraftRedoLabel()).toBeNull();
       chord(true);
       expect(canvas.dataset.vertices).toBe('0');
@@ -386,7 +398,7 @@ describe('anchored lasso completion', () => {
   });
 
   it('dismisses an incomplete trace without editing the document', () => {
-    const { canvas, toolButton } = openEditor();
+    const { canvas, toolButton } = openEditorFromRail('lasso');
     const before = useEditorStore.getState();
     doubleClick(canvas, [105, 10]);
     expect(document.activeElement).toBe(toolButton);

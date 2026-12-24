@@ -836,7 +836,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/mathUtils.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/color/color.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/resolution.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/encode.ts' },
+  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/export/exportFormats.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/guards.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },
@@ -2547,6 +2547,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (catalogueCheckRoot) return `${catalogueCheckRoot}/[name]-[hash].js`;
   const projectMethodsRoot = projectMethodsOnDemandChunkRoot(chunkName);
   if (projectMethodsRoot) return `${projectMethodsRoot}/[name]-[hash].js`;
+  // `lazyEditorChrome.ts` keeps the chunk name the worker closure guard and the startup budget look up.
+  if (chunkName === 'lazyEditorChrome') return 'assets/lazyEditorSurfaces-[hash].js';
   if (chunkName === 'project-photo-prep') return 'project-methods-lazy/[name]-[hash].js';
   if (chunkName === 'project-record') return 'project-methods-lazy/[name]-[hash].js';
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.

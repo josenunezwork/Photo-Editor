@@ -45,7 +45,7 @@ import { TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
 import { TwoUpSeat } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
-import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';
+import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -154,7 +154,7 @@ const AutomationRoot = retryableSurface(async () => ({
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
 }), 'Automation', 'corner', false, { catches: 'loads' });
 
-// All five lazy seats share the lazyEditorSurfaces barrel. Hub actions that open the
+// All five lazy seats share the lazyEditorChrome barrel. Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
 // document, and once the Hub has painted one idle callback starts it too
 // (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
@@ -167,32 +167,32 @@ const AutomationRoot = retryableSurface(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-let editorSurfacesImport: Promise<typeof import('@/ui/layout/lazyEditorSurfaces')> | null = null;
-const importEditorSurfaces = () => {
-  editorSurfacesImport ??= import('@/ui/layout/lazyEditorSurfaces').catch((error: unknown) => {
-    editorSurfacesImport = null;
+let editorChromeImport: Promise<typeof import('@/ui/layout/lazyEditorChrome')> | null = null;
+const importEditorChrome = () => {
+  editorChromeImport ??= import('@/ui/layout/lazyEditorChrome').catch((error: unknown) => {
+    editorChromeImport = null;
     throw error;
   });
-  return editorSurfacesImport;
+  return editorChromeImport;
 };
 // One file holds all five, so a missing file is one notice with one Try Again, not five.
 const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
-  default: (await importEditorSurfaces()).ToolOptionsBar,
+  default: (await importEditorChrome()).ToolOptionsBar,
 }), 'Tool Options', 'seat-below', false, { group: editingTools });
 const Toolbar = retryableSurface(async () => ({
-  default: (await importEditorSurfaces()).Toolbar,
+  default: (await importEditorChrome()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorSurfaces()).DocumentTabStrip,
+  default: (await importEditorChrome()).DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
-  default: (await importEditorSurfaces()).StatusBar,
+  default: (await importEditorChrome()).StatusBar,
 }), 'Status Bar', 'seat-above', false, { group: editingTools });
 const PanelDock = retryableSurface(async () => ({
-  default: (await importEditorSurfaces()).PanelDock,
+  default: (await importEditorChrome()).PanelDock,
 }), 'Panels', 'inline', false, { group: editingTools });
-const warmEditorSurfaces = (): void => {
+const warmEditorChrome = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
     Toolbar.preload(),
@@ -255,17 +255,17 @@ function scheduleIdleEditorEntryWarmup(onSettled: () => void): () => void {
 // into every cold boot. The layout *state* it reads lives in
 // `@/lib/shell/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
-const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AgentWorkspaceShell');
+const importAskWorkspace = () => import('@/ui/automation/agentRun/workspace/AskPanel');
 // Ask on a project selection also shows its set starting points, which load as their own small chunk.
 const importAskForSelection = () => Promise.all([
   importAskWorkspace(),
   import('@/ui/automation/agentRun/creative/partner/AskSetStartingPoints'),
 ]);
-const AgentWorkspaceShell = __AGENT_RUNS__
+const AskPanel = __AGENT_RUNS__
   ? retryableLazy(async () => ({
       default: (
         await importAskWorkspace()
-      ).AgentWorkspaceShell,
+      ).AskPanel,
     }))
   : null;
 const CreativeStudioRoot = retryableSurface(async () => ({
@@ -646,7 +646,7 @@ export function AppShell() {
   const agentSheetViewport = useAgentSheetViewport();
   const askSeatForSendingRun = useAskSeatForSendingRun();
   const agentWorkspaceMounted =
-    AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
+    AskPanel !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
       toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
@@ -923,7 +923,7 @@ export function AppShell() {
   }, [retireAutomationShow]);
 
   const automationRootReady = useAfterFirstScreen(hubOpen);
-  useEffect(() => registerEditorEntryWarmup(warmEditorSurfaces), []);
+  useEffect(() => registerEditorEntryWarmup(warmEditorChrome), []);
   const idleEditorWarmupSettledRef = useRef(false);
   useEffect(() => {
     if (idleEditorWarmupSettledRef.current) return;
@@ -1373,7 +1373,7 @@ export function AppShell() {
                 </LazySurfaceBoundary>
               </div>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorSurfacesSkeleton seat="options" />}>
+                <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
                   <ToolOptionsBar />
                 </Suspense>
               )}
@@ -1415,13 +1415,13 @@ export function AppShell() {
                 }}
               >
                 {creativeStudioOpen ? null : zenMode || hubOpen ? null : (
-                  <Suspense fallback={<EditorSurfacesSkeleton seat="rail" />}>
+                  <Suspense fallback={<EditorChromeSkeleton seat="rail" />}>
                     <Toolbar />
                   </Suspense>
                 )}
                 <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : `flex min-h-0 min-w-0 flex-col overflow-hidden${hubOpen ? ' relative' : ''}`} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
-                    <Suspense fallback={<EditorSurfacesSkeleton seat="tabs" />}>
+                    <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
                       <DocumentTabStrip />
                     </Suspense>
                   )}
@@ -1445,7 +1445,7 @@ export function AppShell() {
                   />
                 ) : null}
                 {photoReserved && !agentWorkspaceOpen ? <div aria-hidden="true" style={{ gridColumn: 4 }} /> : null}
-                {agentWorkspaceMounted && AgentWorkspaceShell ? (
+                {agentWorkspaceMounted && AskPanel ? (
                   // Keep the run component mounted while Hub or Zen temporarily
                   // owns the stage. Unmounting would discard the in-memory run,
                   // receipts, and journal without passing through the shell's
@@ -1476,7 +1476,7 @@ export function AppShell() {
                       modalActive={agentWorkspaceModalActive}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
                     ><AskWorkspaceLoadBoundary
-                      onRetry={AgentWorkspaceShell.retry}
+                      onRetry={AskPanel.retry}
                       onReturnToEditor={closeAgentWorkspace}
                       presentation={agentWorkspacePresentation}
                       returnFocusRef={agentWorkspaceReturnFocusRef}
@@ -1493,7 +1493,7 @@ export function AppShell() {
                         }
                       >
                         <ProjectPhotoConflictCanvasContext.Provider value={!hubOpen && !creativeStudioOpen && !agentWorkspaceModalActive}>
-                          <AgentWorkspaceShell
+                          <AskPanel
                             active={agentWorkspaceVisible}
                             editorPanelsVisible={agentManualPanelsActive}
                             onClose={closeAgentWorkspace}
@@ -1544,7 +1544,7 @@ export function AppShell() {
                         : setPanelWidth}
                       panelWidth={panelWidth}
                     />
-                    <Suspense fallback={<EditorSurfacesSkeleton seat="dock" />}>
+                    <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
                       <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
@@ -1553,7 +1553,7 @@ export function AppShell() {
                 )}
               </main>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorSurfacesSkeleton seat="status" />}>
+                <Suspense fallback={<EditorChromeSkeleton seat="status" />}>
                   <StatusBar />
                 </Suspense>
               )}

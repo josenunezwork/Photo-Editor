@@ -10,7 +10,7 @@ import type {
   AutomationJobTargetResultsReadResult,
   AutomationJobTargetResultsSnapshot,
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';

@@ -1,5 +1,5 @@
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 
 import { withCullDecodeSlot } from './cullDecodeQueue';

@@ -11,7 +11,7 @@ import { PROJECT_RUN_AUTOMATION_COPY as COPY } from './projectRunAutomationCopy'
 
 // Only the browser download is replaced; the recorded runner is the real one.
 const download = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/export/encode', async (original) => ({ ...await original<typeof import('@/lib/export/encode')>(), downloadBlob: download }));
+vi.mock('@/lib/export/exportFormats', async (original) => ({ ...await original<typeof import('@/lib/export/exportFormats')>(), downloadBlob: download }));
 
 /** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
 function shot(size: number, noise = false) {

@@ -46,7 +46,7 @@ import {
   type AutomationJobRecord,
   type AutomationJobStatus,
 } from '@/lib/automation/project/jobs/index';
-import { saveTextFile } from '@/lib/export/encode';
+import { saveTextFile } from '@/lib/export/exportFormats';
 import { loadProjectsStrict, loadProjectStrict, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';

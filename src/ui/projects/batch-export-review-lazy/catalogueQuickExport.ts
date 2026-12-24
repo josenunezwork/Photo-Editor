@@ -24,7 +24,7 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { CATALOGUE_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import { leftOutPhotoIds } from '@/ui/projects/projectExportPlan';
 import { plannedBatchExportOutput } from './batchExportDimensions';

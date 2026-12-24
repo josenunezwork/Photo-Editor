@@ -1,4 +1,4 @@
-import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY, RESULT_GRID_COPY } from '@/ui/projects/catalogue-flow/projectStatusBandCopy';
 
 /** A count as these lines write it: whole, never negative, thousands grouped ("1,472"). */
 const figure = (count: number) => (Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0).toLocaleString('en-US');
@@ -19,7 +19,7 @@ export const SINCE_COPY = {
   newSince: (count: number, since: string) => newPhotos(count, since),
   /** Once the new photos have results. The parts are the band's own split, so a part at zero is left out as it is there. */
   withParts: (count: number, since: string, ready: number, needYou: number) =>
-    [newPhotos(count, since), CATALOGUE_BAND_COPY.runSplit(ready, needYou)].filter(Boolean).join(' · '),
+    [newPhotos(count, since), PROJECT_STATUS_BAND_COPY.runSplit(ready, needYou)].filter(Boolean).join(' · '),
   /** While the look is still working on the new ones: only the ready number is final, so only it is said. */
   readySoFar: (count: number, since: string, ready: number) => `${newPhotos(count, since)} · ${ready > 0 ? figure(ready) : 'none'} ready so far`,
   /** No new photo has the look yet: the page's own new-photos line, with when they came. */

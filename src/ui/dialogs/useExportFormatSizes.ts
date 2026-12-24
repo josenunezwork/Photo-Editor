@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 
-import type { ExportFormat } from '@/lib/export/encode';
+import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportFlowSettings } from '@/lib/export/exportFlowSettings';
 import type { MeasuredSize } from './exportPreviewStatus';
 import { exportFormatUsesQuality } from './exportFormatSetModel';

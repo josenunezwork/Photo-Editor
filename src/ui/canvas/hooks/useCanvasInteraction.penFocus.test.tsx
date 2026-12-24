@@ -15,6 +15,7 @@ import { newVectorPaint } from '@/lib/shell/toolOptionControls';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { pickTool } from '@/test/pickTool';
 import { Toolbar } from '@/ui/layout/Toolbar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { executeCheckedGeometry } from '@/ui/canvas/manualGeometryTransaction';
@@ -75,18 +76,29 @@ const dialogs = {
 // The editor keymap owns Undo and Redo; the canvas owns its drafts.
 function Keymap() { useGlobalKeymap(null, dialogs); return null; }
 
-function selectPen() {
-  render(<TooltipProvider><Toolbar /><Keymap /><Canvas /></TooltipProvider>);
+function openCanvas(withRail: boolean) {
+  render(<TooltipProvider>{withRail && <Toolbar />}<Keymap /><Canvas /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
-  const rail = screen.getByRole('toolbar', { name: 'Editor tools' });
-  // The slot shows the tool used last in it, so use Pen once and put it down.
-  act(() => useEditorStore.getState().setActiveTool('pen'));
-  act(() => useEditorStore.getState().setActiveTool('move'));
-  const penTool = screen.getByRole('button', { name: new RegExp(`^${TOOL_LABELS.pen} tool`) });
-  rail.scrollTo = vi.fn();
   canvas.setPointerCapture = vi.fn();
   canvas.hasPointerCapture = () => true;
   canvas.releasePointerCapture = vi.fn();
+  return canvas;
+}
+
+function selectPen() {
+  const canvas = openCanvas(false);
+  pickTool('pen');
+  return { canvas };
+}
+
+/** Leaves focus on the rail's Pen button, as a real press does. */
+function selectPenOnRail() {
+  const canvas = openCanvas(true);
+  screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
+  // The slot shows the tool used last in it, so use Pen once and put it down.
+  pickTool('pen');
+  pickTool('move');
+  const penTool = screen.getByRole('button', { name: new RegExp(`^${TOOL_LABELS.pen} tool`) });
   act(() => penTool.focus());
   fireEvent.click(penTool);
   expect(document.activeElement).toBe(penTool);
@@ -124,7 +136,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   });
 
   it.each(['rail', 'canvas'] as const)('commits the same open path with one Enter starting from the %s', (initialFocus) => {
-    const { canvas } = selectPen();
+    const { canvas } = selectPenOnRail();
     if (initialFocus === 'canvas') act(() => canvas.focus());
     const before = useEditorStore.getState();
     anchors.forEach((point) => press(canvas, point));
@@ -282,9 +294,9 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     chord();
     chord();
     expect(canvasDraftRedoLabel()).toBe('Pen anchor');
-    act(() => useEditorStore.getState().setActiveTool('brush'));
+    pickTool('brush');
     expect(canvasDraftRedoLabel()).toBeNull();
-    act(() => useEditorStore.getState().setActiveTool('pen'));
+    pickTool('pen');
     expect(canvasDraftRedoLabel()).toBe('Pen anchor');
     chord(true);
     expect(canvas.dataset.anchors).toBe('1');
@@ -293,7 +305,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   it('keeps an unfinished path while another tool is used, and goes on from it', () => {
     const { canvas } = selectPen();
     const chord = (shiftKey = false) => fireEvent.keyDown(canvas, { key: 'z', metaKey: true, shiftKey });
-    const tool = (id: 'move' | 'hand' | 'crop' | 'lasso' | 'pen') => act(() => useEditorStore.getState().setActiveTool(id));
+    const tool = (id: 'move' | 'hand' | 'crop' | 'lasso' | 'pen') => pickTool(id);
     anchors.forEach((point) => press(canvas, point));
     chord();
     for (const other of ['move', 'crop', 'lasso', 'hand'] as const) {
@@ -361,7 +373,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     useEditorStore.getState().setDocument({ ...createBlankDocument(100, 100, 'Moving'), layers: [], activeLayerId: null });
     const { canvas } = selectPen();
     const chord = (shiftKey = false) => fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true, shiftKey });
-    const tool = (id: 'move' | 'pen') => act(() => useEditorStore.getState().setActiveTool(id));
+    const tool = (id: 'move' | 'pen') => pickTool(id);
     anchors.forEach((point) => press(canvas, point));
 
     // Put away under another tool while the photo changes.
@@ -397,11 +409,11 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   it('removes a path it cannot place after the photo changed size, and says so', () => {
     const { canvas } = selectPen();
     anchors.forEach((point) => press(canvas, point));
-    act(() => useEditorStore.getState().setActiveTool('move'));
+    pickTool('move');
     const before = useEditorStore.getState();
     act(() => { before.commitDocumentChange('Automation size', before.document!, { ...before.document!, width: 80 }); });
     expect(canvasToast).toHaveBeenCalledExactlyOnceWith(penPathLeftBehindMessage, 'info');
-    act(() => useEditorStore.getState().setActiveTool('pen'));
+    pickTool('pen');
     expect(canvas.dataset.anchors).toBe('0');
   });
 
@@ -411,15 +423,15 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     anchors.forEach((point) => press(canvas, point));
     act(() => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo')));
     expect(canvas.dataset.anchors).toBe('0');
-    act(() => useEditorStore.getState().setActiveTool('move'));
-    act(() => useEditorStore.getState().setActiveTool('pen'));
+    pickTool('move');
+    pickTool('pen');
     expect(canvas.dataset.anchors).toBe('0');
     act(() => useEditorStore.getState().setDocument(first));
     expect(canvas.dataset.anchors).toBe('3');
     act(() => canvas.focus());
     key('Escape');
-    act(() => useEditorStore.getState().setActiveTool('move'));
-    act(() => useEditorStore.getState().setActiveTool('pen'));
+    pickTool('move');
+    pickTool('pen');
     expect(canvas.dataset.anchors).toBe('0');
   });
 
@@ -509,7 +521,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     };
     const left = draw(5);
     const right = draw(60);
-    act(() => useEditorStore.getState().setActiveTool('directSelect'));
+    pickTool('directSelect');
     const { history } = useEditorStore.getState();
 
     press(canvas, [20, 25]);
@@ -527,7 +539,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     const { canvas } = selectPen();
     anchors.forEach((point) => press(canvas, point));
     key('Enter');
-    act(() => useEditorStore.getState().setActiveTool('directSelect'));
+    pickTool('directSelect');
     const before = useEditorStore.getState();
     act(() => before.setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
     expect(useEditorStore.getState().vectorSelection).not.toBeNull();
@@ -540,7 +552,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   });
 
   it('leaves Enter with the rail if the person focuses it again', () => {
-    const { canvas, penTool } = selectPen();
+    const { canvas, penTool } = selectPenOnRail();
     const before = useEditorStore.getState();
     anchors.forEach((point) => press(canvas, point));
     act(() => penTool.focus());
@@ -554,7 +566,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   });
 
   it('leaves focus on the rail after a pan or an off-photo press', () => {
-    const { canvas, penTool } = selectPen();
+    const { canvas, penTool } = selectPenOnRail();
     press(canvas, anchors[0], 1);
     expect(document.activeElement).toBe(penTool);
     press(canvas, [120, 120]);
@@ -572,7 +584,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   });
 
   it('still closes and commits a path when the first anchor is clicked', () => {
-    const { canvas, penTool } = selectPen();
+    const { canvas, penTool } = selectPenOnRail();
     const before = useEditorStore.getState();
     anchors.forEach((point) => press(canvas, point));
     act(() => penTool.focus());
@@ -624,7 +636,7 @@ describe('keyboard ownership of Pen pointer gestures', () => {
   });
 
   it.each(['first anchor', 'closing anchor'] as const)('drops the %s press when focus switches documents', (anchor) => {
-    const { canvas, penTool } = selectPen();
+    const { canvas, penTool } = selectPenOnRail();
     if (anchor === 'closing anchor') {
       anchors.forEach((point) => press(canvas, point));
       act(() => penTool.focus());

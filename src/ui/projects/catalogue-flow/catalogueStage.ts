@@ -6,7 +6,7 @@ import { PROJECT_DELIVERY_LEDGER_COPY } from '@/ui/projects/projectDeliveryLedge
 import type { ExportSplit } from '@/ui/projects/projectExportPlan';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { RUN_PACE_COPY as RUN_COPY } from './runPaceCopy';
-import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
+import { PROJECT_STATUS_BAND_COPY as COPY, RESULT_GRID_COPY } from './projectStatusBandCopy';
 import { KEEP_JOIN_COPY } from '@/ui/projects/keep-join/keepJoinCopy';
 
 /**
@@ -469,13 +469,13 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
  * The band shows whenever it has something to say: a headline, or (beside the suggested look, which has no headline)
  * a note or a follow-up. An empty project with nothing to report has none.
  */
-export function catalogueBandShown(stage: CatalogueStage): boolean {
+export function projectStatusBandShown(stage: CatalogueStage): boolean {
   return stage.headline.length > 0 || Boolean(stage.secondary) || stage.secondaryChecks !== undefined;
 }
 
 /** The band's action is an export: the header's own Export Photos… would be a second way in. */
-export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
-  return catalogueBandShown(stage) && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed');
+export function projectStatusBandOffersExport(stage: CatalogueStage): boolean {
+  return projectStatusBandShown(stage) && (stage.primary?.kind === 'export' || stage.primary?.kind === 'export-changed');
 }
 
 /**
@@ -483,9 +483,9 @@ export function catalogueBandOffersExport(stage: CatalogueStage): boolean {
  * that need a check (the only thing left for the person to do); otherwise the header's Looks… keeps it. Stop,
  * Review of ready or live results, Apply and Show suggestion stay tinted, so the two never both fill. The band and the header both read this, so they cannot drift apart.
  */
-export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
-  return catalogueBandOffersExport(stage)
-    || (catalogueBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || stage.primary?.kind === 'open-looks' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
+export function projectStatusBandFillsPrimary(stage: CatalogueStage): boolean {
+  return projectStatusBandOffersExport(stage)
+    || (projectStatusBandShown(stage) && (stage.primary?.kind === 'keep-ready' || stage.primary?.kind === 'look-through' || stage.primary?.kind === 'open-looks' || (stage.stage === 'checking' && stage.primary?.kind === 'waiting')));
 }
 
 /**
@@ -494,7 +494,7 @@ export function catalogueBandFillsPrimary(stage: CatalogueStage): boolean {
  * the page, and Looks… beside it stays plain instead of outshining it.
  */
 export function catalogueHeaderLooksFills(stage: CatalogueStage): boolean {
-  return !catalogueBandFillsPrimary(stage) && !(catalogueBandShown(stage) && stage.primary !== undefined);
+  return !projectStatusBandFillsPrimary(stage) && !(projectStatusBandShown(stage) && stage.primary !== undefined);
 }
 
 /** Where the failures of one running export sit among its photos, read from the counts each progress report carries. */

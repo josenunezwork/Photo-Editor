@@ -146,7 +146,7 @@ CR2 uses these primitives unchanged. It adds neither a direct apply call nor an 
 
 ### 1.10 Phone, assistive technology, and the CR1 seam
 
-The shared north-star contract requires a 375 × 812 form and says CR1 owns the below-900-pixel peek sheet (`.codex/north-star-canvas-reply.md:198-202`). Today the workspace is a full-height sheet below the desktop breakpoint (`src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx:511-519`, `:740-766`), and `tests/e2e/touch-agent-run.browser.spec.ts:20-33`, `:368-414` exercises it at 375 × 812. CR2 executes without the CR1 transient canvas surface; after CR1, it supplies a preset-backed derived proposal through CR1's public agent-agnostic seam.
+The shared north-star contract requires a 375 × 812 form and says CR1 owns the below-900-pixel peek sheet (`.codex/north-star-canvas-reply.md:198-202`). Today the workspace is a full-height sheet below the desktop breakpoint (`src/ui/automation/agentRun/workspace/AskPanel.tsx:511-519`, `:740-766`), and `tests/e2e/touch-agent-run.browser.spec.ts:20-33`, `:368-414` exercises it at 375 × 812. CR2 executes without the CR1 transient canvas surface; after CR1, it supplies a preset-backed derived proposal through CR1's public agent-agnostic seam.
 
 The north-star's five-live-region count (`.codex/north-star-canvas-reply.md:206-208`) matches source at `src/ui/canvas/CanvasView.tsx:7016-7037` — guide, before/after comparison, look preview, effect solo, history scrub. CR2 adds no sixth region and consumes CR1's consolidated agent-agnostic announcer.
 
@@ -444,7 +444,7 @@ The implementation lane may create or edit only these files:
 
 - Do not edit `PLAN.md`, `.codex/README.md`, `.codex/north-star-canvas-reply.md`, or `docs/adr/*.md`; the orchestrator owns them. This spec has only the deviation-block exception in the positive list.
 - Do not edit `vite.config.ts`, `scripts/chunk-policy.ts`, `scripts/sw-build.ts`, or `scripts/check-bundle-budget.ts`. From CR2 onward the orchestrator owns the chunk-pin array and adds every exact pin in one post-merge commit per wave; the lane hands its module path up in §13 (§6).
-- Do not edit `.codex/cr1-canvas-reply.md`, `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/CanvasActionsContext.tsx`, CR1's canvas mapper/slot/overlay modules, `src/state/effectStateHelpers.ts`, `src/ui/automation/agentRun/workspace/AgentWorkspaceShell.tsx`, or `tests/e2e/touch-agent-run.browser.spec.ts`; CR1 owns the canvas, announcement, phone-peek, and touch contract.
+- Do not edit `.codex/cr1-canvas-reply.md`, `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/CanvasActionsContext.tsx`, CR1's canvas mapper/slot/overlay modules, `src/state/effectStateHelpers.ts`, `src/ui/automation/agentRun/workspace/AskPanel.tsx`, or `tests/e2e/touch-agent-run.browser.spec.ts`; CR1 owns the canvas, announcement, phone-peek, and touch contract.
 - Do not edit `src/lib/automation/agent/plan/agentPlanPresets.ts`; its 23 ids and values are the source of truth, not CR2 data to tune.
 - Do not edit `src/ui/automation/agentRun/plan/PlanReviewCard.tsx` or its test; the required label/value display already ships.
 - Do not edit `src/lib/automation/agent/agentExecutionPolicy.ts`, `agentRunProtocol.ts`, `run/agentRunPlan.ts`, `local/agentLocalToolExecution.ts`, `execution/agentCommitWitness.ts`, or `run/agentMutationCheckpoint.ts`; their invariants are reused unchanged.

@@ -3,7 +3,7 @@ import { Checkbox, Select, Tooltip } from '@/ui/primitives';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
-import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';

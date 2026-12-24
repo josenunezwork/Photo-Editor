@@ -51,8 +51,8 @@ const encodeMocks = vi.hoisted(() => ({
 // ExportDialog measures with the real encoder, but the actual encode/download
 // boundary belongs to the canvas host. Keep this suite deterministic at both
 // seams: mocked preview encoding plus an asserted onSubmit request.
-vi.mock('@/lib/export/encode', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@/lib/export/encode')>();
+vi.mock('@/lib/export/exportFormats', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/export/exportFormats')>();
 
   return {
     ...original,
@@ -101,7 +101,7 @@ import {
   EXPORT_PREVIEW_SOURCE_UNSUPPORTED_LABEL,
 } from './exportPreviewCopy';
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
-import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
+import type { EncodeOptions, PixelBuffer } from '@/lib/export/exportFormats';
 import type { ExportBackground } from '@/lib/export/summary';
 import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import {

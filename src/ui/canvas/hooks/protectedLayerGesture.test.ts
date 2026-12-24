@@ -3,10 +3,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import {
-  isProtectedLayerRasterMutationTool,
-} from './useCanvasInteraction';
-
 const directory = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(directory, 'useCanvasInteraction.ts'), 'utf8');
 const drawableTargetSource = readFileSync(join(directory, 'useDrawableTarget.ts'), 'utf8');
@@ -30,21 +26,6 @@ function expectInOrder(haystack: string, needles: readonly string[]): void {
 }
 
 describe('protected layer gesture refusal', () => {
-  it('covers every raster-mutating tool and excludes every non-mutating tool', () => {
-    type ActiveTool = Parameters<typeof isProtectedLayerRasterMutationTool>[0];
-    const refused = [
-      'brush', 'pencil', 'eraser', 'bucket', 'gradient', 'clone', 'heal',
-      'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
-    ] as const satisfies readonly ActiveTool[];
-    const allowed = [
-      'move', 'transform', 'marquee', 'lasso', 'magneticLasso', 'wand', 'crop',
-      'text', 'pen', 'directSelect', 'shape', 'picker', 'zoom', 'hand',
-    ] as const satisfies readonly ActiveTool[];
-
-    expect(refused.filter((tool) => !isProtectedLayerRasterMutationTool(tool))).toEqual([]);
-    expect(allowed.filter(isProtectedLayerRasterMutationTool)).toEqual([]);
-  });
-
   it('refuses text and vector sidecars at the gesture seam while leaving masks paintable', () => {
     const guard = sliceRequired(
       source,

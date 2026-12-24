@@ -492,7 +492,7 @@ describe('preview resampling kept between encodes', () => {
     return { width, height, data };
   }
   // The web preset scales only photos over 2048 px, so that case uses a long, thin one.
-  const cases: Array<[string, import('./encode').EncodeOptions]> = [
+  const cases: Array<[string, import('./exportFormats').EncodeOptions]> = [
     ['long-edge resize, PNG', { format: 'png', resize: { mode: 'long-edge', value: 40 } }],
     ['web preset scale, TIFF', { format: 'tiff', preset: 'web', metadataPolicy: 'strip-location' }],
     ['percent resize, BMP with matte', { format: 'bmp', resize: { mode: 'percent', value: 55 }, flattenAlpha: true, matte: [255, 255, 255] }],

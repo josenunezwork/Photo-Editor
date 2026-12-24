@@ -1,24 +1,15 @@
 {
-  "base": "fec1be009872f4f060eecd254b07aa8bb6c306de40b1bb832acd56405af1aec5",
-  "result": "a0534be5b177d8bbd4df8ce0dad7801c97909ec94aa4d85f423a6a70f4ef5790",
+  "base": "9547347aeb5f2c448006bbe1da4ff441f47b6b4c55b93b10cf070c113e7ac635",
+  "result": "3b94af6c4e2bcf2713a79a56ce16c0bd1f16cdaa7754da4fa6cde34140623a25",
   "declarations": [
     {
-      "lane": "pw-workerroom",
+      "lane": "pw-photoroom",
       "files": [
-        "src/lib/automation/core/methodSampleWitness.ts",
-        "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-        "src/lib/automation/generalImage/methodBrandMarks.ts",
-        "src/lib/automation/generalImage/methodCredentialSafePng.ts",
-        "src/lib/automation/generalImage/methodLocalSubject.ts",
-        "src/lib/automation/generalImage/methodLookPresentation.ts",
-        "src/lib/automation/generalImage/methodRecipeProtocol.ts",
-        "src/lib/automation/generalImage/methodSampleProof.ts",
-        "src/lib/library/projectPhotoPrepStore.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
+        "src/lib/library/projectPhotoPrep.worker.ts",
+        "src/lib/library/projectPhotoPrepClassical.ts"
       ],
       "kind": "equivalent",
-      "reason": "Functions moved word for word into three new files that the old modules re-export or import; every other change is an import path. projectMethodSampleSubject.worker.test.ts records the worker's exact answers for 30 synthetic requests, taken before the move and unchanged after it. No code that decides pixels, mattes, tones or holds changed."
+      "reason": "Both files now import the photo witness from core/methodSampleWitness.ts, the module methodSampleProof.ts already re-exported it from, so the same function runs. The worker's answers to 39 synthetic requests (stored, linked-file and folder-file photos, and every refusal), recorded before the change in projectPhotoPrep.worker.test.ts, are byte-identical after it."
     }
   ]
 }

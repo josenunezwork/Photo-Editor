@@ -1,5 +1,5 @@
 import { opaqueStillWebp } from '@/lib/automation/generalImage/rasterPreparation';
-import { decodeBlobToImageData } from '@/lib/export/encode';
+import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import { type Rgba8Pixels } from '@/lib/export/pngWriter';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';

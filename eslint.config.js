@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import { eslintPlugin as edges } from './scripts/gate/edges/edges.mjs';
+import { eslintPlugin as display } from './scripts/gate/roundedPercent.mjs';
 
 /**
  * The lint tier (IMP56 Stage A).
@@ -141,6 +142,14 @@ export default tseslint.config(
     files: ['{src,scripts,desktop}/**/*.{ts,tsx,js,mjs}', 'vite.config.ts'],
     plugins: { edges },
     rules: { 'edges/structure': 'error' },
+  },
+
+  // A percent a person reads is rounded. The Ask area overlay writes the centre of a CSS gradient, which nobody reads.
+  {
+    files: ['src/ui/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx'],
+    plugins: { display },
+    rules: { 'display/rounded-percent': 'error' },
   },
 
   {

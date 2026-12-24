@@ -11,6 +11,8 @@ export interface AskRouteLineInput {
   readonly imageCapMicros: number | null;
   /** The approved image service's display name, or null when it has none. */
   readonly imageService: string | null;
+  /** That service is the person's own Antigravity, so the cap is no price for it. */
+  readonly agyPlan?: boolean;
 }
 
 /** One short line saying where a request runs, how long it takes and what it can cost, or null when there is nothing to say. */
@@ -18,7 +20,7 @@ export function askRouteLine(input: AskRouteLineInput): string | null {
   if (!input.hasWords || input.route === null) return null;
   if (input.route === 'device') return ASK_ROUTE_LINE_COPY.onDevice;
   const cap = input.imageCapMicros;
-  return ASK_ROUTE_LINE_COPY.engine(input.minutes) + (cap !== null && Number.isFinite(cap) && cap > 0 ? ASK_ROUTE_LINE_COPY.upTo(cap, input.imageService) : '');
+  return ASK_ROUTE_LINE_COPY.engine(input.minutes) + (cap !== null && Number.isFinite(cap) && cap > 0 ? input.agyPlan ? ASK_ROUTE_LINE_COPY.agyPlan : ASK_ROUTE_LINE_COPY.upTo(cap, input.imageService) : '');
 }
 
 /**
@@ -26,10 +28,11 @@ export function askRouteLine(input: AskRouteLineInput): string | null {
  * ran here with no provider route; 'engine' with the engine run's own image allowance (0 is off). An unknown allowance or
  * any other turn says nothing, so the line never claims a route or a spend the turn did not have.
  */
-export function askTurnRouteLine(turn: Readonly<{ route: 'device' } | { route: 'engine'; imageAllowanceMicros: number | null }> | null): string | null {
+export function askTurnRouteLine(turn: Readonly<{ route: 'device' } | { route: 'engine'; imageAllowanceMicros: number | null; agyPlan?: boolean }> | null): string | null {
   if (turn === null) return null;
   if (turn.route === 'device') return ASK_ROUTE_LINE_COPY.turnOnDevice;
   const cap = turn.imageAllowanceMicros;
   if (cap === null || !Number.isFinite(cap)) return null;
+  if (cap > 0 && turn.agyPlan) return ASK_ROUTE_LINE_COPY.turnEngineAgyPlan;
   return ASK_ROUTE_LINE_COPY.turnEngine(cap > 0 ? cap : null);
 }

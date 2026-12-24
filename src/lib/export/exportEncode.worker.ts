@@ -5,7 +5,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob } from './exportEncoders';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
-import type { PixelBuffer } from './encode';
+import type { PixelBuffer } from './exportFormats';
 import { installSizePackWorker } from './pngSizePack/sizePack.worker';
 
 /** PNG decodes without a canvas, so straight alpha is not premultiplied; other formats go through an unconverted bitmap. */
