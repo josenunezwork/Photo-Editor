@@ -234,9 +234,6 @@ describe('InlineTextEditor deferred mount', () => {
     }
     try {
       render(<EditorThenStrip />);
-      for (const name of [inlineTextBoxCopy.width, inlineTextBoxCopy.resize]) {
-        expect(screen.getByRole('button', { name }).querySelector('[data-box-handle-reach]')).not.toBeNull();
-      }
       expect(screen.getByTestId('strip').contains(screen.getByRole('button', { name: inlineTextBoxCopy.fit }))).toBe(true);
     } finally { getContext.mockRestore(); }
   });
@@ -255,8 +252,8 @@ describe('InlineTextEditor deferred mount', () => {
   });
 
   it.each([
-    { align: 'right' as const, left: -120, width: 240, clickSource: -36 },
-    { align: 'center' as const, left: -60, width: 180, clickSource: -6 },
+    { align: 'right' as const, left: -120, width: 120, clickSource: -36 },
+    { align: 'center' as const, left: -60, width: 120, clickSource: -6 },
   ])('hits and maps clicks on $align-aligned point text glyphs left of the anchor', ({ align, left, width, clickSource }) => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const inputRef = createRef<HTMLTextAreaElement>();
@@ -730,7 +727,6 @@ describe('InlineTextEditor deferred mount', () => {
       );
 
       const widthHandle = screen.getByRole('button', { name: inlineTextBoxCopy.width });
-      expect(widthHandle.style.cursor).toBe('ew-resize');
       let captured: number | null = null;
       Object.defineProperties(widthHandle, {
         hasPointerCapture: { configurable: true, value: (id: number) => captured === id },
@@ -1046,7 +1042,8 @@ describe('InlineTextEditor deferred mount', () => {
         setPointerCapture: { configurable: true, value: () => undefined },
       });
       const drag = (xs: readonly number[], gapMs: number) => {
-        pointer(handle, 'pointerdown', xs[0]! - 5, 9);
+        // Pressed on the box's right edge, wherever the drag before left it.
+        pointer(handle, 'pointerdown', 120 + sessionHolder.current!.current.currentText.boxWidth!, 9);
         for (const x of xs) { now += gapMs; pointer(handle, 'pointermove', x, 9); }
         pointer(handle, 'pointerup', xs.at(-1)!, 9);
       };

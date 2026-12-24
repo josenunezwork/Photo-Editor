@@ -12,6 +12,7 @@ import type { InlineTextPress } from '@/ui/canvas/hooks/interactionTypes';
 import { draftTextShown } from '@/ui/canvas/inlineTextDraftBounds';
 import { useEditorStore } from '@/state/editorStore';
 
+import { readCanvasInk } from './canvasInk';
 import { InlineTextBoxControls } from './InlineTextBoxControls';
 import { InlineTextFrame, type TextOriginRoom } from './InlineTextFrame';
 import { inlineTextCaretCasing } from './inlineTextInk';
@@ -128,7 +129,8 @@ const CARET_BLINK_MS = 1060;
 const CARET_RESTING_OPACITY = 0.4;
 /** A band behind the letters: they keep their own color, so the one being chosen for them can be judged. */
 const SELECTION_OPACITY = 0.5;
-const SELECTION_RESTING_OPACITY = 0.25;
+/** The light theme's ink is dark, and black type must still stand out from it. */
+const SELECTION_OPACITY_LIGHT = 0.3;
 /** Before the first letter the placeholder says what goes here, faint enough not to pass for words. */
 const PLACEHOLDER_OPACITY = 0.45;
 const ON_ITS_OWN_PIXELS: TextOriginRoom = { left: 0, top: 0, right: Infinity, bottom: Infinity };
@@ -345,6 +347,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
+  const bandOpacity = (readCanvasInk().light ? SELECTION_OPACITY_LIGHT : SELECTION_OPACITY) * (inputFocused ? 1 : 0.5);
   const selectionRects = (() => {
     const start = Math.min(selection.anchor, selection.focus); const end = Math.max(selection.anchor, selection.focus);
     if (start === end) return [] as Array<{ left: number; top: number; height: number; width: number }>;
@@ -452,7 +455,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       {selectionRects.map((rect, index) => <span className="absolute" data-inline-text-selection="true" key={'selection-' + index.toString()}
-        style={{ backgroundColor: 'var(--canvas-ink)', opacity: inputFocused ? SELECTION_OPACITY : SELECTION_RESTING_OPACITY, left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
+        style={{ backgroundColor: 'var(--canvas-ink)', opacity: bandOpacity, left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ ...(empty ? { opacity: PLACEHOLDER_OPACITY } : {}), left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selection.anchor === selection.focus ? (
         <span
