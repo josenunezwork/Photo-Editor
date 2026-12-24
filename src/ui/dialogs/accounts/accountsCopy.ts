@@ -1,4 +1,4 @@
-// Words and pure decisions for the desktop Power screen (docs/adr/draft-pw-powerscreen.md).
+// Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
 import type {

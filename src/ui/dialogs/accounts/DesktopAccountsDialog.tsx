@@ -1,4 +1,4 @@
-// The desktop Power screen (docs/adr/draft-pw-powerscreen.md): what does the thinking, what makes pictures, and the accounts
+// The desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md): what does the thinking, what makes pictures, and the accounts
 // behind them. Loaded with a dynamic import from Preferences and the engine panel, and rendered only when the shell reports
 // `keys` or `accounts`; the web build never loads it. It stays in one file because the on-demand chunk is pinned by path
 // (`DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS`): a new module here would be installed for every browser user.

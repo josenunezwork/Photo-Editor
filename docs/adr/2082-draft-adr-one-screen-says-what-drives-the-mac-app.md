@@ -1,4 +1,4 @@
-# Draft ADR: One screen says what drives the Mac app
+# ADR 2082 — Draft ADR: One screen says what drives the Mac app
 
 - Status: proposed
 - Date: 2026-12-23
