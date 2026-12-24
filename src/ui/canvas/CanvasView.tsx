@@ -301,7 +301,6 @@ import {
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
-import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
@@ -509,6 +508,8 @@ import { CircleItReviewMount, LocalSegmentationFirstUse, SamSelectionFirstUse, t
 import { canvasActionApplied, canvasActionAppliedAtRevision, canvasActionNoOp } from './canvasActionOutcomes';
 import { attachSourceRawDigest, compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
 export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, reviewedExportSourceFitsBound } from './compositeSnapshotIdentity';
+import { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -527,7 +528,8 @@ export { compositeSnapshotIdentityMatches, librarySnapshotIdentityMatches, revie
 // hooks/useLayerMergeActions.ts; both take ports and neither may import this file back. A
 // second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it.
 // 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
-// LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts.
+// LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts,
+// placeDocumentCompositeCopy.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -684,32 +686,6 @@ interface LoadedProjectLayer {
   layer: Layer;
   bitmap: ImageBitmap | null;
   mask: LoadedProjectMask | null;
-}
-
-/** Cross-document copies intentionally have a stricter fixed readback ceiling. */
-export function placeDocumentCompositeCopyFitsReadbackBound(width: number, height: number): boolean {
-  return reviewedExportSourceFitsBound(width, height, 16_000_000) && width * height * 4 <= 64 * 1024 * 1024;
-}
-
-/** A caller's final-copy fence can only revoke. A broken predicate is revoked. */
-export function placeDocumentCompositeCopyIsCurrent(assertCurrent: (() => boolean) | undefined): boolean {
-  if (!assertCurrent) return true;
-  try { return assertCurrent() === true; } catch { return false; }
-}
-
-/** A provisional layer must never outlive a revoked final-copy review. */
-export function retainPlacedDocumentCompositeResource(
-  assertCurrent: (() => boolean) | undefined,
-  dispose: () => void,
-): boolean {
-  if (placeDocumentCompositeCopyIsCurrent(assertCurrent)) return true;
-  try { dispose(); } catch { /* best-effort cleanup cannot authorize publication */ }
-  return false;
-}
-
-/** The review witness and commit path share this exact raw-pixel digest domain. */
-export function digestPlacedDocumentCompositePixels(pixels: Uint8Array): Promise<string> {
-  return sha256Bytes(pixels, { domain: 'gimpshop-place-document-composite-v1' });
 }
 
 // ── 3. File routing and project utilities ────────────────────────────────────
