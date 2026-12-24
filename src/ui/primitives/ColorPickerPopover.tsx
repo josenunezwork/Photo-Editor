@@ -169,6 +169,8 @@ interface ColorPickerPanelProps {
   /** `#rrggbb`, or `#rrggbbaa` when `alpha`. */
   value: string;
   onChange: (value: string) => void;
+  /** Enter applied a typed value: that colour is kept, though the picker stays open. Runs after its `onChange`. */
+  onConfirm?: (value: string) => void;
   /** Enter in a value field with nothing left to apply: the host closes. */
   onDone?: () => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
@@ -185,7 +187,7 @@ interface ColorPickerPanelProps {
  * and brand kit colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
-export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
+export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onConfirm, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
   // The panel keeps its own HSV so hue and saturation survive at black/grey, where hex cannot carry them.
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
@@ -306,10 +308,14 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
     setHexDraft(null);
     setHexTried(false);
   };
+  const confirmShown = () => { if (lastEmitted.current) onConfirm?.(lastEmitted.current); };
   /** Commits a valid draft; an invalid one is kept and flagged after Enter, and reverted on blur. */
   const commitHexDraft = (onInvalid: 'flag' | 'revert') => {
     if (hexDraft === null) return;
-    if (applyHex(hexDraft)) return;
+    if (applyHex(hexDraft)) {
+      if (onInvalid === 'flag') confirmShown();
+      return;
+    }
     if (onInvalid === 'flag') setHexTried(true);
     else revertHexDraft();
   };
@@ -412,7 +418,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
         </div>
         <div className="flex items-center gap-2">
         {format !== 'hex' ? (
-          <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onDone={onDone} />
+          <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onConfirm={confirmShown} onDone={onDone} />
         ) : <input
           aria-label={colorPickerCopy.hex}
           aria-invalid={draftValid ? undefined : 'true'}
@@ -456,7 +462,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
           value={hexDraft ?? opaqueHex}
         />}
         {alpha ? (
-          <ColorNumberField className="w-[72px] shrink-0" letter="A" max={100} min={0} name={colorPickerCopy.alphaField} onChange={(percent) => commit({ ...hsvaRef.current, a: percent / 100 })} onDone={onDone} value={hsva.a * 100} />
+          <ColorNumberField className="w-[72px] shrink-0" letter="A" max={100} min={0} name={colorPickerCopy.alphaField} onChange={(percent) => commit({ ...hsvaRef.current, a: percent / 100 })} onConfirm={confirmShown} onDone={onDone} value={hsva.a * 100} />
         ) : null}
         </div>
         {draftValid ? null : <p className="text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}

@@ -29,7 +29,7 @@ interface ColorSwatchProps {
   /** Called once when the picker closes after the colour was changed (the commit moment; `onChange` is every tick). Not after Escape. */
   onClose?: (value: string) => void;
   /**
-   * Escape was pressed: put back the colour the picker opened with. Runs before `onOpenChange(false)`. Without it the
+   * Escape was pressed and no colour was confirmed with Enter: put back the colour the picker opened with. Runs before `onOpenChange(false)`. Without it the
    * starting colour goes through `onChange`; a control that writes History passes its own, so a cancelled pick leaves no step.
    */
   onCancel?: () => void;
@@ -50,7 +50,8 @@ const SWATCH_COPY = {
 /**
  * A 22px colour swatch (dialog-language.md "Controls"): a hairline ring and a 3px gap frame the colour. A click opens
  * the app's own picker popover (ColorPickerPopover.tsx). A click outside, or Enter in a value field, keeps the new
- * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). Focus returns to the swatch.
+ * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). A colour typed and
+ * entered while the picker stays open is a yes: Esc then goes back no further than that one. Focus returns to the swatch.
  */
 export function ColorSwatch({ alpha = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, tooltip, value }: ColorSwatchProps) {
   const descriptionId = useId();
@@ -65,6 +66,9 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   const cancelled = useRef(false);
   // Over mixed colors a pick counts even when it is the first of them.
   const pickedOverMixed = useRef(false);
+  /** The colour last confirmed with Enter in this visit, and whether another was tried after it. */
+  const confirmed = useRef<string | null>(null);
+  const triedSince = useRef(false);
   latest.current = value;
 
   const onOpenChange = (next: boolean) => {
@@ -73,6 +77,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
       openedWith.current = value;
       cancelled.current = false;
       pickedOverMixed.current = false;
+      confirmed.current = null;
+      triedSince.current = false;
     } else {
       eyedropping.current = false;
       // Only a colour the user actually picked joins the recent row. Run onClose before
@@ -84,6 +90,14 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
   };
   /** Radix closes the popover right after this. */
   const cancelPick = () => {
+    if (confirmed.current !== null) {
+      // Not a cancel: the close that follows settles the confirmed colour, before React has rendered it back into `value`.
+      if (triedSince.current) {
+        onChange(confirmed.current);
+        latest.current = confirmed.current;
+      }
+      return;
+    }
     cancelled.current = true;
     if (onCancel) onCancel();
     else if (latest.current !== openedWith.current) onChange(openedWith.current);
@@ -125,7 +139,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           aria-label={SWATCH_COPY.picker(label)}
           className="z-dialog max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
-          // The first Escape reverts a half-typed value; the next one closes the picker and puts the old colour back.
+          // The first Escape reverts a half-typed value; the next one closes the picker and drops a colour that was only tried.
           onEscapeKeyDown={(event) => { if (eyedropping.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault(); else cancelPick(); }}
           // OS screen picking blurs the window; keep the popover open until EyeDropper settles.
           onFocusOutside={(event) => { if (eyedropping.current) event.preventDefault(); }}
@@ -135,7 +149,8 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
           <ColorPickerPanel
             alpha={alpha}
             mixed={mixed}
-            onChange={(next) => { pickedOverMixed.current ||= mixed; onChange(next); }}
+            onChange={(next) => { pickedOverMixed.current ||= mixed; triedSince.current = true; onChange(next); }}
+            onConfirm={(hex) => { confirmed.current = hex; triedSince.current = false; }}
             onDone={() => onOpenChange(false)}
             onEyedroppingChange={(active) => { eyedropping.current = active; }}
             value={value}
