@@ -4575,13 +4575,23 @@ export class Compositor {
 
   createMask(layer: Layer, fill: number): void {
     this.materializeLazyBackupsForSource(layer.id, 'mask');
-    const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
-    const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
-    const target = new Framebuffer(this.gl, mask, false);
-    target.bind();
-    this.gl.clearColor(fill, fill, fill, 1);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-    target.destroy();
+    const held = this.resources.getTexture(layer.id);
+    const accepted = glWorkAccepted(this.gl, () => {
+      const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
+      if (resourceLayer !== held) this.takeTextureMemory(resourceLayer);
+      const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
+      const target = new Framebuffer(this.gl, mask, false);
+      target.bind();
+      this.gl.clearColor(fill, fill, fill, 1);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      target.destroy();
+    });
+    if (!accepted) {
+      // A mask or carrier without memory would be taken for a real one by the next try.
+      if (held && this.resources.getTexture(layer.id) === held) this.resources.setMask(layer.id, undefined);
+      else this.disposeLayerResource(layer.id);
+      throw new TextureRefusedError(UNDO_COPY_REFUSED);
+    }
     this.invalidate();
   }
 
@@ -5230,15 +5240,24 @@ export class Compositor {
     }
 
     const temp = this.pool.acquire(layerTexture.width, layerTexture.height);
-    temp.bind();
-    this.applyMaskProgram.use();
-    layerTexture.bind(0);
-    mask.bind(1);
-    this.applyMaskProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.applyMaskProgram.setUniform('uMask', { kind: 'sampler2D', value: 1 });
-    this.quad.drawFullscreen(this.applyMaskProgram);
-    this.copyTexture(temp.texture, layerTexture);
-    this.pool.release(temp);
+    const draw = (step: () => void) => {
+      // The mask is deleted below, so it must be in the pixels by then.
+      if (!glWorkAccepted(this.gl, step)) throw new TextureRefusedError(UNDO_COPY_REFUSED);
+    };
+    try {
+      draw(() => {
+        temp.bind();
+        this.applyMaskProgram.use();
+        layerTexture.bind(0);
+        mask.bind(1);
+        this.applyMaskProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.applyMaskProgram.setUniform('uMask', { kind: 'sampler2D', value: 1 });
+        this.quad.drawFullscreen(this.applyMaskProgram);
+      });
+      draw(() => this.copyTexture(temp.texture, layerTexture));
+    } finally {
+      this.pool.release(temp);
+    }
     this.deleteMaskResource(layerId);
     this.bumpLayerSourceRevision(layerId);
   }
@@ -5251,7 +5270,7 @@ export class Compositor {
       return;
     }
 
-    let destination: Texture;
+    let adopted: Texture | null = null;
     const recycled = this.recycledMaskBackupTexture;
     if (
       recycled
@@ -5265,14 +5284,12 @@ export class Compositor {
     ) {
       this.recycledMaskBackupTexture = null;
       this.recycledMaskBackupSourceId = null;
-      destination = this.resources.adoptLayerTexture(targetId, recycled);
-    } else {
-      destination = this.resources.createMaskBackupTexture(targetId, source.width, source.height);
+      adopted = this.resources.adoptLayerTexture(targetId, recycled);
     }
     this.lazyLayerBackups?.delete(targetId);
     this.maskBackupOrigins?.set(targetId, layerId);
     this.copyMaskGeometry(layerId, targetId);
-    if (!glWorkAccepted(this.gl, () => this.copyTexture(source, destination))) {
+    if (!glWorkAccepted(this.gl, () => this.copyTexture(source, adopted ?? this.resources.createMaskBackupTexture(targetId, source.width, source.height)))) {
       this.maskBackupOrigins?.delete(targetId);
       this.disposeBackupResource(targetId);
       throw new TextureRefusedError(UNDO_COPY_REFUSED);

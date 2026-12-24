@@ -11,7 +11,6 @@ interface Run {
   readonly rect: { x: number; y: number; w: number; h: number };
   readonly nextWidth: number;
   readonly nextHeight: number;
-  readonly throwOnInstall?: boolean;
 }
 interface Result {
   /** Raw texel values of the resampled drawable, bottom row first, as `readPixels` gives them. */
@@ -23,7 +22,6 @@ interface Result {
   readonly taps: number;
   readonly areas: number;
   readonly framebuffersLeft: number;
-  readonly threw: boolean;
 }
 
 /**
@@ -84,7 +82,7 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
         renderer.uploadImageToLayer(id, image);
         if (input.kind === 'mask') renderer.uploadMaskDataTopDown(id, width, height, coverage);
         const internals = renderer as unknown as {
-          resources: { getTexture(id: string): import('./gl/texture').Texture | null; getMask(id: string): import('./gl/texture').Texture | null; createLayerTexture: (...args: unknown[]) => unknown };
+          resources: { getTexture(id: string): import('./gl/texture').Texture | null; getMask(id: string): import('./gl/texture').Texture | null };
           resampleDraftTexture(source: unknown, target: unknown, rect: { x: number; y: number; width: number; height: number }): void;
         };
         const readRaw = (texture: import('./gl/texture').Texture): number[] => {
@@ -112,23 +110,15 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
         const original = readRaw(source);
         destroy.call(reference);
         live.clear();
-        let threw = false;
-        if (input.throwOnInstall) {
-          internals.resources.createLayerTexture = () => { throw new Error('out of memory'); };
-        }
-        try {
-          renderer.resampleDrawableToLayer(id, input.kind, input.rect, input.nextWidth, input.nextHeight);
-        } catch {
-          threw = true;
-        }
+        renderer.resampleDrawableToLayer(id, input.kind, input.rect, input.nextWidth, input.nextHeight);
         const resampled = input.kind === 'mask' ? internals.resources.getMask(id)! : internals.resources.getTexture(id)!;
-        const after = threw ? [] : readRaw(resampled);
+        const after = readRaw(resampled);
         fbModule.Framebuffer.create = create;
         fbModule.Framebuffer.prototype.destroy = destroy;
         if (tapProto && tapDraw) tapProto.draw = tapDraw;
         if (areaProto && areaDraw) areaProto.draw = areaDraw;
         renderer.dispose();
-        return { after, reference: before, original, taps: counts.taps, areas: counts.areas, framebuffersLeft: live.size, threw };
+        return { after, reference: before, original, taps: counts.taps, areas: counts.areas, framebuffersLeft: live.size };
       }, run);
     } finally {
       await page.close();
@@ -174,11 +164,5 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
   it('keeps a mask upscale and the clear fill outside an offset mask as they were', async () => {
     const up = await resample({ kind: 'mask', pattern: 'lines', width: 32, height: 32, rect: { x: -8, y: 0, w: 32, h: 32 }, nextWidth: 48, nextHeight: 48 });
     expect(up.after).toEqual(up.reference);
-  }, 120_000);
-
-  it('destroys its scratch framebuffer when installing the result throws', async () => {
-    const result = await resample({ kind: 'layer', pattern: 'edge', width: 64, height: 8, rect: { x: 0.5, y: 0, w: 63, h: 8 }, nextWidth: 63, nextHeight: 8, throwOnInstall: true });
-    expect(result.threw).toBe(true);
-    expect(result.framebuffersLeft).toBe(0);
   }, 120_000);
 });

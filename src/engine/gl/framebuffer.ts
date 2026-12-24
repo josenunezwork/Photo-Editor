@@ -1,3 +1,4 @@
+import { discardStaleGlErrors } from './glErrorPolicy';
 import { assertValidTextureDimensions, Texture, type TextureOptions } from './texture';
 import { TextureRefusedError } from './textureRefusedError';
 
@@ -94,7 +95,9 @@ export class Framebuffer {
     const status = this.gl.checkFramebufferStatus(this.gl.FRAMEBUFFER);
 
     if (status !== this.gl.FRAMEBUFFER_COMPLETE) {
-      // Its texture has no memory: the graphics card refused it.
+      // Its texture has no memory: the graphics card refused it. The throw says so; the error itself, left waiting,
+      // would be blamed on whoever asks next.
+      discardStaleGlErrors(this.gl);
       throw new TextureRefusedError(`Framebuffer incomplete: 0x${status.toString(16)}`);
     }
   }
