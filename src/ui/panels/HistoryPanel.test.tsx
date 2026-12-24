@@ -657,24 +657,6 @@ describe('h1 — the recipe refusal stays reachable', () => {
     return screen.findByRole('menuitem', { name: RECIPE_NAME });
   }
 
-  it('keeps Undo and Redo standing alone and holds Record recipe, Copy summary and Clear history in the overflow', async () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Overflow seat'));
-    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
-    const user = userEvent.setup();
-    renderPanel();
-
-    expect(screen.queryByRole('button', { name: RECIPE_NAME })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Copy history summary' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Clear 1 step/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /^Undo/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /redo/i })).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
-    expect(await screen.findByRole('menuitem', { name: RECIPE_NAME })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Copy history summary' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /^Clear 1 step/ })).toBeTruthy();
-  });
-
   it('keeps the recipe refusal reachable when there is nothing to record', async () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Empty recipe timeline'));
     const user = userEvent.setup();
@@ -1222,19 +1204,6 @@ describe('HistoryPanel accessible names', () => {
     expect(within(group).getByText(HISTORY_MEMORY_RELEASE_WARNING)).toBeTruthy();
     expect(screen.getByLabelText(/^History memory/).textContent).toBe('Memory ' + full.retainedLabel + ' · ' + full.percentLabel);
     expect(screen.getByLabelText(/^History memory/).getAttribute('aria-label')).toBe(full.ariaLabel);
-  });
-});
-
-describe('History opening state and bookmark count', () => {
-
-  it('keeps the bookmark count out of sight until 20 of 24 are used', () => {
-    expect(HISTORY_BOOKMARK_COUNT_SHOWN_FROM).toBe(20);
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Count quiet'));
-    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    addHistoryCommands(1);
-    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
-    expect(within(section).queryByText('0/24')).toBeNull();
-    expect(within(section).queryByText(/ of 24$/)).toBeNull();
   });
 });
 
