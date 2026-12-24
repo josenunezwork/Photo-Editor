@@ -84,6 +84,8 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   // over the context menu. It stays shut until the pointer leaves.
   const contextMenuOpened = useRef(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
+  // The same for an open from just before the hold: Radix never reports the blur or leave that ended it meanwhile.
+  useLayoutEffect(() => { if (open === false) setInternalOpen(false); }, [open]);
 
   useLayoutEffect(() => {
     if (!trigger) return;
