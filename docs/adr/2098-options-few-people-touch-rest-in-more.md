@@ -1,4 +1,4 @@
-# Options few people touch rest in More
+# ADR 2098 — Options few people touch rest in More
 
 Status: accepted, 24 December 2026, decided under the owner's delegation for UI round 2.
 
