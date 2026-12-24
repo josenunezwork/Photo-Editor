@@ -1,4 +1,4 @@
-# ADR draft (mb-er-quality-choice): one answer per folder or project says whether its photos may be sent
+# ADR 2077 — ADR draft (mb-er-quality-choice): one answer per folder or project says whether its photos may be sent
 
 - Status: draft. The owner decided the choice itself (23 December 2026, "Yes, build it") and that runs without a person may use a
   saved yes (the same day, "Yes, use it"); the lane decided how. Built and switched off (`QUALITY_CHOICE_ON` in
