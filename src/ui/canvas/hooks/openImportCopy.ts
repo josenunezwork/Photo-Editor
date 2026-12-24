@@ -1,5 +1,6 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
 import { countNoun } from '@/lib/shell/copyFormat';
+import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
 import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension, hasUndecodedRawExtension, RAW_DECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { imageSubject } from '@/lib/image/imageSubject';
@@ -69,7 +70,7 @@ export function recentAccessFallbackMessage(name: string): string {
 }
 
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
-export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download';
+export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download' | 'tiff-download';
 
 /**
  * Matched by `name`, `code` and message, never `instanceof`: importing a decoder here would pull it into
@@ -87,6 +88,8 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
       return code === 'too-large' ? 'too-large' : code === 'unsupported' ? 'raw' : null;
     }
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
+    // The TIFF decoder is stored in the background, so before that it can be out of reach offline.
+    if (fileName !== undefined && /\.tiff?$/iu.test(fileName) && isModulePreloadError(at)) return 'tiff-download';
     if (at.name === 'PhotoshopLimitError') return 'too-large';
   }
   return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
@@ -95,8 +98,8 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
 /** One sentence on what happened, then one action. */
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
   const subject = fileName ? imageSubject(fileName) : 'This file';
-  if (reason === 'heic-download' || reason === 'raw-download') {
-    return `${subject} was not opened because ${reason === 'raw-download' ? 'camera RAW photos' : 'HEIC photos'} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
+  if (reason === 'heic-download' || reason === 'raw-download' || reason === 'tiff-download') {
+    return `${subject} was not opened because ${reason === 'raw-download' ? 'camera RAW photos' : reason === 'tiff-download' ? 'TIFF photos' : 'HEIC photos'} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   }
   if (reason === 'too-large') return `${subject} is larger than the editor can open. The file is unchanged. Export a smaller copy, then open that.`;
   return reason === 'tiff-layout'
@@ -104,7 +107,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'xcf' | 'drawing' | 'layered' | 'oversized';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'xcf' | 'drawing' | 'layered' | 'oversized';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -122,6 +125,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'raw-download': 'camera RAW needs an internet connection the first time',
   'heic-download': 'HEIC needs an internet connection the first time',
+  'tiff-download': 'TIFF needs an internet connection the first time',
   layered: 'has its own layers: open it in a tab',
   drawing: 'drawing or page: export it as PNG',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',

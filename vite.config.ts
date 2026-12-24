@@ -17,7 +17,7 @@ import {
   IMAGE_FILE_HEADER_SOURCE_PATHS,
   SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
-  AUTOMATION_RUNTIME_SOURCE_PATHS,
+  AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS,
   EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES,
   IMAGE_ENGINE_COLLECTION_SOURCE_PATHS,
   IMAGE_ENGINE_CORE_SOURCE_PATHS,
@@ -467,8 +467,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // offline; without a pin Rollup gives it an `assets/` chunk of its own, which every install then stores for nothing.
   // First, because folder prefixes below would claim some of them.
   ...([
-    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogModel.ts'],
-    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/activityDialogModel.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/activityDialogCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsHealthCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobControlOutcomeCopy.ts'],
     ['automation-jobs-dialog', 'src/lib/automation/project/jobs/planningReceipt.ts'],
@@ -638,7 +638,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/tools/cropOutput.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/homography.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/core/digest.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
+  { chunk: 'menu-rare-request-words', match: 'exact', path: 'src/lib/command/requestNormalizer.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/automation/guards.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/document/documentTabs.ts' },
   { chunk: 'agent-preparation-shared', match: 'exact', path: 'src/ui/canvas/agent/partner/askPreparationWorkerProtocol.ts' },
@@ -803,7 +803,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts' },
   { chunk: 'agent-ask-set', match: 'exact', path: 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts' },
-  ...AUTOMATION_RUNTIME_SOURCE_PATHS.map(path => ({ chunk: 'AutomationRoot' as const, match: 'exact' as const, path })),
+  ...AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS,
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/swPreload.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/platform/recoveryResourceHash.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/library/projectSnapshotLimits.ts' },
@@ -873,7 +873,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/projectAutomationWorkspaceCopy.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/automationCurrentRunCopy.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
@@ -919,12 +919,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Subscribes to the document tabs store; a shared shell chunk would import that store back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/state/twoUpStore.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
-  // Layered Export opens only from File > Export Layered, after a click, behind the same
-  // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportDialog.tsx' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/LayeredExportReportComparison.tsx' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useLayeredExportWorkflow.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportReportReference.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/lib/seamCarving.ts' },
   { chunk: 'content-aware-scale', match: 'exact', path: 'src/ui/canvas/pixelOps/contentAwareScaleCooperative.ts' },
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
@@ -1194,7 +1188,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   //
   // Reference-image types and the image dimension parser stay in assets for
   // their editor consumers.
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
@@ -1287,14 +1281,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/projectDocumentSelectionInspectorModel.ts' },
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/ProjectDocumentSelectionResults.tsx' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
-  { chunk: 'project-deliverables-window', match: 'prefix', path: 'src/ui/projects/deliverables-lazy/window/' },
+  { chunk: 'project-deliverables-window', match: 'prefix', path: 'src/ui/projects/destinations/window/' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/destinationSettings.ts' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/preflight.ts' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/deliveryReport.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/ProjectDeliverables.tsx' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliverablesCopy.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliveryReports.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/useProjectDeliveries.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/ProjectDeliverables.tsx' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliverablesCopy.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliveryReports.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/useProjectDeliveries.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/destination.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
@@ -1382,7 +1376,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoStore.ts' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitColors.tsx' },
   { chunk: 'brand-kits', match: 'exact', path: 'src/lib/library/brandKitLogoImport.ts' },
-  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/layeredExportCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/dialogs/colorRangeDialogCopy.ts' },
@@ -1511,7 +1504,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     .map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/group-engine/${file}` as const })),
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
-  { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
+  { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/consistency/' },
   { chunk: 'catalogue-check', match: 'exact', path: 'src/lib/library/projectConsistencyStore.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.

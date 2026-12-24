@@ -430,3 +430,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2105 | [The giant canvas and menu files are split into named parts](2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md) |
 | 2106 | [Draft ADR — The canvas is resized on the photo](2106-draft-adr-the-canvas-is-resized-on-the-photo.md) |
 | 2107 | [Draft ADR: a removal's second paid try says what was wrong with the first](2107-draft-adr-a-removal-s-second-paid-try-says-what-was-wrong.md) |
+| 2108 | [Draft ADR — With an area selected, the Move tool moves the pixels in it](2108-draft-adr-with-an-area-selected-the-move-tool-moves-the.md) |

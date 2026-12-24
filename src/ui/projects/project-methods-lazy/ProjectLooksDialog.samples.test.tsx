@@ -7,7 +7,7 @@ import { type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMark
 import type { LibraryProject } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 import { successorProjectMethod, type ProjectSampleTrial } from './projectMethodFlow';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from './projectMethodSampleSubject';
 import type { ProjectSampleSubjectRequest } from './projectMethodSampleSubject.worker';
@@ -108,7 +108,7 @@ it('requires fresh sample review before saving a successor after a peer saves th
   mocks.save.mockResolvedValueOnce('stale').mockResolvedValue('saved');
   try {
     const user = userEvent.setup();
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
     const startRenameFlow = async () => {
       await user.click(await screen.findByRole('button', { name: COPY.reviewMore }));
       await user.click(await screen.findByRole('menuitem', { name: COPY.rename }));
@@ -197,7 +197,7 @@ it('moves focus into the sample and size steps when the activating button disapp
   const documents = [...photos.documents, ...photos.documents.slice(0, 2)].map((ref, index) => ({
     ...ref, id: `size-${index}`, width: index > 2 ? 1800 : 1200, height: index > 2 ? 1800 : 1200,
   }));
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
   const start = await screen.findByRole('button', { name: COPY.newMethod });
   start.focus();
   await user.keyboard('{Enter}');
@@ -212,7 +212,7 @@ it('moves focus into the sample and size steps when the activating button disapp
 it('uses one Tab stop for sample choices and moves it with the arrow keys', async () => {
   const user = userEvent.setup();
   const { photos } = stubPickerChecks();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitForTiles();
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
   expect(buttons.map(button => button.tabIndex)).toEqual([0, -1, -1, -1]);
@@ -237,7 +237,7 @@ it('checks three initial picks while the rest of a 120-photo inventory is still 
   const documents = Array.from({ length: 120 }, (_, index) => photos.documents[seedPositions.indexOf(index)] ?? ({
     ...photos.documents[0]!, id: `extra-${index}`, title: `Extra photo ${index}`, thumbnail: 'data:image/png;base64,AAAe',
   }));
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
   fireEvent.click(await screen.findByRole('button', { name: COPY.newMethod }));
   await waitFor(() => expect(beforeDecode).toHaveBeenCalledWith('c'));
   expect(screen.queryByRole('button', { name: COPY.chooseSample('Photo d') })).toBeNull();
@@ -264,7 +264,7 @@ it('replenishes refused initial picks from later photos without checking the who
   }));
   const [d, b, c, a] = photos.documents;
   const documents = [d!, extra[0]!, b!, extra[1]!, c!, extra[2]!, extra[3]!, a!];
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
   workers[0]!.finish(found);
   for (let index = 0; index < 3; index++) workers.at(-1)!.finish(refusal);
@@ -287,7 +287,7 @@ it('drops late options and starts fresh checks when the sample scope changes', a
   const [d, b, c, a] = photos.documents;
   const scoped = { ...photos, documents: [d!, extra[0]!, b!, extra[1]!, c!, extra[2]!, extra[3]!, a!] };
   const renderDialog = (targetPhotoIds?: readonly string[]) => (
-    <TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={scoped}
+    <TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={scoped}
       selectedIds={[]} targetPhotoIds={targetPhotoIds} /></TooltipProvider>
   );
   const dialog = render(renderDialog());
@@ -305,7 +305,7 @@ it('drops late options and starts fresh checks when the sample scope changes', a
 
 it('suggests three samples at once without waiting for originals, checks only chosen samples, and swaps a refused suggestion', async () => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   const proceed = screen.getByRole('button', { name: COPY.continue });
   expect(proceed).toHaveProperty('disabled', false);
@@ -343,11 +343,11 @@ it('suggests three samples at once without waiting for originals, checks only ch
 
 it('checks newly chosen photos, skips unselected ones, and keeps an in-flight check across document metadata updates', async () => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
-  const dialog = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  const dialog = render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
   const worker = workers[0]!;
   const updated = { ...photos, documents: photos.documents.map(ref => ({ ...ref, notes: 'Updated notes' })) };
-  dialog.rerender(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={updated} selectedIds={[]} /></TooltipProvider>);
+  dialog.rerender(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={updated} selectedIds={[]} /></TooltipProvider>);
   expect(workers).toHaveLength(1);
   expect(worker.terminate).not.toHaveBeenCalled();
   fireEvent.click(tile('b'));
@@ -368,7 +368,7 @@ it.each([['the object model could answer', UNASSESSED_PROJECT_SAMPLE, false], ['
   'accounts for possible samples correctly when %s',
   async (_label, lastResult, showFew) => {
     const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
     await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
     workers[0]!.finish(found);
     workers[0]!.finish(found);
@@ -383,7 +383,7 @@ it.each([['the object model could answer', UNASSESSED_PROJECT_SAMPLE, false], ['
 
 it('says which suggestion was dropped and why, and how many more to choose, when fewer than 3 photos pass', async () => {
   const { photos, workers } = stubPickerChecks({ misses: ['b', 'd'] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   workers[0]!.finish(found);
   workers[0]!.finish(found);
@@ -405,7 +405,7 @@ it('says which suggestion was dropped and why, and how many more to choose, when
 
 it('rechecks transparent photos against the flush-edge choice when returning to the picker', async () => {
   const { photos, workers } = stubPickerChecks({ clipped: 'd' });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   expect(suggestions()).not.toContain('d');
   expect(workers[0]!.reads()).not.toContain('d');
@@ -423,7 +423,7 @@ it('rechecks transparent photos against the flush-edge choice when returning to 
 
 it('cancels queued chosen checks when the picker closes and discards a late worker result', async () => {
   const { photos, workers } = stubPickerChecks();
-  const dialog = render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={() => dialog.unmount()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  const dialog = render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={() => dialog.unmount()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
   const worker = workers[0]!;
   worker.finish(found);
@@ -439,7 +439,7 @@ it('carries the local check count into settings and updates the measured margin'
   const { photos, workers } = stubPickerChecks({ missing: 'a' });
   const documents = photos.documents.map(photo => ({ ...photo, width: 1000, height: 1000 }));
   const framing = { sourceSize: { width: 1000, height: 1000 }, bounds: { x: 120, y: 120, width: 760, height: 760 } };
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
   expect(within(tile('a')).getByText(COPY.samplePreviewUnavailable)).toBeTruthy();
   const unreadable = workers[0]!.reads()[0]!;
@@ -489,7 +489,7 @@ it.each(['on-device', 'test-engine'])('keeps accepted comparisons on the checked
     .mockImplementationOnce(async settings => newProjectMethodVersion((await build(settings)).definition, model));
   vi.stubGlobal('ImageData', class {});
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={catalogue} selectedIds={[]} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={catalogue} selectedIds={[]} /></TooltipProvider>);
     await waitFor(() => expect(workers[0]?.reads()).toEqual(['a']));
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
     expect(screen.getByText(COPY.sampleCheckProgress(0, 3))).toBeTruthy();
@@ -528,7 +528,7 @@ it.each(['the whole project', 'the current selection'])('keeps sample review usa
   const sampleIds = ids.slice(0, 3);
   const scopedProject = scope === 'the whole project' ? { ...project, documents: project.documents.slice(0, 3) } : project;
   const selectedIds = scope === 'the whole project' ? [] : sampleIds;
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={scopedProject} selectedIds={selectedIds} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={scopedProject} selectedIds={selectedIds} /></TooltipProvider>);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(3));
   if (chosen().includes('a')) fireEvent.click(tile('a'));
   for (const id of sampleIds) if (!chosen().includes(id)) fireEvent.click(tile(id));
@@ -552,7 +552,7 @@ it.each(['the whole project', 'the current selection'])('keeps sample review usa
 });
 
 it('shows each sample result as it arrives and, after a replacement, tries only the new sample', async () => {
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   await waitForTiles();
   for (const id of ids.slice(0, 3)) if (!chosen().includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
   for (const id of chosen()) if (!ids.slice(0, 3).includes(id)) fireEvent.click(document.querySelector(`[data-project-method-sample-option="${id}"]`)!);
@@ -602,7 +602,7 @@ it('accepts only passing undecided samples on click and names the saved look aft
   const canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
     await waitForTiles();
     for (const id of ids) if (!chosen().includes(id)) fireEvent.click(tile(id));
     const proceed = screen.getByRole('button', { name: COPY.continue });
@@ -671,7 +671,7 @@ it('saves a look proved on 3 accepted samples and leaves a sample that failed it
   const canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
     await waitForTiles();
     for (const id of ids) if (!chosen().includes(id)) fireEvent.click(tile(id));
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
@@ -692,7 +692,7 @@ it('saves a look proved on 3 accepted samples and leaves a sample that failed it
 
 it('explains invalid custom dimensions or hex colour and tries the exact settings once corrected', async () => {
   mocks.tryOnSamples.mockResolvedValue([]);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
   await waitForTiles();
   for (const id of ids.slice(0, 3)) if (!chosen().includes(id)) fireEvent.click(tile(id));
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
@@ -747,7 +747,7 @@ it('uses original subject bounds for defaults and retries only the enlargement r
   });
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...photos, documents }} selectedIds={[]} /></TooltipProvider>);
     await waitFor(() => expect(workers[0]?.reads()).toHaveLength(1));
     for (let index = 0; index < 3; index++) workers[0]!.finish({ ...found, framing });
     fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
@@ -790,7 +790,7 @@ it('prompts before sample selection on mixed sizes, scopes to the chosen group, 
       thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'room-1' },
     },
   ];
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
   await screen.findByText(COPY.mixedSizesLead(2));
   expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(0);
   expect(screen.getByText(COPY.mixedSizesOthers(1))).toBeTruthy();
@@ -869,7 +869,7 @@ it('defaults Use One Size for All to the majority size, suggests modal samples, 
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
     await waitFor(() => expect(chosen().length).toBeGreaterThanOrEqual(3));
     const firstTiles = [...document.querySelectorAll('[data-project-method-sample-option]')].slice(0, chosen().length);
@@ -917,7 +917,7 @@ it.each(['single scope', 'size choice', 'all photos'] as const)('uses the chosen
   mocks.runSubmission.mockResolvedValue({ submission, unreadable: [] });
   mocks.submit.mockResolvedValue({ status: 'created', job: { id: 'scoped-run' } });
 
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
   fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(40) }));
   const continueButton = await screen.findByRole('button', { name: COPY.continue });
   await waitFor(() => expect(continueButton).toHaveProperty('disabled', false));
@@ -974,7 +974,7 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
     id, title: `Photo ${id}`, width: 1000, height: 1000, layerCount: 1,
     thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: id },
   }));
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
   const foundBanner = await waitFor(() => {
     const el = document.querySelector('[data-project-method-brand-marks="found"]');
     expect(el).not.toBeNull();
@@ -994,7 +994,7 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
     ],
   };
   mocks.learnBrandMarks.mockResolvedValueOnce(twoBandSet);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
   const multiBanner = await waitFor(() => {
     const el = document.querySelector('[data-project-method-brand-marks="found"]');
     expect(el).not.toBeNull();
@@ -1011,7 +1011,7 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
 
   cleanup();
   mocks.learnBrandMarks.mockResolvedValueOnce({ ...foundSet, photos: 3, distinctPhotos: 3, templates: [{ ...foundSet.templates[0]!, members: 3 }] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={ids.slice(0, 3)} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={ids.slice(0, 3)} /></TooltipProvider>);
   const selectedBanner = await waitFor(() => {
     const el = document.querySelector('[data-project-method-brand-marks="found"]');
     expect(el).not.toBeNull();
@@ -1021,12 +1021,12 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
 
   cleanup();
   mocks.learnBrandMarks.mockResolvedValueOnce({ photos: 3, distinctPhotos: 2, templates: [] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
   await screen.findByText(COPY.logosNotCheckedTooFew);
 
   cleanup();
   mocks.learnBrandMarks.mockResolvedValue({ photos: 4, distinctPhotos: 4, templates: [] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
   expect(document.querySelector('[data-project-method-brand-marks]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
@@ -1041,7 +1041,7 @@ it('waits for brand-mark learning before starting sample checks, shows Checking 
   let resolveMarks!: (value: BrandMarkSet) => void;
   mocks.learnBrandMarks.mockImplementationOnce(() => new Promise<BrandMarkSet>(resolve => { resolveMarks = resolve; }));
 
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
   await waitForTiles();
 
   // Before brand-mark learning finishes, the worker has not been started and chosen tiles show Checking rather than a premature verdict.
@@ -1102,7 +1102,7 @@ async function continueToLookSettings(template: boolean) {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
   mocks.learnBrandMarks.mockResolvedValue({ photos: 4, distinctPhotos: 4, templates: template ? [logoTemplate(4)] : [] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(4) }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(4) }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
   if (template) await waitFor(() => expect(document.querySelector('[data-project-method-brand-marks="found"]')).not.toBeNull());
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
@@ -1139,7 +1139,7 @@ it('keeps the logo by default when no recurring logo was detected', async () => 
 it('lets Find a sample reach all 300 photos while recurring-logo learning is still pending', async () => {
   stubPickerChecks();
   mocks.learnBrandMarks.mockImplementation(() => new Promise(() => {}));
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(300) }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(300) }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(300), { timeout: 4000 });
 });
 
@@ -1149,7 +1149,7 @@ it('waits for the first logo pass before Try on Samples so Remove it is never si
   vi.stubGlobal('ImageData', class {});
   let resolveMarks!: (set: BrandMarkSet) => void;
   mocks.learnBrandMarks.mockImplementation(() => new Promise<BrandMarkSet>(resolve => { resolveMarks = resolve; }));
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(4) }} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(4) }} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
@@ -1172,7 +1172,7 @@ it('stops an in-flight sample trial without closing the dialog or mutating store
     return new Promise(() => {});
   });
   const onClose = vi.fn();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={onClose} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={onClose} project={project} selectedIds={[]} /></TooltipProvider>);
   await waitFor(() => expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(4));
   fireEvent.click(screen.getByRole('button', { name: COPY.continue }));
   fireEvent.click(await screen.findByRole('button', { name: COPY.tryOnSamples }));
@@ -1214,7 +1214,7 @@ it('stops an in-flight sample trial without closing the dialog or mutating store
 
 it('hides Repeat a Saved Edit until the project has remembered edits', async () => {
   stubPickerChecks();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+  render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   await screen.findByRole('button', { name: COPY.newMethod });
   expect(screen.queryByRole('button', { name: ROLE_COPY.open })).toBeNull();
 });
@@ -1225,7 +1225,7 @@ it('shows Repeat a Saved Edit on first paint when a remembered edit is stored, s
   const key = programMemoryStorageKeyForProject(project.id, project.createdAt);
   localStorage.setItem(key, '{}');
   try {
-    render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
+    render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
     expect(screen.getByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
   } finally { localStorage.removeItem(key); }
 });

@@ -10,7 +10,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { withdrawObjectModelDownload } from '@/ui/projects/away/objectModelAsk';
 import { closeObjectModelDevice, objectModelDevice, photoThatNeedsTheModel } from '@/ui/projects/away/objectModelDevice.testFixture';
-import { ProjectMethodsDialog } from './ProjectMethodsDialog';
+import { ProjectLooksDialog } from './ProjectLooksDialog';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
@@ -83,7 +83,7 @@ const actions = [
   ['switch a step', () => screen.findByRole('switch', { name: COPY.stepSwitchLabel(STEP) })],
   ['remove a step', () => screen.findByRole('button', { name: COPY.removeStepLabel(STEP) })],
 ] as const;
-const open = () => render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
+const open = () => render(<TooltipProvider><ProjectLooksDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
 const need = () => document.querySelector<HTMLElement>('[data-object-model-need]')!;
 
 it.each(actions)('%s: asks, requests nothing before Download, and saves nothing', async (_name, control) => {

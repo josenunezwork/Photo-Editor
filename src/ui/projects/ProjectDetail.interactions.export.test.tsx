@@ -32,7 +32,7 @@ import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectD
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
-import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
+import type { ProjectLooksDialogProps } from './project-methods-lazy/ProjectLooksDialog';
 import { PROJECT_METHOD_FIX_COPY as FIX_COPY } from './project-methods-lazy/projectMethodFixCopy';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from './project-methods-lazy/projectMethodHandBuilt';
@@ -79,15 +79,15 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 let repeatReviewedExportIds = false;
 let reviewedExportClaim: { kept: readonly string[]; originals: readonly string[] } | null = null;
 let exportKeptFixture: { projectId: string; ids: readonly string[]; cards?: readonly string[] } | null = null;
-vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodsDialog', async importOriginal => {
-  const actual = await importOriginal<typeof import('./project-methods-lazy/ProjectMethodsDialog')>();
+vi.mock('@/ui/projects/project-methods-lazy/ProjectLooksDialog', async importOriginal => {
+  const actual = await importOriginal<typeof import('./project-methods-lazy/ProjectLooksDialog')>();
   return {
     ...actual,
-    ProjectMethodsDialog: (props: ProjectMethodsDialogProps) => {
+    ProjectLooksDialog: (props: ProjectLooksDialogProps) => {
       const fixture = exportKeptFixture;
       if (fixture?.projectId !== props.project.id) {
         const claim = reviewedExportClaim;
-        return <><actual.ProjectMethodsDialog {...props} onExportReviewed={repeatReviewedExportIds && props.onExportReviewed ?
+        return <><actual.ProjectLooksDialog {...props} onExportReviewed={repeatReviewedExportIds && props.onExportReviewed ?
           (kept, originals, name, transparent) => props.onExportReviewed?.([...kept, ...kept], [...originals, ...originals], name, transparent)
           : props.onExportReviewed} />
           {claim ? <button type="button" onClick={() => props.onExportReviewed?.(claim.kept, claim.originals, 'White Catalogue', false)}>
@@ -483,7 +483,7 @@ it('unfolds Instructions for Ask, with focus on its row, when Ask asks for them'
   await waitFor(() => expect(document.activeElement).toBe(row()));
 });
 
-it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
+it('opens ProjectLooksDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {
   const shown = project('methods-target-photo', ['t1', 't2', 't3'].map(id => ({ ...versionedDocument(), id, title: id })));
   useLibraryStore.setState({ projects: [shown] });
   rememberProjectMethodReturn(shown.id, { jobId: 'older-review-job', afterRefId: 't2' });

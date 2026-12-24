@@ -15,7 +15,7 @@ import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { TextField } from '@/ui/primitives/TextField';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { DELIVERABLES_COPY } from '@/ui/projects/deliverables-lazy/deliverablesCopy';
+import { DELIVERABLES_COPY } from '@/ui/projects/destinations/deliverablesCopy';
 
 const COPY = DELIVERABLES_COPY.editor;
 const LABEL = 'w-[84px] shrink-0 text-[12px] text-secondary';
