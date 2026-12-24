@@ -28,7 +28,7 @@ export interface SmallPhotoSource {
 export type SmallPhotoVariant =
   | { readonly key: string; readonly kind: 'look'; readonly preset: OpPreset; /** 0..1 */ readonly strength?: number }
   | { readonly key: string; readonly kind: 'adjustment'; readonly type: OpPresetNode['type']; readonly params?: OpPresetNode['params'] }
-  | { readonly key: string; readonly kind: 'blend'; readonly mode: BlendMode };
+  | { readonly key: string; readonly kind: 'blend'; readonly mode: BlendMode; /** Every layer that takes the mode; the active one alone when left out. */ readonly layerIds?: readonly string[] };
 
 /** Straight-alpha sRGB bytes, rows top down, ready for `putImageData`. */
 export type SmallPhotoPicture = ReadbackPixels;
@@ -91,7 +91,7 @@ function photoStateKey({ document, layerId, longEdge, source }: SmallPhotoReques
 function variantKey(variant: SmallPhotoVariant): string {
   if (variant.kind === 'look') return JSON.stringify(['look', variant.preset.id, variant.preset.nodes, variant.strength ?? 1]);
   if (variant.kind === 'adjustment') return JSON.stringify(['adjustment', variant.type, variant.params ?? null]);
-  return JSON.stringify(['blend', variant.mode]);
+  return JSON.stringify(['blend', variant.mode, variant.layerIds ?? null]);
 }
 
 /** The photo's entry, moved to the newest end so the oldest photo state is dropped first. */
@@ -119,9 +119,9 @@ function variantDocument(
 ): Document | null {
   const revision = nextTransientRenderRevision(0);
   if (variant.kind === 'blend') {
-    const layer = document.layers.find((candidate) => candidate.id === layerId);
-    if (layer?.blendMode === variant.mode) return document;
-    const preview = createLayerBlendPreview(document, layerId, variant.mode, revision);
+    const ids = variant.layerIds ?? [layerId];
+    if (document.layers.every((layer) => !ids.includes(layer.id) || layer.blendMode === variant.mode)) return document;
+    const preview = createLayerBlendPreview(document, variant.layerIds ?? layerId, variant.mode, revision);
     return preview && documentForLayerBlendPreview(document, preview);
   }
   const preset: OpPreset = variant.kind === 'look'
