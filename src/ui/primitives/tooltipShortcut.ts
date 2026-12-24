@@ -13,3 +13,21 @@ export function splitTooltipShortcut(text: string, letters = false): { text: str
   const match = (letters ? WITH_LETTERS : PLAIN).exec(text);
   return match ? { text: match[1], shortcut: match[2] } : null;
 }
+
+/** The keys of "⇧⌘N", "Ctrl+Shift+N" or "Enter or Esc", one cap each, with the words between chords left bare. */
+export function keyCaps(keys: string): { text: string; cap: boolean }[] {
+  return keys.split(/( or | \/ )/).flatMap((chord, index) => {
+    if (index % 2 === 1) return [{ text: chord, cap: false }];
+    const [, glyphs, key] = /^([⌃⌥⇧⌘]*)(.*)$/s.exec(chord)!;
+    return [...glyphs, ...key.split(/\+(?!$)/)].filter(Boolean).map((text) => ({ text, cap: true }));
+  });
+}
+
+/** Characters that fit the widest bubble; a longer clause gives up what follows its last comma. */
+const ONE_LINE = 72;
+
+/** "Drag around an area; Space moves the outline." is "Drag around an area" in a tooltip: the status bar has the rest. */
+export function firstClause(hint: string): string {
+  const clause = hint.split(/; |\. /, 1)[0].replace(/(, Esc cancels)?\.?$/, '');
+  return clause.length > ONE_LINE ? clause.replace(/, [^,]*$/, '') : clause;
+}
