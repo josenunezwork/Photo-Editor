@@ -46,7 +46,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
-import { operationNotificationPolicy, type ShowNotification } from '@/lib/platform/notifications';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
@@ -60,7 +60,8 @@ import {
 import { hasLiveCanvasDraft, noteCanvasDraft, refreshCanvasDraftLabels, registerCanvasDraftUndo, takeBackCanvasDraft, type RestoreCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
-import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
+import { colorName } from '@/lib/shell/colorName';
+import { arrowNudge, editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { isRenderableQuad } from '@/lib/homography';
 import {
@@ -70,7 +71,7 @@ import {
   sourceToDocumentPoint,
   tryDocumentToSourcePoint,
 } from '@/lib/layer/layerTransform';
-import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
+import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple } from '@/lib/color/color';
 import { penAnchorWithSymmetricHandles, penDraftCanClose, penDraftRetakesLast, penDraftToVectorPath, penPathFillShows } from '@/lib/shell/penDraft';
 import {
   anchorAt,
@@ -213,11 +214,10 @@ import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFull
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
-  samplePixels,
   selectionValue,
   type DrawableTarget,
 } from '@/ui/canvas/pixelOps/coverage';
-import { pickableColor, pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
+import { pickableColor } from '@/ui/canvas/pixelOps/pickerSample';
 import { applySelectionEdit } from '@/ui/canvas/pixelOps/selectionEdit';
 import { lockedLayerMoveRefusalMessage, lockedTextLayerEditRefusalMessage } from '@/ui/canvas/textEditCopy';
 // The clone/heal source sentences are shared with the Tool Options control that
@@ -288,7 +288,9 @@ import { useCanvasWheel } from './useCanvasWheel';
 import { trackLineStart, CANVAS_PRESS_FOCUS } from './useStraightPaintGesture';
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { useGradientEdit } from './useGradientEdit';
+import { useColorPickerSample } from './useColorPickerSample';
 import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
+import { useSelectedPixelsMove, withCarriedSelection } from './useSelectedPixelsMove';
 import { toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
@@ -298,7 +300,7 @@ import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/photoReadoutText';
 import { alignMoveDrag } from './moveAlignment';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
-import { paintPickerLoupe, patchCovers, PICKER_PATCH_SIZE, pickerPatch, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
+import { paintPickerLoupe, patchCovers, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { moveRefusedByLock, toolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
@@ -331,7 +333,6 @@ import {
   rulerOrientationAt,
   strokeStartPoint,
   pointerPressure,
-  PICKER_NO_PIXEL_LAYER,
   TRANSPARENT_PICK,
   BUCKET_OUTSIDE_LAYER_HINT,
   QUICK_SELECT_FAILED,
@@ -441,7 +442,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     presentPaintFrameNow,
     previewDocument,
     previewSelectionOverlay,
-    recordPickedColor,
     resolveWandWorkerHost,
     schedulePaintFrameFlush,
     selectionSourceCacheRef,
@@ -2838,6 +2838,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     },
   };
   const quickSelect = useQuickSelectGesture(activeTool === 'quickSelect', quickSelectPortsRef);
+  const selectedPixels = useSelectedPixelsMove({ active: activeTool === 'move', containerRef, compositorRef, dirtyRef, moveRef, selectionMoveRef });
 
   const commitOwnedWandSelection = useCallback(
     (expectedDocument: EditorDocument, incoming: Selection, mode: EditorState['toolOptions']['selectionMode']) => {
@@ -4120,190 +4121,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     store.setVectorSelection(layer?.vector ? reconcileAnchorRef(layer.vector, ref) : null);
   }, [document]);
 
-  /**
-   * The Color Picker's sample at a document point: the clamped sample box of
-   * the merged composite or the active layer, as the click picks it. Null where
-   * there is nothing to pick: off the pixels, or fully see-through ones.
-   */
-  const samplePickerColor = useCallback(
-    (docPoint: LocalPoint, report?: ShowNotification): RgbaColor | null => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-
-      if (!compositor || !currentDocument) {
-        return null;
-      }
-
-      let color: RgbaColor | null = null;
-
-      try {
-        if (toolOptions.pickerSampleMerged) {
-          // Read back only the clamped sample box. A full-composite readback
-          // costs 256 MB at 8k² and hard-fails past ~11,585 px, for at most 25
-          // texels; `captureCompositeRectSample` is texel-exact at this size
-          // (25 <= its 65,536-pixel cap, so it never downscales).
-          const sampleWindow = pickerSampleWindow(
-            currentDocument.width,
-            currentDocument.height,
-            docPoint.x,
-            docPoint.y,
-            toolOptions.pickerSampleSize,
-          );
-
-          if (!sampleWindow) {
-            return null;
-          }
-
-          color = samplePixels(
-            compositor.captureCompositeRectSample(currentDocument, sampleWindow.rect),
-            sampleWindow.x,
-            sampleWindow.y,
-            toolOptions.pickerSampleSize,
-          );
-        } else {
-          // Reading pixels needs no unlocked layer, unlike `activeRasterLayer`.
-          const layer = pickerSampleLayer(currentDocument);
-
-          if (!layer) {
-            report?.(PICKER_NO_PIXEL_LAYER, 'refused');
-            return null;
-          }
-
-          // Same bound as the merged branch above, in the layer's SOURCE space:
-          // a scaled layer's source size is not its display size, and
-          // `readTextureRegionSrgb` validates the rect against the texture's
-          // own dimensions. `pickerSampleWindow` clamps exactly as
-          // `samplePixels` does, so the averaged texel set — and the picked
-          // colour — is identical to the full readback at every position.
-          // Measured on a 4096x4096 layer in headless Chromium: 67,108,864
-          // bytes and 83.5 ms for the whole layer, 100 bytes and 2.2 ms for
-          // the rect. Above ~11,585 px square the full readback did not just
-          // stall, it threw `MAX_RGBA8_BUFFER_BYTES`.
-          const layerPoint = documentToSourcePoint(layer, docPoint);
-          const source = layerSourceSize(layer);
-          const sampleWindow = pickerSampleWindow(
-            source.w,
-            source.h,
-            layerPoint.x,
-            layerPoint.y,
-            toolOptions.pickerSampleSize,
-          );
-
-          if (!sampleWindow) {
-            // Off the layer (including `documentToSourcePoint`'s off-quad
-            // sentinel). `samplePixels` returned null here too, so this stays a
-            // silent no-pick rather than a toast.
-            return null;
-          }
-
-          // `pickerSampleWindow` speaks `{width,height}`; the regional readback
-          // speaks `{w,h}`. Build the rect explicitly.
-          const region = compositor.readLayerRegionPixelsSrgb(layer, {
-            x: sampleWindow.rect.x,
-            y: sampleWindow.rect.y,
-            w: sampleWindow.rect.width,
-            h: sampleWindow.rect.height,
-          });
-
-          if (region) {
-            color = samplePixels(region, sampleWindow.x, sampleWindow.y, toolOptions.pickerSampleSize);
-          } else {
-            // A transformed quadrilateral layer has no truthful source-space
-            // rect, so the regional read refuses it by design; those still need
-            // the full readback.
-            const pixels = compositor.readLayerPixelsSrgb(layer);
-
-            if (!pixels) {
-              report?.(EDITOR_ERROR.sample, 'error');
-              return null;
-            }
-
-            color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
-          }
-        }
-      } catch {
-        report?.(EDITOR_ERROR.sample, 'error');
-        return null;
-      }
-
-      return color && pickableColor(color);
-    },
-    [compositorRef, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
-  );
-
-  /** Where a pick at a document point reads, in the merged photo's pixels or the active layer's own; null off them. */
-  const pickerSurfacePoint = useCallback((docPoint: LocalPoint): PickerSurfacePoint | null => {
-    const currentDocument = useEditorStore.getState().document;
-    if (!currentDocument) return null;
-    let point = docPoint;
-    let size = { w: currentDocument.width, h: currentDocument.height };
-    if (!toolOptions.pickerSampleMerged) {
-      // A quad layer has no source-space rectangle, so it gets no loupe.
-      const layer = pickerSampleLayer(currentDocument);
-      if (!layer || layer.quad) return null;
-      point = documentToSourcePoint(layer, docPoint);
-      size = layerSourceSize(layer);
-    }
-    const x = Math.floor(point.x), y = Math.floor(point.y);
-    return x >= 0 && y >= 0 && x < size.w && y < size.h ? { x, y, width: size.w, height: size.h } : null;
-  }, [toolOptions.pickerSampleMerged]);
-
-  /**
-   * The loupe's read of the pixels around a pick, through the fenced PBO
-   * readbacks instead of a synchronous readPixels that drains the GPU on a
-   * pointer move. Both region reads run the region-sample shader (texelFetch +
-   * linear_to_srgb), the same conversion the click's read applies texel for
-   * texel, so the loupe shows what a click picks; the click itself stays on
-   * the synchronous read.
-   */
-  const readPickerPatch = useCallback(
-    async (at: PickerSurfacePoint): Promise<PickerPatch | null> => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const patch = pickerSampleWindow(at.width, at.height, at.x, at.y, PICKER_PATCH_SIZE);
-      if (!compositor || !currentDocument || !patch) return null;
-      const rect = { x: patch.rect.x, y: patch.rect.y, w: patch.rect.width, h: patch.rect.height };
-      try {
-        const layer = toolOptions.pickerSampleMerged ? null : pickerSampleLayer(currentDocument);
-        const pixels = toolOptions.pickerSampleMerged
-          ? await compositor.readCompositeRegionPixelsSrgbAsync(currentDocument, rect)
-          : layer && await compositor.readLayerRegionPixelsSrgbAsync(layer, rect);
-        return pixels ? pickerPatch(pixels, patch) : null;
-      } catch {
-        return null;
-      }
-    },
-    [compositorRef, toolOptions.pickerSampleMerged],
-  );
-
-  const runPicker = useCallback(
-    (docPoint: LocalPoint, background: boolean, report: ShowNotification | undefined = showToast): boolean => {
-      const color = samplePickerColor(docPoint, report);
-
-      if (!color) {
-        return false;
-      }
-
-      const hex = rgbaToHex(color);
-
-      if (background) {
-        setBackgroundColor(hex);
-      } else {
-        setForegroundColor(hex);
-      }
-
-      recordPickedColor({
-        hex,
-        target: background ? 'background' : 'foreground',
-        source: toolOptions.pickerSampleMerged ? 'merged' : 'layer',
-        sampleSize: toolOptions.pickerSampleSize,
-        x: Math.floor(docPoint.x),
-        y: Math.floor(docPoint.y),
-      });
-      return true;
-    },
-    [recordPickedColor, samplePickerColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
-  );
+  const { samplePickerColor, pickerSurfacePoint, readPickerPatch, runPicker } = useColorPickerSample(ports);
 
   // The Color Picker's loupe: the pixels around the pointer, magnified, with
   // the colour a click would pick above the one it would replace. It follows
@@ -4356,12 +4174,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const background = (run.ports.ownTarget === 'background') !== (run.ports.flips && modifierKeysRef.current.altKey);
     const before = drag ? drag.original : background ? paintBackgroundColor(swatches) : paintForegroundColor(swatches);
     const part = (name: string) => loupe.querySelector<HTMLElement>(`[data-picker-loupe-${name}]`);
-    const swatch = part('swatch'), beforeSwatch = part('before'), label = part('hex'), rgb = part('rgb');
+    const swatch = part('swatch'), beforeSwatch = part('before'), label = part('hex'), rgb = part('rgb'), name = part('name');
     if (swatch) swatch.style.backgroundColor = hex ?? before;
     if (beforeSwatch) beforeSwatch.style.backgroundColor = before;
     const text = hex?.toUpperCase() ?? TRANSPARENT_PICK;
     if (label && label.textContent !== text) label.textContent = text;
     if (rgb) rgb.textContent = hex ? rgbReadout(hex) : '';
+    if (name) name.textContent = hex ? colorName(hex) : '';
     loupe.dataset.pickerLoupe = hex ?? '';
     const grid = part('grid');
     if (grid instanceof HTMLCanvasElement) paintPickerLoupe(grid, patch, at, run.ports.size, run.ink);
@@ -4738,8 +4557,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const heal = healStrokeRef.current;
     const live = strokeRef.current ?? (heal && !heal.retirePending ? heal : null) ?? cloneRef.current
       ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current ?? quickMaskStrokeRef.current;
-    return live?.pointerId ?? quickSelect.pointerId() ?? gradientLivePointerId();
-  }, [cloneRef, convolveRef, gradientLivePointerId, healStrokeRef, liquifyRef, quickMaskStrokeRef, quickSelect, smudgeRef, strokeRef]);
+    return live?.pointerId ?? quickSelect.pointerId() ?? selectedPixels.pointerId() ?? gradientLivePointerId();
+  }, [cloneRef, convolveRef, gradientLivePointerId, healStrokeRef, liquifyRef, quickMaskStrokeRef, quickSelect, selectedPixels, smudgeRef, strokeRef]);
 
   // Escape rolls the live stroke back exactly as a pointercancel would.
   const cancelLiveStroke = useCallback((keepPointerCapture = false): boolean => {
@@ -4747,6 +4566,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (pointerId === null) return false;
     straightPaintGesture?.retire();
     if (quickSelect.pointerId() === pointerId) quickSelect.cancel();
+    if (selectedPixels.pointerId() === pointerId) selectedPixels.cancel();
     if (healStrokeRef.current?.pointerId === pointerId) cancelHealStroke();
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
@@ -4780,7 +4600,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const container = containerRef.current;
     if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
-  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, selectedPixels, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
 
   // The store rolls a live stroke back before History moves or a command runs under it. A release is
   // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
@@ -4806,6 +4626,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const cancelActiveMutationForTouchGesture = () => {
     quickSelect.cancel();
+    selectedPixels.cancel();
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
     pickerDragRef.current = null;
     straightPaintGesture?.retire();
@@ -5738,7 +5559,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'move') {
       const editTarget = useEditorStore.getState().activeEditTarget;
       const { target: layer, lockedOnTop } = editTarget?.kind === 'mask' ? { target: activeLayerOf(document), lockedOnTop: null }
-        : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
+        : selectedPixels.holds(document, docPoint) ? { target: activeLayerOf(document), lockedOnTop: null }
+          : movePressAt(document, docPoint, toolOptions.moveAutoSelect, useEditorStore.getState().selectedLayerIds);
 
       if (!layer) {
         if (lockedOnTop) {
@@ -5766,6 +5588,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       guideSnapMarksRef.current = null;
+      if (selectedPixels.press(event, before, layer, docPoint)) return;
       moveRef.current = {
         pointerId: event.pointerId,
         before,
@@ -6145,8 +5968,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     updateCursor(point);
     moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
-      && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off'
+      && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off' && !selectedPixels.holds(document, docPoint)
       ? movePressAt(document, docPoint, toolOptions.moveAutoSelect, selectedLayerIds).target?.id ?? null : null;
+    if (selectedPixels.move(event, docPoint, viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       // The overlay reads this delta each frame; no document or React state per move.
@@ -6385,7 +6209,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         lines: aligned.lines,
         gaps: aligned.gaps,
         text: moveDistanceText(delta, aligned.lines.filter((line) => line.canvasCenter).length === 2),
-        pointer: docPoint,
+        // A carried outline says where it is beside the pointer, and two readouts would lie on each other.
+        pointer: selectedPixels.carryOutline(move, delta) ? { x: NaN, y: NaN } : docPoint,
       };
 
       schedulePreviewDocument(
@@ -6808,6 +6633,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const hidden = event.type !== 'pointercancel' && (cancelledBecauseHidden || drawableStrokeIsHidden(event.pointerId));
     const cancelled = event.type === 'pointercancel' || hidden;
+    if (selectedPixels.end(event, cancelled, screenToDocument(getLocalPoint(event.clientX, event.clientY)), viewport.zoom)) return;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       selectionMoveRef.current = null;
@@ -6967,7 +6793,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
           const movedLayer = findLayerById(move.before.layers, move.layerId);
-          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before, ownedAfter);
+          commitDocumentChange(moveHistoryLabel(move.before, movedLayer, move.offsets, 'Move'), move.before,
+            withCarriedSelection(move.before, ownedAfter, move.offsets, move.marks?.delta ?? { x: 0, y: 0 }));
         }
       }
     }
@@ -7243,6 +7070,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       if (!event.isComposing && event.keyCode !== 229 && spacePressedRef.current) straightPaintGesture?.leave();
       if (event.defaultPrevented) return;
+      // Any other key acts on the photo as the arrows left it.
+      if (event.key !== 'Shift' && !event.key.startsWith('Arrow')) selectedPixels.settleNudge();
       if ((event.key === 'Enter' || event.key === 'Escape')
         && event.target instanceof Element && event.target.closest('[data-crop-preview="true"]')) return;
       // Enter on a focused button presses that button; it never also finishes or drops a path.
@@ -7462,6 +7291,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      if (selectedPixels.escape(event)) return;
       const liveSelectionMove = selectionMoveRef.current;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && liveSelectionMove) {
         selectionMoveRef.current = null;
@@ -7539,9 +7369,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
         const nextRect = interaction.angle && interaction.constrain !== false
           ? moveConstrainedRotatedCrop(rect, dx, dy, currentDocument, interaction.angle)
           : moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
@@ -7702,9 +7530,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
         const next = nudgeVectorAnchorInDocument(layer.vector, layer, ref, { x: dx, y: dy });
 
         if (!next || next === layer.vector) {
@@ -7733,6 +7559,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if ((activeTool === 'move' || activeTool === 'transform' || framed) && plainArrow) {
+        const { x: dx, y: dy } = arrowNudge(event.key, event.shiftKey)!;
+        if (activeTool === 'move' && !interaction && selectedPixels.nudge(event, dx, dy)) return;
         // Mid-drag, a nudge would commit the live preview and strand the
         // drag's own commit on release.
         if (moveRef.current || selectionMoveRef.current || interaction) {
@@ -7771,13 +7599,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           return;
         }
 
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
         const offsets = frameSet
           ? Object.fromEntries([...frameSet.members, ...frameSet.masks, ...frameSet.areas].map(({ id, offset }) => [id, { ...offset }]))
           : moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
-        const after = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const shifted = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
+        const after = activeTool === 'move' ? withCarriedSelection(currentDocument, shifted, offsets, { x: dx, y: dy }) : shifted;
         const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
         // A different set of moved layers starts a fresh Undo run.
         const runLayerId = selection || frameSet ? Object.keys(offsets).join(',') : layer.id;
@@ -7813,7 +7639,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // pattern here (`blockInteractiveShortcut` in AppShell, and CullMode), so
     // this is a realistic edit, not a hypothetical.
     return addCanvasKeyListener(window, 'keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, inlineTextEdit, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, inlineTextEdit, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, retireSteppedDraft, selectedGuideId, selectedPixels, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, takeBackPoint, toolOptions.lassoMode, zoomRegionGesture, quickSelect]);
 
   useEffect(() => () => {
     dragViewRef.current?.drop();

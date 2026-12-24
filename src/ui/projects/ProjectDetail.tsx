@@ -378,11 +378,11 @@ const ProjectContextReturnMount = retryableSurface(async () => (await import('@/
 
 const ProjectDuplicatesDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/duplicates-lazy/ProjectDuplicatesDialog')).ProjectDuplicatesDialog }), PROJECT_DETAIL_COPY.findDuplicates, 'dialog', { widthClass: 'w-[min(440px,calc(100vw-2rem))]', rows: 4 });
 
-const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-check-lazy/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
+const ConsistencyDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/consistency/ConsistencyDialog')).ConsistencyDialog }), PROJECT_DETAIL_COPY.checkConsistencyShort, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-2rem))]', rows: 6 });
 
 const UnreadablePhotosNotice = retryableSurface(async () => ({ default: (await import('@/ui/projects/unreadable-photos/UnreadablePhotosNotice')).UnreadablePhotosNotice }), UNREADABLE_PHOTOS_COPY.tiles, 'inline');
 const ProjectOverviewStrip = retryableSurface(() => import('@/ui/projects/overview-lazy/ProjectOverviewStrip'), PROJECT_DETAIL_COPY.overview, 'inline');
-const ProjectDeliverables = retryableSurface(async () => ({ default: (await import('@/ui/projects/deliverables-lazy/ProjectDeliverables')).ProjectDeliverables }), 'Destinations', 'inline');
+const ProjectDeliverables = retryableSurface(async () => ({ default: (await import('@/ui/projects/destinations/ProjectDeliverables')).ProjectDeliverables }), 'Destinations', 'inline');
 const ProjectProductFamiliesGrid = retryableSurface(async () => ({ default: (await import('@/ui/projects/families-lazy/ProjectProductFamiliesGrid')).ProjectProductFamiliesGrid }), PROJECT_GRID_COPY.groupByProduct, 'inline');
 const ProjectProductsView = retryableSurface(async () => ({ default: (await import('@/ui/projects/products-lazy/ProjectProductsView')).ProjectProductsView }), PROJECT_GRID_COPY.products, 'inline');
 
@@ -391,7 +391,7 @@ const ProjectDocumentSelectionInspector = retryableSurface(() => import('@/ui/pr
 const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/projects/ProjectDocumentSelectionResults'), PROJECT_DOCUMENT_SELECTION_COPY.results, 'inline');
 
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
-const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH, 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]', rows: 8, title: null });
+const ProjectLooksDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectLooksDialog')).ProjectLooksDialog }), PROJECT_METHODS_LAUNCH, 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]', rows: 8, title: null });
 // Saved recorded automations: the picker and its routing load on first use.
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
@@ -4140,7 +4140,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           requestAnimationFrame(() => useLibraryStore.getState().selectHubProject(created.id));
         }}
         onSaved={message => { setSetupDialog(null); actions?.showToast(message, 'success'); }} project={project} /> : null}
-      {methodsOpen ? <Suspense fallback={null}><ProjectMethodsDialog key={methodReviewVisit} actions={actions} onClose={() => {
+      {methodsOpen ? <Suspense fallback={null}><ProjectLooksDialog key={methodReviewVisit} actions={actions} onClose={() => {
         const active = activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id);
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;

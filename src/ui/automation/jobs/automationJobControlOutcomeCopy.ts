@@ -6,7 +6,7 @@ import type {
   AutomationJobSavedControlState,
 } from './automationJobControlOutcomes';
 import { automationJobEarliestStartTime } from './automationJobEarliestStartTime';
-import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsDialogCopy';
+import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './activityDialogCopy';
 
 export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   latestHeading: 'Latest Run Control Result',

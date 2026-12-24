@@ -86,7 +86,7 @@ function makeSection(overrides: Partial<FoldersDeps> = {}): { section: FoldersSe
   const emitted: Array<{ grantId: string; paths: readonly string[] }> = [];
   const closeHandlers: Array<() => void> = [];
   const window = {
-    webContents: { mainFrame: {}, send: () => undefined, isDestroyed: () => false },
+    webContents: { mainFrame: { url: '' }, send: () => undefined, isDestroyed: () => false },
     isDestroyed: () => false,
     isMinimized: () => false,
     restore: () => undefined,

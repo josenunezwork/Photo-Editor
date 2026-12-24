@@ -193,6 +193,7 @@ import { windowMenu } from './menuBar/windowMenu';
 import { filterMenu } from './menuBar/filterMenu';
 import { imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
+import { personCommands } from './menuBar/personCommands';
 import { layerMaskRows } from './menuBar/layerMaskRows';
 import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3294,6 +3295,10 @@ export function MenuBar() {
 
     return () => registration.release();
   }, [agentSafePaletteCommands, commandRegistry, hubOpen]);
+  useLayoutEffect(() => {
+    personCommands.publish(hubScopedPaletteCommands);
+    return () => personCommands.publish([]);
+  }, [hubScopedPaletteCommands]);
 
   const launcherHandlers = useStableHandlers({
     changeExperienceMode,

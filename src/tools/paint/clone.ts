@@ -1,3 +1,4 @@
+import type { LayerQuad } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import type { Size } from '@/model/types';
 import { documentToLayerPoint, documentToSourcePoint, layerToDocumentPoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
@@ -12,6 +13,8 @@ export interface ClonePreviewSourceOptions {
   alignedOffset: Point | null;
   sampleMerged: boolean;
   targetOffset: Point;
+  /** A distorted layer's corners, which then place it instead of its offset, size and rotation. */
+  targetQuad?: LayerQuad;
   targetRotation?: number;
   targetSize?: Size;
   /** The layer's pixel size when it is shown resized; clone offsets on a layer are in these pixels. */
@@ -54,10 +57,11 @@ export function cloneSampleOffset(
 export function clonePreviewSourcePoint(
   sourcePoint: Point,
   brushPoint: Point,
-  { aligned, alignedOffset, sampleMerged, targetOffset, targetRotation, targetSize, targetSourceSize, activeStrokeOffset }: ClonePreviewSourceOptions,
+  { aligned, alignedOffset, sampleMerged, targetOffset, targetQuad, targetRotation, targetSize, targetSourceSize, activeStrokeOffset }: ClonePreviewSourceOptions,
 ): Point {
   const targetGeometry = {
     offset: targetOffset,
+    quad: targetQuad,
     rotation: targetRotation ?? 0,
     size: targetSize ?? { w: 0, h: 0 },
   };

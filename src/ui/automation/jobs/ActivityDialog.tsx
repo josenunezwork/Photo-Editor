@@ -78,7 +78,7 @@ import {
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY, automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary
-} from './automationJobsDialogCopy';
+} from './activityDialogCopy';
 import { groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
@@ -137,7 +137,7 @@ import {
   canResumeAutomationJob,
   automationJobLateCancelNotice,
   automationJobRowTime,
-} from './automationJobsDialogModel';
+} from './activityDialogModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
   automationJobArtifactMetadataPage,
@@ -233,7 +233,7 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
 
 // ── 1. Dialog and Recovery Contracts ──────────────────────────────────────────
 
-export interface AutomationJobsDialogProps {
+export interface ActivityDialogProps {
   /** A one-use request to expose an exact durable row. */
   exactTarget?: AutomationJobsExactTarget | null;
   recipeHistoryProjectId?: string | null;
@@ -479,10 +479,10 @@ function openEnclosingDisclosures(element: HTMLElement): void {
   }
 }
 
-export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsDialogCopy';
+export { AUTOMATION_JOBS_EMPTY_COPY } from './activityDialogCopy';
 export const AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS = 2000;
 
-export function automationJobsDialogHealthPresentation(
+export function activityDialogHealthPresentation(
   health: AutomationJobsHealth,
   runnerReason:
     'insecure-context' | 'web-locks-missing' | 'web-locks-rejected' | null,
@@ -503,7 +503,7 @@ export function automationJobsDialogHealthPresentation(
   };
 }
 
-export function automationJobsDialogFooter(
+export function activityDialogFooter(
   health: AutomationJobsHealth,
   runnerAvailable: boolean,
 ): string | null {
@@ -2026,7 +2026,7 @@ export function activityJobsForProject(
 /** History this short is read at a glance; a search field above it is one more thing to read. */
 const HISTORY_SEARCH_FROM = 5;
 
-export function AutomationJobsDialog({
+export function ActivityDialog({
   exactTarget = null,
   recipeHistoryProjectId = null,
   focusAttention = false,
@@ -2039,7 +2039,7 @@ export function AutomationJobsDialog({
   onOpenProjects,
   onClearProjectScope,
   onReturnFromTargetResults,
-}: AutomationJobsDialogProps) {
+}: ActivityDialogProps) {
   const [clearedProjectScope, setClearedProjectScope] = useState<string | null>(null);
   useLayoutEffect(() => {
     setClearedProjectScope(null);
@@ -2123,11 +2123,11 @@ export function AutomationJobsDialog({
       runner?.latestPumpFailure !== undefined,
     snapshotStale: refreshError !== null,
   });
-  const healthPresentation = automationJobsDialogHealthPresentation(
+  const healthPresentation = activityDialogHealthPresentation(
     health,
     runner && !runner.capability.available ? runner.capability.reason : null,
   );
-  const healthFooter = automationJobsDialogFooter(
+  const healthFooter = activityDialogFooter(
     health,
     runnerConnected || runner?.capability.available === true,
   );
@@ -3342,7 +3342,7 @@ export function AutomationJobsDialog({
                       never became a `click` at all — the dialog stayed open with no
                       actionability error to show for it. Keeping the icon out of
                       hit testing stays right on its own merits: the button is the
-                      control, so the button is the target. `AutomationJobsDialog.test.ts`
+                      control, so the button is the target. `ActivityDialog.test.ts`
                       pins both the icon rule and the widened exemption.
                     */}
                     <X aria-hidden="true" className="pointer-events-none h-4 w-4" />

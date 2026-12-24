@@ -77,6 +77,8 @@ Modifiers while dragging:
 - **Space** moves the outline while you keep the button down; let go to carry on drawing. Lasso does the same.
 
 Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
+To move the pixels in it, drag with the **Move** tool instead. **Option/Alt** moves a copy, the arrow keys move by 1 px
+(**Shift**: 10 px), and Escape during the drag puts them back.
 
 Ratio presets are **Free**, **Square**, **4:3**, **3:4**, **3:2**, **2:3**, **4:5**, **16:9**, and **9:16**. They only apply in
 **Drag** style.
