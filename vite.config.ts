@@ -560,9 +560,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The cut-out release runs in the set preview worker; the prefix rules would place it with the rest of Ask's rules, which bring the page along.
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/replacementSubjectMatte.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts' },
-  { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts' },
+  ...(['replacementSubjectMatte', 'replacementBackdropSurface', 'replacementFloorShadow'] as const)
+    .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/automation/agent/creativePartner/regions/${name}.ts` })),
   // Loaded on a marked object's first fit; in segmentation-worker-math every segmentation worker would parse it at start.
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/selection/objectEdgeFit.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
