@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { stampServiceWorker } from './sw-build';
+import { roundBundleBaseline } from './roundedBundleBaseline';
 import {
   readServiceWorkerStampErrors,
   type BundleBaseline,
@@ -1327,6 +1328,7 @@ describe('experience-tied cross-mode guard policy, growth alarms, allowances, an
     // The small form: three rounded totals, compared within the rounding step plus the commit-id churn.
     const rounded = { schemaVersion: 2, mode: 'standalone', totals: { entryGzipBytes: 280_000, bootGzipBytes: 653_000, precacheJsGzipBytes: 1_500_000 } } as const;
     expect(parseBundleBaseline(rounded)).toEqual(rounded);
+    expect(roundBundleBaseline('standalone', { entryGzipBytes: 279_500, bootGzipBytes: 653_499, precacheJsGzipBytes: 1_500_000 })).toEqual(rounded);
     expect(() => parseBundleBaseline({ ...rounded, totals: { ...rounded.totals, bootGzipBytes: 653_001 } })).toThrow('rounded to 1000 bytes');
     expect(() => parseBundleBaseline({ ...rounded, totals: { entryGzipBytes: 280_000 } })).toThrow('bootGzipBytes');
     expect(() => parseBundleBaseline({ ...rounded, schemaVersion: 3 })).toThrow('unsupported schemaVersion');
