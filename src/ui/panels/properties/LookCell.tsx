@@ -51,6 +51,7 @@ function LookPicture({ index, label, presetId, previewing, shelf }: {
     <span className={clsx(
       'relative grid aspect-[3/2] w-full place-items-center overflow-hidden rounded bg-button-fill',
       'after:pointer-events-none after:absolute after:inset-0 after:rounded after:border',
+      'group-focus-visible/face:after:border-2 group-focus-visible/face:after:border-accent',
       previewing ? 'after:border-2 after:border-accent' : 'after:border-hairline group-hover/look:after:border-control',
     )} data-look-picture={picture ? 'drawn' : picture === null ? 'none' : 'waiting'}>
       {picture ? <canvas aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" ref={canvasRef}
@@ -74,10 +75,10 @@ interface LookPresetButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElem
 }
 
 export function LookPresetButton({ ariaLabel, index, label, onKeyDown, presetId, previewing, refusal, shelf, tabIndex, ...events }: LookPresetButtonProps) {
-  const className = clsx('focus-ring mo-press block w-full min-w-0 rounded text-left', refusal !== null && 'cursor-default opacity-50');
+  const className = clsx('group/face mo-press block w-full min-w-0 text-left outline-none', refusal !== null && 'cursor-default opacity-50');
   const face = <>
     <LookPicture index={index} label={label} presetId={presetId} previewing={previewing} shelf={shelf} />
-    <span className={clsx('block truncate px-0.5 pt-1 text-[11px] leading-4 transition-colors duration-150 ease-pro',
+    <span className={clsx('block truncate pt-1 text-[11px] leading-4 transition-colors duration-150 ease-pro',
       previewing ? 'font-medium text-primary' : 'text-secondary group-hover/look:text-primary')}>{label}</span>
   </>;
 

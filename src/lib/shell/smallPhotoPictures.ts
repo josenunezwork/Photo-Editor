@@ -53,6 +53,12 @@ export type SmallPhotoOutcome = 'done' | 'cancelled' | 'unavailable';
 
 const MAX_LONG_EDGE = 256;
 const CACHE_MAX_BYTES = 24 * 1024 * 1024;
+/**
+ * These read the pixels right beside each one, so on a tile-sized copy every line and dot is many times too heavy: a
+ * sketch of a 15 MP photo came out solid black. They are drawn on a larger copy and shrunk after.
+ */
+const NEIGHBOUR_OPS = new Set<OpPresetNode['type']>(['sketch', 'comic', 'dither', 'edge-detect', 'emboss', 'noise-rgb', 'noise-hsv', 'spread']);
+const NEIGHBOUR_LONG_EDGE = 1024;
 const IDLE_TIMEOUT_MS = 400;
 const MAX_RESTARTS = 4;
 
@@ -126,6 +132,51 @@ function variantDocument(
   return changed === document ? null : changed;
 }
 
+function needsLargerCopy(variant: SmallPhotoVariant): boolean {
+  if (variant.kind === 'blend') return false;
+  return variant.kind === 'look' ? variant.preset.nodes.some(({ type }) => NEIGHBOUR_OPS.has(type)) : NEIGHBOUR_OPS.has(variant.type);
+}
+
+let linearOfByte: Float32Array | null = null;
+
+/** Averages whole blocks of pixels in linear light, weighted by alpha, down to about `longEdge`. */
+function shrink(picture: SmallPhotoPicture, longEdge: number): SmallPhotoPicture {
+  const step = Math.floor(Math.max(picture.width, picture.height) / longEdge);
+  if (step < 2) return picture;
+  const toLinear = linearOfByte ??= Float32Array.from({ length: 256 }, (_, byte) => {
+    const value = byte / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const toByte = (value: number) => Math.round(255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055));
+  const width = Math.max(1, Math.floor(picture.width / step));
+  const height = Math.max(1, Math.floor(picture.height / step));
+  const columns = Math.min(step, picture.width);
+  const rows = Math.min(step, picture.height);
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let red = 0, green = 0, blue = 0, alpha = 0;
+      for (let row = 0; row < rows; row += 1) {
+        let from = ((y * step + row) * picture.width + x * step) * 4;
+        for (let column = 0; column < columns; column += 1, from += 4) {
+          const weight = picture.data[from + 3]!;
+          red += toLinear[picture.data[from]!]! * weight;
+          green += toLinear[picture.data[from + 1]!]! * weight;
+          blue += toLinear[picture.data[from + 2]!]! * weight;
+          alpha += weight;
+        }
+      }
+      if (alpha === 0) continue;
+      const to = (y * width + x) * 4;
+      data[to] = toByte(red / alpha);
+      data[to + 1] = toByte(green / alpha);
+      data[to + 2] = toByte(blue / alpha);
+      data[to + 3] = Math.round(alpha / (rows * columns));
+    }
+  }
+  return { width, height, data };
+}
+
 function whenIdle(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: IDLE_TIMEOUT_MS });
@@ -145,7 +196,7 @@ async function sample(sampler: DraftThumbnailSampler, document: Document, signal
 
 type Drawn = SmallPhotoOutcome | 'restart';
 
-/** One sampler's worth of tiles. The sampler holds a copy of the photo as it was at `key`, so that is where its pictures are filed. */
+/** One pass over the waiting tiles. Each sampler holds a copy of the photo as it was at `key`, so that is where its pictures are filed. */
 async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallPhotoVariant>): Promise<Drawn> {
   const { document, layerId, longEdge, onPicture, signal, source } = request;
   const key = photoStateKey(request);
@@ -160,42 +211,53 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
   }
   if (waiting.size === 0) return 'done';
 
-  const sampler = source.renderer.createDraftThumbnailSampler(document, longEdge);
-  if (!sampler) return 'unavailable';
   const interrupted = (): Drawn | null => {
     if (signal.aborted) return 'cancelled';
     return source.isBusy() || photoStateKey(request) !== key ? 'restart' : null;
   };
-  try {
-    if (state.adaptation === undefined && [...waiting.values()].some(({ kind }) => kind === 'look')) {
-      const plain = await sample(sampler, document, signal);
-      const stop = interrupted();
-      if (stop) return stop;
-      if (!plain) return 'unavailable';
-      state.adaptation = measureLookPhoto(() => plain);
-    }
-    for (const variant of [...waiting.values()]) {
-      if (!(await yieldToAskInput(signal, { background: true }))) return 'cancelled';
-      const before = interrupted();
-      if (before) return before;
-      const changed = variantDocument(document, layerId, variant, state.adaptation ?? null);
-      let picture: SmallPhotoPicture | null = null;
-      try {
-        picture = changed && await sample(sampler, changed, signal);
-      } catch {
-        // One effect that cannot be drawn small leaves its own tile with a name; the others go on.
+  const drawOn = async (copyEdge: number, tiles: readonly SmallPhotoVariant[]): Promise<Drawn> => {
+    const sampler = source.renderer.createDraftThumbnailSampler(document, copyEdge);
+    if (!sampler) return 'unavailable';
+    try {
+      if (state.adaptation === undefined && tiles.some(({ kind }) => kind === 'look')) {
+        const plain = await sample(sampler, document, signal);
+        const stop = interrupted();
+        if (stop) return stop;
+        if (!plain) return 'unavailable';
+        state.adaptation = measureLookPhoto(() => plain);
       }
-      const after = interrupted();
-      if (after) return after;
-      // A failed draw is not filed, so a later request tries it again; a change the photo refuses is.
-      if (picture || !changed) state.pictures.set(variantKey(variant), picture);
-      state.bytes += picture?.data.byteLength ?? 0;
-      publish(variant, picture);
+      for (const variant of tiles) {
+        if (!(await yieldToAskInput(signal, { background: true }))) return 'cancelled';
+        const before = interrupted();
+        if (before) return before;
+        const changed = variantDocument(document, layerId, variant, state.adaptation ?? null);
+        let picture: SmallPhotoPicture | null = null;
+        try {
+          const drawn = changed && await sample(sampler, changed, signal);
+          picture = drawn && shrink(drawn, longEdge);
+        } catch {
+          // One effect that cannot be drawn small leaves its own tile with a name; the others go on.
+        }
+        const after = interrupted();
+        if (after) return after;
+        // A failed draw is not filed, so a later request tries it again; a change the photo refuses is.
+        if (picture || !changed) state.pictures.set(variantKey(variant), picture);
+        state.bytes += picture?.data.byteLength ?? 0;
+        publish(variant, picture);
+      }
+      return 'done';
+    } finally {
+      sampler.dispose();
     }
-    return 'done';
-  } finally {
-    sampler.dispose();
+  };
+
+  const tiles = [...waiting.values()];
+  const larger = tiles.filter(needsLargerCopy);
+  if (larger.length < tiles.length) {
+    const drawn = await drawOn(longEdge, tiles.filter((variant) => !needsLargerCopy(variant)));
+    if (drawn !== 'done') return drawn;
   }
+  return larger.length > 0 ? drawOn(NEIGHBOUR_LONG_EDGE, larger) : 'done';
 }
 
 async function drawInTurn(request: SmallPhotoRequest, waiting: Map<string, SmallPhotoVariant>): Promise<SmallPhotoOutcome> {
@@ -211,7 +273,7 @@ async function drawInTurn(request: SmallPhotoRequest, waiting: Map<string, Small
 /**
  * Draws small pictures of the photo as it would look with each variant, off screen: no History, no store write, and the
  * canvas does not change. Batches take turns, one tile at a time between a person's inputs, and stop while a stroke or
- * drag is live. Radius effects (sharpen, clarity, grain) are only indicative at this size.
+ * drag is live. Sharpen, clarity and grain are only indicative at this size.
  */
 export function requestSmallPhotoPictures(input: SmallPhotoRequest): Promise<SmallPhotoOutcome> {
   if (input.signal.aborted) return Promise.resolve('cancelled');

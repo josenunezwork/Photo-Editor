@@ -6,9 +6,9 @@ import type { Document } from '@/model/Document';
 
 /** Settling time after an edit, so a run of quick edits draws its tiles once. */
 const SETTLE_MS = 160;
-/** A photo still loading onto the GPU refuses at first. */
-const RETRY_MS = 700;
-const MAX_TRIES = 4;
+/** A photo still loading onto the GPU refuses at first. Each wait is twice the one before: 120 ms, then up to 4 s. */
+const RETRY_MS = 120;
+const MAX_TRIES = 7;
 
 /** Undefined while a picture is on its way, null when there will be none. */
 type Held = SmallPhotoPicture | null | undefined;
@@ -17,6 +17,7 @@ type Held = SmallPhotoPicture | null | undefined;
 export class SmallPictureShelf {
   private readonly held = new Map<string, Held>();
   private readonly listeners = new Set<() => void>();
+  get empty(): boolean { return this.held.size === 0; }
   readonly get = (key: string): Held => this.held.get(key);
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -75,14 +76,14 @@ export function useSmallPhotoPictures({ document, enabled, layerId, readSource, 
       }) : 'unavailable';
       if (signal.aborted || outcome === 'done') return;
       tries += 1;
-      if (tries < MAX_TRIES) timer = window.setTimeout(start, RETRY_MS);
+      if (tries < MAX_TRIES) timer = window.setTimeout(start, RETRY_MS * 2 ** (tries - 1));
       else giveUp();
     };
     const giveUp = () => {
       if (!signal.aborted) for (const { key } of variants) if (!shelf.get(key)) shelf.put(key, null);
     };
     const start = () => { void draw().catch(giveUp); };
-    timer = window.setTimeout(start, SETTLE_MS);
+    timer = window.setTimeout(start, shelf.empty ? 0 : SETTLE_MS);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
