@@ -18,7 +18,8 @@ export const VIEWPORT_GLIDE_MS = 140;
 /** Lands the glide in flight at once, or null when the view is still. */
 let landGlide: (() => void) | null = null;
 
-function mayGlide(): boolean {
+/** False with reduced motion, or where nobody is watching: the view then simply lands. */
+export function viewportMayGlide(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     && !window.document.hidden;
@@ -50,26 +51,28 @@ export function finishViewportGlide(): void {
  *
  * A glide gives way to any other view change (wheel, drag, another photo). A press anywhere finishes it first, in the
  * capture phase, so the tool under the pointer reads the view it will act on.
+ *
+ * `headStartMs` skips the slow first frame, for changes that follow each other faster than a glide lasts.
  */
-export function glideViewportChange(readState: ReadGlideState, change: () => unknown): void {
+export function glideViewportChange(readState: ReadGlideState, change: () => unknown, headStartMs = 0): void {
   const from = readState().viewport;
   finishViewportGlide();
   const { document } = readState();
   change();
-  if (readState().document === document) replayViewportGlide(readState, from);
+  if (readState().document === document) replayViewportGlide(readState, from, headStartMs);
 }
 
 /** Shows the change just made to the view as a glide from `from`, the view before it. */
-export function replayViewportGlide(readState: ReadGlideState, from: Viewport): void {
+export function replayViewportGlide(readState: ReadGlideState, from: Viewport, headStartMs = 0): void {
   finishViewportGlide();
   const after = readState();
   const to = after.viewport;
-  if (!after.document || !mayGlide() || !(from.zoom > 0) || !(to.zoom > 0)
+  if (!after.document || !viewportMayGlide() || !(from.zoom > 0) || !(to.zoom > 0)
     || (from.zoom === to.zoom && from.panX === to.panX && from.panY === to.panY)) return;
 
   const { documentReplacementEpoch: epoch, canvasSize, viewportFollowsCanvas: follows } = after;
   const documentId = after.document.id;
-  const startedAt = performance.now();
+  const startedAt = performance.now() - headStartMs;
   let written = to;
   let frame = 0;
   const stop = () => {

@@ -13,7 +13,7 @@ export const EXPORT_IMAGE_COPY = {
   },
   /** The Select under the cards for the print and archive formats the cards leave out. */
   otherFormat: 'Other format',
-  otherFormatPrompt: 'Choose…',
+  otherFormatPrompt: 'Other formats…',
   formatNames: { png: 'PNG', jpeg: 'JPEG', webp: 'WebP', avif: 'AVIF', tiff: 'TIFF', bmp: 'BMP', pdf: 'PDF' },
   qualityLabel: 'Quality',
   fileNameLabel: 'File name',
