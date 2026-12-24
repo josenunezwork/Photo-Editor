@@ -434,3 +434,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2109 | [Draft ADR: a large photo's paid removal is masked from the paste zone's target](2109-draft-adr-a-large-photo-s-paid-removal-is-masked-from-the.md) |
 | 2110 | [Draft ADR: The Mac app offers the person's own Antigravity for pictures](2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md) |
 | 2111 | [Draft ADR: light an object threw beside itself may stay after a paid removal](2111-draft-adr-light-an-object-threw-beside-itself-may-stay-after.md) |
+| 2112 | [Draft ADR — The Blur and Sharpen brushes follow the photo's size, not GIMP's 3×3 kernel](2112-draft-adr-the-blur-and-sharpen-brushes-follow-the-photo-s.md) |

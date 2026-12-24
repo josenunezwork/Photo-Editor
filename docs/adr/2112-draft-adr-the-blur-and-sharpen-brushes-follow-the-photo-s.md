@@ -1,4 +1,4 @@
-# Draft ADR — The Blur and Sharpen brushes follow the photo's size, not GIMP's 3×3 kernel
+# ADR 2112 — Draft ADR — The Blur and Sharpen brushes follow the photo's size, not GIMP's 3×3 kernel
 
 Status: accepted. Decided by the lane under the owner's delegation, 2026-12-24.
 
