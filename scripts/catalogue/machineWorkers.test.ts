@@ -1,11 +1,15 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { PersistentPhotoWorker } from './batchSupervisor';
+import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
+import * as machineWorkers from './machineWorkers';
 import { consistencyWorkerBytes, largestPhotoPixels, machineWorkerCount, readMachine, type Machine } from './machineWorkers';
 
 const GIB = 1024 ** 3;
+afterEach(() => { vi.restoreAllMocks(); });
 const mac = (cores: number, idleCores: number, available: number, total: number): Machine =>
   ({ cores, idleCores, availableBytes: available * GIB, totalBytes: total * GIB });
 
@@ -51,5 +55,40 @@ it('reads the largest photo from headers, and answers unknown when one cannot be
     await Promise.all([writeFile(small, png(10, 10)), writeFile(large, png(40, 30)), writeFile(broken, 'not a photo')]);
     expect(await largestPhotoPixels([large, small])).toBe(1200);
     expect(await largestPhotoPixels([small, broken, large])).toBeUndefined();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('report and fix take the count from the machine, an explicit number wins, and the pictures do not change', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'machine-workers-run-'));
+  const machine = vi.spyOn(machineWorkers, 'readMachine').mockResolvedValue(mac(18, 18, 60, 64));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  let busy = 0, peak = 0;
+  vi.spyOn(PersistentPhotoWorker.prototype, 'request').mockImplementation(async work => {
+    peak = Math.max(peak, ++busy);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    try { return await worker(work as Parameters<typeof worker>[0]); } finally { busy--; }
+  });
+  try {
+    const input = join(root, 'input'), data = new Uint8Array(64 * 64 * 4).fill(255);
+    await mkdir(input);
+    for (let index = 0; index < 6; index++) {
+      for (let y = 15; y < 45; y++) for (let x = 12; x < 40; x++) data.set([60 + index * 10, 80, 90, 255], (y * 64 + x) * 4);
+      await writeFile(join(input, `p${index}.png`), encodeRgba8Png({ width: 64, height: 64, data }));
+    }
+    const policy = { width: 80, height: 100, margin: 0.1 };
+    const run = async (name: string, workers?: number) => {
+      const report = join(root, name, 'report'), fix = join(root, name, 'fix'), peaks: number[] = [];
+      peak = 0;
+      await reportCatalogue(input, report, policy, 'product-groups', false, false, undefined, undefined, workers);
+      peaks.push(peak); peak = 0;
+      await fixCatalogue(join(report, 'report.json'), fix, false, workers);
+      return { peaks: [...peaks, peak], manifest: await readFile(join(fix, 'manifest.json'), 'utf8') };
+    };
+    const explicit = await run('explicit', 2);
+    expect(explicit.peaks).toEqual([2, 2]);
+    expect(machine).not.toHaveBeenCalled();
+    const automatic = await run('automatic');
+    expect(automatic.peaks).toEqual([6, 6]);
+    expect(automatic.manifest).toBe(explicit.manifest);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -1,10 +1,11 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { lstat, mkdir, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { constants as fsConstants, readFileSync } from 'node:fs';
+import { lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, freemem } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import {
   buildCatalogueFramingRoleProgram,
   compileMethodV6ToRoleProgram,
@@ -46,12 +47,12 @@ import { decodeSource, startBrowserColorDecoder, type BrowserColorDecoder } from
 import { readRegularMethodFile } from './methodFileIO';
 import { decodeSourceSrgbCached, decodedSourceCacheForkEnv, resolveCatalogueSubject } from './localMethod';
 import { runOrderedMethodBatch } from './methodBatch';
-import { largestPhotoPixels } from './machineWorkers';
 import { methodWorkerCount } from './methodWorker';
 import { loadPngWasmEncoder, PNG_WASM_RESULT, type PngWasmEncoder } from './pngWasmEncoder';
 import { inside } from './storage';
 
 const ROLE_AUTO_MAX_WORKERS = 12;
+const ROLE_HEADER_PROBE_BYTES = 512 * 1024;
 const CATALOGUE_WORKING_ATLAS_EDGE = 1024;
 
 let wasmEncodeFailureLogged = false;
@@ -100,6 +101,30 @@ export function roleBatchWorkerCount(
     options.largestSourcePixels,
   );
   return Math.max(1, Math.min(raw, Math.max(1, photoCount)));
+}
+
+/** Pixel count of the largest photo from file headers alone; undefined if any photo cannot be probed. */
+export async function probeLargestRoleSourcePixels(paths: readonly string[]): Promise<number | undefined> {
+  const prefix = new Uint8Array(ROLE_HEADER_PROBE_BYTES);
+  let largest = 0;
+  for (const filePath of paths) {
+    try {
+      const handle = await open(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+      try {
+        const info = await handle.stat();
+        if (!info.isFile()) continue;
+        const { bytesRead } = await handle.read(prefix, 0, prefix.byteLength, 0);
+        const size = parseImageMetadataDimensionsFromPrefix(prefix.subarray(0, bytesRead), info.size);
+        if (!size) return undefined;
+        largest = Math.max(largest, size.width * size.height);
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return largest || undefined;
 }
 
 export interface RunRoleProgramFilesInput {
@@ -478,7 +503,7 @@ export async function runRoleProgramCatalogueFiles(
   const tier: RoleProgramRuntimeTier = input.tier ?? 'browser-only';
   const requestedConcurrency = input.concurrency ?? input.jobs;
   const largestPixels = input.ports === undefined && absPaths.length > 1
-    ? await largestPhotoPixels(absPaths)
+    ? await probeLargestRoleSourcePixels(absPaths)
     : undefined;
   const workerCount = roleBatchWorkerCount(requestedConcurrency, absPaths.length, { largestSourcePixels: largestPixels });
   const useWorkers = input.ports === undefined && workerCount > 1 && absPaths.length > 1;
