@@ -587,12 +587,16 @@ const SYSTEM_KEYS = new Set([
 /** The words of the rows macOS and main draw. A row or submenu of the page may not pass for one. */
 const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
 
-/** A key a page's row may show: Cmd, each modifier once, and not one the system uses. */
-export function isMenuShortcut(value: unknown): value is string {
+/** As in Photoshop for the Mac: Cmd+M is Curves, and main's own Minimize takes Control+Cmd+M. */
+const CURVES = { id: 'editor.image.curves', key: 'Cmd+M' };
+
+/** A key the page's row `id` may show: Cmd, each modifier once, and not one the system uses. */
+export function isMenuShortcut(id: string, value: unknown): value is string {
   const parts = typeof value === 'string' ? MENU_SHORTCUT.exec(value) : null;
   if (parts === null) return false;
   const modifiers = parts[1]!.split('+').filter(name => name !== '').sort();
-  return modifiers.includes('Cmd') && new Set(modifiers).size === modifiers.length && !SYSTEM_KEYS.has(`${modifiers.join('+')}+${parts[2]!}`);
+  const key = `${modifiers.join('+')}+${parts[2]!}`;
+  return modifiers.includes('Cmd') && new Set(modifiers).size === modifiers.length && (!SYSTEM_KEYS.has(key) || (id === CURVES.id && key === CURVES.key));
 }
 
 /** Words only: a slash or backslash must stand between spaces ("Pinch / Bulge"), so no label can hold a path or an address. */
@@ -635,7 +639,7 @@ function ownEntries(value: unknown, max: number): unknown[] | undefined {
 function menuRow(value: unknown): DesktopMenuCommand | undefined {
   const { id, label, enabled, shortcut, folder } = ownFields(value, ['id', 'label', 'enabled'], ['shortcut', 'folder']) ?? {};
   if (typeof id !== 'string' || id.length > 128 || !MENU_COMMAND_ID.test(id) || !isMenuLabel(label) || typeof enabled !== 'boolean') return undefined;
-  if ((shortcut !== undefined && !isMenuShortcut(shortcut)) || (folder !== undefined && !isMenuFolder(folder))) return undefined;
+  if ((shortcut !== undefined && !isMenuShortcut(id, shortcut)) || (folder !== undefined && !isMenuFolder(folder))) return undefined;
   return { id, label, enabled, ...(shortcut === undefined ? {} : { shortcut }), ...(folder === undefined ? {} : { folder }) };
 }
 

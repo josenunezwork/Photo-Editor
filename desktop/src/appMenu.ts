@@ -120,7 +120,8 @@ function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => D
     Window: {
       role: 'window',
       submenu: [
-        { role: 'minimize' },
+        // Cmd+M is Curves here, as in Photoshop. The key itself is taken in windowChrome.ts, before the page hears it.
+        { role: 'minimize', accelerator: 'Control+Command+M' },
         { role: 'zoom' },
         { type: 'separator' },
         ...withRule(rows('Window')),

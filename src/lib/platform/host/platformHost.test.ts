@@ -366,7 +366,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   },
   'window.focus': { good: {}, badRequests: [{ force: true }], goodReply: null, badReplies: [{}, false] },
   'window.menu': {
-    good: { menu: 'Layer', rows: [{ id: 'editor.layer.new-layer', label: 'New Layer…', enabled: true, shortcut: 'Shift+Cmd+N' }, null, { id: 'editor.layer.align-layer-left', label: 'Pinch / Bulge', enabled: false, folder: 'Align & Snap › Align to Canvas' }] },
+    good: { menu: 'Layer', rows: [{ id: 'editor.layer.new-layer', label: 'New Layer…', enabled: true, shortcut: 'Shift+Cmd+N' }, { id: 'editor.image.curves', label: 'Curves…', enabled: true, shortcut: 'Cmd+M' }, null, { id: 'editor.layer.align-layer-left', label: 'Pinch / Bulge', enabled: false, folder: 'Align & Snap › Align to Canvas' }] },
     badRequests: [
       { menu: 'Services', rows: [] },
       ...[

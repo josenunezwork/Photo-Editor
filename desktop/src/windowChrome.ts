@@ -155,21 +155,30 @@ export function windowTitleParts(pageTitle: string, appName: string): { readonly
   return { title: short || appName, edited: named !== clean };
 }
 
-export interface FullScreenWindow {
+export interface KeyedWindow {
   isFullScreen(): boolean;
   setFullScreen(on: boolean): void;
+  minimize(): void;
   readonly webContents: {
     on(event: 'before-input-event', listener: (event: { preventDefault: () => void }, input: { type: string; key: string; control: boolean; meta: boolean; shift: boolean; alt: boolean; isAutoRepeat: boolean }) => void): unknown;
   };
 }
 
-/** Control+Cmd+F is macOS's own key for full screen. The page would hear Cmd+F in it and repeat the last filter. */
-export function keepFullScreenKey(window: FullScreenWindow): void {
+/**
+ * Control+Cmd+F is macOS's own key for full screen, and Control+Cmd+M is Minimize, as in Photoshop. The page would hear Cmd+F in
+ * the one and repeat the last filter, and Cmd+M in the other and open Curves.
+ */
+export function keepWindowKeys(window: KeyedWindow): void {
   window.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !input.control || !input.meta || input.shift || input.alt || input.key.toLowerCase() !== 'f') return;
+    if (input.type !== 'keyDown' || !input.control || !input.meta || input.shift || input.alt) return;
+    const key = input.key.toLowerCase();
+    if (key !== 'f' && key !== 'm') return;
     // A held key repeats: the page must not hear the repeats either.
     event.preventDefault();
-    if (!input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
+    if (input.isAutoRepeat) return;
+    if (key === 'f') window.setFullScreen(!window.isFullScreen());
+    // macOS has no minimised full-screen window.
+    else if (!window.isFullScreen()) window.minimize();
   });
 }
 

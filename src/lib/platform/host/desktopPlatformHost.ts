@@ -64,7 +64,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
         focus: () => { void callDesktop(bridge, 'window.focus', {}); },
         systemMenu: Object.freeze({
           show: ({ menu, rows }: DesktopRequest<'window.menu'>) => callDesktop(bridge, 'window.menu', { menu, rows: rows.map((row) => {
-            if (row === null || row.shortcut === undefined || isMenuShortcut(row.shortcut)) return row;
+            if (row === null || row.shortcut === undefined || isMenuShortcut(row.id, row.shortcut)) return row;
             const { shortcut: _kept, ...rest } = row;
             return rest;
           }) }),

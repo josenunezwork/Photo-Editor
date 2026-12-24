@@ -34,7 +34,7 @@ import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
 import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
-import { attachWindowChrome, attachWindowTitle, isWindowLook, keepFullScreenKey, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
+import { attachWindowChrome, attachWindowTitle, isWindowLook, keepWindowKeys, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
 import { MIN_SIZE, placeWindow, readWindowState, rememberWindow } from './windowState';
 import {
   APP_ENTRY_URL,
@@ -512,7 +512,7 @@ async function run(): Promise<void> {
   });
   const applyLook = attachWindowChrome(window);
   attachWindowTitle(window, APP_MENU_NAME);
-  keepFullScreenKey(window);
+  keepWindowKeys(window);
   ipcMain.on(WINDOW_LOOK_CHANNEL, (event, look: unknown) => {
     if (isAppContents(event.sender) && isWindowLook(look)) applyLook(look);
   });
