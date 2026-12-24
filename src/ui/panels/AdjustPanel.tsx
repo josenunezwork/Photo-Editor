@@ -245,11 +245,10 @@ function isCancelableOnEscape(type: AdjustmentOpType): boolean {
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Shared inspector primitives           — Constants and disclosure/popover helpers centralize panel chrome without owning editor state.
 //   2. Panel orchestration                   — Store selectors, lazy LUT loading, look audition, solo preview, and assembly share one reversible lifecycle.
-//   3. Source provenance and preset dialogs  — Source truth and reusable-preset forms stay presentation-only and reject blank names.
-//   4. Geometry and layout frames            — Alignment, transforms, handoff, and guide controls use store actions; frames never alter artwork.
-//   5. Text editing and shared controls      — Drafts, formatting, presets, handoff, and rasterization preserve cancellation and lock refusals.
-//   6. Layer-style registry and stack        — The exhaustive style-spec record drives add, reorder, edit, and preset controls for the active layer.
-//   7. Effect rows and node editor           — Rows manage stack order while registered parameters use begin/preview/commit/cancel transactions.
+//   3. Geometry and layout frames            — Alignment, transforms, handoff, and guide controls use store actions; frames never alter artwork.
+//   4. Text editing and shared controls      — Drafts, formatting, presets, handoff, and rasterization preserve cancellation and lock refusals.
+//   5. Layer-style registry and stack        — The exhaustive style-spec record drives add, reorder, edit, and preset controls for the active layer.
+//   6. Effect rows and node editor           — Rows manage stack order while registered parameters use begin/preview/commit/cancel transactions.
 // Search for "── N." to jump. Readers that parse this file as text: adjust/lutImportBoundary.test.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1857,7 +1856,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   );
 }
 
-// ── 4. Geometry and layout frames ────────────────────────────────────────────
+// ── 3. Geometry and layout frames ────────────────────────────────────────────
 
 function cropDisabledReason(document: Document | null, layer: Layer, target: LayerAlignTarget, hasSelection: boolean): string | null {
   return pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop')
@@ -2239,7 +2238,7 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
   );
 }
 
-// ── 5. Text editing and shared controls ──────────────────────────────────────
+// ── 4. Text editing and shared controls ──────────────────────────────────────
 
 function TextEditorSection({
   active,
@@ -2978,7 +2977,7 @@ function textAlignIcon(align: NonNullable<Layer['text']>['align']): ReactNode {
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
-// ── 6. Layer-style registry and stack ────────────────────────────────────────
+// ── 5. Layer-style registry and stack ────────────────────────────────────────
 
 interface StyleParamSpec {
   name: string;
@@ -3717,7 +3716,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   );
 }
 
-// ── 7. Effect rows and node editor ───────────────────────────────────────────
+// ── 6. Effect rows and node editor ───────────────────────────────────────────
 
 /**
  * The row's category and opacity text. The panel holds the pre-drag document through an
