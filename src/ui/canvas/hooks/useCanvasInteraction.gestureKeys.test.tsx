@@ -17,7 +17,7 @@ import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
 import { FileOpenRefusal } from './fileOpenRefusal';
-import { guideDragText } from '@/ui/canvas/canvasHudText';
+import { guideDragText } from '@/ui/canvas/photoReadoutText';
 import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso

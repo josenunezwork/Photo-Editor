@@ -325,7 +325,7 @@ import { useBrushAdjustGesture } from './useBrushAdjustGesture';
 import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
 import { steppedDraft, takeBackDraftPoint, type SteppedDraft } from './canvasDraftSteps';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
-import { moveDistanceText } from '@/ui/canvas/canvasHudText';
+import { moveDistanceText } from '@/ui/canvas/photoReadoutText';
 import { alignMoveDrag } from './moveAlignment';
 import { layerCarriedTo, transformSnapScene, transformStep, type TransformSnapScene } from './transformDrag';
 import { paintPickerLoupe, patchCovers, PICKER_PATCH_SIZE, pickerPatch, rgbReadout, samplePatch, type PickerPatch, type PickerSurfacePoint } from './pickerLoupe';

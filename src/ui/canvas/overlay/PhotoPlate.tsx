@@ -1,6 +1,6 @@
 import type { CSSProperties, Ref } from 'react';
 
-import { readoutParts } from '@/ui/canvas/canvasHudText';
+import { readoutParts } from '@/ui/canvas/photoReadoutText';
 import { READOUT } from '@/ui/canvas/overlay/markPainters';
 
 /** `drawReadout`'s plate as an element, for a readout that is not painted with the overlay. */

@@ -3,7 +3,7 @@
  * marks"). Everything takes screen-space points; nothing here reads the viewport or the store.
  */
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { readoutParts } from '@/ui/canvas/canvasHudText';
+import { readoutParts } from '@/ui/canvas/photoReadoutText';
 import { HANDLE_FILL, inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 
 const CASING_ALPHA = 0.6;

@@ -178,7 +178,7 @@ import {
 import {
   anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
-} from './canvasHudText';
+} from './photoReadoutText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -4384,8 +4384,8 @@ export function CanvasView() {
       return claim.drag ? [...claim.zones, ...floatingSeats, pointerZone(claim.drag)] : [...claim.zones, ...floatingSeats];
     };
     /** The angle beside the pointer during a turn, clear of the frame's handles and the floating controls. */
-    const drawAnglePill = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
-      drawHudPill(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
+    const drawAngleReadout = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
+      drawPointReadout(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
     /** The size readout of a frame with handles, given its corners on screen. */
     const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
       drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
@@ -4772,7 +4772,7 @@ export function CanvasView() {
     };
 
     // A one-line readout, offset from a screen point.
-    const drawHudPill = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
+    const drawPointReadout = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
       drawReadout(context, text, (size) => pointerPillPlacement(anchor, size, canvasBox, avoid));
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
@@ -4986,7 +4986,7 @@ export function CanvasView() {
         if (toolOptions.shapeKind !== 'line') {
           drawRectMeasurement(box);
         } else if (Math.hypot(box.w, box.h) >= 1) {
-          drawHudPill(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
+          drawPointReadout(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
         }
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
@@ -5009,12 +5009,12 @@ export function CanvasView() {
 
         const closeCue = interaction.drag ? null : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom);
         const firstAnchor = interaction.anchors[0];
-        if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
+        if (closeCue && firstAnchor) drawPointReadout(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
         drawGradientLine(context, toScreen(interaction.start), toScreen(interaction.current), canvasInk);
         const dx = interaction.current.x - interaction.start.x;
         const dy = interaction.current.y - interaction.start.y;
-        if (Math.hypot(dx, dy) >= 1) drawHudPill(lineMeasureText(dx, dy), toScreen(interaction.current));
+        if (Math.hypot(dx, dy) >= 1) drawPointReadout(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
         // Until a new box has an area the frame it replaces stays, so the shade never blinks off.
         const redrawn = interaction.drag?.kind === 'draw' && interaction.drag.pointerId >= 0 && !rectHasArea(interaction.rect)
@@ -5039,9 +5039,9 @@ export function CanvasView() {
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
+            avoid.push(drawAngleReadout(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
           }
-          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), zones));
+          if (interaction.turn) avoid.push(drawAngleReadout(interaction.angle ?? 0, toScreen(interaction.current), zones));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
@@ -5055,7 +5055,7 @@ export function CanvasView() {
         const pointer = toScreen(interaction.current);
         claimHandles({ zones, drag: pointer });
         // One readout, by the pointer: beside a large box it would be far from where the eyes are.
-        if (marks) drawHudPill(marks.text, pointer, [...zones, ...floatingSeats]);
+        if (marks) drawPointReadout(marks.text, pointer, [...zones, ...floatingSeats]);
       } else if (activeTool === 'transform' && document) {
         const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
         const setFrame = set && layerSetFrame(set);
@@ -5105,14 +5105,14 @@ export function CanvasView() {
               const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
               drawHandle(context, 'round', at, canvasInk, held ? 'active' : over ? 'hover' : 'rest');
               const radius = held ? roundedRectOf(content.shapes[grip.ref.shapeIndex]!.path)?.radius : undefined;
-              if (rounding && radius !== undefined) drawHudPill(cornerRadiusText(radius), toScreen(rounding.currentDocument));
+              if (rounding && radius !== undefined) drawPointReadout(cornerRadiusText(radius), toScreen(rounding.currentDocument));
             }
           }
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
             : undefined;
-          if (dragged) drawHudPill(anchorPositionText(dragged.point), toScreen(dragged.point));
+          if (dragged) drawPointReadout(anchorPositionText(dragged.point), toScreen(dragged.point));
         }
       }
 
@@ -5124,7 +5124,7 @@ export function CanvasView() {
           drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
           drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
-          drawHudPill(marks.text, toScreen(marks.pointer));
+          drawPointReadout(marks.text, toScreen(marks.pointer));
         } else {
           const { selectedLayerIds } = useEditorStore.getState();
           const hovered = liveSignature.moveHover;
@@ -5136,11 +5136,11 @@ export function CanvasView() {
       drawLastPickMark();
 
       if (guideDraft && document) {
-        drawHudPill(guideDragText(guideDraft), toScreen(guideDraft.point));
+        drawPointReadout(guideDragText(guideDraft), toScreen(guideDraft.point));
       } else if (rulerHover && document?.guides.length === 0 && !interaction) {
         // Until the first guide exists, a ruler says what it is for.
         const top = rulerHover.orientation === 'horizontal';
-        drawHudPill(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
+        drawPointReadout(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
@@ -5231,7 +5231,7 @@ export function CanvasView() {
           activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
           controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
           pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
-          ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawHudPill,
+          ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawPointReadout,
         });
       }
 
