@@ -63,8 +63,8 @@ See [Non-destructive adjustments](adjustments.md),
 combined with the tone around the target.
 
 **Boundary:** automatic source selection is one bounded spot per click, not a drag-to-heal gesture.
-Healing refuses a locked or non-raster target, mask editing, Quick Mask, and unsupported transformed
-layer cases rather than sampling an unsafe source.
+Healing refuses a locked or non-raster target, mask editing and Quick Mask. A straightened, turned or resized photo heals
+like any other.
 
 See [Painting, filling, and retouching](painting.md).
 

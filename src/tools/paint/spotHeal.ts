@@ -38,7 +38,7 @@ export const SPOT_HEAL_MAX_RADIUS = 96;
 /** Automatic source search is deliberately narrower than manual repair. */
 export const SPOT_HEAL_AUTOMATIC_MAX_RADIUS = 48;
 export const SPOT_HEAL_AUTOMATIC_MAX_SEARCH_RADIUS = 192;
-const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
+export const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
 
 interface SpotHealSpace {
   width: number;
@@ -46,7 +46,7 @@ interface SpotHealSpace {
   center: Readonly<{ x: number; y: number }>;
 }
 
-function spotHealBoundary(radius: number): number {
+export function spotHealBoundary(radius: number): number {
   return Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
 }
 
