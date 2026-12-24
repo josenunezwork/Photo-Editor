@@ -311,8 +311,9 @@ to Palette**, **Clear Recent Colors**. Palette searches: `paste palette css`,
 ## Selecting by color: Select ▸ Color Range
 
 **Select ▸ Color Range…** opens a dialog described as *"Selects every pixel
-close to the reference color, across all visible layers."* It is global —
-it does not care where you clicked.
+close to the reference color, across all visible layers."* It is global:
+matching pixels are selected wherever they are. It stands beside the photo, which stays sharp. Click or drag on
+the photo, or in the dialog's preview, to choose the reference color.
 
 Controls:
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import { Lightbulb, MoreHorizontal, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -11,11 +11,12 @@ import {
   contextualActionBarDisclosureMeta,
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
-  contextualActionBarSuggestionSlots,
   type ContextualActionBarAskMeta,
 } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
+import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
+import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';
@@ -53,6 +54,14 @@ interface ContextualActionBarProps {
 */
 const GHOST_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
+/** The strip rises into its seat. In CSS, so it plays again when the instant-effect pill hands the seat back. */
+const ARRIVE_CLASS = '[animation:mo-reveal_var(--mo-enter)_var(--ease-out)_backwards]';
+/** Shorter than one frame: development StrictMode runs every cleanup once at mount, before the strip was drawn. */
+const DRAWN_MS = 16;
+/** Two presses this close in time and place are one double-click. */
+const DOUBLE_PRESS_MS = 500;
+const DOUBLE_PRESS_PX = 5;
+
 export function ContextualActionBar({
   ask = null,
   collapsed,
@@ -67,11 +76,17 @@ export function ContextualActionBar({
   const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
   const expandedDisclosureRef = useRef<HTMLButtonElement>(null);
   const previousCollapsedRef = useRef(collapsed);
+  const seatRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const drawnTextRef = useRef(new WeakMap<Element, string>());
+  const lastPressRef = useRef<{ button: Element | null; time: number; x: number; y: number } | null>(null);
   const [fit, setFit] = useState({ count: CONTEXTUAL_ACTION_BAR_MAX_ITEMS });
   const askShown = ask !== null && onAsk !== undefined;
-  const actionMetas = contextualActionBarItemMetas(suggestions).slice(0, contextualActionBarSuggestionSlots(askShown));
+  const stepMetas = contextualActionBarItemMetas(suggestions);
+  const actionMetas = stepMetas.slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
   const shownMetas = actionMetas.slice(0, fit.count);
+  // What did not get a seat, a suggestion the canvas is too narrow for included.
+  const furtherMetas = stepMetas.slice(shownMetas.length);
   // With Ask in the row, suggestions drop first and Ask is the last chip standing.
   const fitFloor = 0;
   const previewTimerRef = useRef<number | null>(null);
@@ -104,6 +119,28 @@ export function ContextualActionBar({
       onPreviewRef.current?.(suggestion);
     }, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
   }, [endPreview]);
+
+  /*
+    The first press of a double-click can change the row, which slides another
+    button under the pointer; the second press must do nothing there. Clicks
+    carry their count. The More menu opens on the press, which carries none, so
+    presses are compared by hand. The menu's own rows are React children of the
+    seat but not DOM ones, and stay out of this.
+  */
+  const seatPressGuard = {
+    onClickCapture: (event: MouseEvent<HTMLDivElement>) => {
+      if (event.detail > 1 && event.currentTarget.contains(event.target as Node)) event.stopPropagation();
+    },
+    onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
+      const target = event.target as Element;
+      if (!event.currentTarget.contains(target)) return;
+      const last = lastPressRef.current;
+      const press = { button: target.closest('button'), time: event.timeStamp, x: event.clientX, y: event.clientY };
+      lastPressRef.current = press;
+      if (last && last.button !== press.button && press.time - last.time < DOUBLE_PRESS_MS
+        && Math.hypot(press.x - last.x, press.y - last.y) < DOUBLE_PRESS_PX) event.stopPropagation();
+    },
+  };
   const metasKey = actionMetas.map((action) => action.id + action.label).concat(askShown ? ask.label : '').join();
 
   // A changed set of suggestions, a collapse or an unmount ends any audition:
@@ -111,6 +148,36 @@ export function ContextualActionBar({
   useEffect(() => endPreview, [collapsed, endPreview, metasKey, fit.count]);
   const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
+
+  // The seat, not the bar: the portal it stands in stays when the strip goes.
+  useLayoutEffect(() => {
+    const seat = seatRef.current;
+    const since = performance.now();
+    return () => {
+      if (!seat?.isConnected || performance.now() - since < DRAWN_MS) return;
+      // Motion must never break the removal: a failure only means no fade.
+      try { leaveGhost(seat); } catch { /* no fade */ }
+    };
+  }, []);
+
+  /*
+    A new thing in hand changes the words in place: only the buttons that say
+    something new fade in. On the strip's own arrival nothing here plays, since
+    the whole bar is already fading in.
+  */
+  useLayoutEffect(() => {
+    const drawn = drawnTextRef.current;
+    const buttons = [...(sectionRef.current?.querySelectorAll('button') ?? [])];
+    const arriving = !buttons.some((button) => drawn.has(button));
+
+    for (const button of buttons) {
+      const text = button.textContent ?? '';
+      if (!arriving && drawn.get(button) !== text && !motionStill()) {
+        button.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
+      }
+      drawn.set(button, text);
+    }
+  }, [collapsed, fit.count, metasKey]);
 
   useLayoutEffect(() => {
     if (previousCollapsedRef.current === collapsed) {
@@ -153,14 +220,27 @@ export function ContextualActionBar({
     return () => observer.disconnect();
   }, [collapsed, metasKey]);
 
+  const hasFurtherSteps = furtherMetas.length > 0;
+  const moreButton = (
+    <button
+      aria-label={hasFurtherSteps ? 'More actions' : moreActionsMeta.ariaLabel}
+      className={clsx(GHOST_BUTTON_CLASS, 'px-2 text-secondary hover:bg-button-fill hover:text-primary data-[state=open]:bg-button-fill data-[state=open]:text-primary')}
+      onClick={hasFurtherSteps ? undefined : onMoreActions}
+      type="button"
+    >
+      <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+      <span>More</span>
+    </button>
+  );
+
   if (collapsed) {
     return (
-      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true">
+      <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
             aria-expanded={false}
             aria-label={disclosureMeta.ariaLabel}
-            className="btn focus-ring mo-press floating-material pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-floating px-3 text-[12px] font-medium text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+            className={ARRIVE_CLASS + ' btn focus-ring mo-press floating-material pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-floating px-3 text-[12px] font-medium text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11'}
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
@@ -174,11 +254,26 @@ export function ContextualActionBar({
     );
   }
 
+  const moreItems: DropdownItem[] = [
+    ...furtherMetas.map(({ label, shortcut, suggestion }): DropdownItem => ({
+      label,
+      // Its panel or dialog takes the focus; handing it back to More would close or strand it.
+      managesFocusOnClose: suggestion.command.managesFocusOnClose || suggestion.command.automation?.requiresInput,
+      onSelect: () => onRun(suggestion),
+      ...(suggestion.preview ? {
+        preview: { hide: () => onPreview?.(null), show: () => { onPreview?.(suggestion); return true; } },
+      } : {}),
+      ...(shortcut ? { shortcut } : {}),
+    })),
+    { label: '-' },
+    { label: 'Search Commands…', managesFocusOnClose: true, onSelect: onMoreActions, shortcut: SHORTCUTS.commandPalette },
+  ];
+
   return (
-    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true">
+    <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
-        className="floating-material pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
+        className={ARRIVE_CLASS + ' floating-material pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border'}
         data-contextual-action-bar="true"
         ref={sectionRef}
       >
@@ -225,17 +320,11 @@ export function ContextualActionBar({
           </Tooltip>
         ) : null}
 
-        <Tooltip content={moreActionsMeta.tooltip} side="top">
-          <button
-            aria-label={moreActionsMeta.ariaLabel}
-            className={clsx(GHOST_BUTTON_CLASS, 'px-2 text-secondary hover:bg-button-fill hover:text-primary')}
-            onClick={onMoreActions}
-            type="button"
-          >
-            <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-            <span>More</span>
-          </button>
-        </Tooltip>
+        {hasFurtherSteps ? (
+          <Dropdown align="end" items={moreItems} side="top" trigger={moreButton} />
+        ) : (
+          <Tooltip content={moreActionsMeta.tooltip} side="top">{moreButton}</Tooltip>
+        )}
 
         <Tooltip content={disclosureMeta.tooltip} side="top">
           <button

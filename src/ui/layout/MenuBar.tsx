@@ -4674,7 +4674,7 @@ export function MenuBar() {
   const contextualSuggestions = useMemo(() => (experienceMode === 'essentials'
     ? resolveContextualCommands({
         activeLayerLocked: activeLayer?.locked ?? false,
-        activeLayerType: activeLayer?.text ? 'text' : (activeLayer?.type ?? null),
+        activeLayerType: activeLayer?.text ? 'text' : activeLayer?.vector ? 'vector' : (activeLayer?.type ?? null),
         dirty,
         hasDocument,
         hasSelection,

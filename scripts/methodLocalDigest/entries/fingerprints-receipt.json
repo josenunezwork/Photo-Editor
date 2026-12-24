@@ -1,17 +1,14 @@
 {
-  "base": "da952904d5680c30e5ad90ea31ec5e9238ab83ffb7a679635eed40b10dae3ee8",
-  "result": "f9e4b5dbce26b310f19fce155d7c04fe313b3560ec6410f7c25794418e224992",
+  "base": "f9e4b5dbce26b310f19fce155d7c04fe313b3560ec6410f7c25794418e224992",
+  "result": "b0990de41073f4daff78b2779b7f8a53542843e7a0565fc91a436c62b1a32fa6",
   "declarations": [
     {
-      "lane": "mb-er-limits-personmodels",
+      "lane": "pw-markwords",
       "files": [
-        "scripts/catalogue/methodRun.ts",
-        "scripts/catalogue/methodWorker.ts",
-        "scripts/catalogue/methodWorkerRecovery.ts",
-        "scripts/catalogue/sharedObjectModel.ts"
+        "src/lib/automation/generalImage/sceneModelBuilder.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the release's person check changed: after a run ends its workers can stay open and answer a new 'person' request on the models already loaded. A group's second shared model starts only for that check, never while photos are made. The execute, prepare and caption paths run the same steps in the same order; opening the subject support moved into a function of its own with the same arguments. Releases of 24 photos on main and on this branch gave equal report rows and byte-equal pictures."
+      "reason": "Only two sentences given when a person-selection query finds no area were reworded: one for a mark that only points at an object to remove, one for an empty mark; no mask, matte or hold is computed differently. No saved Look can reach them: a person-selection query belongs to one photo, so generalizeLayerProgramToRoleProgram refuses to save an edit that targets one. The engine's text patterns that read such a note give the old and new sentences the same result."
     }
   ]
 }
