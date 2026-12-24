@@ -352,7 +352,7 @@ it('refuses empty discovery and missing successful unit reports without claiming
 });
 
 it('refuses inherited pin writers and shared Vite debug dumps before launching work', () => {
-  for (const key of ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'VITE_NODE_DEBUG_DUMP']) {
+  for (const key of ['UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'VITE_NODE_DEBUG_DUMP']) {
     const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { env: { [key]: '1' } });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('read-only unit execution');

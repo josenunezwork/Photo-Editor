@@ -30,6 +30,7 @@ import { useTransformSelectionOpen } from './transformSelectionState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
+import { copyForRedo } from './hooks/useDrawableTarget';
 import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
@@ -128,7 +129,8 @@ import {
 } from './engineErrorCopy';
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
-import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
+import type { PreparedContextReopen } from './hooks/contextRestoreSource';
 import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -139,7 +141,7 @@ import {
   recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
   type StoredSession,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -222,7 +224,7 @@ import {
 // The Hub shell stays resident; Projects waits for a resolved landing destination or explicit navigation.
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
-import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
@@ -297,7 +299,6 @@ import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntr
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
-import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -411,7 +412,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
-import { CanvasViewBar } from './overlay/CanvasViewBar';
+import { CanvasGuideStrips, CanvasViewBar, CloseDocumentDialog, SelectionBar } from './overlay/lazyPhotoControls';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
@@ -425,7 +426,6 @@ import { drawTransformQuad } from './overlay/transformFramePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
@@ -2639,13 +2639,14 @@ export function CanvasView() {
           compositor.installLayerMaskCheckedAsync(layer, width, height, alpha8, options),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         maskPixelToken: (layerId) => compositor.getMaskPixelRevisionToken(layerId),
-        copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
+        copyLayer: (sourceId, targetId) => compositor.copyLayerForUndo(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
-        restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
+        restoreLayer: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
         copyLayerChecked: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
-        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
-        replaceLayer: (sourceId, targetId) => compositor.replaceLayerTexture(sourceId, targetId),
+        // An edit refused after it wrote the layer rolls back through this, on the very card that had no room.
+        restoreLayerChecked: (sourceId, targetId) => compositor.restoreLayerForUndo(sourceId, targetId),
+        replaceLayer: (sourceId, targetId, maskSourceId) => compositor.replaceLayerTexture(sourceId, targetId, maskSourceId),
         copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
         beginLazyMaskBackup: (layerId, targetId) => compositor.beginLazyMaskBackup(layerId, targetId),
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
@@ -6215,7 +6216,7 @@ export function CanvasView() {
           // A byte-identical result keeps the existing full-layer command so the
           // action still publishes exactly one history state and commit witness.
           const finalId = createId('fill-final');
-          resourceBridge.copyLayer(layer.id, finalId);
+          copyForRedo(() => resourceBridge.copyLayer(layer.id, finalId));
           witness = commitCompletedResourceCommand(
             label,
             () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),

@@ -301,7 +301,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(41);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(42);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
@@ -1206,6 +1206,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/regions/replacementSubjectMatte.ts': ['agent-set-pixels', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-ask-rules'],

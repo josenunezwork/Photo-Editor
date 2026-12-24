@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
+import { findLookAgain } from '@/lib/effect/findLookAgain';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
@@ -18,12 +19,13 @@ import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { NextStepsStrip, NEXT_STEPS_STRIP_PORTAL_ID } from './NextStepsStrip';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
+import { NextStepsStrip } from './NextStepsStrip';
 import { maskStepOnPhoto } from './maskStepOnPhoto';
 import { COPY_SELECTED_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
-interface NextStepsStripMountProps {
+export interface NextStepsStripMountProps {
   commandCount: number;
   onMoreActions: () => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
@@ -138,6 +140,7 @@ export function NextStepsStripMount({
       return;
     }
 
+    if (suggestion.preview.kind === 'look') findLookAgain(layer.id, actions.smallPhotoSource);
     const preset = contextualPreviewPreset(suggestion.preview, () => (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer));
 
     if (preset && actions.previewLookPreset({ kind: 'show', layerId: layer.id, preset, strength: suggestion.preview.kind === 'look' ? 1 : undefined })) {

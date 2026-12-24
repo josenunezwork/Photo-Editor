@@ -109,7 +109,7 @@ function withArrivals(project: LibraryProject, methodId: string, photoIds: reado
   return { ...project, documents: project.documents.map(ref => photoIds.includes(ref.id) ? { ...ref, addedAt: 3 } : ref) };
 }
 
-function mount(props: Pick<ProjectLooksDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone'>, onClose = vi.fn()) {
+function mount(props: Pick<ProjectLooksDialogProps, 'newPhotos' | 'project' | 'selectedIds' | 'reviewJobId' | 'staleLookId' | 'onExportKept' | 'targetPhotoIds' | 'repeatGoal' | 'leftAlone' | 'fixKinds'>, onClose = vi.fn()) {
   return render(<TooltipProvider><ProjectLooksDialog {...props} actions={null} onClose={onClose} /></TooltipProvider>);
 }
 
@@ -261,6 +261,18 @@ it.each([true, false])('describes first-run notice photos as waiting to try the 
   }
   await screen.findByText(PROJECT_CARD_COPY.tryPhotoScope(2));
   expect(screen.queryByText(COPY.runNew(2))).toBeNull();
+});
+
+it('counts a look’s kept photos as the project page does once one is left out, one rejected and one finished by hand', async () => {
+  const { ids, method, project: base } = await catalogue();
+  const project = { ...base, documents: base.documents.map(ref => ref.id === ids[1] ? { ...ref, flag: 'reject' as const } : ref) };
+  ports.coverage.mockReturnValue(new Map([[method.methodId, { kept: 3, total: 5, prepared: 0, newPhotoIds: [],
+    keptPhotoIds: new Set(ids.slice(0, 3)), runPhotoIds: new Set(ids.slice(0, 4)) }]]));
+  // The fifth photo was finished by hand too, but this look was never run on it.
+  const fixKinds = new Map([[ids[0]!, 'left-out'], [ids[3]!, 'by-hand'], [ids[4]!, 'by-hand']] as const);
+  mount({ project, selectedIds: [], fixKinds });
+  expect(await screen.findByText(COPY.coverage(2, 5, 0, 0, 0, 2))).toBeTruthy();
+  expect(COPY.coverage(2, 5, 0, 0, 0, 2)).toBe('2 of 5 kept · 2 left out');
 });
 
 it('keeps the arrival wording when the notice opens a chooser and the chosen look has never run', async () => {

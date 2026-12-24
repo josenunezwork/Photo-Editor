@@ -102,7 +102,7 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   expect(screen.queryByText(GAP.unfinished(1))).toBeNull();
   expect(screen.getByRole('button', { name: COPY.confirm(2) })).toBeTruthy();
   await user.click(scope);
-  await user.click(await screen.findByRole('option', { name: COPY.scopeOption(scopes.kept, 1) }));
+  await user.click(await screen.findByRole('option', { name: COPY.scopeOption(COPY.withLook, 1) }));
   expect(screen.getByText('1 photo · 2 left out: 1 ready but not kept, 1 not chosen')).toBeTruthy();
   if (capturedKept) {
     act(() => useAutomationJobsStore.setState({ jobs: [] }));

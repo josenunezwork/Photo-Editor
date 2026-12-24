@@ -70,7 +70,9 @@ function systemMenus(commands: readonly PaletteCommand[], covered: boolean): Map
       const shortcut = command.shortcut?.includes('Cmd+') ? command.shortcut : undefined;
       const id = rowId(command);
       const row: Row = {
-        id, label: rowLabel(command), enabled: !covered && command.enabled,
+        // Main draws Close Photo in its own words and takes only this row's id and state. Those words are reserved
+        // (isMenuLabel), so sending them would cost the whole File menu.
+        id, label: command.id === 'editor.file.close-document' ? 'Close Tab' : rowLabel(command), enabled: !covered && command.enabled,
         ...(shortcut ? { shortcut } : {}),
         ...(folder.length > 0 ? { folder: folder.map(menuWords).join(' › ') } : {}),
       };

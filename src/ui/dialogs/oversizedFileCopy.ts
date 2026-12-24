@@ -66,7 +66,7 @@ export const OVERSIZED_FILE_COPY = {
   /** Nothing in it fits, or it breaks a limit no copy can get around. */
   refused: (fileName: string) => `“${fileName}” is too large to open, even in part. The file is unchanged.`,
   noGraphicsMemory: (fileName: string) =>
-    `“${fileName}” needs more graphics memory than this device has free. The file is unchanged. Close other documents, then open it again.`,
+    `“${fileName}” needs more graphics memory than this device has free. The file is unchanged. Close other photos, then open it again.`,
   opened(plan: PlanFacts): string {
     const { whole, reduced, empty, masks } = counts(plan);
     const parts = [

@@ -15,7 +15,7 @@ export const PROJECT_OVERVIEW_STRIP_COPY = {
   meaning: {
     added: 'Every photo in this project',
     chosen: 'Every photo you have not rejected or left out',
-    edited: 'Photos with a look’s result or your own saved edit',
+    edited: 'Photos with a result you kept or an edit you saved; a draft counts once you keep it',
     checked: 'Photos you kept, fixed or chose to leave as they were',
     delivered: 'Photos exported from this device and not changed since',
   } as const satisfies Record<ProjectStage | 'added', string>,

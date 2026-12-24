@@ -1,4 +1,3 @@
-import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 import type { ExportPace } from '@/ui/projects/projectBatchExportPace';
 import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
@@ -113,18 +112,13 @@ export interface CatalogueStageInputs {
    * look (on show or put away) it is the band's second, smaller item, so the suggestion stays where it was.
    */
   readonly cullWaiting: ProjectWaiting | null;
-  /** Photos kept with a look. */
-  readonly withLook: number;
-  /**
-   * Total photos kept in this project from the same source the tiles use (Look-kept, or fixed by hand or with Ask).
-   * Absent: falls back to `withLook`.
-   */
-  readonly keptCount?: number;
+  /** Photos kept, or finished by hand or with Ask, and not rejected or left out since (`photoDecidedCounts`). */
+  readonly keptCount: number;
   /** Photos settled with Use the Original, which an export sends as they are, from the Fix ledger the tiles use. Absent: 0. */
   readonly originals?: number;
   /** Photos settled with Leave Out, which no export sends, from the same ledger. Absent: 0. */
   readonly leftOut?: number;
-  /** How many photos the band's Export sends (kept ones and ones left alone); Ask's Export names the same. Absent: `withLook`. */
+  /** How many photos the band's Export sends (kept ones and ones left alone); Ask's Export names the same. */
   readonly exportCount?: number;
   /** The newest export receipt on this device; `changed` is null while the ledger is unread. */
   readonly delivery: { readonly when: string; readonly summary: string; readonly changed: number | null;
@@ -184,46 +178,6 @@ export interface CatalogueStageInputs {
   readonly keepLabel?: (count: number) => string;
 }
 
-export interface CatalogueStatusCounts {
-  readonly kept: number;
-  readonly originals: number;
-  readonly leftOut: number;
-}
-
-/**
- * Counts kept photos, originals and photos left out from the resolved states and Fix ledger kinds the grid tiles render
- * ("Kept", "Fixed") and the need-you row is drawn from, so the status line, tiles and need-you row never disagree. A
- * saved version alone (V2) is not a Keep and is never counted; ready, needs-check, held and left-alone photos are not
- * counted either.
- */
-export function catalogueStatusCounts({
-  photoIds,
-  resolvedStates,
-  fixKinds,
-  leftAloneIds,
-}: {
-  readonly photoIds: readonly string[];
-  readonly resolvedStates: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
-  readonly fixKinds: ReadonlyMap<string, ProjectMethodFixKind>;
-  readonly leftAloneIds?: ReadonlySet<string>;
-}): CatalogueStatusCounts {
-  let kept = 0;
-  let originals = 0;
-  let leftOut = 0;
-  for (const id of photoIds) {
-    if (leftAloneIds?.has(id)) continue;
-    const state = resolvedStates.get(id);
-    if (state === 'kept') kept += 1;
-    else if (state === 'fixed') {
-      const kind = fixKinds.get(id);
-      if (kind === 'by-hand' || kind === 'ask') kept += 1;
-      else if (kind === 'original') originals += 1;
-      else if (kind === 'left-out') leftOut += 1;
-    }
-  }
-  return { kept, originals, leftOut };
-}
-
 function waitingStage(waiting: ProjectWaiting): CatalogueStageName {
   const { destination } = waiting;
   switch (destination.kind) {
@@ -278,8 +232,7 @@ function deliveryNote(delivery: CatalogueStageInputs['delivery']): string | unde
 }
 
 export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
-  const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, withLook, delivery, leftAlone = 0 } = inputs;
-  const keptTotal = inputs.keptCount ?? withLook;
+  const { photoCount, importing, importResult, exportRun, waiting, secondaryWaiting, cullWaiting, keptCount: keptTotal, delivery, leftAlone = 0 } = inputs;
   const { originals = 0, leftOut = 0 } = inputs;
   const settledTotal = keptTotal + originals + leftOut;
   const details: CatalogueDetail[] = [];
@@ -290,7 +243,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
   if (waiting && secondaryWaiting) details.push('secondary-waiting');
   // An import's plain receipt ("6 photos added…") is news until a look has run; after that it is a leftover beside
   // Full Review. One with something to look at, or an import still landing (its Stop lives here), always stays.
-  const lookHasRun = waiting?.destination.kind === 'review' || withLook > 0 || settledTotal > 0;
+  const lookHasRun = waiting?.destination.kind === 'review' || settledTotal > 0;
   if (importResult && (importResult.needsLook || importing !== null || !lookHasRun)) details.push('import');
   if (exportRun && !exportRun.pending) details.push('export-run');
   if (delivery) details.push('delivery');
@@ -379,8 +332,8 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       return result('ready', inputs.resultsHeadline
         ? inputs.resultsHeadline({ line, ready: measuring ? measuring.drafts : ready, measured: measuring ? measuring.measured : null, setAside, needYou })
         : line, waitingTone(waiting), keepReady ?? undefined,
-      // Never say "nothing kept yet" once anything was kept; show the real kept count instead.
-      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.nothingChangedYet,
+      // Never say "not kept yet" once anything was kept; show the real kept count instead.
+      [keptTotal > 0 ? COPY.keptSoFar(keptTotal) : COPY.draftsNotKept,
         run?.spotCheck ? KEEP_JOIN_COPY.spotCheck(run.spotCheck, run.spotChecksLeft) : null].filter(Boolean).join(' · '));
     }
     const checks = secondaryWaiting?.destination.kind === 'review' && secondaryWaiting.destination.section === 'checks'
@@ -414,7 +367,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       exportRun.label);
   }
   // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.
-  const suggesting = photoCount > 0 && withLook === 0 && settledTotal === 0 && !delivery && inputs.canChooseLook
+  const suggesting = photoCount > 0 && settledTotal === 0 && !delivery && inputs.canChooseLook
     && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
   if (cullWaiting && suggesting) {
     return inputs.proposal === 'showing'

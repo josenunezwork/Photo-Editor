@@ -206,7 +206,7 @@ desktop computer, **Open With** offers it for every format above. Each file open
 the tabs already open stay as they are. The browser asks for your permission the first time. Safari,
 Firefox and phones do not offer this.
 
-**Close Document** (File menu, `editor.file.close-document`) closes the active document.
+**Close Photo** (File menu, `editor.file.close-document`) closes the active document.
 Closing the last one returns the hub.
 
 ## Projects: the grid

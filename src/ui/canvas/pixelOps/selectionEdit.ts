@@ -7,7 +7,7 @@ import {
   type CompletedResourceCommandOptions,
   type DocumentCommitWitness,
 } from '@/state/editorStore';
-import { copyDrawableTarget, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
+import { copyDrawableTarget, copyForRedo, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
 
 import type { DrawableTarget, SelectionEditCoverage } from './coverage';
 import {
@@ -184,7 +184,7 @@ export function applySelectionEdit(edit: SelectionEdit): void {
       return;
     }
     const finalId = createId('selection-edit-after');
-    copyDrawableTarget(bridge, target, finalId);
+    copyForRedo(() => copyDrawableTarget(bridge, target, finalId));
     const witness = commitCompletedResourceCommand(
       label,
       () => restore(finalId),

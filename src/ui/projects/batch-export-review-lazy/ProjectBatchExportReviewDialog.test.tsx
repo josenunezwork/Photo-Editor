@@ -985,10 +985,10 @@ describe('ProjectBatchExportReviewDialog', () => {
     );
 
     expect(screen.getByRole('dialog', { name: COPY.lookTitle })).toBeTruthy();
-    expect(screen.getByText(PROJECT_COPY.photoScopeCount(scope, 2))).toBeTruthy();
+    expect(screen.getByText(PROJECT_COPY.photoScopeCount(COPY.withNamedLook('White Catalogue', 0), 2))).toBeTruthy();
     expect(screen.getByText(COPY.scopeAppearance(2, 0))).toBeTruthy();
     // None in this scope needs a check, so the line does not say "0 photos still need a check".
-    expect(screen.getByText('2 photos with a kept look')).toBeTruthy();
+    expect(screen.getByText('2 photos with a look')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: COPY.sourceLabel })).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: COPY.confirm(2) }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
@@ -1219,8 +1219,8 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.getByRole('button', { name: COPY.zip(3) })).toBeTruthy();
     expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
     expect(screen.getByRole('button', { name: GAP.leaveOut(2) })).toBeTruthy();
-    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(scopeNames.kept, 1));
-    expect(scopeSelect.textContent).toContain(COPY.scopeOption(scopeNames.kept, 1));
+    await chooseSelectOption(user, COPY.scopeLabel, COPY.scopeOption(COPY.withLook, 1));
+    expect(scopeSelect.textContent).toContain(COPY.scopeOption(COPY.withLook, 1));
     expect(onConfirm).not.toHaveBeenCalled();
     // Every photo in it is kept, so the one summary line says the count and what stays behind.
     expect(screen.queryByText(COPY.scopeAppearance(1, 0))).toBeNull();
@@ -1274,7 +1274,7 @@ describe('ProjectBatchExportReviewDialog', () => {
 
     const scopeSelect = screen.getByRole('combobox', { name: COPY.scopeLabel });
     expect(scopeSelect.textContent).toBe(COPY.scopeOption(PROJECT_COPY.shownPicks, shown.length));
-    const keptOption = new RegExp(`^${scopes.kept} `);
+    const keptOption = new RegExp(`^${COPY.withLook} `);
     if (route === 'no shown kept photos') {
       await user.click(scopeSelect);
       expect(screen.queryByRole('option', { name: keptOption })).toBeNull();
@@ -1300,7 +1300,7 @@ describe('ProjectBatchExportReviewDialog', () => {
       keptOnly: true,
       names: planConfiguredBatchExportNames([kept], 'Catalogue', DEFAULT_BATCH_EXPORT_SETTINGS),
     }));
-    expect(scopeSelect.textContent).toBe(COPY.scopeOption(scopes.kept, 1));
+    expect(scopeSelect.textContent).toBe(COPY.scopeOption(COPY.withLook, 1));
   });
 
   it('keeps a chosen kept-only scope empty if the last kept look is undone', async () => {

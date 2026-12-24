@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
+import type { OpPreset } from '@/engine/ops/presets';
+import { findLookAgain } from '@/lib/effect/findLookAgain';
 import { lookOnLayer } from '@/lib/effect/lookOnLayer';
 import { putLookOn } from '@/lib/effect/putLookOn';
-import { recogniseLook } from '@/lib/effect/recogniseLook';
-import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Layer } from '@/model/Layer';
@@ -26,10 +25,7 @@ export function useLookOnLayer(layer: Layer | null, selectedId: string | null, r
     let timer = 0;
     // A photo just opened is still on its way to the GPU, and so is the code that measures it.
     const search = () => {
-      const { customPresets, document } = useEditorStore.getState();
-      const source = readSource?.();
-      if (document && source && !source.isBusy() && recogniseLook(document, layerId, [...OP_PRESETS, ...customPresets],
-        (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256)))) setFound((count) => count + 1);
+      if (findLookAgain(layerId, readSource)) setFound((count) => count + 1);
       else if ((tries += 1) < 5) timer = window.setTimeout(search, 200 * 2 ** tries);
     };
     timer = window.setTimeout(search);

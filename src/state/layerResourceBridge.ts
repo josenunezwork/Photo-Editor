@@ -94,6 +94,7 @@ export interface LayerResourceBridge {
   deleteMask: (layerId: string) => void;
   /** Changes whenever the mask's stored pixels may have changed; null when they are not on the canvas. */
   maskPixelToken?: (layerId: string) => string | null;
+  /** Throws `TextureRefusedError`, with nothing changed, when the graphics card has no room for the copy. So do the other copies for Undo. */
   copyLayer: (sourceId: string, targetId: string) => void;
   /** GPU-only pre-gesture backup copy without synchronous readback stall. */
   stageLayerBackup?: (sourceId: string, targetId: string) => boolean;
@@ -101,8 +102,8 @@ export interface LayerResourceBridge {
   /** Checked copy/restore used by transactional raster mutations. */
   copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
   restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
-  /** Also takes a new size. The layer's mask is dropped unless the size stays the same. */
-  replaceLayer: (sourceId: string, targetId: string) => void;
+  /** Also takes a new size. The layer's mask is dropped unless the size stays the same or `maskSourceId` names its copy. */
+  replaceLayer: (sourceId: string, targetId: string, maskSourceId?: string) => void;
   copyMask: (layerId: string, targetId: string) => void;
   restoreMask: (sourceId: string, layerId: string) => void;
   replaceMask: (sourceId: string, layerId: string) => void;

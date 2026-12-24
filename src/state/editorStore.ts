@@ -236,7 +236,11 @@ import {
   type HistoryState,
   type HistoryTrimSignal,
 } from './history';
+import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { createLayerCropReplay } from './layerCropReplay';
 import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/history/historyVisuals';
+import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
+import { decideGestureUndoTarget, gestureUndoDocuments } from './gestureUndoTarget';
 import { publishCanvasPointer } from './canvasPointerStore';
 
 import type {
@@ -1455,40 +1459,6 @@ function linkPublishedDocumentPair(predecessor: Document, published: Document): 
   return token;
 }
 
-// The undo target a keyed (coalescing) document command actually restores. A gesture's later steps
-// merge into that entry, so they inherit this target rather than the caller's retained document.
-const gestureUndoDocuments = new WeakMap<Command, Document>();
-
-/**
- * Decides the undo target of a keyed (gesture) document command. A gesture's `undoDocument` is the
- * document from before its run began, so it is a valid target only while the run's own entry tops
- * History. `coalesceKey`/`supplied` are the incoming command's; `topCoalesceKey`/`recorded` describe
- * the top History entry and the undo target recorded for it (if any). A raster commit settled just
- * before this command pushes its own row, so the run's entry no longer tops History.
- *
- * - Merging into a recorded same-key entry always keeps that entry's target, whatever was supplied.
- * - An unrecorded same-key entry (pushed by a non-gesture path such as commitDocumentChange or
- *   commitCompletedResourceCommand) is never merged into: merging would replace that entry, dispose
- *   its retained data and lose its edit from Undo. The command becomes its own entry, undoing to
- *   the current document; that entry is recorded, so the run's later steps merge into it.
- * - With nothing to merge into, a stale target is dropped (the entry undoes to the document it was
- *   applied to) and the key is kept so the run's later steps merge into this entry.
- */
-export function decideGestureUndoTarget<D>(input: {
-  coalesceKey: string | undefined;
-  topCoalesceKey: string | undefined;
-  recorded: D | undefined;
-  supplied: D | undefined;
-  current: D | null;
-}): { undoDocument: D | undefined; coalesce: boolean } {
-  const { coalesceKey, topCoalesceKey, recorded, supplied, current } = input;
-  const merging = coalesceKey !== undefined && topCoalesceKey === coalesceKey;
-  const stale = supplied !== undefined && supplied !== current;
-  if (merging && recorded !== undefined) return { undoDocument: recorded, coalesce: true };
-  if (merging) return { undoDocument: undefined, coalesce: false };
-  return { undoDocument: stale ? undefined : supplied, coalesce: true };
-}
-
 let pendingRasterCommitFlush: (() => void) | null = null;
 let flushingPendingRasterCommit = false;
 let isHistoryTransactionBusy: () => boolean = () => false;
@@ -2625,6 +2595,27 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return (decision.coalesce ? next : { ...next, coalesceKey: undefined }) as T;
   };
 
+  /**
+   * Makes a finished draft's `command` part of the run of step keys it was made in, if any, and answers the document
+   * its entry undoes to: the run's start once the run has an entry on top of History, else `before`.
+   */
+  const joinStepKeyRun = (command: Command, before: Document, selectedLayerIds: readonly string[]): Document => {
+    const coalesceKey = heldStepKeyRun();
+    if (coalesceKey === undefined) return before;
+    const resolved = resolveGestureUndoOptions<Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>>({ coalesceKey });
+    const undoDocument = resolved?.undoDocument ?? before;
+    command.coalesceKey = resolved?.coalesceKey;
+    gestureUndoDocuments.set(command, undoDocument);
+    command.undo = () => setDocumentFromCommand(undoDocument, undefined, selectedLayerIds);
+    return undoDocument;
+  };
+
+  /** The document the held run of step keys began on, while the run's entry tops History. */
+  const stepKeyRunStart = (): Document | undefined => {
+    const top = get().history.undoStack.at(-1);
+    return top?.coalesceKey !== undefined && top.coalesceKey === heldStepKeyRun() ? gestureUndoDocuments.get(top) : undefined;
+  };
+
   const commandWithFreshCanvasLifecycle = (
     command: Command,
     options: DocumentMutationOptions | undefined,
@@ -3196,6 +3187,13 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     undo: () => setDocumentFromCommand(resolveBefore()),
   });
 
+  /** True when `error` was a full graphics card, which the person then reads about. */
+  const tellGraphicsMemoryRefusal = (error: unknown, during: 'edit' | 'undo' | 'redo'): boolean => {
+    const historyMemoryWarning = graphicsMemoryNotice(error, during);
+    if (historyMemoryWarning) set({ historyMemoryWarning });
+    return historyMemoryWarning !== null;
+  };
+
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     assertHistoryTransactionIdle();
     settleRasterEditsBeforeHistoryMoves(options?.isolationToken !== undefined);
@@ -3232,6 +3230,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           && get().document === publishedDocument
           && get().history === publicationAttempt.sourceHistory;
         if (!publishedExactlyOnce) {
+          tellGraphicsMemoryRefusal(error, 'edit');
           throw error;
         }
         publicationAttempt.phase = 'recovering-from-notification';
@@ -4778,7 +4777,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const draft = currentOwnedMaskPropertiesDraft(token);
       if (!draft) return maskDraftRefusal(token);
       const after = get().document!;
-      const planned = planCommit(draft.before, after, draft.layerId);
+      const runStart = stepKeyRunStart();
+      const runUnchanged = runStart !== undefined && planCommit(runStart, after, draft.layerId) === null;
+      const planned = runUnchanged ? null : planCommit(draft.before, after, draft.layerId);
       if (!planned) {
         if (after === draft.before) {
           activeMaskPropertiesDraft = null;
@@ -4794,6 +4795,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             historyThumbnailCaptureTarget: null,
           };
         });
+        if (runUnchanged && settledMaskDraftTokens.has(token)) {
+          get().undo();
+          return { status: 'unchanged', undoReady: true };
+        }
         return maskDraftRefusal(token);
       }
       const before = draft.before;
@@ -4804,9 +4809,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
+      const undoDocument = joinStepKeyRun(command, before, selectedLayerIds);
       try {
         completedDocumentCommandWitnesses.set(command, {
-          before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+          before: undoDocument, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
         });
         pushCompletedCommand(command, undefined, committed, after, selectedLayerIds, undefined, undefined, undefined, draft);
       } catch { /* Preserve conflict/refusal handling below. */ }
@@ -6198,12 +6204,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      replaySelectedUndoCommand(
-        { command: result.command, history: result.history },
-        historyBefore,
-        documentReplacementEpochBefore,
-        replay?.token,
-      );
+      try {
+        replaySelectedUndoCommand(
+          { command: result.command, history: result.history },
+          historyBefore,
+          documentReplacementEpochBefore,
+          replay?.token,
+        );
+      } catch (error) {
+        // Told, so a press ends here. A program that asked still needs to know that nothing was undone.
+        if (tellGraphicsMemoryRefusal(error, 'undo') && request === 'press') return;
+        throw error;
+      }
       keepViewAfterReplay(result.command, result.history, documentBefore);
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
@@ -6372,6 +6384,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         } finally {
           activeHistoryTransaction = null;
+          tellGraphicsMemoryRefusal(cursorFatalError, 'redo');
         }
         if (historyJumpDepth === 0) {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
@@ -6643,10 +6656,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const layerBackup = createId('crop-layer-backup');
       const maskBackup = layer.hasMask ? createId('crop-mask-backup') : null;
-      bridge.copyLayer(layer.id, layerBackup);
-
-      if (maskBackup) {
-        bridge.copyMask(layer.id, maskBackup);
+      const backups = maskBackup ? [layerBackup, maskBackup] : [layerBackup];
+      try {
+        bridge.copyLayer(layer.id, layerBackup);
+        if (maskBackup) bridge.copyMask(layer.id, maskBackup);
+      } catch (error) {
+        for (const id of backups) bridge.disposeBackup(id);
+        if (tellGraphicsMemoryRefusal(error, 'edit')) return;
+        throw error;
       }
 
       const maskOffset = maskBackup ? layer.maskProperties?.offset : undefined;
@@ -6669,46 +6686,29 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           maskProperties: Object.keys(restMaskProperties).length > 0 ? restMaskProperties : undefined,
         };
       });
-      const redo = () => {
-        const currentBridge = get().resourceBridge;
+      const { redo, undo } = createLayerCropReplay(() => get().resourceBridge, {
+        layerId: layer.id, layerBackup, maskBackup, sourceRect: cropped.sourceRect, maskSourceRect, size: cropped.sourceSize,
+      });
 
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-        currentBridge.resampleDrawable(layer.id, 'layer', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', maskSourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
-        }
-      };
-      const undo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-        }
-      };
-
+      let cropMade = false;
       executeCommand({
         label: LAYER_CROP_LABELS[target],
         do: () => {
-          redo();
+          try {
+            redo();
+          } catch (error) {
+            // A refused crop never reaches History, which would otherwise let go of these.
+            if (!cropMade) for (const id of backups) bridge.disposeBackup(id);
+            throw error;
+          }
+          cropMade = true;
           setDocumentFromCommand(after);
         },
         undo: () => {
           undo();
           setDocumentFromCommand(before);
         },
-        dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
+        dispose: disposeBackups(backups),
         memoryBytes: layer.sourceSize.w * layer.sourceSize.h * 8 * (maskBackup ? 2 : 1),
         structuralSnapshot: true,
       });
@@ -6793,12 +6793,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!draft) return opacityDraftRefusal(token);
       const ownerAdmissionGeneration = opacityAdmissionGeneration;
       const after = get().document!;
-      if (!layerOpacityDraftChanged(draft, after)) {
+      const runStart = stepKeyRunStart();
+      const runUnchanged = runStart !== undefined && !layerOpacityDraftChanged({ ...draft, before: runStart }, after);
+      if (runUnchanged || !layerOpacityDraftChanged(draft, after)) {
         settleOpacityState(draft, (state) => {
           if (!ownsLayerOpacityDraft(draft, state)) return state;
           recordIsolationDocument(state, undefined, draft.before);
           return { ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds), opacityDraft: null };
         });
+        if (runUnchanged && settledOpacityTokens.has(token)) {
+          get().undo();
+          return { status: 'unchanged', undoReady: true };
+        }
         return opacityDraftRefusal(token);
       }
       const before = draft.before;
@@ -6809,9 +6815,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
+      const undoDocument = joinStepKeyRun(command, before, selectedLayerIds);
       try {
         completedDocumentCommandWitnesses.set(command, {
-          before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+          before: undoDocument, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
         });
         const committedOpacity = findLayerById(committed.layers, draft.requestedLayerId)?.opacity;
         attachOperatorHistoryRecipeMintWitnessV1(command, before, committed,
@@ -8192,7 +8199,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const committed = committedRevisionAfterPreview(after, draft.before);
       const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
       const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
-      if (effectNodesEqualByValue(beforeNode, afterNode)) {
+      // Taps that came back to where their run began are not an edit: the run's step goes, as a drag's would.
+      const runStart = stepKeyRunStart();
+      const runUnchanged = runStart !== undefined
+        && effectNodesEqualByValue(findLayerEffect(runStart, draft.layerId, draft.nodeId), afterNode);
+      if (runUnchanged || effectNodesEqualByValue(beforeNode, afterNode)) {
         settleEffectState(draft, (state) => {
           if (!ownsEffectDraft(draft, state)) return state;
           recordIsolationDocument(state, undefined, draft.before);
@@ -8202,6 +8213,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             historyThumbnailCaptureTarget: null,
           };
         });
+        if (runUnchanged && settledEffectTokens.has(token)) {
+          get().undo();
+          return { status: 'unchanged', undoReady: true };
+        }
         return effectDraftRefusal(token);
       }
       const before = draft.before;
@@ -8217,9 +8232,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         do: () => setDocumentFromCommand(committed, undefined, selectedLayerIds),
         undo: () => setDocumentFromCommand(before, undefined, selectedLayerIds),
       };
+      const undoDocument = joinStepKeyRun(command, before, selectedLayerIds);
       try {
         completedDocumentCommandWitnesses.set(command, {
-          before, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
+          before: undoDocument, after: committed, initialPublishedAfter: null, resourceReplayPublication: null,
         });
         attachOperatorHistoryRecipeMintWitnessV1(command, before, committed,
           operatorNodeRecipeMintFromDocumentV1(committed, draft.layerId, draft.nodeId));
