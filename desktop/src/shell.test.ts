@@ -749,6 +749,9 @@ describe('IPC router', () => {
     emit('engine.changed', { state: 'exploded' } as never);
     emit('folders.changed', { grantId: GRANT, paths: ['a.jpg', '../b.jpg'] });
     emit('nope' as never, {} as never);
+    fake.mainFrame.url = 'https://example.com/';
+    emit('engine.changed', { state: 'running' });
+    fake.mainFrame.url = APP;
     expect(fake.sent).toEqual([['engine.changed', { state: 'running' }]]);
   });
 });

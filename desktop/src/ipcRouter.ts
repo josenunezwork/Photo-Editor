@@ -177,7 +177,7 @@ export function isPayloadWithinCaps(payload: unknown): boolean {
 // --- Sender check ----------------------------------------------------------------------------
 
 export interface AppWindowLike {
-  readonly webContents: { readonly mainFrame: unknown; send(channel: string, payload: unknown): void; isDestroyed(): boolean };
+  readonly webContents: { readonly mainFrame: { readonly url: string }; send(channel: string, payload: unknown): void; isDestroyed(): boolean };
   isDestroyed(): boolean;
   isMinimized(): boolean;
   restore(): void;
@@ -257,12 +257,21 @@ export function registerChannels(ipcMain: IpcMainLike, route: Route): DesktopCha
   return channels;
 }
 
-/** Sends an event only if it is a contract event whose payload parses. */
+function showsApp(window: AppWindowLike): boolean {
+  try {
+    return isAppUrl(window.webContents.mainFrame.url);
+  } catch {
+    // Electron throws for the frame of a crashed page.
+    return false;
+  }
+}
+
+/** Sends an event only if it is a contract event whose payload parses, and only to a page of the app. */
 export function createEmitter(getWindow: () => AppWindowLike | null): SectionContext['emit'] {
   return (event, payload) => {
     const parsed = parseEvent(event, payload);
     const window = getWindow();
-    if (parsed === undefined || window === null || window.isDestroyed() || window.webContents.isDestroyed()) return;
+    if (parsed === undefined || window === null || window.isDestroyed() || window.webContents.isDestroyed() || !showsApp(window)) return;
     window.webContents.send(event, parsed);
   };
 }
