@@ -7,10 +7,12 @@ import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { Trash2 } from '@/ui/icons/startupIcons';
-import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
+import { GlyphAction, GlyphSegment } from './OptionGlyphControls';
+import { ANCHOR_GLYPHS } from './optionGlyphs';
+import { toolIcons } from './Toolbar';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { directSelectOptionsCopy as COPY } from './directSelectOptionsCopy';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
@@ -23,6 +25,8 @@ export function DirectSelectOptions({ document, editIsActive, layer }: {
     ? <AnchorOptions content={layer.vector} editIsActive={editIsActive} layer={layer} locked={layerHasLockedAncestry(document, layer)} />
     : <NoPathOptions document={document} />;
 }
+
+const PenGlyph = toolIcons.pen;
 
 function AnchorOptions({ content, editIsActive, layer, locked }: {
   content: VectorContent; editIsActive?: () => boolean; layer: Layer; locked: boolean;
@@ -40,7 +44,8 @@ function AnchorOptions({ content, editIsActive, layer, locked }: {
 
   return (
     <>
-      <ToggleGroup
+      <GlyphSegment
+        glyphs={ANCHOR_GLYPHS}
         items={[
           { value: 'corner', label: COPY.corner, tooltip: COPY.cornerTooltip, disabled: reason !== null, disabledReason: reason ?? undefined },
           { value: 'smooth', label: COPY.smooth, tooltip: COPY.smoothTooltip, disabled: reason !== null, disabledReason: reason ?? undefined },
@@ -75,12 +80,12 @@ function NoPathOptions({ document }: { document: Document }) {
             <button className={GHOST_OPTION_BUTTON_CLASS} onClick={() => useEditorStore.getState().setActiveLayer(path.id)} type="button">{COPY.selectPath}</button>
           </Tooltip>
         ) : null}
-        <Tooltip content={COPY.drawPathTooltip} side="bottom">
-          <button className={GHOST_OPTION_BUTTON_CLASS} onClick={() => setActiveTool('pen')} type="button">{COPY.drawPath}</button>
-        </Tooltip>
-        <Tooltip content={COPY.drawShapeTooltip} side="bottom">
-          <button className={GHOST_OPTION_BUTTON_CLASS} onClick={() => setActiveTool('shape')} type="button">{COPY.drawShape}</button>
-        </Tooltip>
+        {path ? <GlyphAction detail={COPY.drawPathTooltip} glyph={PenGlyph} label={COPY.drawPath} onPress={() => setActiveTool('pen')} /> : (
+          <Tooltip content={COPY.drawPathTooltip} side="bottom">
+            <button className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1.5'} onClick={() => setActiveTool('pen')} type="button"><PenGlyph aria-hidden="true" size={16} />{COPY.drawPath}</button>
+          </Tooltip>
+        )}
+        <GlyphAction detail={COPY.drawShapeTooltip} glyph={toolIcons.shape} label={COPY.drawShape} onPress={() => setActiveTool('shape')} />
       </div>
     </>
   );
