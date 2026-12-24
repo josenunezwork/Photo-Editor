@@ -43,8 +43,7 @@ export function lookCaptureState(enabled: boolean, strength: number): string {
 }
 export function lookChosenCount(count: number): string { return `${countNoun(count, 'effect')} selected`; }
 export function savedLookText(label: string): string { return `Saved “${label}”.`; }
-export function lookOnText(label: string): string { return `“${label}” is on.`; }
-export function lookOffText(label: string): string { return `“${label}” is off.`; }
+export function lookChangedText(label: string, off: boolean): string { return `“${label}” is ${off ? 'off' : 'on'}.`; }
 export function deleteLookText(label: string | undefined): string {
   return label ? `Delete “${label}”? Photos you used it on stay as they are.` : 'Delete this look?';
 }

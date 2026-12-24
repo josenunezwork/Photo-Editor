@@ -190,7 +190,7 @@ import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './adjust/stylePresetCopy';
 import { LAYER_STYLE_EDITOR_COPY } from './adjust/layerStyleEditorCopy';
 import { useLayerStyleCards } from './adjust/useLayerStyleCards';
-import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookOffText, lookOnText, savedLookText } from './adjust/saveLookCopy';
+import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookChangedText, savedLookText } from './adjust/saveLookCopy';
 import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
 import { QUICK_ADJUSTMENT_GLYPHS, QUICK_STYLE_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
 import { ContactShadow, Rasterize } from '@/ui/icons/glyphs/layer';
@@ -1224,14 +1224,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     if (!effectBrowser.admit()) return;
     // An applied look is on the photo already: Strength must not show a second copy over it.
     triedLookPresetRef.current = null;
-    const { current, published, refusal } = wearLook(preset, lookStrengthPercentRef.current / 100, label, effectBrowser.undo);
-    if (refusal) actions?.showToast(refusal, 'refused');
-    if (current) setLookPresetAnnouncement(published ? done : refusal ?? SAVE_LOOK_COPY.applyUnconfirmed);
+    const outcome = wearLook(preset, lookStrengthPercentRef.current / 100, label, effectBrowser.undo);
+    if (typeof outcome === 'string') actions?.showToast(outcome, 'refused');
+    else setLookPresetAnnouncement(outcome ? done : SAVE_LOOK_COPY.applyUnconfirmed);
   };
   const pressLook = (preset: OpPreset) => {
     holdStill(lookElement(effectSectionRef.current, preset.id));
-    if (wornLook?.preset.id === preset.id) changeLook(null, lookOffText(preset.label), 'Remove ' + preset.label);
-    else changeLook(preset, lookOnText(preset.label), 'Apply ' + preset.label);
+    const off = wornLook?.preset.id === preset.id;
+    changeLook(off ? null : preset, lookChangedText(preset.label, off), (off ? 'Remove ' : 'Apply ') + preset.label);
   };
   const commitLookStrength = (percent: number) => {
     if (!wornLook || percent === Math.round(wornLook.strength * 100)) return;

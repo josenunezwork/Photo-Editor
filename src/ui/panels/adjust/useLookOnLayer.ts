@@ -49,38 +49,30 @@ export function useLookOnLayer(layer: Layer | null, selectedId: string | null) {
   };
 }
 
-function putLookOn(preset: OpPreset | null, strength: number, label: string): string | null {
-  flushPendingRasterCommit();
-  const state = useEditorStore.getState();
-  const before = state.document;
-  const layer = activeLayerOf(before);
-  if (!before || !layer || layer.type === 'group') return null;
-  const photo = preset ? lookOnLayer(layer.effects)?.photo ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256)) : null;
-  const placed = replaceLook(before, layer.id, preset ? lookNodes(before, layer.id, preset, photo, strength) : []);
-  if (!placed.ok) return placed.message;
-  if (preset) rememberLook({ preset, strength, photo, nodes: placed.nodes });
-  // The selected adjustment stays selected, so nothing above the Looks opens, closes or moves.
-  state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision });
-  return null;
-}
-
-/**
- * Puts a Look on the active layer in one History step, or takes the one there off. `current` is false when the person
- * was on another layer or photo by the end, so nothing is said there.
- */
-export function wearLook(
-  preset: OpPreset | null, strength: number, label: string, undo: Pick<ReturnType<typeof useInspectorEffectUndo>, 'observeMutation' | 'retire'>,
-): { readonly published: boolean; readonly refusal: string | null; readonly current: boolean } {
-  const owner = useEditorStore.getState();
-  let refusal: string | null = null;
-  let published = false;
+/** Puts a Look on the active layer in one History step, or takes the one there off. True once done; a refusal says why instead. */
+export function wearLook(preset: OpPreset | null, strength: number, label: string, undo: Pick<ReturnType<typeof useInspectorEffectUndo>, 'observeMutation' | 'retire'>): boolean | string {
+  let refusal = '';
   try {
     // No label for the offer: its line would push the looks down from under the pointer.
-    published = undo.observeMutation(() => { refusal = putLookOn(preset, strength, label); }, '');
+    const published = undo.observeMutation(() => {
+      flushPendingRasterCommit();
+      const state = useEditorStore.getState();
+      const before = state.document;
+      const layer = activeLayerOf(before);
+      if (!before || !layer || layer.type === 'group') return;
+      const photo = lookOnLayer(layer.effects)?.photo ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256));
+      const placed = replaceLook(before, layer.id, preset ? lookNodes(before, layer.id, preset, photo, strength) : []);
+      if (!placed.ok) {
+        refusal = placed.message;
+        return;
+      }
+      if (preset) rememberLook({ preset, strength, photo, nodes: placed.nodes });
+      // The selected adjustment stays selected, so nothing above the Looks opens, closes or moves.
+      state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision });
+    }, '');
+    return refusal || published;
   } catch {
     undo.retire();
+    return false;
   }
-  const state = useEditorStore.getState();
-  return { published, refusal, current: state.document?.id === owner.document?.id && state.activeLayerId === owner.activeLayerId
-    && state.documentReplacementEpoch === owner.documentReplacementEpoch };
 }

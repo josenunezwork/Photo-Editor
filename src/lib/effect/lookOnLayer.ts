@@ -51,22 +51,19 @@ export function lookNodes(document: Document, layerId: string, preset: OpPreset,
 /** Puts `nodes` where the layer's Look is, or on top when it has none; no nodes takes the Look off. Nothing else moves. */
 export function replaceLook(document: Document, layerId: string, nodes: readonly AdjustmentNode[]): AdjustmentsAdded {
   const effects = document.layers.find(({ id }) => id === layerId)?.effects ?? [];
-  const on = lookOnLayer(effects);
+  const on = lookOnLayer(effects)?.nodes;
   if (!on) return addAdjustments(document, layerId, nodes);
-  const worn = new Set(on.nodes.map(({ id }) => id));
-  const own = effects.filter(({ id }) => !worn.has(id));
-  const at = effects.findIndex(({ id }) => worn.has(id));
+  const isLooks = ({ id }: AdjustmentNode) => on.some((node) => node.id === id);
+  const at = effects.findIndex(isLooks);
+  const own = effects.filter((node) => !isLooks(node));
+  const withEffects = (next: AdjustmentNode[]) => updateLayer(document, layerId, (layer) => ({ ...layer, effects: next }));
   let placed = nodes;
-  if (nodes[0] && !worn.has(nodes[0].id)) {
-    const added = addAdjustments(updateLayer(document, layerId, (layer) => ({ ...layer, effects: own })), layerId, nodes);
+  if (!nodes.some(isLooks)) {
+    const added = addAdjustments(withEffects(own), layerId, nodes);
     if (!added.ok) return added;
     // With nothing selected now, the new Look covers what the one before it covered.
-    const area = on.nodes[0]?.area;
-    placed = area ? added.nodes.map((node) => (node.area ? node : { ...node, area })) : added.nodes;
+    const area = on[0]?.area;
+    placed = area ? added.nodes.map((node) => ({ area, ...node })) : added.nodes;
   }
-  return {
-    ok: true,
-    document: updateLayer(document, layerId, (layer) => ({ ...layer, effects: [...own.slice(0, at), ...placed, ...own.slice(at)] })),
-    nodes: placed,
-  };
+  return { ok: true, document: withEffects([...own.slice(0, at), ...placed, ...own.slice(at)]), nodes: placed };
 }
