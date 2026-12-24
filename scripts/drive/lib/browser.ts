@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { chromium, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
+import { chromium, type BrowserContext, type CDPSession, type Locator, type Page } from '@playwright/test';
 
 import type {} from '@/driver/driverApi';
 import { driverAnchorSelector } from '@/driver/driverAnchors';
@@ -14,7 +14,8 @@ import { egressArgs, startEgressProxy, watchEgress, withoutUrlQueries } from './
 import { DriveFaults, answerPickers, applyLimits, probePage, watchAnnouncements, type DriveLimits } from './faults';
 import { readNetLog } from './netLog';
 import { installDriveCursor } from './pointer';
-import type { Box, DriverCalls, DrivePage, FrameMark, RunEvents, SeedFile } from './runner';
+import type { Box, DriverCalls, DrivePage, ElementName, FrameMark, RunEvents, SeedFile } from './runner';
+import type { TimedFrame } from './sheet';
 
 /** The on-device model cache (src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts) survives a profile clean. */
 export const KEEP_CACHE_PREFIX = 'gimpshop-local-models';
@@ -179,6 +180,37 @@ class Screencast {
   }
 }
 
+/** Films the window into memory for one strip; the returned function stops it and gives the frames. */
+async function filmFrames(page: Page, size: { width: number; height: number; scale: number }): Promise<() => Promise<TimedFrame[]>> {
+  const frames: TimedFrame[] = [];
+  const cdp = await page.context().newCDPSession(page);
+  const first = new Promise<void>((resolve) => {
+    cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+      frames.push({ data, at: metadata.timestamp === undefined ? Date.now() : metadata.timestamp * 1000 });
+      void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => undefined);
+      resolve();
+    });
+  });
+  const view = page.viewportSize() ?? size;
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: Math.round(view.width * size.scale), maxHeight: Math.round(view.height * size.scale), everyNthFrame: 1 });
+  // The first frame is the state before the movement; without it the strip's first cell would show a later one.
+  await Promise.race([first, page.waitForTimeout(2000)]);
+  return async () => {
+    // Frames arrive a little after they are painted.
+    await page.waitForTimeout(250);
+    await cdp.send('Page.stopScreencast').catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
+    return frames.sort((a, b) => a.at - b.at);
+  };
+}
+
+/** The box a slider's thumb travels in: a bar slider is its own track, a thumb's is the nearest sized ancestor. */
+export async function sliderTrackBox(slider: Locator, own: Box): Promise<Box> {
+  const track = own.width > 60 ? own : await slider.locator('xpath=ancestor::*[@data-orientation][1]').boundingBox({ timeout: 5000 });
+  if (!track) throw new Error('the slider has no track on screen');
+  return track;
+}
+
 /** Launches the browser. It reaches this machine and `events.egress.allowHosts`, nothing else. */
 export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEvents, origin: string, log: (line: string) => void): Promise<DriveBrowser> {
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
@@ -231,18 +263,21 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
 
   const screencast = new Screencast(page, o);
   const faults = new DriveFaults({ page, stopEngine: o.stopEngine ?? null });
+  const locate = (element: ElementName): Locator => (element.testId !== undefined
+    ? page.getByTestId(element.testId)
+    : page.getByRole(element.role as Parameters<Page['getByRole']>[0], element.name === undefined ? {} : { name: element.name, exact: element.exact ?? true })).locator('visible=true').first();
   const drivePage: DrivePage = {
     mouse: page.mouse,
     driver: driverCalls(page),
     typeChar: (char) => page.keyboard.type(char),
     press: (key) => page.keyboard.press(key),
-    roleBox: async (role, name, timeoutMs, exact = true) => {
-      const locator = page.getByRole(role as Parameters<Page['getByRole']>[0], { name, exact }).locator('visible=true').first();
+    elementBox: async (element, timeoutMs, enabled = true) => {
+      const locator = locate(element);
       const deadline = Date.now() + timeoutMs;
       try {
-        await locator.waitFor({ state: 'visible', timeout: timeoutMs });
+        await locator.waitFor({ state: 'visible', timeout: Math.max(1, timeoutMs) });
         // A disabled control (e.g. a button waiting on samples) is never what a step means to press.
-        while (!(await locator.isEnabled())) {
+        while (enabled && !(await locator.isEnabled())) {
           if (Date.now() >= deadline) return null;
           await page.waitForTimeout(100);
         }
@@ -251,6 +286,20 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
       }
       await locator.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => undefined);
       return locator.boundingBox();
+    },
+    sliderTrack: async (element) => {
+      const slider = locate(element);
+      const own = await slider.boundingBox({ timeout: 5000 });
+      if (!own) throw new Error('the slider is not on screen');
+      const value = await slider.evaluate((node) => {
+        const read = (name: string): number => Number(node.getAttribute(`aria-value${name}`));
+        return (read('now') - read('min')) / (read('max') - read('min'));
+      });
+      if (!Number.isFinite(value)) throw new Error('the slider does not say its value and range');
+      const box = await sliderTrackBox(slider, own);
+      // The app's thumb stays inside its track, so it travels the track less its own drawn width.
+      const thumb = await slider.evaluate((node) => node.querySelector<HTMLElement>('[data-slider-dot]')?.offsetWidth ?? 0);
+      return { box, value, travel: box.width - thumb };
     },
     revealAnchor: async (anchor) => {
       const selector = driverAnchorSelector(anchor);
@@ -275,9 +324,30 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     waitForText: (text, present, timeoutMs) => page.getByText(text).locator('visible=true').first()
       .waitFor({ state: present ? 'visible' : 'hidden', timeout: timeoutMs }).then(() => true, () => false),
     viewport: () => page.viewportSize() ?? { width: o.width, height: o.height },
-    screenshot: async (file, clip) => {
-      await page.screenshot({ path: file, scale: 'device', animations: 'allow', ...(clip ? { clip: clip as Box } : {}) });
+    windowFacts: () => page.evaluate(() => ({ width: innerWidth, height: innerHeight, scale: devicePixelRatio, theme: document.documentElement.dataset.theme ?? null })),
+    screenshot: async (file, clip, scale = 'device') => {
+      await page.screenshot({ path: file, scale, animations: 'allow', ...(clip ? { clip: clip as Box } : {}) });
     },
+    filmFrames: () => filmFrames(page, o),
+    photographSheet: async (file, { html, width }) => {
+      const sheetPage = await context.newPage();
+      try {
+        await sheetPage.setViewportSize({ width, height: 600 });
+        await sheetPage.setContent(html, { waitUntil: 'load' });
+        await sheetPage.evaluate(() => Promise.all([...document.images].map((image) => image.decode())));
+        await sheetPage.screenshot({ path: file, fullPage: true });
+        return { width, height: await sheetPage.evaluate(() => document.documentElement.scrollHeight) };
+      } finally {
+        await sheetPage.close();
+      }
+    },
+    gpu: () => page.evaluate(() => {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const names = gl?.getExtension('WEBGL_debug_renderer_info');
+      const name: unknown = gl && names ? gl.getParameter(names.UNMASKED_RENDERER_WEBGL) : null;
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+      return typeof name === 'string' ? name : null;
+    }),
     startScreencast: (dir) => screencast.start(dir),
     stopScreencast: (marks) => screencast.stop(marks),
   };
