@@ -4,6 +4,10 @@ import { DASHED, FRAME, MINUS, OPEN_FRAME, PLUS, SLASH, TICK, box, disc, glyph }
 export const Mask = glyph('mask', FRAME, disc(8, 8, 3));
 export const AddMask = glyph('add-mask', OPEN_FRAME + PLUS, disc(7.25, 7.25, 2.25));
 export const MaskFromSelection = glyph('mask-from-selection', DASHED, disc(8, 8, 3));
+export const HideSelectionMask = glyph('hide-selection-mask', DASHED + disc(8, 8, 2.75));
+/** A whole mask, by what it shows: everything, or nothing yet. */
+export const RevealAllMask = glyph('reveal-all-mask', FRAME, box(4.75, 4.75, 6.5, 6.5, 1));
+export const HideAllMask = glyph('hide-all-mask', FRAME);
 export const InvertMask = glyph('invert-mask', '', box(1.5, 1.5, 13, 13, 2.75) + disc(8, 8, 3.25));
 export const MaskOff = glyph('mask-off', SLASH + 'M6.5 2.25H4.25A2 2 0 0 0 2.25 4.25V6.5M9.5 13.75H11.75A2 2 0 0 0 13.75 11.75V9.5',
   'M4.83 8.7A3.25 3.25 0 0 1 8.7 4.83ZM11.17 7.3A3.25 3.25 0 0 1 7.3 11.17Z');
