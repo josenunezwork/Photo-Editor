@@ -536,7 +536,7 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
     // whichever of its controls is there, so focus never falls to the page.
     [refs[focusNext], refs.test, refs.field].find(el => el !== null && !(el as HTMLButtonElement).disabled)?.focus();
     setFocusNext(null);
-  }, [focusNext, busy, saved]);
+  }, [focusNext, busy]);
   // Set when Forget could not turn the engine switch off. It is not a note: save errors and repeated Saves leave it,
   // and it clears only when the switch is confirmed off (a reply, or a setup read that shows it off).
   const [switchStillOn, setSwitchStillOn] = useState(false);
