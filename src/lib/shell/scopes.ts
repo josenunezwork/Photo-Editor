@@ -60,9 +60,6 @@ export const WAVEFORM_LEVELS = 256;
 export const VECTORSCOPE_REACH = 0.6;
 /** The skin-tone ("I") line: 123° counter-clockwise from +B−Y. */
 export const SKIN_TONE_ANGLE = (123 * Math.PI) / 180;
-/** The faintest point a trace draws, so one stray sample still shows. */
-const TRACE_FLOOR = 0.16;
-
 const CHANNEL_OFFSET = { red: 0, green: 1, blue: 2 } as const;
 
 /** One column of levels per sampled column. */
@@ -101,9 +98,9 @@ export function buildVectorscope(source: ScopeSource, size: number, reach = VECT
 
 /**
  * Density as straight-alpha ink. The log curve keeps a thin tone visible beside a flat backdrop hundreds of times
- * denser.
+ * denser; `floor` is the faintest point drawn, so one stray sample still shows.
  */
-export function inkTrace(trace: ScopeTrace, inkAt: Rgb | ((x: number, y: number) => Rgb)): Uint8ClampedArray {
+export function inkTrace(trace: ScopeTrace, floor: number, inkAt: Rgb | ((x: number, y: number) => Rgb)): Uint8ClampedArray {
   const { density, height, width } = trace;
   const out = new Uint8ClampedArray(width * height * 4);
   let peak = 0;
@@ -116,7 +113,7 @@ export function inkTrace(trace: ScopeTrace, inkAt: Rgb | ((x: number, y: number)
     out[index * 4] = ink[0];
     out[index * 4 + 1] = ink[1];
     out[index * 4 + 2] = ink[2];
-    out[index * 4 + 3] = (TRACE_FLOOR + (1 - TRACE_FLOOR) * (Math.log1p(hits) / span)) * 255;
+    out[index * 4 + 3] = (floor + (1 - floor) * (Math.log1p(hits) / span)) * 255;
   }
   return out;
 }

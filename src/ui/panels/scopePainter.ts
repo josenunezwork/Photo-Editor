@@ -117,7 +117,7 @@ export function paintParade(stage: ScopeStage, source: ScopeSource): void {
 function waveform(stage: ScopeStage, source: ScopeSource, channel: ScopeChannel, ink: string, left: number, span: number): void {
   const { context, height, inks, px } = stage;
   const trace = buildWaveform(source, channel);
-  drawTrace(context, trace, inkTrace(trace, hexRgb(ink)), left, 0, span, height);
+  drawTrace(context, trace, inkTrace(trace, traceFloor(inks), hexRgb(ink)), left, 0, span, height);
   context.fillStyle = inks.warn;
   const step = span / trace.width;
   for (let column = 0; column < trace.width; column += 1) {
@@ -176,13 +176,18 @@ export function paintVectorscope(stage: ScopeStage, source: ScopeSource, reach: 
   const cells = Math.min(200, Math.round(radius * 2));
   const trace = buildVectorscope(source, cells, reach);
   const middle = (cells - 1) / 2;
-  const pixels = inkTrace(trace, (x, y) => chromaInk({ u: ((x - middle) / middle) * reach, v: ((middle - y) / middle) * reach }, inkLuma));
+  const pixels = inkTrace(trace, traceFloor(inks), (x, y) => chromaInk({ u: ((x - middle) / middle) * reach, v: ((middle - y) / middle) * reach }, inkLuma));
   context.save();
   context.beginPath();
   context.arc(center, center, radius, 0, Math.PI * 2);
   context.clip();
   drawTrace(context, trace, pixels, center - radius, center - radius, radius * 2, radius * 2);
   context.restore();
+}
+
+/** Thin dark ink on white fades sooner than light ink on black. */
+function traceFloor({ light }: ScopeInks): number {
+  return light ? 0.42 : 0.18;
 }
 
 function drawTrace(context: CanvasRenderingContext2D, trace: ScopeTrace, pixels: Uint8ClampedArray, x: number, y: number, width: number, height: number): void {
