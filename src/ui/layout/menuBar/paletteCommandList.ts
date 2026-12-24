@@ -4,6 +4,7 @@ import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorComma
 import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { cropPresetCommands } from '@/lib/command/cropPresetCommands';
 import { APPEARANCE_COPY } from '@/lib/platform/appearanceCopy';
+import { putLookOn } from '@/lib/effect/putLookOn';
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { TOOL_LABELS, TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { menuItemRequiresInput } from '@/lib/shell/menuCommands';
@@ -55,7 +56,7 @@ const pickerPaletteOptions = [
 ] as const;
 
 export interface PaletteCommandListContext extends Pick<EditorState,
-  'applyPreset' | 'applyTextStylePreset' | 'customLayerStylePresets' | 'customPresets' | 'customTextStylePresets' |
+  'applyTextStylePreset' | 'customLayerStylePresets' | 'customPresets' | 'customTextStylePresets' |
   'setActiveTool' | 'updateToolOptions'
 > {
   actions: CanvasActions | null;
@@ -75,7 +76,7 @@ export interface PaletteCommandListContext extends Pick<EditorState,
 /** The commands Search Commands and Ask read, in the order they list them. */
 export function paletteCommandList(context: PaletteCommandListContext): PaletteCommand[] {
   const {
-    actions, applyLayerStylePreset, applyPreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
+    actions, applyLayerStylePreset, applyTextStylePreset, canApplyLayerStylePreset, canApplyLookPreset,
     canApplyTextStylePreset, commandAliasKeywords, customLayerStylePresets, customPresets, customTextStylePresets,
     hasActiveLayer, hasDocument, layerStylePresetRefusal, menusWithDisabledReasons, openHistogram, openLooks, setActiveTool,
     updateToolOptions,
@@ -197,7 +198,10 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
 
     paletteCommands.push({
       ...meta,
-      run: () => applyPreset(preset.id),
+      run: () => {
+        const refusal = putLookOn(preset);
+        if (refusal) actions?.showToast(refusal, 'refused');
+      },
     });
   }
 
