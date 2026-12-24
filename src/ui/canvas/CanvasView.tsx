@@ -436,7 +436,7 @@ import { CanvasViewBar } from './overlay/CanvasViewBar';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
-import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/cropFramePainters';
+import { drawCropFrame, drawCropGrid, drawCropShield, drawHorizonLine } from './overlay/cropFramePainters';
 import { drawGradientLine } from './overlay/gradientLinePainter';
 import { drawGuides, drawSymmetryAxes } from './overlay/guidePainters';
 import type { OverlayPaintFrame } from './overlay/overlayPaintFrame';
@@ -452,7 +452,6 @@ import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vecto
 import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
-  clampRectToDocument,
   rectHasArea,
   shapeDragHasExtent,
   type LocalPoint,
@@ -524,7 +523,7 @@ import { rectMeasurementPlacement, transformMeasurement, type RectMeasurementBox
 // placeDocumentCompositeCopy.ts, canvasFileRouting.ts, canvasIdleRenderController.ts,
 // overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx, overlay/rectMeasurementPlacement.ts. Then the overlay
 // loop's painters, which take its overlay/overlayPaintFrame.ts: overlay/guidePainters.ts,
-// overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts.
+// overlay/pickerSamplePainters.ts, overlay/transformFramePainter.ts and, for the crop shade, overlay/cropFramePainters.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -3651,33 +3650,6 @@ export function CanvasView() {
       drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
-    const drawCropShield = (rect: RectShape, dragging: boolean) => {
-      if (!document) {
-        return;
-      }
-
-      const crop = clampRectToDocument(rect, document);
-
-      if (!rectHasArea(crop)) {
-        return;
-      }
-
-      const documentOrigin = toScreen({ x: 0, y: 0 });
-      const documentWidth = document.width * viewport.zoom;
-      const documentHeight = document.height * viewport.zoom;
-      const cropOrigin = toScreen({ x: crop.x, y: crop.y });
-      const cropWidth = crop.w * viewport.zoom;
-      const cropHeight = crop.h * viewport.zoom;
-
-      context.save();
-      context.fillStyle = cropShadeFill(dragging);
-      context.beginPath();
-      context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
-      context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
-      context.fill('evenodd');
-      context.restore();
-    };
-
     const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
 
     const drawPixelGrid = () => {
@@ -3952,7 +3924,7 @@ export function CanvasView() {
 
         if (rectHasArea(cropRect)) {
           const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
-          drawCropShield(cropRect, turning || drag !== undefined);
+          drawCropShield(paintFrame, cropRect, turning || drag !== undefined);
           const origin = toScreen({ x: cropRect.x, y: cropRect.y });
           const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
           drawCropGrid(context, box, turning ? 'turning' : drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
