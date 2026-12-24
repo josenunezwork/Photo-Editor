@@ -31,7 +31,7 @@ import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
 import { recoveryCopyIsHeld } from './recoveryHold';
 import { recoverySavepoint, recoverySavepointCovers, savepointHolds, savepointStored } from './recoverySavepoints';
-import { isTiledRecoverySession, recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
+import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import {
   captureRecoverySavedSelections,
