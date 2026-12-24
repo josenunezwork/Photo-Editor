@@ -42,10 +42,10 @@ export interface HubSampleTileProps {
 export function HubSampleTile({ kind, label, busyLabel, busy, blocked = false, hint, picture, button }: HubSampleTileProps) {
   const tile = (
     <button aria-busy={busy || undefined} aria-disabled={busy || blocked} aria-label={label}
-      className="group focus-ring min-w-0 rounded text-left aria-disabled:opacity-dim data-[busy=true]:opacity-100"
-      data-busy={busy ? 'true' : undefined} data-sample-tile={kind} type="button" {...button}>
-      <span aria-hidden="true" className="block aspect-[8/5] w-full origin-center overflow-hidden rounded transition-[filter,transform,box-shadow] duration-[var(--motion-slow)] ease-pro group-hover:brightness-[1.04] group-data-[busy=true]:scale-[1.06] group-data-[busy=true]:shadow-[0_0_0_2px_var(--accent)] motion-reduce:transform-none motion-reduce:transition-none">{picture}</span>
-      <span className="mt-2 block text-[12px] text-secondary group-hover:text-primary group-data-[busy=true]:text-primary">{busy ? busyLabel : label}</span>
+      className="group focus-ring min-w-0 rounded-floating text-left focus-visible:!outline-offset-2 aria-disabled:opacity-dim data-[busy=true]:opacity-100"
+      data-busy={busy ? 'true' : undefined} data-hub-card="" data-sample-tile={kind} tabIndex={0} type="button" {...button}>
+      <span aria-hidden="true" className="block aspect-[8/5] w-full origin-center overflow-hidden rounded-floating transition-transform duration-[var(--mo-hover)] ease-pro group-hover:shadow-floating motion-safe:group-hover:-translate-y-1 motion-safe:group-active:translate-y-0 group-data-[busy=true]:duration-[var(--motion-slow)] group-data-[busy=true]:!translate-y-0 group-data-[busy=true]:scale-[1.06] group-data-[busy=true]:shadow-[0_0_0_2px_var(--accent)] motion-reduce:transform-none motion-reduce:transition-none">{picture}</span>
+      <span className="mt-2.5 block px-1 text-[12px] text-secondary group-hover:text-primary group-data-[busy=true]:text-primary">{busy ? busyLabel : label}</span>
     </button>
   );
   return hint ? <Tooltip content={hint} side="bottom">{tile}</Tooltip> : tile;
