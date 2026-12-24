@@ -161,7 +161,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
-import { LAYER_FIND_COPY, LAYER_FIND_SHORTCUT, layerFindShown, loadLayerFindOpen, persistLayerFindOpen } from './layerFind';
+import { LAYER_FIND_COPY, LAYER_FIND_SHORTCUT, layerFindShown, loadLayerFindOpen, persistLayerFindOpen } from './layerFindToggle';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
