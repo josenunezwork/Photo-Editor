@@ -40,7 +40,7 @@ function slotCaption(color: CapturedComparisonColor): string {
 function CaptureDetails({ color }: { color: CapturedComparisonColor }) {
   return <div className="min-w-0 space-y-1">
     <div className="flex min-w-0 items-start gap-2">
-      <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--hairline)]" style={{ backgroundColor: color.hex }} />
+      <span aria-hidden="true" className="h-6 w-6 shrink-0 rounded shadow-[inset_0_0_0_1px_var(--control-edge)]" style={{ backgroundColor: color.hex }} />
       <p className="min-w-0 break-words text-[12px] text-primary">{COPY.captureLabel(color)}</p>
     </div>
     <p className="text-[11px] text-secondary">{color.origin === 'pinned' ? COPY.pinned : COPY.latest}</p>

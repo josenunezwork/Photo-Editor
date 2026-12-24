@@ -1086,8 +1086,8 @@ batch is ineligible. Blend preview on the canvas is also unavailable for a multi
 design.
 
 **A new layer or mask is refused with a size message.** The session has a document-byte ceiling. The
-message reads: "This change would grow the document to about … , above the … in-session safety
-limit. Reduce the target size, or remove layers, masks, or history first." If the cost could not be
+message reads: "This change would take the photo to about … of memory, above the … in-session safety
+limit, so nothing was changed. Merge or delete layers you no longer need, or work at a smaller size, then try again." If the cost could not be
 estimated at all, the message is "The memory this change would retain could not be estimated safely,
 so nothing was changed." Nothing is changed in either case.
 

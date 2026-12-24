@@ -209,8 +209,8 @@ describe('the same rule through a whole turn', () => {
 });
 
 describe('no marked area', () => {
-  /** The pictures main sent for these rows before this rule existed (recorded there with this same table).
-   *  Recorded again for the sharper resize (c7f7b5263): with only its old filter put back, the earlier four come out. */
+  /** The pictures main sent for these rows before this rule existed (recorded there with this same table). */
+  // Recorded again when sent pictures took the clamped Catmull-Rom resize (cx/pq-sharp-resize): only resized pixels changed.
   const MAIN: Readonly<Record<ServiceName, string>> = {
     openai: 'e4b6eea06bd7e860', 'gemini tagged mask': '2e7530c02d2327e6', 'gemini envelope': '307aa31cf37f6c50', 'gemini lite first': 'fffcf58dc58cc93d',
   };
