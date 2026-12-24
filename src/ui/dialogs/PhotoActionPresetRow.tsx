@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
 import { cropPixels, mostDetailedPoint } from './photoActionLoupePlan';
-import { downsamplePreviewRgba, paintPreviewPixels, scalePhotoActionPreviewParams, type PreviewFrame } from './photoActionPreviewParams';
+import { downsamplePreviewRgba, drawsPixelMarks, paintPreviewPixels, scalePhotoActionPreviewParams, type PreviewFrame } from './photoActionPreviewParams';
 import { photoActionPresetValues, WHOLE_PICTURE_PRESETS, type PhotoActionPreset } from './photoActionPresets';
 
 /** The reduced photo a detail is cut from. */
@@ -18,12 +18,28 @@ const TILE = { w: 144, h: 104 } as const;
 interface TileSource { readonly frame: PreviewFrame; readonly longEdge: number; readonly sourceLongEdge: number }
 
 /** The most telling part of the photo for a detail filter, all of it for one that reads the whole picture. */
-function tileSource(method: string, sampled: { pixels: { width: number; height: number; data: Uint8Array }; sourceWidth: number; sourceHeight: number }): TileSource {
+async function tileSource(
+  method: string,
+  sampled: NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>,
+  read: CanvasActions['readActiveLayerPixels'],
+): Promise<TileSource> {
   const { pixels } = sampled;
   const sourceLongEdge = Math.max(sampled.sourceWidth, sampled.sourceHeight);
   if (WHOLE_PICTURE_PRESETS.has(method)) {
     const frame = downsamplePreviewRgba(pixels, 256);
     return { frame, longEdge: Math.max(frame.width, frame.height), sourceLongEdge };
+  }
+  if (drawsPixelMarks(method) && read) {
+    // Marks of a set size only read at the photo's own pixels.
+    const photo = { height: sampled.sourceHeight, width: sampled.sourceWidth };
+    const middle = mostDetailedPoint(pixels, photo, null);
+    const cut = { h: Math.min(TILE.h, photo.height), w: Math.min(TILE.w, photo.width) };
+    const exact = await read({
+      ...cut,
+      x: Math.round(Math.max(0, Math.min(photo.width - cut.w, middle.x - cut.w / 2))),
+      y: Math.round(Math.max(0, Math.min(photo.height - cut.h, middle.y - cut.h / 2))),
+    });
+    if (exact) return { frame: exact, longEdge: sourceLongEdge, sourceLongEdge };
   }
   const w = Math.min(TILE.w, pixels.width), h = Math.min(TILE.h, pixels.height);
   const at = mostDetailedPoint(pixels, pixels, null);
@@ -51,9 +67,9 @@ export function PhotoActionPresetRow({ createWorkerHost, method, onHover, onPick
   readonly ready: boolean;
   readonly values: EditorCommandParameters;
 }) {
-  const sample = useOptionalCanvasActions()?.sampleActiveLayerPixels;
-  const sampleRef = useRef(sample);
-  sampleRef.current = sample;
+  const actions = useOptionalCanvasActions();
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   const createRef = useRef(createWorkerHost);
   createRef.current = createWorkerHost;
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
@@ -64,9 +80,10 @@ export function PhotoActionPresetRow({ createWorkerHost, method, onHover, onPick
     let stopped = false;
     let host: WholeLayerFilterWorkerHost | null = null;
     const draw = async () => {
-      const sampled = sampleRef.current?.(SAMPLE_EDGE);
+      const sampled = actionsRef.current?.sampleActiveLayerPixels?.(SAMPLE_EDGE);
       if (!sampled) return;
-      const source = tileSource(method, sampled);
+      const source = await tileSource(method, sampled, actionsRef.current?.readActiveLayerPixels);
+      if (stopped) return;
       host = await createRef.current();
       for (const [index, preset] of presets.entries()) {
         if (stopped) break;

@@ -69,6 +69,29 @@ function useFirstParamControlRef(container: RefObject<HTMLElement>): RefObject<H
   );
 }
 
+/**
+ * The sheet stands over the panels, so closing it leaves a still pointer on whatever is under Apply: a Look there would
+ * preview itself over the filter's result. A clear sheet takes the pointer until the hand really moves.
+ */
+function holdPointerUntilItMoves(): void {
+  const shield = document.createElement('div');
+  shield.setAttribute('aria-hidden', 'true');
+  shield.className = 'fixed inset-0 z-dialog';
+  let from: { x: number; y: number } | null = null;
+  const done = () => {
+    shield.remove();
+    window.removeEventListener('pointermove', move, true);
+    for (const type of ['pointerup', 'wheel', 'keydown', 'blur']) window.removeEventListener(type, done, true);
+  };
+  const move = (event: PointerEvent) => {
+    from ??= { x: event.clientX, y: event.clientY };
+    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > 3) done();
+  };
+  window.addEventListener('pointermove', move, true);
+  for (const type of ['pointerup', 'wheel', 'keydown', 'blur']) window.addEventListener(type, done, true);
+  document.body.append(shield);
+}
+
 /** Slider granularity: integers step by 1, floats get ~100 stops across their declared range. */
 function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): number {
   if (spec.integer) return 1;
@@ -334,6 +357,11 @@ export function PhotoActionDialog({
   const seat = sheetStyle && { ...sheetStyle, right: 12 };
   const valuesPort = useMemo(() => ({ onValuesChange, values }), [onValuesChange, values]);
   const gestures = useValueGestures(method, table, values, onValuesChange);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open) holdPointerUntilItMoves();
+    wasOpen.current = open;
+  }, [open]);
   // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
   // this session. Reset still returns to the defaults; Cancel never changes what is remembered.
   const restoredFor = useRef<string | null>(null);

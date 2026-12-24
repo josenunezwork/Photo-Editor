@@ -5,7 +5,7 @@ import { Eye } from 'lucide-react';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   wholeLayerFilterCoverage,
   type WholeLayerFilterCoverage,
@@ -22,6 +22,7 @@ import { PhotoActionLoupe } from './PhotoActionLoupe';
 import { PhotoActionPresetRow } from './PhotoActionPresetRow';
 import {
   downsamplePreviewRgba,
+  leastPreviewEdge,
   paintPreviewPixels,
   scalePhotoActionPreviewParams,
   type PreviewFrame,
@@ -41,6 +42,8 @@ const BUSY_NOTICE_DELAY_MS = 250;
 const PHOTO_MAX_EDGE = 2048;
 /** Sizes a drag may preview at on the photo, sharpest first; the settled frame always has the photo's own size on screen. */
 const PHOTO_DRAFT_EDGES = [1280, 960, 640, 448, 320] as const;
+/** Sizes above the screen's own for a filter whose marks would not survive it; the photo's own drawing reduces the result. */
+const PHOTO_MARK_EDGES = [2048, 3072, 4096] as const;
 /** What one frame of a drag may cost the worker. */
 const PHOTO_DRAFT_BUDGET_MS = 60;
 /** The veil waits this long after Apply, so quick work shows none. */
@@ -59,7 +62,7 @@ interface SampleTier {
 interface SampleTierBuffers {
   readonly sourceLongEdge: number;
   readonly refined: SampleTier;
-  /** The same picture reduced to a long edge of at most `edge`; each size is made once. */
+  /** The same picture at a long edge of at most `edge`, larger than `refined` too; each size is made once. */
   readonly at: (edge: number) => SampleTier;
 }
 
@@ -71,9 +74,12 @@ function screenEdge(): number {
   return Math.min(PHOTO_MAX_EDGE, Math.max(REFINED_MAX_EDGE, Math.ceil(shown)));
 }
 
+type LayerSample = NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>;
+
 function sampleTiers(
   method: string,
-  sampled: { readonly pixels: { readonly width: number; readonly height: number; readonly data: Uint8Array }; readonly sourceWidth: number; readonly sourceHeight: number },
+  sampled: LayerSample,
+  resample: (edge: number) => LayerSample | null,
 ): SampleTierBuffers {
   const current = useEditorStore.getState().document;
   const layer = activeLayerOf(current);
@@ -84,18 +90,22 @@ function sampleTiers(
       : 'whole',
   });
   const refined = withCoverage({ width: sampled.pixels.width, height: sampled.pixels.height, data: sampled.pixels.data });
+  const sourceLongEdge = Math.max(sampled.sourceWidth, sampled.sourceHeight);
   const made = new Map<number, SampleTier>();
   return {
     at: (edge) => {
-      if (Math.max(refined.width, refined.height) <= edge) return refined;
+      const have = Math.max(refined.width, refined.height);
+      if (have === Math.min(edge, sourceLongEdge)) return refined;
       const known = made.get(edge);
       if (known) return known;
-      const tier = withCoverage(downsamplePreviewRgba(refined, edge));
+      const larger = edge > have ? resample(edge)?.pixels : null;
+      if (edge > have && !larger) return refined;
+      const tier = withCoverage(larger ?? downsamplePreviewRgba(refined, edge));
       made.set(edge, tier);
       return tier;
     },
     refined,
-    sourceLongEdge: Math.max(sampled.sourceWidth, sampled.sourceHeight),
+    sourceLongEdge,
   };
 }
 
@@ -352,8 +362,9 @@ export function PhotoActionPreviewHost({
         pumpingRef.current = false;
         return;
       }
-      const source = nextJob.tier === 'refined' ? latestBuffers.refined
-        : latestBuffers.at(onPhotoRef.current ? photoDraftEdge(latestBuffers.refined, costRef.current) : DRAFT_MAX_EDGE);
+      const source = !onPhotoRef.current
+        ? nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.at(DRAFT_MAX_EDGE)
+        : photoTier(latestBuffers, nextJob, costRef.current);
       const { coverage } = source;
       const previewEdge = Math.max(source.width, source.height);
       const scaledParams = scalePhotoActionPreviewParams(
@@ -398,7 +409,7 @@ export function PhotoActionPreviewHost({
       if (outcome.kind === 'ok') costRef.current = (performance.now() - startedAt) / (source.width * source.height);
       if (outcome.kind === 'ok' && !supersededRefine) {
         readyRef.current = true;
-        if (source === latestBuffers.refined) sharpForRef.current = nextJob.values;
+        if (Math.max(source.width, source.height) >= Math.max(latestBuffers.refined.width, latestBuffers.refined.height)) sharpForRef.current = nextJob.values;
         filteredFrameRef.current = {
           width: outcome.width,
           height: outcome.height,
@@ -459,7 +470,7 @@ export function PhotoActionPreviewHost({
     setOnPhoto(canvasPreview !== null);
     const veil = canvasPreview ? createPhotoVeil() : null;
     veilRef.current = veil;
-    const buffers = sampleTiers(method, sampled);
+    const buffers = sampleTiers(method, sampled, (edge) => actionsRef.current?.sampleActiveLayerPixels?.(edge) ?? null);
     const { refined } = buffers;
     const draft = buffers.at(DRAFT_MAX_EDGE);
     buffersRef.current = buffers;
@@ -519,7 +530,7 @@ export function PhotoActionPreviewHost({
         if (wanted <= have * 1.2) return;
         const sampled = actionsRef.current?.sampleActiveLayerPixels?.(wanted);
         if (!sampled) return;
-        buffersRef.current = sampleTiers(method, sampled);
+        buffersRef.current = sampleTiers(method, sampled, (edge) => actionsRef.current?.sampleActiveLayerPixels?.(edge) ?? null);
         sharpForRef.current = null;
         queuedJobRef.current = { method, tier: 'refined', values: latestValuesRef.current };
         pumpQueueRef.current();
@@ -751,6 +762,15 @@ export function PhotoActionPreviewHost({
       {presetRow}
     </div>
   );
+}
+
+/** The size one job on the photo runs at: never under what its marks need, whatever the drag would like. */
+function photoTier(buffers: SampleTierBuffers, job: QueuedPreviewJob, cost: number | null): SampleTier {
+  const { refined, sourceLongEdge } = buffers;
+  const full = Math.max(refined.width, refined.height);
+  const least = leastPreviewEdge(job.method, job.values, sourceLongEdge);
+  if (least > full) return buffers.at(Math.min(sourceLongEdge, PHOTO_MARK_EDGES.find((edge) => edge >= least) ?? 4096));
+  return job.tier === 'refined' ? refined : buffers.at(Math.min(full, Math.max(least, photoDraftEdge(refined, cost))));
 }
 
 /** The sharpest size whose last known cost fits a frame of a drag; a filter not yet timed starts in the middle. */

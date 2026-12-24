@@ -113,6 +113,32 @@ export function scalePhotoActionPreviewParams(
 }
 
 /**
+ * The smallest size, in preview pixels, at which a drawn mark still reads as it does at full size. Below it the scale
+ * above can only clamp, and dots two pixels wide tint the whole picture: a reduced halftone turned tan shoes red.
+ */
+const LEAST_MARK_PX: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  cannyEdges: { sigma: 0.6 },
+  crosshatchImage: { lineWidth: 0.8, spacing: 3 },
+  halftoneImage: { cellSize: 4 },
+  inkSketch: { sigma: 0.6 },
+};
+
+/** True for a filter that draws marks of a set pixel size over the full photo. */
+export function drawsPixelMarks(method: string): boolean {
+  return LEAST_MARK_PX[method] !== undefined;
+}
+
+/** The least long edge a preview of these settings may be filtered at and still look like the result; 0 for any. */
+export function leastPreviewEdge(method: string, values: EditorCommandParameters, sourceLongEdge: number): number {
+  let share = 0;
+  for (const [name, least] of Object.entries(LEAST_MARK_PX[method] ?? {})) {
+    const value = values[name];
+    if (typeof value === 'number' && value > 0) share = Math.max(share, least / value);
+  }
+  return Math.ceil(Math.min(1, share) * sourceLongEdge);
+}
+
+/**
  * Box-filtered downsample of an 8-bit RGBA sample buffer for fast in-memory
  * construction of the 256 px draft preview tier from the 640 px layer sample.
  *
