@@ -1049,7 +1049,7 @@ function activeVectorLayer(document: EditorDocument | null): Layer | null {
   return layer?.vector ? layer : null;
 }
 
-function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
+function publishDocumentTabsBusyToAppFrame(busy: boolean): void {
   const chrome =
     globalThis.document.querySelector<HTMLElement>('.app-chrome');
   if (!chrome) return;
@@ -2144,7 +2144,7 @@ export function CanvasView() {
   // exists. Fence the entire editor chrome during that window so an already
   // open menu or keyboard command cannot mutate the captured source session.
   useEffect(() => {
-    publishDocumentTabsBusyToEditorChrome(documentTabsBusy);
+    publishDocumentTabsBusyToAppFrame(documentTabsBusy);
     if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
   }, [documentTabsBusy]);
 

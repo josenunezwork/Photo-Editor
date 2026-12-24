@@ -1,5 +1,5 @@
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { formatExportBytes } from '@/lib/export/workspace';
+import { formatExportBytes } from '@/lib/export/exportSizePresets';
 import type { ExportRunRecord } from './exportWorkspaceModel';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 

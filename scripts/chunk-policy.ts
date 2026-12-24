@@ -925,7 +925,7 @@ export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach']
 /** The export dialog's emitted exclusive graph loads only when Export opens. */
 export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/export/summary.ts',
-  'src/lib/export/workspace.ts',
+  'src/lib/export/exportSizePresets.ts',
   'src/lib/export/exportDeliveryPreset.ts',
   'src/ui/dialogs/exportBatchCopy.ts',
   'src/ui/dialogs/exportDeepColorCopy.ts',

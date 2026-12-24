@@ -411,7 +411,7 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/automation/recipe/recipeTypes.',
   'src/lib/automation/recipe/recipeValidation.',
   'src/lib/automation/recipe/recipeVariables.',
-  // IMP13 Lane B: the panel graph loads with the lazy EditorChrome barrel.
+  // IMP13 Lane B: the panel graph loads with the lazyEditorSurfaces barrel.
   'src/ui/panels/',
   // IMP16 Lane F: the photographic merges (Exposure Fusion / Focus Stacking) are
   // hundreds of lines of float-pyramid math behind two Layer-menu commands. They live

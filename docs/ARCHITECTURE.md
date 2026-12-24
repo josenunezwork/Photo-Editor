@@ -969,7 +969,7 @@ and its File System Access declarations support the feature-detected platform wr
   use this writer instead; scaled exports still go through the canvas, where the premultiplied step
   is intrinsic to the resample. `src/lib/project/projectPixelFidelity.test.ts` runs the production
   encoder with no test seam and compares bytes.
-- `src/lib/export/workspace.ts`: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
+- `src/lib/export/exportSizePresets.ts`: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
   locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
 - `src/lib/project/projectFileKinds.ts`: synchronous file-kind predicates and download-name helpers, split from the codecs so recognising a project file never loads one (the codecs load at their call sites).
@@ -1226,7 +1226,7 @@ replaces the retired `#home-dashboard`/`data-home-section` and the `#projects-br
 the Toolbar, ToolOptionsBar, DocumentTabStrip, StatusBar, and PanelDock (extending the zenMode conditional), leaving
 MenuBar as the one persistent global header; the hub branch takes precedence over zenMode, which is restored intact
 when the editor is re-entered. Since IMP13 Lane B those five chrome components (and the whole panel graph behind
-PanelDock) load as one lazy chunk through the `src/ui/layout/EditorChrome.tsx` barrel: AppShell `lazy()`-imports each
+PanelDock) load as one lazy chunk through the `src/ui/layout/lazyEditorSurfaces.ts` barrel: AppShell `lazy()`-imports each
 from that module, warms the chunk with an idle prefetch at boot, and the service worker's precache keeps the split
 free for offline users. `CanvasView` stays on the eager entry path on purpose — it hosts the hub itself and owns the
 WebGL2 compositor lifecycle, so its mount timing must not depend on a chunk boundary. The Pro **Projects** panel
@@ -1320,7 +1320,7 @@ retires it. Opening Inspector focuses the affected effect without changing it.
 ### Export for Web workspace
 
 `src/ui/dialogs/ExportDialog.tsx`, opened by `MenuBar.tsx`, owns Export for Web, backed by
-pure helpers in `src/lib/export/workspace.ts`. Essentials opens a simple form until More export
+pure helpers in `src/lib/export/exportSizePresets.ts`. Essentials opens a simple form until More export
 options is chosen; `exportMoreOptions.ts` retains that device preference. Pro uses the full
 form. Both presentations share settings, source checks, preview and native export; hidden
 active settings are summarised rather than reset. Format, quality and linked dimensions precede independent
