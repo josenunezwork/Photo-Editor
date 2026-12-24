@@ -51,22 +51,23 @@ describe('Compositor 48 MP stroke backup & revision guards', () => {
     const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 60, height: 40 });
     let paged = false;
     const readVisibleBounds = vi.fn(() => [10, 5, 30, 25]);
-    const compositor = Object.assign(Object.create(Compositor.prototype) as Compositor, {
-      disposed: false, pixelBounds: new Map(), sourceRevisions: new Map([['photo', 3]]), layerStyles: { readVisibleBounds },
+    const sourceRevisions = new Map([['photo', 3]]);
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      disposed: false, pixelBounds: new Map(), sourceRevisions, layerStyles: { readVisibleBounds },
       isContextLost: () => false, withGlState: (run: () => unknown) => run(), withScissorDisabled: (run: () => unknown) => run(),
       gl: { NO_ERROR: 0, getError: () => 0 },
       resources: {
         isLayerResourcePaged: () => paged,
         getTexture: () => { if (paged) throw new Error('Load the local photo page before reading its pixels.'); return { width: 60, height: 40, storageMutationGeneration: 1 }; },
       },
-    });
+    }) as unknown as Compositor;
     const box = { x: 10, y: 15, w: 20, h: 20 };
     expect(compositor.readLayerPixelBounds(layer)).toEqual(box);
     paged = true;
     expect(compositor.readLayerPixelBounds(layer)).toEqual(box);
     expect(compositor.readLayerAlphaNear(layer, { x: 12, y: 16 }, 1)).toBeNull();
     // A box measured before the pixels last changed is not an answer for them.
-    (compositor as unknown as { sourceRevisions: Map<string, number> }).sourceRevisions.set('photo', 4);
+    sourceRevisions.set('photo', 4);
     expect(compositor.readLayerPixelBounds(layer)).toBeNull();
     expect(readVisibleBounds).toHaveBeenCalledTimes(1);
   });
