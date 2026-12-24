@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
-import { codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
+import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const MAX_IN_FLIGHT = 2;
@@ -46,7 +46,8 @@ export interface AiDeps {
   /** Whether a codex run with this model is clean now (aiCliCatalog.ts `codexToolsCleared`; own home re-probed per call). */
   readonly codexCleared: (entry: CatalogEntry, model: string | undefined) => Promise<boolean>;
   readonly spawn: SpawnLike;
-  readonly env: () => Record<string, string>;
+  /** The environment for the CLI at `file`. */
+  readonly env: (file: string) => Record<string, string>;
   readonly makeTempDir: () => Promise<string>;
   readonly removeDir: (path: string) => Promise<void>;
   /** Signals a whole process group; never throws. */
@@ -59,8 +60,11 @@ function nodeDeps(): AiDeps {
     platform: process.platform,
     detect: () => detectAiCatalog(),
     codexCleared: (entry, model) => codexToolsCleared(nodeCatalogDeps(), entry.path, entry.version ?? '', model),
-    spawn: (file, args, options) => spawn(file, [...args], options),
-    env: () => scrubbedEnvironment(),
+    spawn: (file, args, options) => {
+      if (!canRunCli(file)) throw new DesktopSectionError('failed');
+      return spawn(file, [...args], options);
+    },
+    env: file => scrubbedEnvironment(process.env, file),
     makeTempDir: () => nodeFs.mkdtemp(nodePath.join(tmpdir(), TEMP_PREFIX)),
     removeDir: path => nodeFs.rm(path, { recursive: true, force: true }),
     killGroup: (pid, signal) => { try { process.kill(-pid, signal); } catch { /* The group is already gone. */ } },
@@ -228,7 +232,7 @@ export function createSection(_context: SectionContext, overrides: Partial<AiDep
         let child: ChildProcess;
         try {
           child = deps.spawn(entry.path, plan.args, {
-            cwd: folder!, env: deps.env(), shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+            cwd: folder!, env: deps.env(entry.path), shell: false, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
           });
         } catch {
           reject(new DesktopSectionError('failed'));

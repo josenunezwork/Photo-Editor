@@ -333,7 +333,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 In the editor a bare **/** opens Ask too. The sheet prints a second key beside the first: **?** / **F1**, and
 the two Redo chords.
 
-In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
+In the desktop app the **Preferences** row reads **Power**: there **Cmd+,** opens the Power screen.
 
 Each shortcut is listed in one section: the palette's chord is under **Search Commands** and
 Project Hub's under **Project Hub**.

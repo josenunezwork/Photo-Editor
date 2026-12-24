@@ -2,8 +2,8 @@ import { upcomingTimeText } from '@/lib/shell/timeFormat';
 
 /** The words of the fix buttons under an engine problem sentence (EngineProblemFix.tsx). */
 export const ENGINE_PROBLEM_FIX_COPY = Object.freeze({
-  /** Desktop Accounts holds sign-ins, keys, the planner choice and the sandbox helper, so one label serves every kind. */
-  openAccounts: 'Open Accounts…',
+  /** The desktop Power screen holds sign-ins, keys, the planner choice and the sandbox helper, so one label serves every kind. */
+  openAccounts: 'Open Power…',
   /** After a usage limit lifts: look again. */
   checkAgain: 'Check Again',
   /** For an engine that cannot be reached: the setup card's own words, and unlike the card's Try Again beside it. */

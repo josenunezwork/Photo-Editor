@@ -84,6 +84,8 @@ export class GeneralImageCollectionBroker {
   private healthy=true;
   constructor(private readonly journal:CollectionJournal,private readonly capacity:GeneralImageChildCapacity) {this.refresh();}
   get ready():boolean{return this.healthy;}
+  /** Sets this run admitted that nobody stopped: a paused or finished one counts too, since it can still be continued. */
+  get openSets():number{return[...this.sessions.values()].filter(session=>!session.revoked).length;}
   private refresh():void {
     const events=this.journal.eventsSince(this.cursor);this.cursor+=events.length;
     for(const event of events) {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DesktopEngineSetup } from '@/lib/platform/host/desktopBridgeContract';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -46,12 +46,17 @@ function fake(initialSaved: P[], initialUse: { openai: boolean; gemini: boolean 
       if (opts.configureFails) return null;
       if (request.keyUse) keyUse[request.keyUse.provider] = request.keyUse.allowed;
       return setupNow();
-    }), startEngineSandbox: vi.fn(async () => setupNow()),
+    }), startEngineSandbox: vi.fn(async () => setupNow()), restartEngine: vi.fn(async () => 'idle' as const),
   } satisfies DesktopAccountsActions;
   return { opts, host, engine, store, actions, keyUse, hold: (on: boolean) => { holdSetup = on; }, release: () => { gates.splice(0).forEach(g => g()); } };
 }
 const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise(resolve => setTimeout(resolve, 0)); });
 const row = (selector: string) => document.querySelector(selector) as HTMLElement;
+/** Forget lives in the key tile's menu; choosing it only asks. */
+const askForget = (R = '[data-key-row="openai"]') => {
+  fireEvent.keyDown(within(row(R)).getByRole('button', { name: COPY.more('OpenAI') }), { key: 'Enter' });
+  fireEvent.click(screen.getByRole('menuitem', { name: COPY.forget }));
+};
 afterEach(() => { cleanup(); });
 
 
@@ -67,7 +72,7 @@ it('round 3 M2: list read fails only after a failed Forget (key still saved)', a
   const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true, forgetFails: true });
   render(ui(f, true)); await flush();
   f.opts.listFails = true;
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget }));
   await flush();
   expect(txt()).toContain(COPY.forgetFailed);
   expect(txt()).not.toContain('This key was forgotten');
@@ -75,11 +80,11 @@ it('round 3 M2: list read fails only after a failed Forget (key still saved)', a
 it('round 3 J: sticky warning, new key saved, then a Forget that fails twice', async () => {
   const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true });
   render(ui(f, true)); await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   fireEvent.change(within(row(R)).getByLabelText('OpenAI API key'), { target: { value: NEW_KEY } });
   fireEvent.click(within(row(R)).getByRole('button', { name: COPY.save })); await flush();
   f.opts.forgetFails = true;
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   expect(row(R).getAttribute('data-key-saved')).toBe('true');
   expect(txt()).toContain(COPY.forgetFailed);
   expect(txt()).not.toContain('This key was forgotten');
@@ -87,7 +92,7 @@ it('round 3 J: sticky warning, new key saved, then a Forget that fails twice', a
 it('round 3 K: reopen with setup unreadable keeps the warning', async () => {
   const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true });
   const r = render(ui(f, true)); await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   expect(txt()).toContain(COPY.forgetSwitchKept);
   r.rerender(ui(f, false)); await flush();
   f.opts.setupFailsFirst = 9999;
@@ -96,7 +101,7 @@ it('round 3 K: reopen with setup unreadable keeps the warning', async () => {
   expect(txt()).toContain(COPY.forgetSwitchKept);
 });
 const forgetThenSave = async (f: ReturnType<typeof fake>) => {
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   fireEvent.change(within(row(R)).getByLabelText('OpenAI API key'), { target: { value: NEW_KEY } });
   fireEvent.click(within(row(R)).getByRole('button', { name: COPY.save })); await flush();
   return f;
@@ -104,7 +109,7 @@ const forgetThenSave = async (f: ReturnType<typeof fake>) => {
 it('round 3 N: sticky warning, new key saved, list read after the save fails', async () => {
   const f = fake(['openai'], { openai: true, gemini: false }, { configureFails: true });
   render(ui(f, true)); await flush();
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   f.opts.listFails = true;
   fireEvent.change(within(row(R)).getByLabelText('OpenAI API key'), { target: { value: NEW_KEY } });
   fireEvent.click(within(row(R)).getByRole('button', { name: COPY.save })); await flush();
@@ -115,7 +120,7 @@ it('round 3 N2: sticky warning, new key saved, Forget where everything fails', a
   render(ui(f, true)); await flush();
   await forgetThenSave(f);
   f.opts.forgetFails = true; f.opts.listFails = true;
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   expect(txt()).toContain(COPY.forgetFailed);
   expect(txt()).not.toContain('This key was forgotten');
 });
@@ -125,7 +130,7 @@ it('round 3 P: setup never readable, new key saved, then a failing Forget', asyn
   await forgetThenSave(f);
   expect(row(R).getAttribute('data-key-saved')).toBe('true');
   f.opts.forgetFails = true;
-  fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
+  askForget(); fireEvent.click(within(row(R)).getByRole('button', { name: COPY.forget })); await flush();
   expect(txt()).toContain(COPY.forgetFailed);
   expect(txt()).not.toContain('This key was forgotten');
 });

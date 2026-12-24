@@ -154,6 +154,8 @@
   --motion-slow: 240ms;
   /* A selection mark gliding between neighbouring controls (the tool rail's active tool). */
   --motion-glide: 140ms;
+  /* A light fading where something landed. It moves nothing and blocks nothing, so it may outlast --motion-slow. */
+  --motion-glow: 360ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   /* AI motion: things Ask brings in (a draft bar, a reveal, a marked region) move slower and settle softer than
@@ -318,6 +320,7 @@
     --motion-base: 1ms;
     --motion-slow: 1ms;
     --motion-glide: 0ms;
+    --motion-glow: 1ms;
     --energy-settle: 1ms;
     --energy-reveal: 1ms;
     --energy-step: 1ms;

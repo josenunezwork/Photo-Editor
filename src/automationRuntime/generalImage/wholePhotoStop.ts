@@ -78,12 +78,15 @@ export function createWholePhotoConsent(ports: Readonly<{
     /**
      * True when this request may not leave yet: the person marked an area, and the pictures of this request together show
      * nearly the whole photo. The answer is "ask" unless an earlier yes is proven to be about this turn, photo, mark and service.
+     * agy bills nothing, so the hold that stops a Gemini call beside an area never stops it. It asks here instead, beside
+     * any area, whoever found it, and for every call that is not a crop.
      */
     needsClick(request: GeneralImageServiceRequest): boolean {
       const input = ports.input();
-      if (!input || !startedForMarkedArea(input)) return false;
+      const agy = request.imageService?.provider === 'agy';
+      if (!input || !startedForMarkedArea(agy ? { ...input, areaOrigin: 'person' } : input)) return false;
       if (agreed && sameState(agreed, stateOf(input, request.imageService, ports.turn()))) return false;
-      return isWholePhotoEngineRegionCoverage(sentPhotoShare(request, sourcePhotoShare(input)));
+      return agy && request.cropOnly !== true || isWholePhotoEngineRegionCoverage(sentPhotoShare(request, sourcePhotoShare(input)));
     },
   };
 }

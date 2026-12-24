@@ -2,17 +2,20 @@
 // what is installed (an existing colima profile, else Docker Desktop, else nothing), never names a new colima
 // profile, and quit stops colima only when this app started it.
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ safeStorage: {}, utilityProcess: { fork: vi.fn() } }));
+const forked = vi.hoisted(() => ({ fork: vi.fn() }));
+vi.mock('electron', () => ({ safeStorage: {}, utilityProcess: forked }));
 
 import { DESKTOP_CHANNELS } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { dockerSockets, type EngineSetupDeps } from '../engineSetup';
 import type { SectionContext } from '../ipcRouter';
+import { bundledEngineEntry } from '../engineSupervisor';
 import { createSection } from './engine';
 
 const HOME = '/Users/dev';
@@ -121,6 +124,33 @@ describe('engine.startSandbox', () => {
     directories.add(OURS);
     await section().startSandbox(null);
     expect(calls).toEqual([]);
+  });
+});
+
+describe('keysInUse', () => {
+  it('[R1-2] names the key the running engine was started with, after it was switched off and forgotten too', async () => {
+    const entry = bundledEngineEntry(userData);
+    mkdirSync(nodePath.dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    // This test process stands in for the engine: the supervisor only looks up its start time.
+    const child = Object.assign(new EventEmitter(), { pid: process.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn(() => true) });
+    forked.fork.mockImplementation(() => { queueMicrotask(() => child.emit('spawn')); return child; });
+    let preferences = JSON.stringify({ planner: 'openai', keyUse: { openai: true, gemini: false }, pictures: 'none' });
+    const stored = new Map([['openai', 'synthetic-invalid-openai']]);
+    const created = createSection(context(), { setup: { ...setupDeps(), resourcesPath: userData,
+      readText: path => (path.endsWith('engine-preferences.json') ? preferences : null),
+      keys: { list: async () => [...stored.keys()] as never, get: async provider => stored.get(provider) ?? null } } });
+    const ask = async (channel: 'engine.setup' | 'engine.start') => DESKTOP_CHANNELS[channel].response(await (created.handlers[channel] as unknown as (request: null) => Promise<unknown>)(null));
+    expect(await ask('engine.setup')).toMatchObject({ keysInUse: [] });
+    await ask('engine.start');
+    expect(forked.fork).toHaveBeenCalledTimes(1);
+    preferences = JSON.stringify({ planner: 'openai', keyUse: { openai: false, gemini: false }, pictures: 'none' });
+    stored.clear();
+    const held = await ask('engine.setup');
+    expect(held).toMatchObject({ keysInUse: ['openai'], keyUse: { openai: false } });
+    expect(JSON.stringify(held)).not.toContain('synthetic-invalid');
+    child.emit('exit', 0);
+    await vi.waitFor(async () => { expect(await ask('engine.setup')).toMatchObject({ keysInUse: [] }); });
   });
 });
 
