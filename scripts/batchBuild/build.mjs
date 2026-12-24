@@ -4,13 +4,14 @@
 // processes. Run by built.ts in a process of its own:
 //   node scripts/batchBuild/build.mjs <empty folder under node_modules/.cache/gimpshop-batch>
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as buildPage, createServer } from 'vite';
 import { cleanUrl, isInternalRequest, isNodeBuiltin, normalizeModuleId, normalizeRequestId, toFilePath } from 'vite-node/utils';
 import { extractSourceMap } from 'vite-node/source-map';
+import { checkedOutCommit, refuseUntracked } from './checkout.mjs';
 import { EDITOR_PAGE_MODULE, editorPageSettings } from './editorPage.mjs';
-import { CODE_FILE, INDEX_FILE, MAPS_FILE, markRunning, writeManifest } from './manifest.mjs';
+import { CODE_FILE, INDEX_FILE, MAPS_FILE, foldersAbove, markRunning, writeManifest } from './manifest.mjs';
 import { openSourceRoute, settingsDigest } from './sourceRoute.mjs';
 import { WORKERS } from './workers.mjs';
 
@@ -21,11 +22,13 @@ const EAGER_GLOB = /import\.meta\.glob(?:<\w+>)?\(\s*'(\/[^'*?{}[\]!]+)'\s*,\s*\
 
 /**
  * The files a source looks for with an eager `import.meta.glob` of one plain path. They may not exist: one that appears
- * later changes what the code does. Any other glob stops the build, because a new match would go unnoticed.
+ * later changes what the code does. Any other glob stops the build, because a new match would go unnoticed. Vite expands
+ * one in any spelling and in packages too, so the two words are enough to stop; no module of the workers has both.
  * @param {string} path @param {string} source
  */
 export function globbedFiles(path, source) {
-  if (/\bimport\.meta\.glob\s*[<(]/.test(source.replace(EAGER_GLOB, ''))) throw new Error(`${path} uses import.meta.glob in a way the batch build does not know`);
+  const rest = source.replace(EAGER_GLOB, '');
+  if (/\bmeta\b/.test(rest) && /\bglob/.test(rest)) throw new Error(`${path} uses import.meta.glob in a way the batch build does not know`);
   return [...source.matchAll(EAGER_GLOB)].map(match => match[1]?.slice(1) ?? '');
 }
 
@@ -52,6 +55,8 @@ async function takeWorkers(root, folder) {
     const resolved = {};
     /** @type {Set<string>} */
     const inputs = new Set([...server.config.configFileDependencies, server.config.configFile ?? '']);
+    /** Files Vite made the code of, unlike a package's that Node loads itself. @type {string[]} */
+    const transformed = [];
     /** @type {{ bytes: Buffer[], size: number }[]} */
     const [code, maps] = /** @type {const} */ ([{ bytes: [], size: 0 }, { bytes: [], size: 0 }]);
     /** @param {{ bytes: Buffer[], size: number }} file @param {string} text @returns {[number, number]} */
@@ -84,12 +89,16 @@ async function takeWorkers(root, folder) {
       const { code: text, externalize } = await node.fetchModule(id);
       if (externalize) {
         modules[key] = { externalize };
-        if (file.includes('/node_modules/')) for (const one of [file, ...packageOf(file)]) inputs.add(one);
+        if (isNodeBuiltin(key)) return;
+        if (!isAbsolute(file) || !existsSync(file)) throw new Error(`${file} is not a file of this checkout`);
+        for (const one of [file, ...packageOf(file)]) inputs.add(one);
         return;
       }
       if (text === undefined) throw new Error(`${file} has no code`);
-      const inSource = file.startsWith(root + '/') && existsSync(file);
-      if (inSource) inputs.add(file);
+      if (isAbsolute(file) && existsSync(file)) {
+        inputs.add(file);
+        transformed.push(file);
+      } else if (key !== '/@vite/env') throw new Error(`${file} is not a file of this checkout`);
       if (relative(root, file) === FOUND_BUILD_MODULE) {
         const replaced = await server.ssrTransform(`export const foundBuild = ${JSON.stringify(folder)};`, null, file);
         modules[key] = { code: append(code, replaced?.code ?? ''), map: [0, 0] };
@@ -101,11 +110,11 @@ async function takeWorkers(root, folder) {
     };
     for (const id of ['/@vite/env', ...WORKERS.map(worker => `/@fs${join(root, worker)}`)]) await take({ id, path: id });
     // Data a plugin read to make a module's code.
-    for (const path of server.environments.ssr.pluginContainer.watchFiles) if (path.startsWith(root + '/') && existsSync(path)) inputs.add(path);
+    for (const path of server.environments.ssr.pluginContainer.watchFiles) if (isAbsolute(path)) inputs.add(path);
     writeFileSync(join(folder, CODE_FILE), Buffer.concat(code.bytes));
     writeFileSync(join(folder, MAPS_FILE), Buffer.concat(maps.bytes));
     writeFileSync(join(folder, INDEX_FILE), JSON.stringify({ root, base: server.config.base, mode: server.config.mode, envDir: server.config.envDir, modules, resolved }));
-    return { inputs: [...inputs].filter(Boolean).map(path => resolve(root, path)), settings: settingsDigest(server.config), extensions: server.config.resolve.extensions };
+    return { transformed, inputs: [...inputs].filter(Boolean).map(path => resolve(root, path)), settings: settingsDigest(server.config), extensions: server.config.resolve.extensions };
   } finally { await server.close(); }
 }
 
@@ -142,7 +151,7 @@ async function buildEditorPage(root, folder) {
         rollupOptions: { input: join(root, EDITOR_PAGE_MODULE), preserveEntrySignatures: 'strict', output: { entryFileNames: 'page.js' } } },
     });
   } finally { await source.close(); }
-  return [...read].map(id => cleanUrl(id.replace(/^\0+/, ''))).filter(path => path.startsWith(root + '/') && existsSync(path));
+  return [...read].map(id => cleanUrl(id.replace(/^\0+/, ''))).filter(path => isAbsolute(path) && existsSync(path));
 }
 
 /** What stopped the build, as one line. A bundler's message names the file after its first line. @param {unknown} error */
@@ -153,11 +162,17 @@ async function main(folder) {
   const startedMs = Date.now();
   const env = { ...process.env };
   markRunning(folder);
+  const { commit, reason } = checkedOutCommit(ROOT);
+  if (reason !== undefined) throw new Error(reason);
   const [workers, page] = await Promise.all([takeWorkers(ROOT, folder), buildEditorPage(ROOT, folder)]);
-  const inputs = [...new Set([...workers.inputs, ...page])].map(path => relative(ROOT, path));
-  const own = inputs.filter(path => /\.(?:[cm]?tsx?|[cm]?jsx?)$/.test(path) && !path.startsWith('node_modules/'));
+  const read = [...new Set([...workers.inputs, ...page])];
+  const inputs = read.map(path => relative(ROOT, path));
+  await refuseUntracked(ROOT, read, foldersAbove(inputs).flatMap(above => ['tsconfig.json', 'jsconfig.json'].map(name => join(ROOT, above, name))).filter(path => existsSync(path)));
+  const code = [...new Set([...workers.transformed, ...page])].filter(path => /\.(?:[cm]?tsx?|[cm]?jsx?)$/.test(path));
+  const absent = code.flatMap(path => globbedFiles(relative(ROOT, path), readFileSync(path, 'utf8')));
+  if (checkedOutCommit(ROOT).commit !== commit) throw new Error('the checkout changed while the batch files were being built');
   writeManifest({
-    root: ROOT, folder, inputs, absent: own.flatMap(path => globbedFiles(path, readFileSync(join(ROOT, path), 'utf8'))),
+    root: ROOT, folder, commit, inputs, absent,
     extensions: workers.extensions, settings: workers.settings, startedMs, env,
   });
 }

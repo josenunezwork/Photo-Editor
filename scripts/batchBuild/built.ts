@@ -1,10 +1,11 @@
-// Where a batch finds its built files. In a process started from source this looks for a build that matches the source on
-// disk, makes one if there is none, and falls back to the source, saying so, when that fails or the cache gives any trouble.
+// Where a batch finds its built files. In a process started from source this looks for a build of the commit that is checked
+// out, makes one if there is none, and falls back to the source, saying so, when that fails or the cache gives any trouble.
 // In a build `foundBuild` names its folder (build.mjs), so a built worker starts others from its own build.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { checkedOutCommit } from './checkout.mjs';
 import { BUILDS_FOLDER, INDEX_FILE, SOURCE_INSTEAD, buildFolders, markRunning, pruneBuilds, staleReason, unmarkRunning } from './manifest.mjs';
 import { foundBuild } from './foundBuild';
 import { WORKERS } from './workers.mjs';
@@ -47,13 +48,15 @@ function settingsReader(): () => string {
   };
 }
 
-/** The folder of built files that match the source on disk now, or null when there can be none. */
+/** The folder of built files of the commit that is checked out, or null when there can be none: edited code always runs from source. */
 function matchingBuild(): string | null {
+  const { commit, reason: changed } = checkedOutCommit(ROOT);
+  if (changed !== undefined) return readingSource(`Built batch files are used only for a clean checkout (${changed}).`);
   const settings = settingsReader();
   // Marked before it is checked: another run may be removing old builds at this moment.
   const found = buildFolders(ROOT).find(folder => {
     const marked = markRunning(folder);
-    if (marked && staleReason(ROOT, folder, process.env, settings) === null) return true;
+    if (marked && staleReason(ROOT, folder, commit, process.env, settings) === null) return true;
     if (marked && !used.has(folder)) unmarkRunning(folder);
     return false;
   });
@@ -63,7 +66,7 @@ function matchingBuild(): string | null {
   mkdirSync(folder, { recursive: true });
   markRunning(folder);
   const built = spawnSync(process.execPath, [join(ROOT, 'scripts/batchBuild/build.mjs'), folder], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const reason = built.status === 0 ? staleReason(ROOT, folder, process.env, settingsReader())
+  const reason = built.status === 0 ? staleReason(ROOT, folder, checkedOutCommit(ROOT).commit ?? '', process.env, settingsReader())
     : built.stdout?.trim().split('\n').at(-1) || built.stderr?.split('\n').find(line => /error/i.test(line)) || built.error?.message || 'the build stopped';
   if (reason) {
     rmSync(folder, { recursive: true, force: true });
@@ -71,7 +74,7 @@ function matchingBuild(): string | null {
   }
   keep(folder);
   pruneBuilds(ROOT);
-  console.error(`Batch files built from the current source in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
+  console.error(`Batch files built from this commit in ${((performance.now() - started) / 1000).toFixed(1)} s.`);
   return folder;
 }
 
