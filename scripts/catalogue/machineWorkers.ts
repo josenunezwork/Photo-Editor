@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { availableParallelism, cpus, freemem, totalmem } from 'node:os';
@@ -14,30 +15,50 @@ export interface Machine {
   readonly cores: number;
   /** Cores nothing is using now. */
   readonly idleCores: number;
-  /** What the OS can hand back. macOS `os.freemem()` alone leaves out reclaimable cache and reads far lower. */
+  /**
+   * What the OS says it can hand back. macOS `os.freemem()` alone leaves out reclaimable cache and reads far lower; this
+   * figure also counts idle app memory that must first go to swap, so it reads high on a Mac that already swaps.
+   */
   readonly availableBytes: number;
+  /** macOS memory already moved to disk; 0 elsewhere, where the available figure leaves app memory out. */
+  readonly swappedBytes: number;
   readonly totalBytes: number;
+}
+
+/** Swap in use from `sysctl vm.swapusage`. Its total is no limit: macOS adds swap files as they fill. */
+export function parseSwapUsed(text: string): number {
+  const match = /\bused = ([\d.]+)M\b/.exec(text);
+  return match ? Number(match[1]) * 1024 ** 2 : 0;
+}
+
+function readSwapped(): Promise<number> {
+  if (process.platform !== 'darwin') return Promise.resolve(0);
+  return new Promise(resolve => {
+    execFile('/usr/sbin/sysctl', ['-n', 'vm.swapusage'], { timeout: 2000, env: { LC_ALL: 'C' } }, (error, stdout) => resolve(error ? 0 : parseSwapUsed(stdout)));
+  });
 }
 
 /** Reads the idle cores over a moment, not from the load average, which still counts the command that ran just before. */
 export async function readMachine(): Promise<Machine> {
   const times = () => cpus().reduce((sum, { times: t }) => ({ idle: sum.idle + t.idle, all: sum.all + t.idle + t.user + t.nice + t.sys + t.irq }), { idle: 0, all: 0 });
   const before = times();
-  await delay(SAMPLE_MS);
+  const [swappedBytes] = await Promise.all([readSwapped(), delay(SAMPLE_MS)]);
   const after = times(), cores = availableParallelism(), all = after.all - before.all;
   return { cores, idleCores: all > 0 ? (after.idle - before.idle) / all * cores : cores,
-    availableBytes: process.availableMemory?.() ?? freemem(), totalBytes: totalmem() };
+    availableBytes: process.availableMemory?.() ?? freemem(), swappedBytes, totalBytes: totalmem() };
 }
 
 /**
  * Leaves a quarter of the cores and an eighth of the RAM (the share the Mac app's project work takes, never under
- * 1 GiB) to everything else on the machine. Memory is a hard limit; a machine busy with other work keeps the old four.
+ * 1 GiB) to everything else on the machine. The available memory is a hard limit. A machine busy with other
+ * work keeps the old four, and one with more than that eighth in swap never gets above them.
  */
 export function machineWorkerCount(machine: Machine, bytesPerWorker: number, maxWorkers: number): number {
-  const kept = Math.max(1, Math.ceil(machine.cores / 4));
+  const reserve = Math.max(GIB, machine.totalBytes / 8), kept = Math.max(1, Math.ceil(machine.cores / 4));
   const byCores = Math.max(Math.min(BUSY_WORKERS, machine.cores - 1), Math.floor(machine.idleCores) - kept);
-  const byMemory = Math.floor((machine.availableBytes - Math.max(GIB, machine.totalBytes / 8)) / bytesPerWorker);
-  return Math.max(1, Math.min(maxWorkers, byCores, byMemory));
+  const byMemory = Math.floor((machine.availableBytes - reserve) / bytesPerWorker);
+  const bySwap = machine.swappedBytes > reserve ? BUSY_WORKERS : maxWorkers;
+  return Math.max(1, Math.min(maxWorkers, byCores, byMemory, bySwap));
 }
 
 /** One consistency worker: vite-node and its modules, plus 64 bytes a pixel for the one photo it holds. */

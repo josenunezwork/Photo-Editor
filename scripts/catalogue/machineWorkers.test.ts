@@ -6,12 +6,12 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 import * as machineWorkers from './machineWorkers';
-import { consistencyWorkerBytes, largestPhotoPixels, machineWorkerCount, readMachine, type Machine } from './machineWorkers';
+import { consistencyWorkerBytes, largestPhotoPixels, machineWorkerCount, parseSwapUsed, readMachine, type Machine } from './machineWorkers';
 
 const GIB = 1024 ** 3;
 afterEach(() => { vi.restoreAllMocks(); });
-const mac = (cores: number, idleCores: number, available: number, total: number): Machine =>
-  ({ cores, idleCores, availableBytes: available * GIB, totalBytes: total * GIB });
+const mac = (cores: number, idleCores: number, available: number, total: number, swapped = 0): Machine =>
+  ({ cores, idleCores, availableBytes: available * GIB, swappedBytes: swapped * GIB, totalBytes: total * GIB });
 
 it('follows the idle cores and keeps a quarter of them free', () => {
   expect(machineWorkerCount(mac(18, 18, 60, 64), 2 * GIB, 16)).toBe(13);
@@ -32,6 +32,14 @@ it('never starts more workers than free memory holds, less an eighth of the RAM'
   expect(machineWorkerCount(mac(18, 18, 1, 64), 2 * GIB, 16)).toBe(1);
 });
 
+it('never goes above the old four on a Mac deep in swap, however roomy the available figure looks', () => {
+  expect(machineWorkerCount(mac(18, 18, 34, 64, 49.6), 2 * GIB, 16)).toBe(4);
+  expect(machineWorkerCount(mac(18, 18, 34, 64, 2), 2 * GIB, 16)).toBe(13);
+  expect(machineWorkerCount(mac(18, 18, 13, 64, 49.6), 2 * GIB, 16)).toBe(2);
+  expect(parseSwapUsed('total = 52428.80M  used = 50790.40M  free = 1638.40M  (encrypted)\n')).toBe(50790.4 * 1024 ** 2);
+  expect(parseSwapUsed('')).toBe(0);
+});
+
 it('sizes a consistency worker by its largest photo and takes the most for an unknown one', () => {
   expect(consistencyWorkerBytes(1_000_000)).toBe(2 * GIB);
   expect(consistencyWorkerBytes(16_000_000)).toBe(1.5 * GIB + 1_024_000_000);
@@ -45,6 +53,7 @@ it('reads this machine within its own bounds', async () => {
   expect(machine.idleCores).toBeLessThanOrEqual(machine.cores);
   expect(machine.availableBytes).toBeGreaterThan(0);
   expect(machine.availableBytes).toBeLessThanOrEqual(machine.totalBytes);
+  expect(machine.swappedBytes).toBeGreaterThanOrEqual(0);
 });
 
 it('reads the largest photo from headers, and answers unknown when one cannot be read', async () => {
