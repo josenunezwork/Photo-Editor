@@ -282,7 +282,7 @@ From a project, or with several photos open, a request can cover up to 300 photo
 photos it covers. Each draft has a number, so you can write “make #2 cooler” or “skip #3”.
 
 **Try One First** drafts only the photo it names; then **Do the Other N** drafts the rest. **Keep N Selected** keeps
-the ticked drafts. If the set has drafts you have not kept, **Esc** asks before closing the review, and **Discard and
+the ticked drafts. **Say What’s Wrong** corrects one draft and sends only that photo again. If the set has drafts you have not kept, **Esc** asks before closing the review, and **Discard and
 Close** drops them. Photos you already kept stay saved.
 
 When the set needs the image engine and this is its first send in the session, **Review and Send…** asks which photo

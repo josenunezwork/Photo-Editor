@@ -10,7 +10,7 @@ out of a photograph.
 Everything described here works in both the **Essentials** and **Pro** workspaces, in a local
 development build and in a hosted or static build, with no sign-in and no network access. Two
 presentation details differ by workspace and are called out where they apply: which tools sit
-directly on the toolbar, and where the on-canvas selection bar is drawn. The retained editor selection controls work locally.
+directly on the toolbar, and where the next steps for a selection stand. The retained editor selection controls work locally.
 
 ## What a selection actually is
 
@@ -39,15 +39,16 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | **Select** menu | All, None, Reselect, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Transform Selection, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**), Quick Selection (**Q**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
-| Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
-| On-canvas selection bar | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
+| Status bar | The size of the selection; its tooltip has the rest |
+| On-canvas selection bar (Pro) | The size and feather, then the steps for a selection: fill, mask, copy, crop, feather, modify, invert, deselect |
 | Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
 In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, Magic
 Wand, and Quick Selection live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
-still work). In **Pro**, all five are on the toolbar. The selection bar is drawn at the top-left of
-the canvas in Essentials and at the bottom-left in Pro.
+still work). In **Pro**, all five are on the toolbar; Lasso shares its button with Magnetic Lasso, and
+Magic Wand with Quick Selection, so hold the button to see the other. The selection bar is drawn at the
+bottom of the canvas in Pro; in Essentials the next-steps strip offers the same kind of steps.
 
 ## Local Subject, Background, and Sky selection
 
@@ -407,9 +408,7 @@ While Quick Mask is on:
   is on, not only on the first refusal. For **Brush**, **Pencil** and **Eraser** they read *Drag to
   paint the selection mask; Shift+Q leaves quick mask.* rather than describing a stroke onto pixels;
   for the nine paused tools they carry the refusal sentence above. Every other tool's hint is
-  unchanged. Below 1440 px this is the only persistent naming of Quick Mask on screen, because the
-  status bar's `Target:` field is dropped at that width and the tint has already replaced the
-  marching ants.
+  unchanged. The status bar also names Quick Mask on its left for as long as it is on.
 
 Entering and leaving Quick Mask converts nothing and pushes no History entry: the selection already
 *is* the mask you were painting, fractional coverage included. The mode is per session and is never
@@ -587,21 +586,17 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 
 ## Reading the current selection
 
-The **status bar** shows `Selection:` followed by, for example, `240 × 180 px · box 3.2% of canvas ·
-feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
-selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
-selection bar reports the weighted coverage. Its tooltip adds the origin.
+The **status bar** shows the size, for example `240 × 180 px`. Its tooltip adds the origin, the feather
+and the share of the canvas. That percentage is the bounding box's share of the canvas, not the
+selected area's — for a wand pick or a lasso the two differ, and **Edit ▸ Share Details ▸ Copy Selection Status** reports the weighted coverage.
 
-The **on-canvas selection bar** appears whenever the selection has bounds, and shows its size and any
-feather beside four buttons:
+In Pro, the **on-canvas selection bar** appears whenever something is selected. It shows the size and any
+feather beside these steps: **Fit selection in view**, **Content-Aware Fill**, a mask from the selection,
+**Copy selected area**, crop, feather, the **Modify Selection** menu, **Invert selection**
+(**Shift+Cmd/Ctrl+I**) and **Deselect** (**Cmd/Ctrl+D**).
 
-- **Fit selection in view**
-- **Deselect** (tooltip shows **Cmd/Ctrl+D**)
-- **Invert selection** (tooltip shows **Shift+Cmd/Ctrl+I**)
-- **Copy selection status**
-
-**Copy selection status** — also **Edit ▸ Share Details ▸ Copy Selection Status**, or the
-palette search `selection bounds handoff` — puts a plain-text block on the clipboard:
+**Edit ▸ Share Details ▸ Copy Selection Status**, or the
+palette search `selection bounds handoff`, puts a plain-text block on the clipboard:
 
 ```
 Selection: active

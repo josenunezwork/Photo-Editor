@@ -673,8 +673,9 @@ brush ring, changes no pixels and adds no Undo step.
 
 ### One more global key
 
-**Space**, held, temporarily pans the canvas. Release to return to the active tool. The cheat sheet
-lists it under **Canvas and Pointer**.
+**Space**, held, temporarily pans the canvas. Release to return to the active tool. **Caps Lock** swaps the
+brush ring for a fine crosshair. The cheat sheet
+lists them under **Canvas and Pointer** and **Brush and Color**.
 
 ---
 
