@@ -25,22 +25,27 @@ subagent does.
   folder. Three things hold it:
   1. Rules for that session only refuse agy's shell, file, web and MCP tools, for its subagents too. Shell, file read and
      file write were seen refused; web and MCP were not tried. These rules do not bind the image tool.
-  2. **Refused before the image tool opens a picture (this proved possible).** agy asks a small program of ours before
-     every tool call, its subagents' calls too (a `PreToolUse` hook in the private folder). It allows one image call, on
-     exactly the pictures of this edit, and refuses everything else. Told to use a synthetic picture outside the folder,
-     real agy 1.6.4 was stopped here.
-  3. **Checked afterwards (this proved possible, but not from agy's output).** agy's JSON stream leaves out what its
-     subagent did, so the check reads that program's own record. agy goes ahead when a hook cannot run; the result is then
-     thrown away and the person is told. By then a picture may already have left, so this is the second line, not the first.
-  An instruction with a slash, a backslash, a leading `~`, a `$` variable or `file:` is also refused unsent, in one plain
-  sentence. That stops harmless words too, such as "1/2 inch". None of this is an operating-system boundary; a packaged
-  app should have one.
+  2. **Refused before the image tool opens a picture.** agy asks a small program of ours before every tool call, its
+     subagents' calls too (hooks in the private folder). It checks the whole call: one `image-generator` subagent and one
+     image call, on exactly the pictures and the words of this edit, with no argument it does not know and no path in the
+     others. Everything else is refused. Told to use a synthetic picture outside the folder, real agy 1.6.4 was stopped here.
+  3. **Checked afterwards, from that program's own record.** agy goes ahead when a hook cannot run. The record shows that
+     the hook ran, what it let through and what agy finished. If it is missing, shows more than one image call let through,
+     or does not account for a picture or a finished call, the result is thrown away and the person is told "A picture may
+     have been sent without the usual check", whether agy gave back none, one or several. That request makes no more image
+     calls and no other service is offered in its place. By then a picture may already have left, so this is the second
+     line, not the first.
+  An instruction that names a file (`/a/b.jpg`, `../b`, `~/b`, `$HOME/b`, `file:/b`, a backslash) is also refused unsent,
+  with its own sentence, and is not tried again. It is a cheap first check for paths, not for signs: "50/50", "w/ shadow"
+  and "1/2 inch" pass. None of this is an operating-system boundary; a packaged app should have one.
 - **What agy adds by itself.** agy has no switch we found to leave out the person's own global rules, skills and hooks, so
-  these may go to Google with the call.
+  these may go to Google with the call. The Send card says so for this service, and so does the engine's start-up check:
+  "Your own Antigravity rules and hooks apply to these calls".
 - **The words are not in the process list.** They go in on stdin (`--input-format stream-json`). The folder's path and the
   session rules are in the arguments.
-- **If the engine dies.** A small guard process sees its pipe close, kills agy's group and removes the folder. Folders left
-  by a power cut are removed the next time an engine starts with agy as an image provider.
+- **If the engine dies.** A small guard process sees its pipe close, kills agy's group and removes the folder. Each run of
+  agy has its own folder, gone before the pause that comes before a second try. Folders left by a power cut are removed
+  the next time an engine starts with agy as an image provider.
 - **The question about the whole photo.** The Gemini route asks beside an area because a whole photo holds $1.50. agy holds
   next to nothing, so it asks outright: beside any area, marked or found by the engine, everything but a crop waits for
   the person's click, and so does a crop that shows 90% of the photo. As on the Gemini route, only the first image call of
@@ -53,8 +58,13 @@ subagent does.
 - **Money.** Nothing is billed, so no API money is held. The ledger and the wire need a hold above zero, so a call holds
   one millionth of a dollar and settles at zero, whatever its outcome. Moving on to a billed service is a new request
   under that service's own identity, consent and ceiling.
-- **Refusals.** A 503 is tried once more in the same 180 seconds. A second 503, or a 429, counts as a quota refusal: the
-  next service in the order is offered and agy rests for 15 minutes. Stop kills the whole process group.
+- **What happened is never read from agy's words.** They can repeat the instruction or a sign in the photo. Whether a
+  picture was sent comes from the record above, and "used up", "no capacity" and "signed out" only from the status and
+  error code in agy's `AGY_ERROR` line or its result envelope.
+- **Refusals.** A capacity refusal is tried once more in the same 180 seconds, only when the record shows that no picture
+  was sent. A second one, or a used-up limit, counts as a quota refusal: the next service in the order is offered and agy
+  rests for 15 minutes. Stop kills the whole process group.
+- **A missing key for the next service** takes out only that service; agy stays, and the start-up check says what was left out.
 
 ## Open question
 
@@ -64,6 +74,8 @@ makes by name, and it must be answered before any packaged app offers it.
 
 ## Consequences
 
+- When agy's image tool itself has no capacity, agy 1.6.4 reports it only in its reply (seen on 3 of 6 calls in one test).
+  That edit then ends as "no image", with no second try and no move to the next service: a retry would send the picture again.
 - A call takes about 30 to 45 seconds, and the picture is about one megapixel, so a large edit area comes back soft.
 - The number of images a plan allows per window is not published and is not known here.
 - agy keeps its own copy of the conversation and the result under `~/.gemini`; the engine does not delete it.

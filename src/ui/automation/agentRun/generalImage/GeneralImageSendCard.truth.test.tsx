@@ -1035,3 +1035,11 @@ it('never gives a picture sent through the person\'s Antigravity sign-in the nam
   expect(agy).not.toBe(billed);
   expect(agy).toMatch(/Google.*Antigravity/u);
 });
+
+it('says on the card that the person\'s own Antigravity rules and hooks apply, for that service only', () => {
+  const sentence = (imageProvider: string, cropFirst: boolean) => describeGeneralImageSendRecipients({ plannerLabel: null, plannerPaidLimit: null, imageServiceActive: true, serviceLabel: null, cropFirst, imageProvider }).imageServiceSentence;
+  for (const cropFirst of [true, false]) {
+    expect(sentence('agy', cropFirst)).toContain('Your own Antigravity rules and hooks apply to these calls.');
+    expect(sentence('gemini', cropFirst)).not.toContain('Antigravity');
+  }
+});

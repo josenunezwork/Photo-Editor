@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
@@ -412,4 +412,18 @@ describe('the share of the photo belongs to the picture that is sent', () => {
       expect(f.sent()).toHaveLength(2);
     } finally { controller.dispose(); }
   });
+});
+
+it.each(['names-local-file', 'unchecked-send'] as const)('sends a picture request refused as %s once, and says why', async reason => {
+  const { worker, input, sent, makeController } = fixture({ cap: 1, provider: 'agy' }, [CROP_EDIT], 4);
+  const message = GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason];
+  const receipt = { chargedMicros: 0, costStatus: 'reported' as const, reservedMicros: 1, usageStatus: 'no-charge-reported' as const };
+  vi.mocked(worker.imageEdit).mockImplementation(async () => {
+    throw reason === 'names-local-file' ? new GeneralImageImageServiceError('input', 'notSent', undefined, reason) : new GeneralImageImageServiceError('invalid', 'sent', undefined, reason, receipt);
+  });
+  const controller = makeController();
+  await controller.start(input);
+  await settled(controller);
+  expect(sent()).toEqual(['crop']);
+  expect(JSON.stringify(controller.getSnapshot())).toContain(message);
 });

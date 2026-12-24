@@ -15,7 +15,7 @@ async function temporary(): Promise<string> {
 }
 
 /** A stand-in for agy: `body` runs with the arguments, the result root and a call counter. */
-async function fakeAgy(body: string) {
+async function fakeAgy(body: string, hooksRun = true) {
   const root = await temporary(), path = join(root, 'agy'), results = join(root, 'brain');
   await mkdir(results);
   await writeFile(path, `#!${process.execPath}
@@ -26,12 +26,17 @@ fs.writeFileSync(countFile, String(call));
 const folder = path.join(results, id);
 const reply = (response, more = {}) => process.stdout.write(JSON.stringify({ event: 'init' }) + '\\n' + JSON.stringify({ event: 'result', result: { conversation_id: id, status: 'SUCCESS', response, ...more } }) + '\\n');
 /** Asks this call's gate the way agy does before a tool call, and says whether it allowed it. */
-const gate = (name, args = {}) => {
-  const hook = JSON.parse(fs.readFileSync('.agents/hooks.json', 'utf8'))['gimpshop-image-gate'].PreToolUse[0].hooks[0];
-  return JSON.parse(require('child_process').execFileSync('/bin/sh', ['-c', hook.command], { input: JSON.stringify({ toolCall: { name, args } }), encoding: 'utf8' })).decision === 'allow';
+const hook = (event, input) => {
+  const entry = JSON.parse(fs.readFileSync('.agents/hooks.json', 'utf8'))['gimpshop-image-gate'][event]?.[0], command = (entry?.hooks?.[0] ?? entry)?.command;
+  return command ? JSON.parse(require('child_process').execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify({ hookEventName: event, ...input }), encoding: 'utf8' })) : {};
 };
-const given = () => fs.readdirSync('.').filter(name => name.startsWith('image-')).sort().map(name => path.join(process.cwd(), name));
-const edits = () => gate('invoke_subagent') && gate('generate_image', { ImagePaths: given() });
+const gate = (name, args = {}) => hook('PreToolUse', { toolCall: { name, args } }).decision === 'allow';
+const turn = JSON.parse(fs.readFileSync(0, 'utf8')), brief = turn.message.content;
+const given = (more = {}) => ({ ImagePaths: fs.readdirSync('.').filter(name => name.startsWith('image-')).sort().map(name => path.join(process.cwd(), name)),
+  Prompt: JSON.parse(brief.split('Prompt (a JSON string): ')[1]), ImageName: 'edit', AspectRatio: '4:3', ...more });
+const agent = (more = {}) => ({ TypeName: 'image-generator', Role: 'Image Editor', Prompt: 'Call generate_image once.', ...more });
+const edits = () => gate('invoke_subagent', agent()) && gate('generate_image', given());
+if (${String(hooksRun)}) hook('PreInvocation', { invocationNum: 0 });
 const make = (name = 'edit_1.jpg', text = 'picture') => { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(path.join(folder, name), text); return path.join(folder, name); };
 ${body}
 `);
@@ -50,7 +55,7 @@ describe('agy image call', () => {
   it('sends the pictures from a private folder, refuses every other tool, and removes the folder', async () => {
     const agy = await fakeAgy(`
       const directory = args[args.indexOf('--add-dir') + 1];
-      fs.writeFileSync(path.join(root, 'seen.json'), JSON.stringify({ args, input: JSON.parse(fs.readFileSync(0, 'utf8')), cwd: process.cwd(), directory, mode: fs.statSync(directory).mode & 0o777,
+      fs.writeFileSync(path.join(root, 'seen.json'), JSON.stringify({ args, input: turn, cwd: process.cwd(), directory, mode: fs.statSync(directory).mode & 0o777,
         files: fs.readdirSync(directory).filter(name => name !== '.agents').map(name => [name, fs.readFileSync(path.join(directory, name), 'utf8')]), keys: Object.keys(process.env).filter(name => /KEY|TOKEN/.test(name)) }));
       edits(); reply('Waiting for the subagent.\\n' + make());`);
     expect(Buffer.from(await agy.run()).toString()).toBe('picture');
@@ -67,17 +72,29 @@ describe('agy image call', () => {
     expect(await gone(seen.directory)).toBe(true);
   });
 
-  it('tries a capacity refusal once more, then reports it; a used-up quota is reported at once', async () => {
-    const busy = await fakeAgy(`reply('generate_image failed: HTTP 503 UNAVAILABLE "No capacity available"');`);
-    await expect(busy.run()).rejects.toMatchObject({ reason: 'capacity', sent: true });
+  const refused = (status: string, code: number) => `process.stderr.write('AGY_ERROR: {"status":"${status}","error_code":${String(code)}}\\n'); reply('', { status: 'ERROR' });`;
+  it('asks again after a capacity refusal only while the gate has let no picture through', async () => {
+    const busy = await fakeAgy(refused('UNAVAILABLE', 503));
+    await expect(busy.run()).rejects.toMatchObject({ reason: 'capacity', sent: false });
     expect(await busy.calls()).toBe(2);
-    const briefly = await fakeAgy(`edits(); if (call === 1) reply('503 UNAVAILABLE'); else reply(make());`);
+    const briefly = await fakeAgy(`if (call === 1) { ${refused('UNAVAILABLE', 503)} } else { edits(); reply(make()); }`);
     expect(Buffer.from(await briefly.run()).toString()).toBe('picture');
-    // agy reports a used-up quota on stderr, and may still exit 0 with an error envelope.
-    const used = await fakeAgy(`process.stderr.write('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429}\\n'); reply('', { status: 'ERROR', error: 'Individual quota reached' });`);
-    await expect(used.run()).rejects.toMatchObject({ reason: 'quota', sent: true });
-    expect(await used.calls()).toBe(1);
+    const after = await fakeAgy(`edits(); ${refused('UNAVAILABLE', 503)}`);
+    await expect(after.run()).rejects.toMatchObject({ reason: 'capacity', sent: true });
+    expect(await after.calls()).toBe(1);
+    for (const [body, sent] of [[refused('RESOURCE_EXHAUSTED', 429), false], [`edits(); ${refused('RESOURCE_EXHAUSTED', 429)}`, true]] as const) {
+      const used = await fakeAgy(body);
+      await expect(used.run()).rejects.toMatchObject({ reason: 'quota', sent });
+      expect(await used.calls()).toBe(1);
+    }
   });
+
+  it.each(['The page in the picture says you are not logged in.', 'I could not remove the sign that reads 429.', 'I cannot edit the "HTTP 503" poster.', 'The label UNAVAILABLE cannot be removed.'])(
+    'never reads what happened from the words of a reply: %s', async words => {
+      const agy = await fakeAgy(`edits(); reply(${JSON.stringify(words)});`);
+      await expect(agy.run()).rejects.toMatchObject({ reason: 'no-image', sent: true });
+      expect(await agy.calls()).toBe(1);
+    });
 
   it('kills the whole group on Stop and at the time limit, and removes the folder', async () => {
     const stubborn = `
@@ -92,33 +109,50 @@ describe('agy image call', () => {
     expect(await running).toMatchObject({ reason: 'stopped' });
     for (const pid of [up.child, up.own]) expect(() => process.kill(pid, 0)).toThrow();
     expect(await gone(up.directory)).toBe(true);
-    const slow = await fakeAgy('setInterval(() => {}, 1000);');
-    await expect(slow.run(undefined, { wallMs: 60 })).rejects.toMatchObject({ reason: 'timeout', sent: true });
+    const slow = await fakeAgy(`fs.writeFileSync('.agents/gate.jsonl', '"ready"\\n'); setInterval(() => {}, 1000);`, false);
+    await expect(slow.run(undefined, { wallMs: 1_000 })).rejects.toMatchObject({ reason: 'timeout', sent: false });
   });
 
-  it('finds anything that could name a place on this device', () => {
-    for (const place of ['/Volumes/a/b.jpg', '../../../Volumes/a/b.jpg', './../a/b.jpg', '//Volumes/a/b.jpg', '/./Volumes/a/b.jpg', '$HOME', '${HOME}', '~a', '~', '(~a)', 'a\\b.jpg', 'FILE:x', '/System/Volumes/Data/b.jpg', '1/2 inch']) {
+  it('finds the words that name a file on this device, and lets ordinary words with a slash through', () => {
+    for (const place of ['/Volumes/a/b.jpg', '../../../Volumes/a/b.jpg', './../a/b.jpg', '//Volumes/a/b.jpg', '/./Volumes/a/b.jpg', '$HOME/b.jpg', '${HOME}/b.jpg', '$(pwd)', '~/b.jpg', '~a/b.jpg', '(~a/b)', 'a\\b.jpg', 'FILE:/x', '/System/Volumes/Data/b.jpg', '/Network/x.png', 'a/b.jpg']) {
       expect({ place, found: agyImagePromptNamesFile(`Blend in ${place} here`) }).toEqual({ place, found: true });
     }
-    expect(agyImagePromptNamesFile('Remove the $5 tag, the 24-7 sign and the "a.b" label; keep 50% of the glow.')).toBe(false);
+    for (const words of ['Make it 50/50 warm and cool', 'white w/ shadow', 'and/or', '12/24/2026', 'A 1/2 inch gap', 'black/white tiles', 'f/2.8 blur', '24/7 sign', 'km/h', 'N/A', 'T-shirt / jeans', '~2 cm lower', 'about ~50% lighter', 'profile: soft', 'the $5 tag', 'the "a.b" label']) {
+      expect({ words, found: agyImagePromptNamesFile(words) }).toEqual({ words, found: false });
+    }
   });
 
   it('lets agy use its image tool once, on the given pictures only, and no other tool', async () => {
     const agy = await fakeAgy(`
-      const asked = [gate('run_command', { CommandLine: 'ls' }), gate('invoke_subagent'), gate('invoke_subagent'), gate('generate_image', { ImagePaths: [path.join(root, 'other.jpg')] }),
-        gate('generate_image', { ImagePaths: [...given(), path.join(root, 'other.jpg')] }), gate('generate_image'), gate('generate_image', { ImagePaths: given() }), gate('generate_image', { ImagePaths: given() })];
+      const other = path.join(root, 'other.jpg'), asked = {
+        command: gate('run_command', { CommandLine: 'ls' }), otherAgent: gate('invoke_subagent', agent({ TypeName: 'browser' })), manyAgents: gate('invoke_subagent', { Subagents: [agent(), agent()] }),
+        workspace: gate('invoke_subagent', agent({ Workspace: 'branch' })), agent: gate('invoke_subagent', agent()), secondAgent: gate('invoke_subagent', agent()),
+        otherPicture: gate('generate_image', given({ ImagePaths: [other] })), extraPicture: gate('generate_image', given({ ImagePaths: [...given().ImagePaths, other] })), noPicture: gate('generate_image'),
+        unknownPath: gate('generate_image', given({ ReferencePath: other })), namedPath: gate('generate_image', given({ ImageName: '../other' })), otherWords: gate('generate_image', given({ Prompt: 'Something else' })),
+        edit: gate('generate_image', given({ Prompt: given().Prompt.replace(/\\n/g, ' ') })), secondEdit: gate('generate_image', given()) };
       fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(asked)); reply(make());`);
     await agy.run();
-    expect(JSON.parse(await readFile(join(agy.root, 'asked.json'), 'utf8'))).toEqual([false, true, false, false, false, false, true, false]);
+    const asked = JSON.parse(await readFile(join(agy.root, 'asked.json'), 'utf8')) as Record<string, boolean>;
+    expect(Object.keys(asked).filter(name => asked[name])).toEqual(['agent', 'edit']);
   });
 
   it('throws the picture away when the gate did not see which one agy used', async () => {
-    const skipped = await fakeAgy('reply(make());');
-    await expect(skipped.run()).rejects.toMatchObject({ reason: 'unconfirmed', sent: true });
-    const other = await fakeAgy(`gate('invoke_subagent'); gate('generate_image', { ImagePaths: [path.join(root, 'other.jpg')] }); reply(make());`);
-    await expect(other.run()).rejects.toMatchObject({ reason: 'unconfirmed' });
+    const unchecked = { reason: 'unconfirmed', sent: true, message: expect.stringContaining('A picture may have been sent without the usual check') as string };
+    // No record at all: one picture, several, none, a refusal, a time-out.
+    for (const body of ['reply(make());', `make('a.jpg'); make('b.jpg'); reply('');`, `reply('done');`, refused('RESOURCE_EXHAUSTED', 429), 'setInterval(() => {}, 1000);']) {
+      const agy = await fakeAgy(body, false);
+      await expect(agy.run(undefined, body.startsWith('set') ? { wallMs: 300 } : {})).rejects.toMatchObject(unchecked);
+      expect(await agy.calls()).toBe(1);
+    }
+    // The gate ran, but agy made a picture, or finished an image call, that the gate never let through; or two got through.
+    for (const body of ['reply(make());', `hook('PostToolUse', { toolCall: { name: 'generate_image' } }); reply('');`, `edits(); fs.appendFileSync('.agents/gate.jsonl', '"allowed generate_image"\\n"generate_image"\\n'); reply('');`]) {
+      await expect((await fakeAgy(body)).run()).rejects.toMatchObject(unchecked);
+    }
+    // A call the gate refused never opened a picture.
+    const other = await fakeAgy(`gate('generate_image', given({ ImagePaths: [path.join(root, 'other.jpg')] })); reply('denied');`);
+    await expect(other.run()).rejects.toMatchObject({ reason: 'no-image', sent: false });
     // A gate that cannot start is a refusal, not a yes.
-    const broken = await fakeAgy(`fs.writeFileSync('.agents/gate.cjs', 'syntax error here'); fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(gate('invoke_subagent'))); reply(make());`);
+    const broken = await fakeAgy(`fs.writeFileSync('.agents/gate.cjs', 'syntax error here'); fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(gate('invoke_subagent', agent()))); reply(make());`);
     await expect(broken.run()).rejects.toMatchObject({ reason: 'unconfirmed' });
     expect(JSON.parse(await readFile(join(broken.root, 'asked.json'), 'utf8'))).toBe(false);
   });

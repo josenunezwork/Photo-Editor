@@ -44,7 +44,14 @@ describe('agy before Gemini', () => {
   it('moves on when agy is not installed or signed out, and stays with agy after an unusable picture', async () => {
     const missing = setup({ status: async () => { throw new ImageServiceFailure('auth', 'notSent'); } });
     expect(await missing.service.status(signal)).toEqual(descriptors.gemini);
-    const broken = setup({ imageEdit: async () => { throw new ImageServiceFailure('invalid', 'sent'); } });
+    // Out of its limit before a picture left: nothing was sent, and the next service is offered all the same.
+    const early = new ImageServiceFailure('rate', 'notSent');
+    markImageQuotaRefusal(early);
+    const used = setup({ imageEdit: async () => { throw early; } });
+    await expect(used.service.imageEdit(request('agy'), signal)).rejects.toBe(early);
+    expect(imageProviderDispatchRefusal(early)).toBeUndefined();
+    expect(await used.service.status(signal)).toEqual(descriptors.gemini);
+    const broken = setup({ imageEdit: async () => { throw new ImageServiceFailure('invalid', 'sent', undefined, undefined, 'unchecked-send'); } });
     await expect(broken.service.imageEdit(request('agy'), signal)).rejects.toMatchObject({ kind: 'invalid' });
     expect(await broken.service.status(signal)).toEqual(descriptors.agy);
   });

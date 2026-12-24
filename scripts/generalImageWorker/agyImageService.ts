@@ -7,6 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { GEMINI_IMAGE_DEFAULT_MODEL } from '@/lib/automation/generalImage/paidImagePlan';
 import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, verifyAgyExecutable, type AgyCliExecutableProfile, type VerifiedClaudeExecutable } from './agyCliProcess';
@@ -38,7 +39,6 @@ const PIPELINE_WAIT_MS = AGY_IMAGE_WALL_MS + 30_000;
 /** How long a status answer trusts the last sign-in check; an edit always asks again. */
 const SIGN_IN_TRUST_MS = 30_000;
 const NOT_BILLED = 'Made by Google through your Antigravity sign-in, not billed.';
-const NAMES_A_PLACE = 'The edit has a slash or another sign that could name a file on this device, so it was not sent. Say it without that sign.';
 
 export interface AgyImageServiceOptions {
   readonly executablePath?: string;
@@ -96,13 +96,13 @@ function receiptOf(disclosure: GeneralImageImageReceipt['disclosure']): GeneralI
 }
 
 function processFailure(error: AgyImageFailure): ImageServiceFailure {
-  const { reason, message } = error;
-  if (!error.sent) return new ImageServiceFailure(reason === 'signed-out' ? 'auth' : reason === 'file-path' ? 'input' : 'unknown', 'notSent', message, undefined, reason === 'file-path' ? 'invalid-input' : undefined);
-  // Capacity is still short after its one retry, or the plan's limit is used up: both move on to the next provider.
+  const { reason, message, sent } = error;
+  // Capacity is short, or the plan's limit is used up: both move on to the next provider. An unchecked send never does.
   const refused = reason === 'quota' || reason === 'capacity';
-  const failure = new ImageServiceFailure(refused ? 'rate' : reason === 'no-image' || reason === 'unconfirmed' ? 'invalid' : reason === 'signed-out' ? 'auth' : 'unknown', 'sent', message, undefined, undefined, receiptOf(undefined));
+  const kind = refused ? 'rate' : reason === 'signed-out' ? 'auth' : sent && (reason === 'no-image' || reason === 'unconfirmed') ? 'invalid' : 'unknown';
+  const failure = new ImageServiceFailure(kind, sent ? 'sent' : 'notSent', message, undefined, reason === 'unconfirmed' ? 'unchecked-send' : undefined, sent ? receiptOf(undefined) : undefined);
   if (refused) markImageQuotaRefusal(failure);
-  return notBilled(failure);
+  return sent ? notBilled(failure) : failure;
 }
 
 export function createAgyImageService(options: AgyImageServiceOptions = {}): GeneralImageImageService {
@@ -146,7 +146,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Gen
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
     if (JSON.stringify(request.imageService) !== JSON.stringify(descriptor)) throw new ImageServiceFailure('input', 'notSent', 'The agy image request names another service.');
     // Only the instruction is read: the words around it are the app's own.
-    if (agyImagePromptNamesFile(request.prompt)) throw processFailure(new AgyImageFailure('file-path', false, NAMES_A_PLACE));
+    if (agyImagePromptNamesFile(request.prompt)) throw new ImageServiceFailure('input', 'notSent', GENERAL_IMAGE_SERVICE_FAILURE_COPY['names-local-file'], undefined, 'names-local-file');
     let executable: VerifiedClaudeExecutable;
     try { executable = await ready(signal, true); }
     catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }

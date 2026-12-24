@@ -729,7 +729,7 @@ export async function restartFlags(input: RestartComparisonInput): Promise<strin
   ];
 }
 
-export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageCredentials?: true }
+export interface EngineCheck { readonly name: string; readonly ok: boolean; readonly detail: string; readonly fix?: string; readonly missingImageProvider?: ReturnType<typeof parseImageProviderOrder>[number]; readonly missingImageCredentials?: true }
 export interface EngineDoctorPorts {
   readonly exists: (path: string) => Promise<boolean>;
   /** Resolves with stdout, or rejects when the command fails. */
@@ -1236,12 +1236,17 @@ async function prepareEngineLaunchFor(args: readonly string[], ports: EngineDoct
 
   if (!imageCheck.missingImageCredentials) return { args: prepared, checks };
 
-  const imageFlags = new Set(['--image-provider', '--image-providers', '--image-cost-micros', '--image-best-of', '--image-original-reference']);
-  const localArgs: string[] = [];
-  for (let index = 0; index < prepared.length; index += 1) {
-    if (imageFlags.has(prepared[index]!)) { index += 1; continue; }
-    localArgs.push(prepared[index]!);
+  const without = (flags: readonly string[]) => prepared.filter((value, index) => !flags.includes(value) && !flags.includes(prepared[index - 1] ?? ''));
+  const imageFlags = ['--image-provider', '--image-providers', '--image-cost-micros', '--image-best-of', '--image-original-reference'];
+  if (config.providers?.includes('agy')) {
+    // agy needs no key, so a missing one takes out only its own service (each billed one, when the session cannot say which).
+    const missing = imageCheck.missingImageProvider;
+    const left = config.providers.filter(provider => provider === 'agy' || (missing !== undefined && provider !== missing));
+    const reduced = await prepareEngineLaunchFor(left.length === 1 ? [...without(imageFlags), '--image-provider', 'agy'] : [...without(['--image-providers']), '--image-providers', left.join(',')], ports);
+    const gone = missing ?? config.providers.filter(provider => provider !== 'agy').join(' and ');
+    return { args: reduced.args, checks: reduced.checks.map(check => check.name === 'Image service' ? { ...check, detail: `${check.detail} Left out, no key: ${gone}.` } : check) };
   }
+  const localArgs = without(imageFlags);
   localArgs.push('--image-provider', 'none');
   const localChecks = await engineDoctor(localArgs, ports);
   const modelChecks = localChecks.filter(check => check.name === 'Planner' || check.name === 'Critic' || check.name === 'Credentials');
@@ -1292,24 +1297,25 @@ function imageServiceCheck(
   const { provider, ceiling } = config;
   const billed = (config.providers ?? [provider]).find(candidate => candidate !== 'agy');
   if (!billed) {
-    return { name, ok: true, detail: 'On: agy, on your own agy sign-in, not billed per image. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
+    return { name, ok: true, detail: 'On: agy, on your own agy sign-in, not billed per image. Your own Antigravity rules and hooks apply to these calls. Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.' };
   }
   const perRequest = `up to ${dollars(ceiling)} per image request`;
   const missingProvider = (config.providers ?? [provider]).find(candidate => candidate === 'agy' ? false : candidate === 'gemini' ? !credentials.hasGeminiKey : !credentials.hasOpenAIKey);
   if (missingProvider) {
     if (credentials.source === 'photo-editor-session') {
-      return { name, ok: false, missingImageCredentials: true, detail: launcherCredentialErrors.unavailable, fix: REFRESH_SESSION_FIX };
+      return { name, ok: false, missingImageCredentials: true, missingImageProvider: missingProvider, detail: launcherCredentialErrors.unavailable, fix: REFRESH_SESSION_FIX };
     }
     const envVarNames = missingProvider === 'gemini' ? 'GEMINI_API_KEY or GOOGLE_API_KEY' : 'OPENAI_API_KEY';
     return {
       name,
       ok: false,
       missingImageCredentials: true,
+      missingImageProvider: missingProvider,
       detail: `On: ${missingProvider}, ${perRequest}, but no ${envVarNames} is in the environment, so image requests to that provider will fail.`,
       fix: `Start the engine with the photo-editor keys so ${envVarNames} is set (${PHOTO_EDITOR_KEYS_COMMAND}), set credential-source to photo-editor-session, or remove image-cost-micros.`,
     };
   }
-  const chargeNote = (provider === 'agy' ? 'agy images are not billed; the limit is for the next service. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
+  const chargeNote = (provider === 'agy' ? 'agy images are not billed; the limit is for the next service. Your own Antigravity rules and hooks apply to agy calls. ' : '') + imageServiceChargeNote(billed, recordedCharges?.[billed]);
   const bestOfNote = config.bestOf ? ` Best-of-${String(config.bestOf)} opt-in enabled.` : '';
   const providerSummary = config.providers ? config.providers.join(' → ') : provider;
   return { name, ok: true, detail: `On: ${providerSummary}, ${perRequest}.${bestOfNote} ${chargeNote} Configured, not provider-tested. A task uses it only when the person allows it and sets an image limit.` };
