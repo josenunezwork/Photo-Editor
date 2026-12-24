@@ -6,14 +6,14 @@ import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 
 import { clampRangeText } from './clampNotice';
-import { resolveNumericDraft } from './draftInput';
+import { readNumberEntry, resolveNumericDraft, type NumberEntryReader } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
 export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expression' | 'onChange' | 'value'> {
   /**
-   * Accept simple arithmetic on commit: "120+15", "*2" and "/2" (relative to the current value), "(10+5)*3".
-   * The field then types as text, because a native number input refuses those characters. Off by default so
-   * a field keeps its native number input. Parsed by a small safe parser, never eval.
+   * Accept simple arithmetic on commit: "120+15", "*2", "/2" and "+10" (relative to the current value), "(10+5)*3",
+   * and what {@link readNumberEntry} adds: "-5", the field's own unit, "50%". On unless set to false; the field then
+   * types as text, because a native number input refuses those characters. Parsed by a small safe parser, never eval.
    */
   math?: boolean;
   /**
@@ -36,7 +36,7 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expressio
   onDraftValue?: (value: number | null) => void;
   onEnterCommit?: (value: number) => void;
   /** Reads a `math` field's text in place of plain arithmetic, for a field that also takes units ("50%", "8 in"). */
-  readEntry?: (text: string, current: number) => number | null;
+  readEntry?: NumberEntryReader;
   value: number;
 }
 
@@ -80,7 +80,8 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommit, onDraftValue, onEnterCommit, readEntry = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit, onDraftValue, onEnterCommit, readEntry: readText = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
+  const readEntry: NumberEntryReader = (text, from) => readNumberEntry(text, from, readText, rest);
   const [draft, setDraft] = useState<string | null>(null);
   // What a typed number is compared with; NaN equals nothing, so over mixed values even the shown first one commits.
   const current = mixed ? Number.NaN : value;
@@ -251,6 +252,8 @@ export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommi
     <>
     <NumberInput
       scrub
+      // Leaving the field is its one commit, so dragging the figure itself is one step too.
+      scrubField
       {...rest}
       // The reset replaces a half-typed figure, which would otherwise commit over it on blur.
       labelReset={labelReset && { ...labelReset, onReset: () => { dropDraft(); labelReset.onReset(); } }}

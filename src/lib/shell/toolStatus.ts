@@ -114,13 +114,6 @@ export interface ToolSliderMeta {
   tooltip: string;
 }
 
-export type GeometryControlField = 'angle' | 'x' | 'y';
-
-export interface GeometryControlMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
 /** One on/off option drawn as a single pressed button; the tooltip is the on-state sentence. */
 export interface ToolSwitchOptionMeta {
   label: string;
@@ -174,11 +167,6 @@ const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   justify: 'Justify',
   left: 'Left',
   right: 'Right',
-};
-const GEOMETRY_CONTROL_LABELS: Record<GeometryControlField, string> = {
-  angle: 'rotation angle',
-  x: 'X position',
-  y: 'Y position',
 };
 const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumberMeta> = {
   'bucket-threshold': {
@@ -1085,36 +1073,6 @@ export function geometryToolGuideTooltip(activeTool: ToolId, layer: GeometryGuid
     layer.name,
     geometryLabel(layer, activeTool === 'transform'),
   ].join(' · ');
-}
-
-export function geometryControlMeta(field: GeometryControlField, layer: GeometryGuideLayer | null): GeometryControlMeta {
-  const target = GEOMETRY_CONTROL_LABELS[field];
-
-  if (!layer) {
-    return {
-      ariaLabel: 'Select a raster layer to edit ' + target,
-      tooltip: 'Select an unlocked raster layer to edit ' + target + '.',
-    };
-  }
-
-  if (layer.type !== 'raster') {
-    return {
-      ariaLabel: 'Select a raster layer to edit ' + target,
-      tooltip: layer.name + ' cannot use numeric geometry controls; select an unlocked raster layer to edit ' + target + '.',
-    };
-  }
-
-  if (layer.locked) {
-    return {
-      ariaLabel: 'Unlock ' + layer.name + ' to edit ' + target,
-      tooltip: 'Unlock ' + layer.name + ' to edit ' + target + '.',
-    };
-  }
-
-  return {
-    ariaLabel: 'Set ' + target + ' for ' + layer.name,
-    tooltip: 'Set ' + target + ' for ' + layer.name + '.',
-  };
 }
 
 // ── 10. Vector and Crop Guides ───────────────────────────────────────────────

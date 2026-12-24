@@ -9,9 +9,11 @@ export const ADJUSTMENT_DISCLOSURE_COPY = {
 } as const;
 
 /** Preferences are chrome only; unavailable storage must never block an adjustment. */
-export function AdjustmentDisclosure({ children, id, summary, title = ADJUSTMENT_DISCLOSURE_COPY.settings }: {
+export function AdjustmentDisclosure({ children, id, reveal = false, summary, title = ADJUSTMENT_DISCLOSURE_COPY.settings }: {
   children: ReactNode;
   id: string;
+  /** Opens the fold when it turns true (something inside was picked elsewhere), without saving that as the choice. */
+  reveal?: boolean;
   /** Shown at the row's right edge while closed: what the hidden rows would say. */
   summary?: ReactNode;
   title?: string;
@@ -21,6 +23,12 @@ export function AdjustmentDisclosure({ children, id, summary, title = ADJUSTMENT
   const [open, setOpen] = useState(() => {
     try { return localStorage.getItem(key) === 'true'; } catch { return false; }
   });
+  // Settled during render, so what was picked can be scrolled into view in the same commit.
+  const [revealed, setRevealed] = useState(false);
+  if (reveal !== revealed) {
+    setRevealed(reveal);
+    if (reveal) setOpen(true);
+  }
   const wrapper = useRef<HTMLDivElement>(null);
   const Chevron = open ? ChevronDown : ChevronRight;
   return <div className="border-t border-border" data-adjustment-disclosure={id} ref={wrapper}>

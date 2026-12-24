@@ -14,9 +14,10 @@ export interface WheelRun {
   readonly at: number;
 }
 
-export type WheelStep =
+/** `glide`: one notch of a mouse wheel, a jump the eye needs to follow. Fingers already move in small steps. */
+export type WheelStep = { readonly glide?: boolean } & (
   | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
-  | { readonly kind: 'zoom'; readonly factor: number; readonly x: number; readonly y: number };
+  | { readonly kind: 'zoom'; readonly factor: number; readonly x: number; readonly y: number });
 
 type WheelInput = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'timeStamp' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>;
 
@@ -54,18 +55,20 @@ export function wheelStep(event: WheelInput, run: WheelRun | null, point: { x: n
   const { deltaX, deltaY } = normalizeWheelDeltaPx(event, page);
   const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
   if (!modified && run?.device === 'trackpad') return deltaX || deltaY ? { kind: 'pan', dx: -deltaX, dy: -deltaY } : null;
+  const glide = (!modified && run?.device === 'wheel') || wheelLooksLikeMouseNotch(event)
+    || wheelLooksLikeMouseNotch({ deltaY: event.deltaX });
   const sideways = wheelSidewaysPan({ deltaX, deltaY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey });
-  if (sideways !== null) return sideways ? { kind: 'pan', dx: -sideways, dy: 0 } : null;
+  if (sideways !== null) return sideways ? { kind: 'pan', dx: -sideways, dy: 0, glide } : null;
   if (deltaY === 0) return null;
   const factor = event.ctrlKey && !wheelLooksLikeMouseNotch(event) ? pinchWheelFactor(deltaY) : Math.exp(-deltaY * 0.0015);
-  return { kind: 'zoom', factor, x: point.x, y: point.y };
+  return { kind: 'zoom', factor, x: point.x, y: point.y, glide };
 }
 
 /** Adds a step to the ones waiting for the next frame; steps of one kind at one point become a single step. */
 export function queueWheelStep(queue: readonly WheelStep[], step: WheelStep): WheelStep[] {
   const last = queue.at(-1);
   if (last?.kind === 'pan' && step.kind === 'pan') {
-    return [...queue.slice(0, -1), { kind: 'pan', dx: last.dx + step.dx, dy: last.dy + step.dy }];
+    return [...queue.slice(0, -1), { ...step, dx: last.dx + step.dx, dy: last.dy + step.dy }];
   }
   if (last?.kind === 'zoom' && step.kind === 'zoom' && last.x === step.x && last.y === step.y) {
     return [...queue.slice(0, -1), { ...step, factor: last.factor * step.factor }];

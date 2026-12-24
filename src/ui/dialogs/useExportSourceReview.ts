@@ -34,14 +34,14 @@ function captureSource(generation: number): OwnedReview | null {
 export function useExportSourceReview(open: boolean, visit: ExportDialogVisit, onRetire: () => void) {
   const currentRef = useRef<OwnedReview | null>(null);
   const generationRef = useRef(0);
-  const [view, setView] = useState<{ review: ExportSourceReview | null; stale: boolean }>({ review: null, stale: false });
+  const [view, setView] = useState<{ review: ExportSourceReview | null; stale: boolean; capturedVisit: ExportDialogVisit | null }>({ review: null, stale: false, capturedVisit: null });
 
   const retire = useCallback(() => {
     const current = currentRef.current;
     if (!current || current.expectation.retired) return;
     current.expectation.retired = true;
     onRetire();
-    setView({ review: current, stale: true });
+    setView((view) => ({ ...view, review: current, stale: true }));
   }, [onRetire]);
 
   const refresh = useCallback(() => {
@@ -51,7 +51,7 @@ export function useExportSourceReview(open: boolean, visit: ExportDialogVisit, o
     onRetire();
     const review = captureSource(++generationRef.current);
     currentRef.current = review;
-    setView({ review, stale: false });
+    setView({ review, stale: false, capturedVisit: visit });
   }, [onRetire, open, visit]);
 
   useLayoutEffect(() => {

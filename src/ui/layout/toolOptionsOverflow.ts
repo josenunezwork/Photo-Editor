@@ -59,7 +59,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'selection-feather',
     'magnetic-edge-source',
     'selection-subject',
-    'marquee-size',
+    'marquee-exact',
   ],
   /** Bucket Fill and Gradient. */
   fill: [
@@ -74,7 +74,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'gradient-blend-space',
   ],
   /** Shape and Pen. */
-  vector: ['vector-guide', 'vector-colors'],
+  vector: ['vector-guide'],
   picker: ['picker-guide', 'picker-sample-size'],
   move: ['move-distribute', 'move-align'],
 } as const satisfies Record<string, readonly string[]>;
