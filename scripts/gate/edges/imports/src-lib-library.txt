@@ -29,7 +29,6 @@ value src/lib/library/projectPhotoPrep.worker.ts -> src/lib/marketplace/brandMar
 value src/lib/library/projectPhotoPrepClassical.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
 value src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodJsonBudgets.ts
 value src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodLocalCatalog.ts
-value src/lib/library/projectPhotoPrepStore.ts -> src/lib/automation/generalImage/methodSampleProof.ts
 value src/lib/library/projectPhotoPrepSubject.ts -> src/lib/automation/generalImage/methodBrandMarks.ts
 value src/lib/library/projectPhotoPrepSubject.ts -> src/lib/automation/generalImage/methodLocalFraming.ts
 value src/lib/library/projectPhotoPrepSubject.ts -> src/lib/automation/generalImage/methodLocalSubject.ts
