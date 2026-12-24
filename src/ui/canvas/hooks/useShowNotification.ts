@@ -2,7 +2,7 @@ import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import {
-  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, notificationWasUndone, operationNotificationPolicy,
+  appendActiveNotification, appendNotificationHistory, conditionNotificationPolicy, NOTICE_KINDS, notificationWasUndone, operationNotificationPolicy,
   snapshotNotificationDetails, type EditorNotification, type ShowNotification,
 } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,7 +23,7 @@ export function useShowNotification(documentId: string | null, setToasts: SetNot
     };
     // An exported bug report counts surfaced failures as well as uncaught throws. Display text can name private files,
     // so only a fixed code enters diagnostics.
-    if (tone === 'error') {
+    if (NOTICE_KINDS[tone].isFailure) {
       recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
     }
     if (!notification.quiet && !notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
@@ -51,7 +51,7 @@ function pointerPlateSaying(message: string): HTMLElement | null {
  */
 export function useToolNotification(showToast: ShowNotification): ShowNotification {
   return useCallback((message, tone = 'info', action, details, policy) => {
-    if (tone !== 'info' || typeof policy === 'string') {
+    if (!NOTICE_KINDS[tone].leavesWithTool || typeof policy === 'string') {
       showToast(message, tone, action, details, policy);
       return;
     }

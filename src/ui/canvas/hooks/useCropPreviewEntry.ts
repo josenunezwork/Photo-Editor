@@ -25,7 +25,7 @@ interface Ports {
   compositorRef: MutableRefObject<Compositor | null>;
   completionRef: MutableRefObject<CropPreviewCompletion | null>;
   otherWorkIsActive: () => boolean;
-  showToast: (message: string, kind: 'info') => void;
+  showToast: (message: string, kind: 'info' | 'refused') => void;
 }
 
 interface Entry {
@@ -251,10 +251,10 @@ export function useCropPreviewEntry(ports: Ports) {
   const start = (source: 'canvas' | 'selection', opener?: HTMLElement, refit = false, drawHorizon = false): boolean => {
     const live = useEditorStore.getState();
     if (source !== 'canvas' && source !== 'selection') return false;
-    if (!live.document) { ports.showToast(COPY.noDocument, 'info'); return false; }
+    if (!live.document) { ports.showToast(COPY.noDocument, 'refused'); return false; }
     const blocked = fullResolutionBlockReason(live.document.id);
-    if (blocked) { ports.showToast(blocked, 'info'); return false; }
-    if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'info'); return false; }
+    if (blocked) { ports.showToast(blocked, 'refused'); return false; }
+    if (!current() || !eligible()) { ports.showToast(COPY.unavailable, 'refused'); return false; }
     const open = ports.state.interactionRef.current;
     // The selection was made on the photo as it stands, so its box starts unturned.
     const reset = source === 'canvas' && opener !== undefined && !refit;
@@ -265,7 +265,7 @@ export function useCropPreviewEntry(ports: Ports) {
         : sessionCropRect(live.toolOptions.cropAspectRatio, live.document);
     if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isFinite) || !rectHasArea(rect)
       || rect.x < 0 || rect.y < 0 || rect.x + rect.w > live.document.width || rect.y + rect.h > live.document.height) {
-      ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'info');
+      ports.showToast(source === 'selection' ? COPY.noSelection : COPY.unavailable, 'refused');
       return false;
     }
     const interaction: RectInteraction = {

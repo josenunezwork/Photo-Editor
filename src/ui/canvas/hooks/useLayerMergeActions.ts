@@ -333,7 +333,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     const bounds = currentDocument?.selection?.bounds;
 
     if (!currentDocument || !bounds) {
-      showToast('No active selection to crop.', 'info');
+      showToast('No active selection to crop.', 'refused');
       return;
     }
 
@@ -395,7 +395,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     const summary = stampVisibleSummary(currentDocument);
 
     if (!summary) {
-      showToast('Show at least one layer before stamping visible.', 'info');
+      showToast('Show at least one layer before stamping visible.', 'refused');
       return;
     }
 
@@ -452,14 +452,14 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     const lower = lowerIndex >= 0 ? currentDocument.layers[lowerIndex] ?? null : null;
 
     if (!active || !lower || active.type === 'group' || lower.type === 'group') {
-      showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'info');
+      showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'refused');
       return;
     }
 
     const lockReason = layerMergeDownLockReason(currentDocument, lower);
 
     if (lockReason) {
-      showToast(lockReason + ' to merge down.', 'info');
+      showToast(lockReason + ' to merge down.', 'refused');
       return;
     }
 
@@ -578,7 +578,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     const roots = normalizeLayerOperationIds(currentDocument, currentState.selectedLayerIds, 'structural');
     const { disabledReason, label, plan } = layerMergeSetMeta(currentDocument, kind, roots);
     if (!plan) {
-      showToast((disabledReason ?? 'Select two or more layers first') + '.', 'info');
+      showToast((disabledReason ?? 'Select two or more layers first') + '.', 'refused');
       return;
     }
 
@@ -640,7 +640,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       showToast(
         multiLayerMergeActionMeta(currentDocument, normalizedIds, kind).disabledReason
           ?? 'Select 2 to 8 visible raster layers to merge.',
-        'info',
+        'refused',
       );
       return;
     }
@@ -662,7 +662,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
         + dimensionText(currentDocument.width, currentDocument.height)
         + ' needs about ' + byteSizeText(workingSetBytes)
         + ' of memory. Select fewer layers or scale the image down.',
-        'info',
+        'refused',
       );
       return;
     }
