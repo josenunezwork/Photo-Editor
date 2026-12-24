@@ -1,4 +1,8 @@
+import type { SetCropPlacement } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import type { AskSetTileAnalyzeOutput } from '@/ui/canvas/agent/partner/askSetWorkerOps';
+import type { AskSetReplyHandler } from './askSetReplies';
 import type { AskSetHeldFix } from './askSetHeldFix';
+import type { AskSetEngineSpend } from './askSetEngineAllowance';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -12,10 +16,33 @@ import type { DocumentMutationOptions } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
-import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import type { AskSetProjectLookOffer, AskSetProjectLookSample, AskSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskActiveScope } from './askSetProjectScope';
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
+
+/** A request tried on the first photo it covers. The whole set it stands for was resolved then and does not move with the grid's selection. */
+export interface AskSetSample {
+  readonly projectId: string;
+  readonly scope: AskSetResolvedScope;
+  /** Every photo the request covers, the sample first. */
+  readonly refIds: readonly string[];
+  readonly intent: AskSetCompiledIntent;
+  /** The request's own reply line: finishing the sample is the same turn, so its result replaces the sample's words. */
+  readonly reply: AskSetReplyHandler;
+  /** How many photos the reply last said the request covers; absent until the sample is drafted and said so. */
+  readonly saidTotal?: number;
+}
+
+/** The sample as Ask's scope line shows it. */
+export interface AskSetSampleView {
+  readonly name: string;
+  readonly total: number;
+  /** The sample shows a result the rest can follow; false while it drafts, when it failed, and while it is left out. */
+  readonly ready: boolean;
+  /** The person picked the product by hand and has not kept it: drafting the set again would lose the pick. */
+  readonly keepFirst: boolean;
+}
 
 export type AskSetTileStatus = 'preparing' | 'ready' | 'needs-engine' | 'kept' | 'undone' | 'error';
 
@@ -29,6 +56,38 @@ export interface AskSetUndoReceipt {
 }
 
 export type AskSetSubjectReview = 'choose-product' | 'check-edges' | 'scene-photo';
+
+/** An engine draft whose task has finished a round: what the person judges it by, and what a correction of it builds on. */
+export interface AskSetEngineResult {
+  /** Which finished draft of its task this is, from 1. A round that ended on the same picture leaves the number as it was. */
+  readonly draft: number;
+  /** The words this draft was made with: the ones the photo was sent with, then every correction its task held by then. */
+  readonly words: string;
+  /** Every word of the person's its task holds now: more than `words` after a round that gave nothing new. */
+  readonly told: string;
+  /** Its task also holds the person's answer to a question it asked. */
+  readonly answered?: boolean;
+  /** Null when the engine passed it as ready. Otherwise the engine's own note on what to check, '' when it left none a person can use. */
+  readonly toCheck: string | null;
+  /** Until when (epoch ms) its open task takes a correction; null once that task is over and only sending the photo again changes it. */
+  readonly correctUntil: number | null;
+  /** The tasks this photo's cost is recorded under, and the rounds they made. */
+  readonly taskIds: readonly string[];
+  readonly rounds: number;
+}
+
+/**
+ * What ended a press before anything it was for had gone: Stop, another set in this one's place ('replaced'), or a
+ * connection, limit or allowance ('limit') other than the one it was given for.
+ */
+export type AskSetPressEnd = 'stopped' | 'replaced' | 'limit';
+
+/**
+ * 'closed': the photo's task takes no more corrections, so nothing left. 'changed': the photo is not the version Before
+ * showed, so nothing left and Before shows it now. 'not-sent': nothing left, and it can be tried again. A press that
+ * ended sent nothing either.
+ */
+export type AskSetCorrectionOutcome = 'sent' | 'closed' | 'changed' | 'not-sent' | AskSetPressEnd;
 
 export interface AskSetTileView {
   readonly id: string;
@@ -49,6 +108,10 @@ export interface AskSetTileView {
   readonly subjectReview?: AskSetSubjectReview | null;
   readonly productChosen?: boolean;
   readonly noChange?: boolean;
+  /** Where the draft's crop sits, for the tile's caption; none on a draft without a crop. */
+  readonly cropPlacement?: SetCropPlacement | null;
+  /** A straighten found no line in this photo, so it has no draft. */
+  readonly noLine?: boolean;
   readonly toneOutcome?: { readonly matched: boolean; readonly noPeers: boolean; readonly matchedGroup: string | null };
   /** A click can redo this draft's cutout: a plain backdrop and no person or pet. */
   readonly pointRepairable?: boolean;
@@ -74,6 +137,12 @@ export interface AskSetTileView {
   readonly prepRetry?: boolean;
   /** An engine task is open on this photo (drafting or asking); a new run leaves it alone. */
   readonly engineTaskOpen?: boolean;
+  /** Absent without an engine draft, and until the task that makes it finishes its first round. */
+  readonly engineResult?: AskSetEngineResult;
+  /** The person's correction is out on this draft's task; the draft shown is still the one from before it. */
+  readonly engineCorrecting?: boolean;
+  /** Before was drawn again because the photo may have changed since it was last sent: a draft beside it was made from that version. */
+  readonly enginePhotoChanged?: boolean;
 }
 
 export interface AskSetInspectionView {
@@ -100,6 +169,8 @@ export interface AskSetInspectionView {
 }
 
 export interface AskSetSessionView {
+  /** Another number for every set. A project photo is the same tile in each set it is in, so what is held for a photo is held for one of these. */
+  readonly setKey?: number;
   /** A set is live. Routing reads this: while it is true, Ask's words are the set's follow-ups, never a new set. */
   readonly open: boolean;
   /**
@@ -131,10 +202,12 @@ export interface AskSetSessionView {
   readonly tiles: readonly AskSetTileView[];
   readonly inspection: AskSetInspectionView | null;
   readonly engineRunning?: boolean;
-  readonly engineSpend?: GeneralImageSpendLedgerSnapshot | null;
+  readonly engineSpend?: AskSetEngineSpend | null;
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
   readonly projectLook?: AskSetProjectLookOffer;
+  /** Set only while the live set is a sample of a larger one. */
+  readonly sample?: AskSetSampleView;
 }
 
 /** A set photo's live source, as `resolveLiveTileSource` reads it. */
@@ -162,6 +235,10 @@ export interface InternalTileData {
   workingWidth: number;
   workingHeight: number;
   workingRgba: Uint8Array | null;
+  /** The photo's full size, which a set crop is written in; the working copy's own size when it is not known. */
+  sourceSize?: { readonly width: number; readonly height: number };
+  /** What a crop or straighten reads from the photo; measured only for a set that asks for one. */
+  geometry?: AskSetTileAnalyzeOutput['geometry'];
   statsSample: { readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null;
   statistics: PhotoStatistics | null;
   cutout: AskSetWorkingCutoutSeed | null;
@@ -178,6 +255,8 @@ export interface InternalTileData {
   steerWords: string[];
   /** The photo has an on-device draft that follow-up words apply to (not set aside, not waiting for a product). */
   drafted?: boolean;
+  /** The photo read for this draft is the version its measured correction (`intent.photoOperations`) was measured from. */
+  measuredCurrent?: boolean;
   undoReceipt: AskSetUndoReceipt | null;
   /** The "fixed with Ask" record this photo's Keep wrote (it was held by a run), with the record it replaced; its Undo puts that back. */
   heldFix?: AskSetHeldFix;
@@ -190,6 +269,18 @@ export interface InternalTileData {
    */
   personChecked?: boolean;
   engineController?: GeneralImageTaskController;
+  /** The engine tasks this photo was last sent as, and their allowance. Kept when Stop ends them; the person's Try Again clears it. */
+  engineSent?: { readonly assignmentId: string; readonly taskIds: Set<string> };
+  /** One of those calls may be charged and got no clear answer (askSetEngineOutcomes.ts). */
+  engineOutcomeUnknown?: boolean;
+  /** The words this photo is sent with when they are not the set's: a group's edited words, or its own corrected ones. */
+  engineWords?: string;
+  /** Every word of the person's its open task holds: the ones it was sent with, then each correction it took. */
+  engineTold?: string;
+  /** That task also holds the person's answer to its question. */
+  engineAnswered?: boolean;
+  /** The version of the photo Before shows (`AskSetTileSource.stamp`); undefined until Before is a picture of what was sent. */
+  engineBeforeStamp?: string;
   refreshEngineTile?: () => void;
   engineDispatchCurrent?: () => Promise<boolean>;
   enginePresentedCandidateId?: string;
@@ -345,6 +436,8 @@ export type AskSetReplanTileData = Pick<
   | 'workingWidth'
   | 'workingHeight'
   | 'workingRgba'
+  | 'sourceSize'
+  | 'geometry'
   | 'statsSample'
   | 'statistics'
   | 'cutout'
@@ -352,4 +445,4 @@ export type AskSetReplanTileData = Pick<
   | 'operations'
   | 'undoDraftStack'
   | 'steerWords'
->;
+> & Partial<Pick<InternalTileData, 'projectRefId' | 'measuredCurrent'>>;

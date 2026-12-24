@@ -38,7 +38,7 @@ import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralIma
 import { groundedCropMarks, planSelectiveCrop } from './selectiveCrop';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
-import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { applyAdjustmentNodeToRaster, carryLinearSteps, hasLinearSteps, lostLinearSteps } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { describeSourceKind, SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay, decontaminateMatteRim } from './matteEdge';
@@ -73,6 +73,7 @@ import type {
   MatteWriteScope,
   NormRect,
   PartAtlas,
+  EveryPartAtlasMethod,
   PartAtlasPartMeta,
   PartRef,
   PixelRect,
@@ -339,7 +340,7 @@ export function warpLayerFrameMaskOnto(
   return warpRetainedFrameMaskOnto(placed, frame, source, output, inward);
 }
 
-export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
+export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): EveryPartAtlasMethod {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const warped = new Map<string, Uint8Array | null>();
   const projectMask = (ref: PartRef, field: 'edit' | 'mark', roi?: PixelRect) => {
@@ -412,19 +413,24 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
       const key = `matte:${exclude}:${JSON.stringify(where)}`;
       return (_grid, roi) => warpScope(key, allowance, roi);
     },
-    ...(atlas.getMarkCore ? {
-      getMarkCore: (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => projectMask(ref, 'mark', roi),
-    } : {}),
-    ...(inputGrid === 'working' && atlas.getGroundedMarkTargets ? {
-      getGroundedMarkTargets: (ref: PartRef, includeSingle?: boolean) =>
+    // The caller's own frame: not carried through a reframe.
+    nativeSilhouetteSize: undefined,
+    getNativeSilhouette: undefined,
+    measureGroundingColour: undefined,
+    getFoundMask: atlas.getFoundMask && (ref => {
+      const found = atlas.getFoundMask!(ref);
+      return found && warpLayerFrameMaskOnto(projectWriteScope(found, atlas.workingSize, inputSize, { x: 0, y: 0, ...inputSize }), frame, inputSize, size);
+    }),
+    getMarkCore: atlas.getMarkCore && ((ref, _grid, roi) => projectMask(ref, 'mark', roi)),
+    getGroundedMarkTargets: inputGrid === 'working' && atlas.getGroundedMarkTargets
+      ? (ref: PartRef, includeSingle?: boolean) =>
         atlas.getGroundedMarkTargets!(ref, includeSingle).flatMap(target => {
           const full = new Uint8Array(inputSize.width * inputSize.height);
           unionLayerProgramPatchMask(full, inputSize.width, target.roi, target.alpha);
           const warpedTarget = warpLayerFrameMaskOnto(full, frame, inputSize, size);
           const roi = alphaBoundingBox(warpedTarget, size, 128);
           return roi ? [{ id: target.id, roi, alpha: projectWriteScope(warpedTarget, size, size, roi) }] : [];
-        }),
-    } : {}),
+        }) : undefined,
     getPartMeta: ref => {
       const part = atlas.getPartMeta?.(ref);
       return part ? projectMeta(part) : null;
@@ -624,19 +630,30 @@ export function computeReframeHash(
 }
 
 /** Adjust nodes whose radii `applyAdjustmentNodeToRaster` multiplies by the draft grid's scale (an inline test there, not exported). */
-const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity']);
+const SCALE_READING_NODES: ReadonlySet<string> = new Set(['gaussian-blur', 'unsharp-mask', 'sharpen', 'clarity', 'shadows-highlights']);
+
+/** Layers drawn as adjustments, which read the half floats behind the layer before them. */
+const drawsTone = (layer: Layer): boolean => layer.kind === 'adjust'
+  || (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'match-reference-look');
 
 /**
  * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
  * Always clones buffers on write and read so callers can never corrupt cached snapshots.
+ * `maxEntries` counts rasters of bytes. An adjustment's entry also holds half floats, twice the bytes again, so it takes the
+ * room of three and the most a cache can hold does not depend on what the layers are.
  */
 export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Readonly<{ size: () => number; clear: () => void }> {
   const limit = Math.max(1, Math.floor(maxEntries));
   const store = new Map<string, LayerRenderCacheEntry>();
+  const roomOf = ({ raster }: LayerRenderCacheEntry) => hasLinearSteps(raster) && !lostLinearSteps(raster) ? 3 : 1;
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
-  const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
-    raster: copyRaster(raster),
+  const copyRaster = (raster: Raster, bytesOnly = false): Raster => {
+    const copy = { width: raster.width, height: raster.height, data: raster.data.slice() };
+    carryLinearSteps(raster, copy, [], bytesOnly);
+    return copy;
+  };
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, placedAssetBox, nativeReplay, nativeRoi, preserveCoverage, bytesOnly }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+    raster: copyRaster(raster, bytesOnly),
     ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
@@ -659,10 +676,12 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
       const key = keyOf(parentDigest, layerHash);
       if (store.has(key)) store.delete(key);
       store.set(key, copyEntry(entry));
-      while (store.size > limit) {
-        const oldest = store.keys().next().value;
-        if (oldest === undefined) break;
+      let room = 0;
+      for (const kept of store.values()) room += roomOf(kept);
+      for (const [oldest, kept] of store) {
+        if (room <= limit || oldest === key) break;
         store.delete(oldest);
+        room -= roomOf(kept);
       }
     },
     size: () => store.size,
@@ -1774,6 +1793,19 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
+  /** Names the values behind `current` that its bytes, and so `parentDigest`, do not show; empty when the bytes say it all. */
+  let linearKey = '';
+  const linearKeyAfter = async (drawn: Raster, layerHash: string) => hasLinearSteps(drawn)
+    ? sha256Bytes(new TextEncoder().encode(`${parentDigest}|${linearKey}|${layerHash}`)) : '';
+  /** `drawn` is `before` with a patch on top: what the next adjustment reads there also depends on which pixels it wrote. */
+  const carryPatch = async (before: Raster, drawn: Raster, roi: PixelRect, alpha: Uint8Array, limit?: Uint8Array) => {
+    const written = { roi, alpha: limit ? limitWriteAlpha(alpha, limit) : alpha };
+    // Without steps under it this clears what a cached copy brought from the run that stored it.
+    carryLinearSteps(before, drawn, [written]);
+    if (!hasLinearSteps(before) || !written.alpha.some(Boolean)) return;
+    linearKey = await sha256Bytes(new TextEncoder().encode(
+      `${linearKey}|${roi.x},${roi.y},${roi.width},${roi.height}|${await sha256Bytes(written.alpha.map(value => value ? 1 : 0))}`));
+  };
   let cacheHits = 0;
   let cacheMisses = 0;
   const traces: LayerExecutionTrace[] = [];
@@ -1842,7 +1874,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     const priorRemovalWheres: MatteExpr[] = [];
-    for (const layer of layers) {
+    for (const [layerIndex, layer] of layers.entries()) {
       if (isStale()) return false;
       if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
         throw new SourceUnavailableError('op:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
@@ -2175,19 +2207,23 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, paidScope?.alpha ?? writeLimit, excludeDetailMask);
       const hash = computeLayerHash(layer, matteDigest, target, layer.kind === 'patch' ? runSource.cacheKey?.(layer.source) : undefined);
-      const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
-        : 'op' in layer.source && layer.source.op === 'cutout-background';
+      const revisionSensitive = layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'cutout-background';
       const revisionHash = input.catalogueRevision && revisionSensitive
         ? `${hash}:${input.catalogueRevision}` : hash;
       let layerHash = recolor ? `${revisionHash}|${JSON.stringify(recolor)}` : revisionHash;
       if (structuralConstraint) {
         layerHash += `|structural-lines:${structuralConstraint.strictMarginPx}`;
       }
-      // These four nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
+      // These nodes scale their radii by the draft grid (applyAdjustmentNodeToRaster), so one layer over the same
       // pixels at another scale is another render. Every other key keeps main's string.
       if (layer.kind === 'adjust' && sectionScale !== 1 && SCALE_READING_NODES.has(layer.node.type)) {
         layerHash += `|scale:${sectionScale}`;
       }
+      if (layer.kind === 'adjust' && linearKey) layerHash += `|linear:${linearKey}`;
+      // Keep draws at full size, so it holds one buffer of half floats at a time and none after the last adjustment.
+      const moreTone = target !== 'native-keep' || layers.slice(layerIndex + 1).some(drawsTone)
+        || (section === 'pre' && !program.reframe && program.post.some(drawsTone));
+      const stepOptions = { last: !moreTone, reuseSource: target === 'native-keep' };
 
       if (layer.kind === 'adjust') {
         const maskSize = { width: current.width, height: current.height };
@@ -2237,6 +2273,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       // A pre-rendered competition winner stays bound to the exact pixels that were ranked.
       const workingHash = layerHash;
       let cached = cacheable ? cache.get(parentDigest, layerHash) : null;
+      if (cached && layer.kind === 'adjust' && moreTone && lostLinearSteps(cached.raster)) cached = null;
       let native: NativeLayerRoi | undefined;
       if (!cached && !input.cacheOnly && target === 'preview' && section === 'pre' && traces.length === 0
         && layer.kind === 'patch' && !protectedProduct && (input.nativeSource || input.readNativeRoi)) {
@@ -2306,6 +2343,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           outsideMatteMaxDelta: 0,
         }));
         cacheHits += 1;
+        if (layer.kind === 'patch') {
+          await carryPatch(current, cached.raster, effectiveMatte.roi, cached.patchAlpha ?? effectiveMatte.alpha,
+            paidScope ? effectiveMatte.alpha : writeLimit);
+        }
+        if (layer.kind === 'adjust') linearKey = await linearKeyAfter(cached.raster, layerHash);
         current = cached.raster;
         parentDigest = outputDigest;
         recordPriorRemoval();
@@ -2325,13 +2367,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let retainedAlpha: Uint8Array | undefined;
       let nativeReplay: LayerEdgeReplay | undefined;
       let nativeRoi: NativeRoiPatch | undefined;
+      let toneKey = '';
+      let writtenAlpha: Uint8Array | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0
         || ((generative || measuredCollar || markTarget) && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision, undefined, sectionScale);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, undefined, sectionScale, stepOptions);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else if (referenceTone) {
         if (!('part' in layer.where) || layer.where.part !== 'whole-photo' || program.reframe) {
@@ -2352,12 +2396,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           : effectiveMatte.alpha;
         const size = { width: current.width, height: current.height };
         next = current;
+        const drawnTones: string[] = [];
         for (const [index, tone] of tones.entries()) {
           const alpha = limitWriteAlpha(projectWriteScope(tone.mask, tone.size, size, roi), allowed);
           tone.restrictMask?.(alpha, roi, next);
           if (!alpha.some(Boolean)) continue;
           const curveSampling = tone.node.type === 'curves' ? 'editor' : undefined;
-          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, input.catalogueRevision, curveSampling);
+          next = applyAdjustmentNodeToRaster(next, roi, alpha, tone.node, curveSampling, 1,
+            { ...stepOptions, last: !moreTone && index === tones.length - 1 });
+          drawnTones.push(JSON.stringify(tone.node), await sha256Bytes(alpha));
           const mask = expandRoiMatteToFull({ ...effectiveMatte, alpha }, size);
           retainedAdjustments.push(Object.freeze({
             section, layerId: layer.id, id: `${layer.id}:reference:${index}`, name: tone.name, node: tone.node, roi, mask, maskSize: size,
@@ -2371,6 +2418,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             },
           }));
         }
+        // The layer's own hash does not name the reference photo, so what it made of that photo does.
+        toneKey = `|tones:${drawnTones.join('|')}`;
         changedPixels = countChangedPixels(current, next, roi);
       } else {
         // The image-service call below takes 20-40 s: show the on-device draft it replaces while it runs.
@@ -2420,6 +2469,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           const changed = markWriteFootprint(rgbCrop, next);
           for (let i = 0; i < retainedAlpha.length; i++) if (!changed[i]) retainedAlpha[i] = 0;
         }
+        writtenAlpha = composited.written ?? retainedAlpha;
         const patchWriteLimit = scopedNativeLimit(retainedAlpha);
         nativeReplay = composited.nativeReplay;
         nativeRoi = composited.nativeRoi;
@@ -2448,8 +2498,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
+      if (writtenAlpha) {
+        if (next === current) next = { ...current, data: current.data.slice() };
+        await carryPatch(current, next, effectiveMatte.roi, writtenAlpha, paidScope ? effectiveMatte.alpha : writeLimit);
+      }
       if (cacheable) {
-        cache.set(parentDigest, layerHash, { raster: next,
+        // The next adjustment of a Keep writes over these half floats, so a cached copy must not share them. A patch's
+        // own are those of the layer under it, which every run gives it anew (`carryPatch`).
+        cache.set(parentDigest, layerHash, { raster: next, ...(stepOptions.reuseSource || layer.kind === 'patch' ? { bytesOnly: true as const } : {}),
           ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha,
             nativeReplay: workingBevel && (nativeReplay?.kind === 'match-ring' || nativeReplay?.kind === 'device-donor')
               ? { kind: nativeReplay.kind } : nativeReplay, nativeRoi } : {}),
@@ -2469,6 +2525,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels,
         outsideMatteMaxDelta: 0,
       }));
+      if (layer.kind === 'adjust' || referenceTone) linearKey = await linearKeyAfter(next, `${layerHash}${toneKey}`);
       current = next;
       parentDigest = outputDigest;
       recordPriorRemoval();
@@ -2593,6 +2650,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }
+    // A frame resamples bytes, so what follows starts from them.
+    linearKey = '';
     postReframeRaster = Object.freeze({ width: current.width, height: current.height, data: current.data.slice() });
     emitStepPartial('__reframe__', current);
   }

@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { photoDeliveryHeadWitness, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { catalogueStage, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
+import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
+import { EMPTY_PROJECT_PHOTO_QUERY, searchProjectPhotos } from '@/ui/projects/projectPhotoQueryModel';
+import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import {
+  PROJECT_STAGES, projectNextStep, projectOverview, projectProgress, projectStageParts, sortingIsNext, type ProjectOverviewInput,
+} from './projectOverview';
+
+const photo = (index: number, over: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
+  id: `p${index.toString()}`, title: `Photo ${index.toString()}`, width: 100, height: 100, layerCount: 1, thumbnail: null,
+  source: { kind: 'snapshot', tileDocumentId: `tile-${index.toString()}` }, addedAt: 1, ...over,
+});
+const photos = (count: number, over: (index: number) => Partial<LibraryDocumentRef> = () => ({})) =>
+  Array.from({ length: count }, (_, index) => photo(index, over(index)));
+const version = (id: string) => ({ id, tileDocumentId: `old-${id}` }) as unknown as NonNullable<LibraryDocumentRef['versions']>[number];
+
+const receipt = (over: Partial<ProjectExportReceipt> = {}): ProjectExportReceipt => ({
+  id: 'r', projectId: 'p', projectCreatedAt: 1, at: 10, delivery: 'zip', total: 6, requested: 6, failed: 0, unrequested: 0, outcome: 'completed', ...over,
+});
+const heads = (delivered: readonly LibraryDocumentRef[]): ProjectDeliveryHeads => ({
+  projectId: 'p', projectCreatedAt: 1, receiptId: 'r', at: 10, heads: Object.fromEntries(delivered.map(ref => [ref.id, photoDeliveryHeadWitness(ref)])),
+});
+
+type Seed = Partial<Omit<ProjectOverviewInput, 'lookStates' | 'resolvedStates' | 'fixKinds'>> & {
+  readonly states?: Readonly<Record<string, ProjectPhotoLookState>>;
+  readonly resolved?: Readonly<Record<string, ProjectPhotoResolvedLookState>>;
+  readonly fixes?: Readonly<Record<string, ProjectMethodFixKind>>;
+};
+function overviewOf({ states = {}, resolved = {}, fixes = {}, ...over }: Seed) {
+  return projectOverview({
+    documents: [], receipt: null, heads: null, looksKnown: true, lookStates: new Map(Object.entries(states)),
+    resolvedStates: new Map(Object.entries({ ...states, ...resolved })), fixKinds: new Map(Object.entries(fixes)), ...over,
+  });
+}
+const counts = (overview: ReturnType<typeof projectOverview>) =>
+  [overview.added, ...PROJECT_STAGES.map(stage => overview.ids[stage].size)];
+const cullOf = (documents: readonly LibraryDocumentRef[]) => projectCullWaiting(projectCardDocumentSummary(documents), documents.length);
+const running: ProjectWaiting = { label: 'Preparing 2 of 6…', destination: { kind: 'review', jobId: 'j', section: 'progress' } };
+
+describe('projectOverview', () => {
+  it('counts nothing in an empty project and has no progress to show', () => {
+    const overview = overviewOf({});
+    expect(counts(overview)).toEqual([0, 0, 0, 0, 0]);
+    expect(projectProgress(overview)).toBeNull();
+    expect(projectNextStep({ overview, waiting: null, cull: null })).toEqual({ kind: 'add' });
+  });
+
+  it('chooses no photo when every one is rejected, and asks about the rejects', () => {
+    const documents = photos(4, () => ({ flag: 'reject' }));
+    const overview = overviewOf({ documents });
+    expect(counts(overview)).toEqual([4, 0, 0, 0, 0]);
+    expect(projectProgress(overview)).toBeNull();
+    expect(projectNextStep({ overview, waiting: null, cull: cullOf(documents) })).toMatchObject({ kind: 'sort', waiting: { label: '4 rejects to review' } });
+  });
+
+  it('leaves rejects and photos left out by the person out of every later stage', () => {
+    const documents = photos(4, index => index === 0 ? { flag: 'reject', versions: [version('v')] } : {});
+    const overview = overviewOf({ documents, states: { p0: 'kept', p1: 'needs-check' }, resolved: { p1: 'fixed' }, fixes: { p1: 'left-out' }, heads: heads(documents), receipt: receipt() });
+    expect([...overview.ids.chosen]).toEqual(['p2', 'p3']);
+    expect(counts(overview)).toEqual([4, 2, 0, 0, 2]);
+  });
+
+  it('mid-run: drafts are edited but not checked, and the run is the next step', () => {
+    const documents = photos(6);
+    const overview = overviewOf({ documents, states: { p0: 'kept', p1: 'ready', p2: 'ready', p3: 'needs-check' }, resolved: { p2: 'held' } });
+    expect([...overview.ids.edited]).toEqual(['p0', 'p1', 'p2']);
+    expect([...overview.ids.checked]).toEqual(['p0']);
+    expect(projectNextStep({ overview, waiting: running, cull: null })).toEqual({ kind: 'work', waiting: running });
+  });
+
+  it('counts a saved edit as edited, not checked, and a replaced file as neither', () => {
+    const replacedSource = { tileDocumentId: 'tile-1', archivedVersionId: 'v1', priorVersionIds: ['v1'] };
+    const documents = [photo(0, { versions: [version('v0')] }), photo(1, { versions: [version('v1')], replacedSource } as Partial<LibraryDocumentRef>)];
+    const overview = overviewOf({ documents });
+    expect([...overview.ids.edited]).toEqual(['p0']);
+    expect([...overview.ids.checked]).toEqual([]);
+  });
+
+  it('a new draft over a saved edit is waiting, so the photo is not checked', () => {
+    const overview = overviewOf({ documents: [photo(0, { versions: [version('v0')] })], states: { p0: 'ready' } });
+    expect(counts(overview)).toEqual([1, 1, 1, 0, 0]);
+  });
+
+  it('counts a photo left as it was as checked, not edited', () => {
+    const overview = overviewOf({ documents: photos(1), states: { p0: 'needs-check' }, resolved: { p0: 'fixed' }, fixes: { p0: 'original' } });
+    expect(counts(overview)).toEqual([1, 1, 0, 1, 0]);
+  });
+
+  it('delivers every settled photo: the originals the person chose go out, the ones left out never do', () => {
+    const documents = photos(40);
+    const states = Object.fromEntries(documents.map((ref, index) => [ref.id, index < 30 ? 'kept' : 'needs-check'] as const));
+    const fixes = Object.fromEntries(documents.slice(30).map((ref, index) => [ref.id, index < 6 ? 'original' : 'left-out'] as const));
+    const resolved = Object.fromEntries(documents.slice(30).map(ref => [ref.id, 'fixed'] as const));
+    const before = overviewOf({ documents, states, resolved, fixes });
+    expect(before.toDeliver).toBe(36);
+    // An export from before the originals went out: they are still to send, and the photos left out are not "changed".
+    const older = overviewOf({ documents, states, resolved, fixes, heads: heads(documents.slice(0, 30)), receipt: receipt({ total: 30, requested: 30 }) });
+    expect(projectNextStep({ overview: older, waiting: null, cull: null })).toEqual({ kind: 'export-changed', count: 6 });
+    const after = overviewOf({ documents, states, resolved, fixes, heads: heads(documents.slice(0, 36)), receipt: receipt({ total: 36, requested: 36 }) });
+    expect(projectProgress(after)).toEqual({ done: 36, of: 36 });
+    expect(projectNextStep({ overview: after, waiting: null, cull: null })).toEqual({ kind: 'done' });
+  });
+
+  it('a photo changed after its export is no longer delivered, unless its file would come out the same', () => {
+    const before = photos(3);
+    const documents = before.map((ref, index) => index < 2 ? { ...ref, revisionAtAdd: 9 } : ref);
+    const seed = { documents, heads: heads(before), receipt: receipt() };
+    expect([...overviewOf(seed).ids.delivered]).toEqual(['p2']);
+    const same = overviewOf({ ...seed, sameContent: new Set(['p1']) });
+    expect([...same.ids.delivered]).toEqual(['p1', 'p2']);
+    expect(projectNextStep({ overview: same, waiting: null, cull: null })).toEqual({ kind: 'export-changed', count: 1 });
+  });
+
+  it('after a failed export: counts only what was written, and offers the rest', () => {
+    const documents = photos(6);
+    const overview = overviewOf({ documents, heads: heads(documents.slice(0, 2)), receipt: receipt({ requested: 2, failed: 4 }) });
+    expect(projectProgress(overview)).toEqual({ done: 2, of: 6 });
+    expect(projectNextStep({ overview, waiting: null, cull: null })).toEqual({ kind: 'finish-export', count: 4 });
+  });
+
+  it('after an export that wrote nothing: zero delivered is known, and all photos are still to go', () => {
+    const overview = overviewOf({ documents: photos(6), receipt: receipt({ requested: 0, failed: 6 }) });
+    expect(projectProgress(overview)).toEqual({ done: 0, of: 6 });
+    expect(projectNextStep({ overview, waiting: null, cull: null })).toEqual({ kind: 'finish-export', count: 6 });
+  });
+
+  it('says nothing about delivery when an export wrote photos nobody recorded', () => {
+    const overview = overviewOf({ documents: photos(6), receipt: receipt({ requested: 3, unrequested: 3, outcome: 'stopped' }) });
+    expect(overview.deliveryKnown).toBe(false);
+    expect(projectProgress(overview)).toBeNull();
+    expect(projectNextStep({ overview, waiting: null, cull: null })).toBeNull();
+  });
+
+  it('counts photos from another device as chosen and as blocked, never as ready to export', () => {
+    const documents = photos(3, index => index === 0 ? { source: { kind: 'placeholder', reason: 'remote-handle' } as LibraryDocumentRef['source'] } : {});
+    const overview = overviewOf({ documents, states: { p1: 'kept' } });
+    expect([...overview.ids.blocked]).toEqual(['p0']);
+    expect(overview.toDeliver).toBe(2);
+  });
+
+  it('the parts of the bar add up to Chosen', () => {
+    const documents = photos(10, index => index === 9 ? { flag: 'reject' } : {});
+    const overview = overviewOf({ documents, states: { p0: 'kept', p1: 'kept', p2: 'ready' }, heads: heads(documents.slice(0, 1)), receipt: receipt() });
+    expect(projectStageParts(overview.ids)).toEqual({ delivered: 1, checked: 1, edited: 1, chosen: 6 });
+  });
+
+  it('each stage filter shows exactly the photos its number counts', () => {
+    const documents = photos(600, index => index % 10 === 0 ? { flag: 'reject' } : {});
+    const states = Object.fromEntries(documents.slice(0, 300).map((ref, index) => [ref.id, index < 200 ? 'kept' : 'ready'] as const));
+    const overview = overviewOf({ documents, states, heads: heads(documents.slice(0, 100)), receipt: receipt() });
+    expect(counts(overview)).toEqual([600, 540, 270, 180, 90]);
+    for (const stage of PROJECT_STAGES) {
+      const shown = searchProjectPhotos(documents, { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: `stage-${stage}` }, undefined, undefined, undefined, overview.ids);
+      expect(shown.map(ref => ref.id)).toEqual([...overview.ids[stage]]);
+    }
+  });
+
+  it('a stage filter without the sets shows no photo, never every photo', () => {
+    expect(searchProjectPhotos(photos(3), { ...EMPTY_PROJECT_PHOTO_QUERY, lookState: 'stage-edited' })).toEqual([]);
+  });
+});
+
+describe('projectNextStep', () => {
+  it('stops asking about rejects once a photo is edited or exported', () => {
+    const documents = photos(6, index => index === 0 ? { flag: 'reject' } : {});
+    const fresh = overviewOf({ documents });
+    expect(sortingIsNext(fresh)).toBe(true);
+    const edited = overviewOf({ documents, states: { p1: 'kept' } });
+    expect(projectNextStep({ overview: edited, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'export', count: 5 });
+    const delivered = overviewOf({ documents, heads: heads(documents.slice(1)), receipt: receipt({ total: 5, requested: 5 }) });
+    expect(projectNextStep({ overview: delivered, waiting: null, cull: cullOf(documents) })).toEqual({ kind: 'done' });
+  });
+
+  it('is unknown, not a guess, while the look records are unread', () => {
+    expect(projectNextStep({ overview: overviewOf({ documents: photos(6), looksKnown: false }), waiting: null, cull: null })).toBeNull();
+  });
+
+  it('suggests a look only with enough photos to suggest one from', () => {
+    expect(projectNextStep({ overview: overviewOf({ documents: photos(3) }), waiting: null, cull: null })).toEqual({ kind: 'look', count: 3 });
+    expect(projectNextStep({ overview: overviewOf({ documents: photos(2) }), waiting: null, cull: null })).toEqual({ kind: 'export', count: 2 });
+  });
+});
+
+/** The tile says the step in words and the page's band starts it, so both must name the same one. */
+describe('the tile’s next step and the band’s button', () => {
+  const documents = photos(6, index => index === 0 ? { flag: 'reject' } : {});
+  const some = photos(6);
+  const band = (seed: Seed & { documents: readonly LibraryDocumentRef[] }, over: Partial<CatalogueStageInputs> = {}) => {
+    const overview = overviewOf(seed);
+    const cull = cullOf(seed.documents);
+    const step = projectNextStep({ overview, waiting: over.waiting ?? null, cull });
+    const kept = [...overview.ids.checked].length;
+    const stage = catalogueStage({
+      photoCount: seed.documents.length, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
+      cullWaiting: sortingIsNext(overview) ? cull : null, withLook: kept, keptCount: kept, canChooseLook: true,
+      delivery: seed.receipt ? { when: 'today', summary: 's', changed: seed.heads ? overview.toDeliver : null } : null, ...over,
+    });
+    return { step: step?.kind, button: stage.primary?.kind };
+  };
+  it.each([
+    ['sorting', { documents }, {}, 'sort', 'waiting'],
+    ['no look yet', { documents: some }, {}, 'look', 'open-looks'],
+    ['a running look', { documents: some }, { waiting: running }, 'work', 'stop'],
+    ['kept photos', { documents, states: { p1: 'kept' } }, {}, 'export', 'export'],
+    ['changed since the export', { documents: some, receipt: receipt(), heads: heads(some.slice(0, 4)) }, {}, 'export-changed', 'export-changed'],
+    ['a failed export', { documents: some, receipt: receipt({ requested: 4, failed: 2 }), heads: heads(some.slice(0, 4)) }, {}, 'finish-export', 'export-changed'],
+    ['all delivered, with rejects left', { documents, receipt: receipt(), heads: heads(documents.slice(1)) }, {}, 'done', 'export'],
+  ] satisfies [string, Seed & { documents: readonly LibraryDocumentRef[] }, Partial<CatalogueStageInputs>, string, string][])('%s', (_name, seed, over, step, button) => {
+    expect(band(seed, over)).toEqual({ step, button });
+  });
+});

@@ -4,6 +4,9 @@ import { savesGoStraightToDownloads } from './projectSaveCopy';
 
 export const DOCUMENT_IO_ERROR_COPY = {
   openTab: 'The editor could not open that. The file may be empty or damaged. Your open work and your files are unchanged.',
+  /** The same refusal once the file is known: it names it. */
+  openNamed: (name: string) => `“${name}” could not be opened. It may be damaged or only partly downloaded. The file and your open work are unchanged.`,
+  alreadyOpen: (name: string) => `“${name}” is already open, so its tab is shown.`,
   switchTab: 'The editor could not switch tabs. Your current work is still open. Try switching again.',
   closeTab: 'The editor could not confirm the tab closed. Check which tabs are open and save your work before trying again.',
   closedCleanup: 'The tab closed, but the editor could not finish freeing its memory. If the editor slows down, save your other work and reload.',

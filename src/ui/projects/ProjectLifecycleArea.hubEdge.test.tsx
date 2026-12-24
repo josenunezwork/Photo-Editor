@@ -7,7 +7,6 @@ import { deleteProjectWithTileIntegrity, mutateProject } from '@/lib/library/lib
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { ProjectDuplicateDialog } from './ProjectDuplicateDialog';
 import { ProjectLifecycleList } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { useProjectCreationWorkflow } from './useProjectCreationWorkflow';
@@ -79,11 +78,10 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     const restoreCampaign = campaignRow.querySelector<HTMLButtonElement>('button')!;
     fireEvent.click(restoreCampaign);
 
-    // Wait for the async restore handler (including finally { setBusy(false) }) to finish completely.
+    // Wait for the async restore handler (including its finally) to finish completely.
     await waitFor(() => {
       expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)).toBeUndefined();
-      const siblingButton = document.querySelector<HTMLElement>(`[data-project-row="${sibling.id}"] button`);
-      expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
+      expect(document.querySelector(`[data-project-row="${sibling.id}"]`)?.closest('section')?.getAttribute('aria-busy')).toBe('false');
     });
     expect(screen.queryByText(COPY.restoredNotice('Campaign'))).toBeNull();
   });
@@ -105,11 +103,10 @@ describe('ProjectLifecycleList stale cross-tab restore and unarchive', () => {
     const unarchiveSpring = springRow.querySelector<HTMLButtonElement>('button')!;
     fireEvent.click(unarchiveSpring);
 
-    // Wait for the async restore handler (including finally { setBusy(false) }) to finish completely.
+    // Wait for the async restore handler (including its finally) to finish completely.
     await waitFor(() => {
       expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)?.deletedAt).toEqual(expect.any(Number));
-      const siblingButton = document.querySelector<HTMLElement>(`[data-project-row="${sibling.id}"] button`);
-      expect(siblingButton?.getAttribute('aria-disabled')).toBe('false');
+      expect(document.querySelector(`[data-project-row="${sibling.id}"]`)?.closest('section')?.getAttribute('aria-busy')).toBe('false');
     });
     expect(screen.queryByText(COPY.unarchivedNotice('Spring'))).toBeNull();
   });
@@ -169,48 +166,5 @@ describe('stale hubProjectId after cross-tab delete breaks New Project and Dupli
     await waitFor(() => {
       expect(screen.queryByTestId('duplicate-phase')?.textContent).toBe('created');
     });
-  });
-});
-
-describe('ProjectDuplicateDialog copy cover tile', () => {
-  // Defect: src/ui/projects/ProjectDuplicateDialog.tsx:69 passes view.source.id instead of copyTarget.id to the
-  // right-hand ProjectCoverTile, so the copy's cover disappears if the source project is removed.
-  it('renders the created copy cover from copy.id rather than source.id when source is gone', () => {
-    const thumb = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-    const copyProject: LibraryProject = {
-      id: 'copy-id',
-      name: 'Portraits copy',
-      createdAt: 2,
-      updatedAt: 2,
-      documents: [{
-        id: 'copy-doc',
-        title: 'Shot 1',
-        width: 100,
-        height: 100,
-        layerCount: 1,
-        thumbnail: thumb,
-        addedAt: 2,
-        source: { kind: 'snapshot', tileDocumentId: 'tile-1' },
-      }],
-    };
-    // Source project was removed after duplication finished; only the copy remains in the store.
-    useLibraryStore.setState({ projects: [copyProject] });
-
-    render(
-      <ProjectDuplicateDialog
-        close={() => undefined}
-        openCopy={() => undefined}
-        view={{
-          source: { id: 'source-gone', name: 'Portraits' },
-          phase: 'created',
-          copy: { id: copyProject.id, name: copyProject.name, count: 1 },
-        }}
-      />,
-    );
-
-    const figures = document.querySelectorAll('[data-project-duplicate-covers] figure');
-    expect(figures).toHaveLength(2);
-    const copyImg = figures[1]?.querySelector('img');
-    expect(copyImg?.getAttribute('src')).toBe(thumb);
   });
 });

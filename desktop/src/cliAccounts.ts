@@ -1,7 +1,7 @@
 // Sign-in state of the person's AI command-line tools (claude, codex, gemini, agy), and the one way the app helps them
 // sign in: opening the CLI's own login in Terminal. State only crosses IPC; no credential is ever read by this app.
 //
-// - Candidates: claude, codex and agy at `aiCliCatalog.candidatePaths`; gemini at the same four fixed directories.
+// - Candidates: claude, codex and agy at `aiCliCatalog.candidatePaths`; gemini in the same folders.
 //   A candidate counts only when `isSafeExecutable`; its version comes from `--version` (scrubbed env, 5 s).
 // - Signed-in comes only from a CLI's own offline status subcommand, run under `sandbox-exec` with every network
 //   operation denied and this app's data folder unreadable, from an empty working folder, with the scrubbed
@@ -16,17 +16,19 @@
 //   The folder is removed after 10 minutes or at quit. Nothing of the login is read back: the next probe tells.
 
 import { execFile } from 'node:child_process';
+import { existsSync, lstatSync, statSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 
 import {
   DESKTOP_ACCOUNT_CLIS,
+  isRefusedAt,
   type DesktopAccountCli,
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment } from './aiCliCatalog';
+import { candidatePaths, canRunCli, cliSearchPath, fixedCliFolders, isSafeExecutable, newestExecutable, parseVersion, refusedAt, SCRUBBED_PATH, scrubbedEnvironment, statCli, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -65,7 +67,9 @@ export function statusSandboxProfile(denyRead: string): string | null {
 export function signInScript(path: string, id: DesktopAccountCliId): string | null {
   if (!SIGN_IN_PATH.test(path) || !nodePath.isAbsolute(path)) return null;
   const argv = SIGN_IN_ARGV[id];
-  return `#!/bin/zsh -f\nexport PATH=${SCRUBBED_PATH}\nexec '${path}'${argv.map(word => ` ${word}`).join('')}\n`;
+  const search = cliSearchPath(path);
+  if (search !== SCRUBBED_PATH && !SIGN_IN_PATH.test(search.replaceAll(':', ''))) return null;
+  return `#!/bin/zsh -f\nexport PATH=${search === SCRUBBED_PATH ? search : `'${search}'`}\nexec '${path}'${argv.map(word => ` ${word}`).join('')}\n`;
 }
 
 export interface ProbeOutcome {
@@ -76,8 +80,10 @@ export interface ProbeOutcome {
 
 export interface CliAccountsDeps {
   readonly home: string;
-  /** Kind and mode of the file at `path`, following links; null when absent. */
+  /** Kind and mode of the file at `path`, following links; null when absent or not allowed to run (`canRunCli`). */
   readonly stat: (path: string) => Promise<{ readonly isFile: boolean; readonly mode: number } | null>;
+  /** What `accountRefusal` answers for this home; asked only for a CLI with no copy that may run. */
+  readonly refusedAt: (id: DesktopAccountCliId) => string | null;
   /** `<file> --version`: no shell, scrubbed env, 5 s. Resolves stdout; rejects on any failure. */
   readonly version: (file: string) => Promise<string>;
   /** Runs `file args` under the status sandbox (network denied, our data unreadable), empty cwd, scrubbed env, 5 s. */
@@ -100,16 +106,48 @@ interface Found {
   readonly authCommands: boolean;
 }
 
-/** The candidate executables per id: the catalogue's for claude, codex and agy; the same four directories for gemini. */
+/** The candidate executables per id: the catalogue's for claude, codex and agy; the same folders for gemini. */
 export function accountCandidates(home: string): Readonly<Record<DesktopAccountCliId, readonly string[]>> {
   const catalogue = candidatePaths(home);
-  const dirs = catalogue.codex.map(path => nodePath.dirname(path));
   return Object.freeze({
     claude: catalogue.claude,
     codex: catalogue.codex,
-    gemini: Object.freeze(dirs.map(dir => nodePath.join(dir, 'gemini'))),
+    gemini: Object.freeze([...fixedCliFolders(home).map(folder => nodePath.join(folder, 'gemini')), ...versionManagerPaths(home, 'gemini')]),
     agy: catalogue.agy,
   });
+}
+
+/**
+ * `entry` with the home folder written `~`. The home is known by the folder itself, not its name: a link can spell it
+ * through `/System/Volumes/Data` or in other letter case. A name elsewhere that holds the account name becomes an ellipsis.
+ */
+function withoutAccountName(entry: string, home: string): string {
+  const account = nodePath.basename(home).toLowerCase();
+  const hidden = (rest: string) => rest.split('/').map(name => (account !== '' && name.toLowerCase().includes(account) ? '\u2026' : name)).join('/');
+  try {
+    const own = statSync(home, { bigint: true });
+    for (let at = entry; at !== '/'; at = nodePath.dirname(at)) {
+      const info = lstatSync(at, { bigint: true });
+      if (info.dev === own.dev && info.ino === own.ino) return `~${hidden(entry.slice(at.length))}`;
+    }
+  } catch { /* Gone meanwhile: no home to find. */ }
+  const prefix = ['/opt/homebrew', '/usr/local'].find(brew => entry === brew || entry.startsWith(`${brew}/`)) ?? '';
+  return prefix + hidden(entry.slice(prefix.length));
+}
+
+/**
+ * What keeps the app from running a copy of `id` that is there: the first folder, link or file on the way to it that
+ * another account can change, with the home folder written `~`. Null when there is no such copy.
+ */
+export function accountRefusal(id: DesktopAccountCliId, home: string): string | null {
+  const copies = [...fixedCliFolders(home).map(folder => nodePath.join(folder, id)), ...(id === 'agy' ? [] : versionManagerPaths(home, id, undefined, existsSync))];
+  for (const copy of copies) {
+    const entry = refusedAt(copy);
+    if (entry === null) continue;
+    const shown = withoutAccountName(entry, home);
+    if (isRefusedAt(shown)) return shown;
+  }
+  return null;
 }
 
 /** Whether `claude auth --help` output is the auth command's own help listing both `status` and `login`. */
@@ -143,20 +181,24 @@ export interface CliAccounts {
 }
 
 export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
-  const candidates = accountCandidates(deps.home);
   const pending = new Map<string, unknown>();
 
   const find = async (id: DesktopAccountCliId): Promise<Found | null> => {
-    let first: string | null = null;
-    for (const path of candidates[id]) {
+    const installed: string[] = [];
+    for (const path of accountCandidates(deps.home)[id]) {
       if (!isSafeExecutable(await deps.stat(path))) continue;
-      first ??= path;
+      installed.push(path);
       if (id !== 'claude') break;
-      // The first claude that has the offline auth commands wins; an older one is reported but never probed.
-      const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
-      if (help.code === 0 && claudeHasAuthCommands(help.stdout)) return withVersion(path, true);
     }
-    return first === null ? null : withVersion(first, id !== 'claude');
+    // The newest claude, else the first: the copy the engine's planner runs (`engineSetup.ts`), so the sign-in shown is its own.
+    const newest = installed.length > 1
+      ? await newestExecutable({ isSafe: async () => true, probe: path => deps.version(path) }, installed) : null;
+    const path = newest?.path ?? installed[0];
+    if (path === undefined) return null;
+    if (id !== 'claude') return withVersion(path, true);
+    // A claude without the offline auth commands is reported but never probed.
+    const help = await deps.sandboxed(path, CLAUDE_AUTH_HELP).catch(() => ({ code: null, stdout: '' }));
+    return withVersion(path, help.code === 0 && claudeHasAuthCommands(help.stdout));
   };
 
   const withVersion = async (path: string, authCommands: boolean): Promise<Found> => {
@@ -166,7 +208,10 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
 
   const describe = async (id: DesktopAccountCliId): Promise<DesktopAccountCli> => {
     const found = await find(id);
-    if (found === null) return { id, installed: false, signedIn: 'unknown' };
+    if (found === null) {
+      const entry = deps.refusedAt(id);
+      return { id, installed: false, signedIn: 'unknown', ...(entry === null ? {} : { refusedAt: entry }) };
+    }
     const status = STATUS_ARGV[id];
     let signedIn: DesktopAccountCli['signedIn'] = 'unknown';
     if (status !== null && found.authCommands) {
@@ -219,11 +264,12 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
   };
 }
 
-function run(file: string, args: readonly string[], options: { cwd: string }): Promise<ProbeOutcome> {
+/** `cli` is the catalogued path of the CLI, whose folder sets the search path; `file` is that path or sandbox-exec. */
+function run(file: string, args: readonly string[], options: { cwd: string; cli: string }): Promise<ProbeOutcome> {
   return new Promise(resolve => {
     execFile(file, [...args], {
       timeout: ACCOUNT_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-      env: scrubbedEnvironment(), cwd: options.cwd, encoding: 'utf8',
+      env: scrubbedEnvironment(process.env, options.cli), cwd: options.cwd, encoding: 'utf8',
     }, (error, stdout) => {
       const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' && (error as { killed?: boolean }).killed !== true
         ? (error as { code: number }).code : null;
@@ -237,24 +283,19 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
   const profile = statusSandboxProfile(denyRead);
   return {
     home: homedir(),
-    stat: async (path) => {
-      try {
-        const info = await nodeFs.stat(path);
-        return { isFile: info.isFile(), mode: info.mode };
-      } catch {
-        return null;
-      }
-    },
+    refusedAt: id => accountRefusal(id, homedir()),
+    stat: statCli,
     version: async (file) => {
-      const outcome = await run(file, ['--version'], { cwd: homedir() });
+      if (!canRunCli(file)) throw new Error('version failed');
+      const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file });
       if (outcome.code !== 0) throw new Error('version failed');
       return outcome.stdout;
     },
     sandboxed: async (file, args) => {
-      if (profile === null) return { code: null, stdout: '' };
+      if (profile === null || !canRunCli(file)) return { code: null, stdout: '' };
       const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-account-probe-'));
       try {
-        return await run(SANDBOX_EXEC, ['-p', profile, file, ...args], { cwd: folder });
+        return await run(SANDBOX_EXEC, ['-p', profile, file, ...args], { cwd: folder, cli: file });
       } finally {
         await nodeFs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
       }

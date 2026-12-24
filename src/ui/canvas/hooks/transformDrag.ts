@@ -1,0 +1,223 @@
+/**
+ * One pointer step of a Free Transform drag: where the frame goes, what it lines up with and what the readout says.
+ * Pure geometry, one path for a layer and for a set; `useCanvasInteraction` previews and commits what it answers.
+ */
+import { layerContentSourceBox, type ContentBox } from '@/lib/layer/layerContentBounds';
+import { layerContentSize, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
+import { mapBetweenFrames, mapPoint, mappedLayer } from '@/lib/layer/layerSetTransform';
+import { guideSnapLines, heldSnapGaps, heldSnapLines, layerSnapLines, nearestPull, nearestSnapShift, type SnapAxis, type SnapGap, type SnapLine } from '@/lib/layer/layerSnapLines';
+import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import type { Document as EditorDocument } from '@/model/Document';
+import type { Guide } from '@/model/Guide';
+import { layerSourceSize, type Layer } from '@/model/Layer';
+import { frameSizeText, moveDistanceText, rotationAngleText } from '@/ui/canvas/photoReadoutText';
+import {
+  cornersRotated, cornersScaledFromHandle, cornersTranslated, cornersWithMovedCorner, quadCentroid, snappedRotation,
+  type LocalPoint, type TransformCorners,
+} from '@/ui/canvas/geometry/rectTransform';
+
+import { stillLayerBoxes } from './gestureGeometry';
+import type { TransformInteraction } from './interactionTypes';
+
+export interface TransformDragKeys {
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+}
+
+/** What a drag can line up with, read once when it starts. */
+export interface TransformSnapScene {
+  readonly lines: readonly SnapLine[];
+  readonly boxes: readonly ContentBox[];
+}
+
+export function transformSnapScene(document: EditorDocument, movingIds: readonly string[], guides: readonly Guide[]): TransformSnapScene {
+  const boxes = stillLayerBoxes(document, (id) => movingIds.includes(id));
+  // Guides come first: someone put them there on purpose, so they win a tie.
+  return { boxes, lines: [...guideSnapLines(guides), ...layerSnapLines(document, boxes)] };
+}
+
+export interface TransformStep {
+  readonly corners: TransformCorners;
+  readonly rotation: number;
+  readonly marks: NonNullable<TransformInteraction['marks']>;
+}
+
+const SLACK = 1e-6;
+
+function isUpright([a, b, c, d]: TransformCorners): boolean {
+  return Math.abs(a.y - b.y) < SLACK && Math.abs(d.y - c.y) < SLACK && Math.abs(a.x - d.x) < SLACK && Math.abs(b.x - c.x) < SLACK
+    && b.x > a.x && d.y > a.y;
+}
+
+function boundsOf(corners: TransformCorners): ContentBox {
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** How far a quad turned, from its top edge, in (-pi, pi]: the edge crossing the -x axis must not read as a full turn. */
+export function quadRotationDelta(start: TransformCorners, corners: TransformCorners): number {
+  const delta = Math.atan2(corners[1].y - corners[0].y, corners[1].x - corners[0].x)
+    - Math.atan2(start[1].y - start[0].y, start[1].x - start[0].x);
+  return delta - Math.ceil((delta - Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
+}
+
+/**
+ * The layer with its artwork's corners carried from `start` to `next`. It keeps an offset, size and angle for every
+ * move, turn and scale, and takes a perspective only when its sides really are no longer square: a stored perspective
+ * would take away Heal, Crop Layer and Fit's resizing for what was only a resize. Null when it could not be drawn.
+ */
+export function layerCarriedTo(layer: Layer, start: TransformCorners, next: TransformCorners): Layer | null {
+  const map = mapBetweenFrames(start, next);
+  const last = map && mapPoint(map, start[2]);
+  return map && last && Math.hypot(last.x - next[2].x, last.y - next[2].y) < SLACK ? mappedLayer(layer, map) : layerWithContentCorners(layer, next);
+}
+
+/** Shift keeps a move on the axis it has gone further along. */
+function oneAxis({ x, y }: LocalPoint): LocalPoint {
+  return Math.abs(x) >= Math.abs(y) ? { x, y: 0 } : { x: 0, y };
+}
+
+function moveStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolean, scene: TransformSnapScene | null, reach: number) {
+  const start = draft.startCorners;
+  const box = boundsOf(start);
+  const free = shiftKey ? oneAxis(raw) : raw;
+  const wholeEdge = !draft.set && isUpright(start);
+  const settle = (axis: SnapAxis): number => {
+    if (free[axis] === 0) return 0;
+    const pull = scene && nearestPull({ ...box, x: box.x + free.x, y: box.y + free.y }, scene.lines, scene.boxes, axis, reach);
+    // An upright layer lands on whole pixels, so it is never drawn soft; a set moves by whole pixels, whatever is in it.
+    if (wholeEdge) return Math.round(start[0][axis] + free[axis] + (pull ?? 0)) - start[0][axis];
+    return pull !== null && !draft.set ? free[axis] + pull : Math.round(free[axis] + (pull ?? 0));
+  };
+  const delta = { x: settle('x'), y: settle('y') };
+  const landed = { ...box, x: box.x + delta.x, y: box.y + delta.y };
+  const moved = ({ axis }: { readonly axis: SnapAxis }) => !shiftKey || free[axis] !== 0;
+  const lines = scene ? heldSnapLines(landed, scene.lines).filter(moved) : [];
+  return {
+    corners: cornersTranslated(start, delta.x, delta.y), lines, gaps: scene ? heldSnapGaps(landed, scene.boxes).filter(moved) : [],
+    text: moveDistanceText(delta, lines.filter((line) => line.canvasCenter).length === 2),
+  };
+}
+
+/** A corner pulled anywhere, or a side slid without turning: both bend or lean the layer. */
+function distortStep(draft: TransformInteraction, raw: LocalPoint, shiftKey: boolean, scene: TransformSnapScene | null, reach: number) {
+  const start = draft.startCorners, index = draft.handleIndex;
+  if (draft.mode === 'edge') {
+    const from = start[index]!, to = start[(index + 1) % 4]!;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const along = length > 0 ? ((to.x - from.x) * raw.x + (to.y - from.y) * raw.y) / (length * length) : 0;
+    const delta = shiftKey ? { x: (to.x - from.x) * along, y: (to.y - from.y) * along } : raw;
+    const slid = cornersWithMovedCorner(start, index, { x: from.x + delta.x, y: from.y + delta.y });
+    return { corners: cornersWithMovedCorner(slid, (index + 1) % 4, { x: to.x + delta.x, y: to.y + delta.y }), lines: [] };
+  }
+  const delta = shiftKey ? oneAxis(raw) : raw;
+  const at = { x: start[index]!.x + delta.x, y: start[index]!.y + delta.y, w: 0, h: 0 };
+  if (scene) {
+    if (delta.x !== 0) at.x += nearestSnapShift(at, scene.lines, 'x', reach) ?? 0;
+    if (delta.y !== 0) at.y += nearestSnapShift(at, scene.lines, 'y', reach) ?? 0;
+  }
+  return { corners: cornersWithMovedCorner(start, index, at), lines: scene ? heldSnapLines(at, scene.lines) : [] };
+}
+
+function scaleStep(draft: TransformInteraction, raw: LocalPoint, keys: TransformDragKeys, layer: Layer | null, scene: TransformSnapScene | null, reach: number) {
+  const start = draft.startCorners, index = draft.handleIndex;
+  const mode = draft.mode === 'edge' ? 'edge' : 'corner';
+  const locked = Boolean(draft.lockAspect) !== keys.shiftKey;
+  const scaled = (delta: LocalPoint) => cornersScaledFromHandle(start, mode, index, delta.x, delta.y, locked, keys.altKey);
+  const free = scaled(raw);
+  if (!isUpright(start)) return { corners: free, lines: [] };
+
+  const box = boundsOf(start);
+  // Which sides the handle carries: -1 is the left or top one, 0 neither.
+  const side = {
+    x: mode === 'corner' ? (index === 0 || index === 3 ? -1 : 1) : index === 1 ? 1 : index === 3 ? -1 : 0,
+    y: mode === 'corner' ? (index < 2 ? -1 : 1) : index === 2 ? 1 : index === 0 ? -1 : 0,
+  };
+  const size = { x: box.w, y: box.h };
+  const edgeOf = (corners: TransformCorners, axis: SnapAxis) => {
+    const at = boundsOf(corners);
+    return side[axis] < 0 ? at[axis] : at[axis] + (axis === 'x' ? at.w : at.h);
+  };
+  const landedOn = (corners: TransformCorners, axis: SnapAxis, position: number): LocalPoint => {
+    const travel = position - edgeOf(start, axis);
+    if (mode === 'edge' || !locked) return { ...raw, [axis]: travel };
+    // Proportions are kept, so the side that lands on the line says how far the other one goes.
+    const share = travel * side[axis] / size[axis];
+    return { x: share * size.x * side.x, y: share * size.y * side.y };
+  };
+  const pullOf = (corners: TransformCorners, axis: SnapAxis) => {
+    if (!scene || side[axis] === 0) return null;
+    const at = boundsOf(corners);
+    const line = axis === 'x' ? { ...at, x: edgeOf(corners, 'x'), w: 0 } : { ...at, y: edgeOf(corners, 'y'), h: 0 };
+    return nearestSnapShift(line, scene.lines, axis, reach);
+  };
+
+  let corners = free;
+  if (scene) {
+    const pulls = (['x', 'y'] as const).map((axis) => ({ axis, pull: pullOf(free, axis) })).filter(({ pull }) => pull !== null)
+      .sort((a, b) => Math.abs(a.pull!) - Math.abs(b.pull!));
+    if (mode === 'corner' && locked) {
+      const nearest = pulls[0];
+      if (nearest) corners = scaled(landedOn(free, nearest.axis, edgeOf(free, nearest.axis) + nearest.pull!));
+    } else {
+      corners = scaled(pulls.reduce((delta, { axis, pull }) => ({ ...delta, [axis]: landedOn(free, axis, edgeOf(free, axis) + pull!)[axis] }), raw));
+    }
+  }
+  // Words and shapes are drawn again at their new size, so only pixels need whole-pixel sides to stay crisp.
+  if (layer && !layer.text && !layer.vector) {
+    const at = boundsOf(corners);
+    const x0 = Math.round(at.x), y0 = Math.round(at.y);
+    const x1 = Math.max(x0 + 1, Math.round(at.x + at.w)), y1 = Math.max(y0 + 1, Math.round(at.y + at.h));
+    corners = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  }
+  const at = boundsOf(corners);
+  // Only the sides being dragged: the ones that stayed put were lined up before and say nothing new.
+  const lines = scene ? [
+    ...(side.x === 0 ? [] : heldSnapLines({ ...at, x: edgeOf(corners, 'x'), w: 0 }, scene.lines).filter(({ axis }) => axis === 'x')),
+    ...(side.y === 0 ? [] : heldSnapLines({ ...at, y: edgeOf(corners, 'y'), h: 0 }, scene.lines).filter(({ axis }) => axis === 'y')),
+  ] : [];
+  return { corners, lines };
+}
+
+/** "960 × 640 px · 60%": the percentage only while both sides share one, against the layer's own pixels as the W and H fields count them. */
+function sizeText(draft: TransformInteraction, corners: TransformCorners, layer: Layer | null): string {
+  const side = (at: TransformCorners, from: number, to: number) => Math.hypot(at[to]!.x - at[from]!.x, at[to]!.y - at[from]!.y);
+  const w = side(corners, 0, 1), h = side(corners, 0, 3);
+  if (!layer || draft.distort) return frameSizeText(w, h);
+  const source = layerContentSourceBox(layer) ?? layerSourceSize(layer);
+  const before = layerContentSize(layer);
+  const x = before.w * w / side(draft.startCorners, 0, 1) / source.w, y = before.h * h / side(draft.startCorners, 0, 3) / source.h;
+  return frameSizeText(w, h, Math.abs(x - y) * Math.min(source.w, source.h) <= 1 ? x : undefined);
+}
+
+/** `layer` is the one being transformed, or null for a set. `scene` is null while snapping is off. */
+export function transformStep(
+  draft: TransformInteraction, point: LocalPoint, keys: TransformDragKeys, layer: Layer | null, scene: TransformSnapScene | null, zoom: number,
+): TransformStep {
+  const start = draft.startCorners;
+  const raw = { x: point.x - draft.start.x, y: point.y - draft.start.y };
+  const reach = DEFAULT_GUIDE_SNAP_THRESHOLD_PX / Math.max(zoom, 0.001);
+  // Ctrl or Command lets go of every line, whatever the drag; Option does so too for a move, as it does for the Move tool.
+  const holds = keys.ctrlKey || keys.metaKey || (draft.mode === 'quad-move' && keys.altKey) ? null : scene;
+
+  if (draft.mode === 'rotate') {
+    const pivot = keys.altKey ? start[(draft.handleIndex + 2) % 4]! : quadCentroid(start);
+    const turned = Math.atan2(point.y - pivot.y, point.x - pivot.x) - Math.atan2(draft.start.y - pivot.y, draft.start.x - pivot.x);
+    // Shift steps the angle the layer ends at, not the distance turned, so a layer at 7° reaches 15° and 0°.
+    const angle = snappedRotation(draft.startRotation + turned, keys.shiftKey) - draft.startRotation;
+    const corners = cornersRotated(start, pivot, angle);
+    const rotation = draft.startRotation + quadRotationDelta(start, corners);
+    return { corners, rotation, marks: { lines: [], gaps: [], text: rotationAngleText(rotation) } };
+  }
+  if (draft.mode === 'quad-move') {
+    const { corners, ...marks } = moveStep(draft, raw, keys.shiftKey, holds, reach);
+    return { corners, rotation: draft.rotation, marks };
+  }
+  const { corners, lines } = draft.distort
+    ? distortStep(draft, raw, keys.shiftKey, holds, reach)
+    : scaleStep(draft, raw, keys, layer, holds, reach);
+  return { corners, rotation: draft.rotation, marks: { lines, gaps: [] as SnapGap[], text: sizeText(draft, corners, layer) } };
+}

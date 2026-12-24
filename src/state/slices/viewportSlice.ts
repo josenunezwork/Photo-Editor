@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
+import type { CanvasSize, SavedViewport, Viewport } from '@/model/EditorValueTypes';
 import { canvasFitMargins, sameCanvasInsets, type InsetCanvasSize } from '@/lib/shell/canvasFitInsets';
 
 type SetState<State> = (
@@ -56,6 +56,22 @@ export function fitToWindowViewport(state: Pick<ViewportSliceState, 'canvasSize'
   });
 }
 
+/** The view to write into a project file or recovery copy. */
+export function viewportToSave({ viewport, viewportFollowsCanvas }: { viewport: Viewport; viewportFollowsCanvas?: boolean }): SavedViewport {
+  return viewportFollowsCanvas ? { ...viewport, fit: true } : viewport;
+}
+
+/** The photo centered and just large enough to leave no empty canvas on any side. */
+export function fillViewport(document: Document, canvasSize: CanvasSize): Viewport {
+  if (!hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) return { zoom: 1, panX: 0, panY: 0 };
+  const zoom = clampZoom(Math.max(canvasSize.width / document.width, canvasSize.height / document.height));
+  return {
+    zoom,
+    panX: (canvasSize.width - document.width * zoom) / 2,
+    panY: (canvasSize.height - document.height * zoom) / 2,
+  };
+}
+
 export function fitViewportForDocument(document: Document, state: Pick<ViewportSliceState, 'canvasSize' | 'viewport'>) {
   const measured = hasMeasuredCanvas(state.canvasSize);
   return {
@@ -94,6 +110,12 @@ function viewportOrSame(current: Viewport, next: Viewport): Viewport {
   return sameViewport(current, next) ? current : next;
 }
 
+function sameCanvasSize(left: InsetCanvasSize, right: InsetCanvasSize): boolean {
+  return left.width === right.width && left.height === right.height && left.dpr === right.dpr
+    && sameCanvasInsets(left.fitInsets, right.fitInsets)
+    && (left.transientFitBottom ?? 0) === (right.transientFitBottom ?? 0);
+}
+
 function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): { viewport: Viewport; anchoredTo: CanvasSize } {
   // The observer can publish a collapsed box mid-layout (the dock swapping to a
   // sheet, the chrome remounting); the pan is expressed against the last box
@@ -102,6 +124,7 @@ function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): { 
 
   if (
     state.document === null ||
+    state.measuredCanvasSize === null ||
     !hasMeasuredCanvas(previous) ||
     !hasMeasuredCanvas(canvasSize) ||
     (previous.width === canvasSize.width && previous.height === canvasSize.height)
@@ -125,6 +148,7 @@ function reanchorViewport(state: ViewportSliceState, canvasSize: CanvasSize): { 
 }
 
 export interface ViewportSliceState {
+  hubOpen?: boolean;
   document: Document | null;
   viewport: Viewport;
   canvasSize: InsetCanvasSize;
@@ -139,7 +163,10 @@ export interface ViewportSliceState {
    * change only translates, and never rescales the user's photo.
    */
   viewportFollowsCanvas: boolean;
-  /** The measured canvas box the viewport is expressed against; a held view's may lag the real box by a pixel. */
+  /**
+   * The measured canvas box the viewport is expressed against; a held view's may lag the real box by a pixel.
+   * Null while a saved view waits for the editor's box: Projects covers a larger one, which that view never meant.
+   */
   measuredCanvasSize: CanvasSize | null;
 }
 
@@ -150,10 +177,13 @@ export interface ViewportSlice {
   viewportFollowsCanvas: boolean;
   measuredCanvasSize: CanvasSize | null;
   setViewport: (viewport: Partial<Viewport>) => void;
+  /** Shows the view a project file was saved with, right after its document is installed. */
+  restoreSavedViewport: (viewport: SavedViewport) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
   fitToWindow: () => void;
-  actualSize: () => void;
+  /** The optional point, in canvas-box pixels, is the one whose photo detail stays put; without it, the box centre. */
+  actualSize: (pointX?: number, pointY?: number) => void;
   setCanvasSize: (canvasSize: InsetCanvasSize) => void;
 }
 
@@ -183,6 +213,17 @@ export function createViewportSlice<State extends ViewportSliceState>(
         }),
         pendingInitialFit: false,
         viewportFollowsCanvas: false,
+      }));
+    },
+    restoreSavedViewport: ({ fit, zoom, panX, panY }) => {
+      assertWorkspaceMutationAllowed();
+      // Installing the document already fitted it, and that view keeps following the canvas.
+      if (fit) return;
+      set((state) => ({
+        viewport: { zoom: clampZoom(zoom), panX, panY },
+        pendingInitialFit: false,
+        viewportFollowsCanvas: false,
+        measuredCanvasSize: state.hubOpen ? null : state.measuredCanvasSize,
       }));
     },
     zoomTo: (zoom) => { assertWorkspaceMutationAllowed(); return set((state) => ({
@@ -219,25 +260,28 @@ export function createViewportSlice<State extends ViewportSliceState>(
         };
       });
     },
-    actualSize: () => { assertWorkspaceMutationAllowed(); return set((state) => {
+    actualSize: (pointX, pointY) => { assertWorkspaceMutationAllowed(); return set((state) => {
         if (!state.document) {
           return { viewport: viewportOrSame(state.viewport, { ...state.viewport, zoom: 1 }), pendingInitialFit: false, viewportFollowsCanvas: false };
         }
 
-        // A held view keeps the photo point at the box centre on any axis where the
-        // photo overflows the box at 100 %, clamped so no pasteboard slides in; an
-        // axis that fits, or an untouched Fit view, centres the photo.
+        // The photo point under the given point (else, in a held view, at the box
+        // centre) stays put on any axis where the photo overflows the box at 100 %,
+        // clamped so no pasteboard slides in. An axis that fits centres the photo, and
+        // so does an untouched Fit view with no point given.
         const { width, height } = state.canvasSize;
         const { zoom, panX, panY } = state.viewport;
-        const held = !state.viewportFollowsCanvas && hasMeasuredCanvas(state.canvasSize) && Number.isFinite(zoom) && zoom > 0;
-        const axisPan = (box: number, size: number, pan: number) => held && size > box
-          ? Math.min(0, Math.max(box - size, Math.round(box / 2 - (box / 2 - pan) / zoom)))
-          : Math.round((box - size) / 2);
+        const anchorable = hasMeasuredCanvas(state.canvasSize) && Number.isFinite(zoom) && zoom > 0;
+        const axisPan = (box: number, size: number, pan: number, point?: number) => {
+          if (!anchorable || size <= box || (point === undefined && state.viewportFollowsCanvas)) return Math.round((box - size) / 2);
+          const anchor = point ?? box / 2;
+          return Math.min(0, Math.max(box - size, Math.round(anchor - (anchor - pan) / zoom)));
+        };
         return {
           viewport: viewportOrSame(state.viewport, {
             zoom: 1,
-            panX: axisPan(width, state.document.width, panX),
-            panY: axisPan(height, state.document.height, panY),
+            panX: axisPan(width, state.document.width, panX, pointX),
+            panY: axisPan(height, state.document.height, panY, pointY),
           }),
           pendingInitialFit: false,
           viewportFollowsCanvas: false,
@@ -246,11 +290,13 @@ export function createViewportSlice<State extends ViewportSliceState>(
     setCanvasSize: (nextCanvasSize) => {
       assertWorkspaceMutationAllowed();
       set((state) => {
-        const canvasSize = {
+        const merged = {
           ...nextCanvasSize,
           fitInsets: nextCanvasSize.fitInsets ?? state.canvasSize.fitInsets,
           transientFitBottom: nextCanvasSize.transientFitBottom ?? state.canvasSize.transientFitBottom,
         };
+        // The observer repeats boxes; the same box keeps its object so no `canvasSize` subscriber wakes for it.
+        const canvasSize = sameCanvasSize(state.canvasSize, merged) ? state.canvasSize : merged;
         const measured = hasMeasuredCanvas(canvasSize);
         const shouldFit = state.pendingInitialFit && state.document !== null && measured;
         const previous = state.measuredCanvasSize ?? state.canvasSize;
@@ -273,9 +319,12 @@ export function createViewportSlice<State extends ViewportSliceState>(
           ({ viewport, anchoredTo } = reanchorViewport(state, canvasSize));
         }
 
+        // A saved view keeps waiting until the box is the editor's own: Projects has closed and the stage has moved.
+        const stillWaiting = state.measuredCanvasSize === null && state.document !== null && hasMeasuredCanvas(state.canvasSize)
+          && (state.hubOpen === true || !boxChanged);
         return {
           canvasSize,
-          measuredCanvasSize: measured ? anchoredTo : state.measuredCanvasSize,
+          measuredCanvasSize: measured && !stillWaiting ? anchoredTo : state.measuredCanvasSize,
           viewport,
           pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
           viewportFollowsCanvas: shouldFit ? true : state.viewportFollowsCanvas,

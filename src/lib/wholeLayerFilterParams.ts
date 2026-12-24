@@ -1,5 +1,5 @@
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { formatPhotoActionParamValue, photoActionOptionLabel, photoActionParamLabel } from './wholeLayerFilterCopy';
+import { formatFilterParamValue, filterOptionLabel, filterParamLabel } from './wholeLayerFilterCopy';
 
 /**
  * Parameter descriptors and defaults for the whole-layer photo actions (IMP32).
@@ -14,7 +14,7 @@ import { formatPhotoActionParamValue, photoActionOptionLabel, photoActionParamLa
  * WHY IT REUSES `EditorCommandParamSpec`. The four kinds in that union (`number` / `boolean` /
  * `enum` / `color`) already cover every parameter here, the validator is written and tested, and it
  * is the vetted table the headless path reads (`EDITOR_COMMAND_PARAMETERS_V1`, whose only prior
- * entry is Color Range). Defining a parallel `PhotoActionParamSpec` would mean two validators to
+ * entry is Color Range). Defining a parallel `FilterParamSpec` would mean two validators to
  * keep in sync and two ways for a caller to be refused. There is no second descriptor type.
  *
  * ── RANGES ARE A WORK BUDGET, NOT A TASTE BUDGET ──────────────────────────────────────────────
@@ -310,6 +310,24 @@ export function photoActionCommandParameters(): Readonly<Record<string, readonly
   return Object.freeze(Object.fromEntries(entries));
 }
 
+/** The one setting that decides each filter's look, where its table does not already list it first. */
+const LEAD_PARAMS: Readonly<Record<string, string>> = {
+  adaptiveEqualize: 'clipLimit',
+  anisotropicSmooth: 'kappa',
+  cannyEdges: 'highPercentile',
+  dehazeImage: 'omega',
+  denoiseImage: 'h',
+};
+
+/**
+ * The order a person reads a filter's settings in, in its dialog and in History: the deciding setting, the rest,
+ * then passes, then the seed. The tables above keep their own order, which the published command descriptors use.
+ */
+export function filterParamsInOrder(method: string): readonly EditorCommandParamSpec[] {
+  const rank = (name: string) => (name === LEAD_PARAMS[method] ? 0 : name === 'iterations' ? 2 : name === 'seed' ? 3 : 1);
+  return [...(WHOLE_LAYER_FILTER_PARAMS[method]?.params ?? [])].sort((a, b) => rank(a.name) - rank(b.name));
+}
+
 /** Longest parameter suffix a one-line History row can carry before it starts eliding the action. */
 const MAX_LABELLED_PARAMS = 3;
 
@@ -325,7 +343,7 @@ const MAX_LABELLED_PARAMS = 3;
  * keeps every existing recipe run, agent journal entry, and test unchanged, and
  * `wholeLayerFilterParams.test.ts` asserts it for all 22 filters.
  */
-export function photoActionHistoryLabel(
+export function filterHistoryLabel(
   method: string,
   baseLabel: string,
   params: EditorCommandParameters,
@@ -334,7 +352,7 @@ export function photoActionHistoryLabel(
   if (!table || table.params.length === 0) return baseLabel;
 
   const changed: string[] = [];
-  for (const spec of table.params) {
+  for (const spec of filterParamsInOrder(method)) {
     const value = params[spec.name];
     if (value === undefined) continue;
     const fallback = table.defaults[spec.name];
@@ -342,12 +360,12 @@ export function photoActionHistoryLabel(
 
     if (spec.kind === 'number' && typeof value === 'number') {
       // Same formatter as the dialog's slider text, so History reads 'Haze removal 80%', never '0.8'.
-      changed.push(`${photoActionParamLabel(method, spec.name)} ${formatPhotoActionParamValue(method, spec.name, value, spec.integer)}`);
+      changed.push(`${filterParamLabel(method, spec.name)} ${formatFilterParamValue(method, spec.name, value, spec.integer)}`);
     } else if (spec.kind === 'boolean' && typeof value === 'boolean') {
       // Read as the dialog's own toggle: `Ascending on` / `Ascending off`.
-      changed.push(`${photoActionParamLabel(method, spec.name)} ${value ? 'on' : 'off'}`);
+      changed.push(`${filterParamLabel(method, spec.name)} ${value ? 'on' : 'off'}`);
     } else if (typeof value === 'string') {
-      changed.push(photoActionOptionLabel(value));
+      changed.push(filterOptionLabel(value));
     }
   }
 

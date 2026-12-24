@@ -19,6 +19,8 @@ import { GENERAL_IMAGE_METHOD_LEARNING_COPY as LEARNING_COPY } from './generalIm
 import { GeneralImageMethodCompatibility } from './GeneralImageMethodCompatibility';
 import { GENERAL_IMAGE_METHOD_COMPATIBILITY_COPY as COMPATIBILITY_COPY } from './generalImageMethodCompatibilityCopy';
 import { inspectGeneralImageMethodCompatibility } from '@/lib/automation/generalImage/methodCompatibility';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { latestProjectMethods } from './generalImageMethodsSelection';
 
 interface Props {
@@ -76,12 +78,13 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       const result = await (supportSet ? store.listProjectMethods(project, capability, supportSet) : capability ? store.listProjectMethods(project, capability) : store.listProjectMethods(project));
       if (currentProject.current !== project || preparedCapability.current !== capability || supportSetCapability.current !== supportSet) return;
       if (result.status !== 'ready') { setMessage(COPY.storageError); return; }
+      if (result.unreadableMethodIds) setMessage(COPY.someUnreadable);
       setLibraryFence(result.fence);
       setReadOnlyHistory(result.readOnlyHistory ?? []);
       setLibraryEvidence(result.evidence ?? []);
-      setLibrary(result.methods);
+      setLibrary(result.methods.filter(method => !lookHasUnreadableVersion(result, method.methodId)));
       setLibraryLearning(result.learning ?? []);
-      const available = new Map(result.methods.map(method => [keyOf(method), method]));
+      const available = new Map(result.methods.filter(method => !lookHasUnreadableVersion(result, method.methodId)).map(method => [keyOf(method), method]));
       const retained = currentSelected.current.flatMap(method => { const current = available.get(keyOf(method)); return current ? [current] : []; });
       currentSelected.current = retained;
       onSelectedChange(retained, result.fence);
@@ -202,7 +205,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
       const refreshed = await (supportSet ? store.listProjectMethods(project, capability, supportSet) : capability ? store.listProjectMethods(project, capability) : store.listProjectMethods(project));
       if (!stillCurrent() || preparedCapability.current !== capability || supportSetCapability.current !== supportSet) return;
       if (refreshed.status !== 'ready') { setMessage(COPY.storageError); return; }
-      setLibrary(refreshed.methods); setReadOnlyHistory(refreshed.readOnlyHistory ?? []);
+      setLibrary(refreshed.methods.filter(method => !lookHasUnreadableVersion(refreshed, method.methodId))); setReadOnlyHistory(refreshed.readOnlyHistory ?? []);
       setLibraryEvidence(refreshed.evidence ?? []); setLibraryLearning(refreshed.learning ?? []); setLibraryFence(refreshed.fence);
       const available = new Map(refreshed.methods.map(method => [keyOf(method), method]));
       const remaining = currentSelected.current.flatMap(method => { const current = available.get(keyOf(method)); return current ? [current] : []; });
@@ -242,7 +245,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
         {retained ? <GeneralImageMethodObservations title={LEARNING_COPY.retainedHistory} observations={retained.observations} disabled={busy || starting} onRemove={index => void removeObservation(retained, index)} /> : null}
         {retained?.warning ? <><p>{LEARNING_COPY.invalid}</p><button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} aria-disabled={busy || starting || undefined} onClick={() => void removeObservation(retained, null)}>{LEARNING_COPY.clear}</button></> : null}
         {definition ? <MethodInspector version={definition} context={retrievalContext} observedPreparation={controller?.methodEvidence?.(method.methodId, method.contentDigest)?.preparation ?? recordedQualification?.preparation} /> : null}
-        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} disabled={!recordedQualification || !preparedSaveSupported} aria-disabled={busy || undefined} onClick={() => void save(method)}>{busy ? COPY.saving : COPY.save}</button> : null}
+        {method.status === 'tested-here' && !method.retired && canSave ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} disabled={!recordedQualification || !preparedSaveSupported} aria-disabled={busy || undefined} onClick={() => void save(method)}><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button> : null}
         {saved.has(key) || method.saved ? <p>{COPY.saved}</p> : null}
       </article>;
     })}
@@ -257,7 +260,7 @@ export function GeneralImageMethods({ retrievalContext, projectId, projects, onP
         {!started ? <><p>{COPY.projectDisclosure}</p><RadioGroup label={COPY.selectionMode} name={`${id}-mode`} rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" disabled={busy || starting} value={selectionMode}
           options={[{ value: 'automatic', label: COPY.automatic, description: COPY.automaticMeaning }, { value: 'manual', label: COPY.manual }]}
           onValueChange={mode => onSelectionModeChange(mode as 'automatic' | 'manual')} /></> : <details><summary className="focus-ring min-h-7 cursor-pointer rounded px-2 py-1 text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{COPY.included}</summary>{admitted.length ? <ul>{admitted.map(method => <li key={keyOf(method)}>{COPY.includedVersion(method.definition.name, method.version)}</li>)}</ul> : <p className="p-6 text-center text-secondary">{COPY.noIncluded}</p>}</details>}
-        {library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} aria-disabled={busy || starting || undefined} onClick={() => void load()}>{busy ? COPY.loading : COPY.load}</button> : null}
+        {library === null ? <button type="button" className={`${ASK_CONTROL_CLASS} min-h-7 [@media(pointer:coarse)]:min-h-11 w-fit`} aria-disabled={busy || starting || undefined} onClick={() => void load()}><SteadyLabel busy={busy} rest={COPY.load} working={COPY.loading} /></button> : null}
         {!started && library?.length === 0 && readOnlyHistory.length === 0 ? <p className="p-6 text-center text-secondary">{COPY.empty}</p> : null}
         {!started ? (selectionMode === 'automatic' && library ? latestProjectMethods(library, retrievalContext) : library)?.map(version => {
           const key = keyOf(version);

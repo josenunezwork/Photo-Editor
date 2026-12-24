@@ -1,5 +1,5 @@
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 
 /**
  * Registered menu label → the plainer words the menu row shows. The registered title and id never change (saved
@@ -10,7 +10,7 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   // Start's own name for the same action; the dialog, tab strip and shortcut list say it too.
   'New…': 'New Canvas…',
   'Adaptive Equalize (CLAHE)…': 'Local Contrast…',
-  [DENOISE_PHOTO_ACTION_COPY.title + '…']: 'Denoise…',
+  [DENOISE_FILTER_COPY.title + '…']: 'Denoise…',
   'Retinex (MSRCR)…': 'Even Out Lighting…',
   'Edge-Preserving Smooth (Anisotropic)…': 'Edge-Preserving Smooth…',
   'Total Variation Denoise…': 'Flatten Noise…',
@@ -22,8 +22,12 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   'Copy Automation Recipe Pack': 'Copy Recipes',
   'Copy LLM Automation Prompt': 'Copy AI Prompt',
   'Download Automation Recipe Pack': 'Download Recipes',
-  'Rotate 90° CW': 'Rotate 90° Right',
-  'Rotate 90° CCW': 'Rotate 90° Left',
+  // Layer ▸ Transform has the same four for one layer.
+  'Flip Horizontal': 'Flip Image Horizontal',
+  'Flip Vertical': 'Flip Image Vertical',
+  'Rotate 90° CW': 'Rotate Image 90° Right',
+  'Rotate 90° CCW': 'Rotate Image 90° Left',
+  'Rotate 180°': 'Rotate Image 180°',
   'Rotate Layer 90° CCW': 'Rotate Layer 90° Left',
   'Rotate Layer 90° CW': 'Rotate Layer 90° Right',
   'Median Filter…': 'Remove Specks…',

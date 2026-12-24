@@ -63,7 +63,11 @@ export default defineConfig(withIsolatedSerialProjects({
     // `*.test.ts` allowlist, so dropping the config glob cannot collect a real
     // config file; it only stops hiding tests. Every other default exclusion
     // (node_modules, dist, cypress, dot-directories) is kept verbatim.
-    exclude: configDefaults.exclude.filter((pattern) => !pattern.includes('.config.*')),
+    // `*.heavy.test.ts(x)` holds the few full-size cases; only `npm run test:heavy` collects them.
+    exclude: [
+      ...configDefaults.exclude.filter((pattern) => !pattern.includes('.config.*')),
+      ...(process.env.HEAVY_TESTS === '1' ? [] : ['**/*.heavy.test.{ts,tsx}']),
+    ],
     setupFiles: ['./src/test/setup.ts'],
     // Headroom above the 5 s default so the sync-archive object-cap test — which
     // zips a >50 MiB high-entropy buffer expressly to defeat compression — clears
@@ -212,7 +216,7 @@ export default defineConfig(withIsolatedSerialProjects({
         // more covered statements than it did before the file was excluded.
         //
         // FUNCTIONS DELIBERATELY STAY AT 53 while measuring 55.86 — see the
-        // long note above. R4 mounted the PropertiesPanel effect stack and the
+        // long note above. R4 mounted the AdjustPanel effect stack and the
         // AutomationPanel command surface, and the function figure went DOWN
         // (56.11 -> 55.86) even though both are well covered, because mounting
         // grows the denominator. That is the axis behaving exactly as

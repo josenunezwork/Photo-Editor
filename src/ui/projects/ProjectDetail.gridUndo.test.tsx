@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Cmd+Z on the project page takes back the newest rating, flag, name, product detail or grouping, then the one before, against real storage.
 import { IDBFactory } from 'fake-indexeddb';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
@@ -9,7 +9,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { newestProjectChange, newestTakenBackChange, recordedWrite } from '@/state/projectUndoStack';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -17,6 +17,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { getProjectUndoMenu } from './projectUndoMenu';
 import { writeProjectGridView } from './projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { installProjectDetailHarness, project, RoutedProjectDetail, versionedDocument } from './ProjectDetail.interactions.harness';
@@ -68,6 +69,7 @@ const stored = async (id: string, ref: string) => (await loadProjectStrict(id))!
 const marks = async (id: string) => (await loadProjectStrict(id))!.documents.map(doc => [doc.rating ?? null, doc.flag ?? null]);
 const idle = () => waitFor(() => expect(document.querySelector<HTMLButtonElement>('[data-project-photo-target]')!.disabled).toBe(false));
 const undoKey = async (target: Element = document.body) => { await idle(); fireEvent.keyDown(target, { key: 'z', metaKey: true }); };
+const redoKey = async () => { await idle(); fireEvent.keyDown(document.body, { key: 'z', metaKey: true, shiftKey: true }); };
 const press = async (ref: string, key: string) => { await idle(); fireEvent.keyDown(tile(ref), { key }); };
 const reaches = (id: string, expected: unknown) => waitFor(async () => expect(await marks(id)).toEqual(expected));
 /** Long enough for a wrongly started undo write to land. */
@@ -135,6 +137,7 @@ describe('one undo order in the project grid', () => {
     await press('a', 'x');
     await reaches(id, [[null, 'reject'], [null, 'pick']]);
     await waitFor(() => expect(screen.queryByRole('button', { name: SELECTION.undoMarks })).toBeNull());
+    expect(screen.queryByRole('region', { name: SELECTION.results })).toBeNull();
 
     await undoKey();
     await reaches(id, [[null, 'pick'], [null, 'pick']]);
@@ -208,7 +211,7 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[null, null], [null, null]]);
   });
 
-  it('remembers the order after leaving the project, including a write that landed after leaving', async () => {
+  it('forgets the order on leaving the project, including a write that landed after leaving, and keeps what was saved', async () => {
     const id = await open();
     await press('a', '2');
     await reaches(id, [[2, null], [null, null]]);
@@ -222,9 +225,123 @@ describe('one undo order in the project grid', () => {
     await reaches(id, [[2, null], [5, null]]);
     visit(id);
     await undoKey();
-    await reaches(id, [[2, null], [null, null]]);
+    await settle();
+    expect(await marks(id)).toEqual([[2, null], [5, null]]);
+  });
+
+  it('makes the last undone change again with Shift+Cmd+Z, whole, until something new is saved', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    const both = await loadProjectStrict(id);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
+    await redoKey();
+    await waitFor(async () => expect((await loadProjectStrict(id))!.documents).toStrictEqual(both!.documents));
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    act(() => { void useLibraryStore.getState().setDocumentRating(id, 'b', 4); });
+    await reaches(id, [[null, null], [4, null]]);
+    await redoKey();
+    await settle();
+    expect(await marks(id)).toEqual([[null, null], [4, null]]);
+  });
+
+  it('redoes nothing when one of the photos changed elsewhere since, and says so', async () => {
+    const user = userEvent.setup();
+    const id = await open(BOTH);
+    await flagBoth(user);
+    await reaches(id, [[null, 'pick'], [null, 'pick']]);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    await elsewhere(id, 'b', { flag: 'reject' });
+    await redoKey();
+    expect(await screen.findByText(SELECTION.redoChanged)).toBeTruthy();
+    expect(await marks(id)).toEqual([[null, null], [null, 'reject']]);
+  });
+
+  it('takes back a new project name, and refuses once another device renamed the project', async () => {
+    const id = await open();
+    const name = async () => (await loadProjectStrict(id))!.name;
+    await act(async () => { await useLibraryStore.getState().renameProject(id, 'Doors'); });
+    await undoKey();
+    await waitFor(async () => expect(await name()).toBe('Portrait project'));
+    await redoKey();
+    await waitFor(async () => expect(await name()).toBe('Doors'));
+    await act(async () => { await mutateProject(id, current => ({ ...current, name: 'Locks', updatedAt: current.updatedAt + 1 }), undefined, false); });
+    await undoKey();
+    expect(await screen.findByText(SELECTION.projectNameNothingToUndo)).toBeTruthy();
+    expect(await name()).toBe('Locks');
+  });
+
+  it('puts no archive, delete, restore, notes, color or removed photo in the order, and never brings the photo back', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    const library = useLibraryStore.getState();
+    const createdAt = (await loadProjectStrict(id))!.createdAt;
+    const rated = newestProjectChange(id, createdAt);
+    await act(async () => {
+      await library.setProjectNotes(id, 'Notes');
+      await library.setProjectColor(id, 'blue');
+      await library.removeDocumentFromProject(id, 'a');
+    });
+    expect(newestProjectChange(id, createdAt)).toBe(rated);
+    await undoKey();
+    expect(await screen.findByText(SELECTION.undoPhotosGone)).toBeTruthy();
+    expect((await loadProjectStrict(id))!.documents.map(doc => doc.id)).toEqual(['b']);
+    await act(async () => {
+      await library.archiveProject(id, true);
+      await library.archiveProject(id, false);
+    });
+    expect(newestProjectChange(id, createdAt)).toBeNull();
+  });
+
+  it('keeps a new saved result out of the order, and undoing an older rating leaves that result in place', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    const createdAt = (await loadProjectStrict(id))!.createdAt;
+    const rated = newestProjectChange(id, createdAt);
+    await act(async () => { await useLibraryStore.getState().pushDocumentVersion(id, 'a', { tileDocumentId: 'kept-result', estimatedBytes: 1, revision: 9 }); });
+    const kept = await stored(id, 'a');
+    expect(kept.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'kept-result' });
+    expect(newestProjectChange(id, createdAt)).toBe(rated);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    const { rating: _rating, ...withoutRating } = kept;
+    expect(await stored(id, 'a')).toEqual(withoutRating);
+  });
+
+  it('drops the order with a permanently deleted project, and no undo or redo brings it back', async () => {
+    const id = await open();
+    await press('a', '2');
+    await reaches(id, [[2, null], [null, null]]);
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    await undoKey();
+    await reaches(id, [[2, null], [null, null]]);
+    const createdAt = (await loadProjectStrict(id))!.createdAt;
+    const [step, undone] = [newestProjectChange(id, createdAt)!, newestTakenBackChange(id, createdAt)!];
+    await idle();
+    await act(async () => {
+      await useLibraryStore.getState().deleteProject(id);
+      await useLibraryStore.getState().permanentlyDeleteProject(id);
+    });
+    expect(newestProjectChange(id, createdAt)).toBeNull();
+    expect(newestTakenBackChange(id, createdAt)).toBeNull();
+    for (const change of [step, undone]) expect(await useLibraryStore.getState().undoProjectChange(change)).toMatchObject({ status: 'gone', restored: 0 });
+    expect(await loadProjectStrict(id)).toBeNull();
+  });
+
+  it('holds Edit’s Undo and Redo back whenever something in front of the page holds the keys back', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    await waitFor(() => expect(getProjectUndoMenu()).toMatchObject({ projectId: id, busy: false }));
+    await press('a', 'F2');
+    await waitFor(() => expect(getProjectUndoMenu()).toMatchObject({ projectId: id, busy: true }));
   });
 
   it('leaves Cmd+Z to a text field, and to the editor while the hub is closed', async () => {
@@ -278,20 +395,21 @@ describe('one undo order in the project grid', () => {
       refId, productFamily: { kind: 'family', id: 'door', label: 'Door' } }))); });
     await leaveOut('Alpha');
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'loose' }));
-    await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
-    visit(null);
-    writeProjectGridView(id, { groupByProduct: false });
-    visit(id);
+    await screen.findByText(PRODUCT_FAMILY_COPY.ungrouped(1), { exact: false });
+    const arrange = async (choice: string) => {
+      await user.click(screen.getByRole('button', { name: new RegExp(`^(${PROJECT_GRID_COPY.view}|${PROJECT_GRID_COPY.viewGrouped})$`) }));
+      await user.click(await screen.findByRole('button', { name: choice }));
+      await user.keyboard('{Escape}');
+    };
+    await arrange(PROJECT_GRID_COPY.arrangeGrid);
     await waitFor(() => expect(document.querySelector('[data-project-families-grid]')).toBeNull());
     await undoKey();
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'family', id: 'door', label: 'Door' }));
 
-    visit(null);
-    writeProjectGridView(id, { groupByProduct: true });
-    visit(id);
+    await arrange(PROJECT_GRID_COPY.byProduct);
     await leaveOut('Beta');
     await waitFor(async () => expect((await stored(id, 'b')).productFamily).toEqual({ kind: 'loose' }));
-    await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
+    await screen.findByText(PRODUCT_FAMILY_COPY.ungrouped(1), { exact: false });
     const newer = { kind: 'family' as const, id: 'lock', label: 'Lock' };
     await elsewhere(id, 'b', { productFamily: newer });
     await undoKey();
@@ -436,7 +554,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await elsewhere(id, 'a', { productFamily: family('lock') });
     await user.click(await screen.findByRole('button', { name: PROJECT_GRID_COPY.details('Alpha') }));
     await user.click(await screen.findByRole('menuitem', { name: PRODUCT_FAMILY_COPY.notThisProduct }));
-    await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
+    await screen.findByText(PRODUCT_FAMILY_COPY.ungrouped(1), { exact: false });
     await undoKey();
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual(family('lock')));
   });
@@ -462,7 +580,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     expect(await marks(id)).toEqual([[null, null], [3, null]]);
   });
 
-  it('leaves the project alone for Cmd+Z in Ask, in an open dialog, with Shift, or already handled', async () => {
+  it('leaves the project alone for Cmd+Z in Ask, in an open dialog, or already handled', async () => {
     const id = await open();
     await press('a', '3');
     await reaches(id, [[3, null], [null, null]]);
@@ -474,14 +592,16 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       document.body.append(node);
       return node;
     };
-    const key = (target: Element, init: KeyboardEventInit = {}) => fireEvent.keyDown(target, { key: 'z', metaKey: true, ...init });
+    const key = (target: Element) => {
+      const redo = fireEvent.keyDown(target, { key: 'z', metaKey: true, shiftKey: true });
+      return fireEvent.keyDown(target, { key: 'z', metaKey: true }) && redo;
+    };
     const ask = host({ 'data-automation-workspace-host': '' });
     expect(key(ask.querySelector('button')!)).toBe(true);
     ask.remove();
     const dialog = host({ role: 'dialog' });
     expect(key(document.body)).toBe(true);
     dialog.remove();
-    expect(key(document.body, { shiftKey: true })).toBe(true);
     const handle = (event: Event) => event.preventDefault();
     document.body.addEventListener('keydown', handle);
     key(document.body);
@@ -559,8 +679,6 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await lifecycle();
     const restored = (await loadProjectStrict(id))!;
     act(() => { useLibraryStore.setState({ projects: [restored] }); });
-    visit(null);
-    visit(id);
     await undoKey();
     await reaches(id, [[null, null], [null, null]]);
   });
@@ -876,12 +994,17 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       useLibraryStore.getState().closeCull({ projectId: id, kind: 'filter-flag', flag: 'reject' });
     });
 
-    // Grid filters to rejects only and surfaces "Remove All Project Rejects".
+    // Grid filters to rejects only and surfaces "Remove All Rejected from Project".
     await waitFor(() => {
       expect(document.querySelector('[data-project-photo-target="a"]')).toBeNull();
       expect(document.querySelector('[data-project-photo-target="b"]')).not.toBeNull();
       expect(document.querySelector('[data-doc-batch-remove-rejects="true"]')).not.toBeNull();
     });
+
+    // The canvas sits behind the hub in the app; it is where a dialog's focus goes when nothing better is named.
+    const canvas = document.createElement('section');
+    canvas.id = 'canvas-workspace'; canvas.tabIndex = -1;
+    document.body.append(canvas);
 
     // Open the Reject Removal dialog and confirm batched removal removes Beta cleanly.
     await user.click(document.querySelector<HTMLButtonElement>('[data-doc-batch-remove-rejects="true"]')!);
@@ -891,6 +1014,12 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       const storedProject = (await loadProjectStrict(id))!;
       expect(storedProject.documents.map((doc) => doc.id)).toEqual(['a']);
     });
+    // The Remove button left with its last reject: closing the result lands on a control of this page.
+    const result = await screen.findByRole('alertdialog', { name: 'Rejects Removed' });
+    await user.click(within(result).getAllByRole('button', { name: 'Close' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.closest('[data-project-detail]')).not.toBeNull());
+    canvas.remove();
   });
 
   it('applies P, 5, 0, and U to a 3-photo selection in one Undo step each while keeping unfocused-selection single edits isolated', async () => {

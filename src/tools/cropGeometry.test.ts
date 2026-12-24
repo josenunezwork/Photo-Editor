@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection, moveConstrainedRotatedCrop } from './cropGeometry';
+import { constrainRotatedCrop, cropOutputRect, cropTurnAngle, documentForCropRotation, drawnCropRect, horizonAngle, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { proposeStraighten, straightenAbstentions } from './autoStraighten';
 
 describe('constrained crop rotation', () => {
   it.each([-45, -15, -3, 0, 3, 15, 45])('keeps every corner within the source at %s degrees', degrees => {
@@ -34,6 +35,12 @@ describe('constrained crop rotation', () => {
     expect(horizonCorrection({ x: 100, y: 10 }, { x: 0, y: 0 })).toBeCloseTo(-tilt);
     expect(horizonCorrection({ x: 0, y: 0 }, { x: -10, y: 100 })).toBeCloseTo(-tilt);
   });
+  it('adds a line drawn over a turned photo to the turn it already has', () => {
+    const tilt = Math.atan2(10, 100);
+    expect(horizonAngle(0.2, { x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(0.2 - tilt);
+    expect(horizonAngle(0.2, { x: 0, y: 0 }, { x: 100, y: 0 })).toBeCloseTo(0.2);
+    expect(horizonAngle(-0.75, { x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(Math.PI / 2 - 0.75 - tilt);
+  });
   it('turns the mask of a look with the photo, also one that was moved, with its look or apart from it', () => {
     const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 600, height: 400, effects: [] }), hasMask: true, maskProperties: { inverted: true } };
     const before = createDocument({ width: 600, height: 400, name: 'Mask', layers: [look] });
@@ -56,6 +63,27 @@ describe('constrained crop rotation', () => {
     }
     expect(planned.resourceEntries[0]!.movedMaskCrop).toBeUndefined();
     expect(planDocumentGeometry(before, { ...crop, angle: NaN }).kind).toBe('refused');
+  });
+  it('cuts a moved mask in place on a smaller canvas, and keeps the move on a larger one', () => {
+    const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 600, height: 400, effects: [] }), hasMask: true };
+    const resize = (layer: typeof look, width: number, height: number, anchor: 'center' | 'bottom-right') => {
+      const result = planDocumentGeometry(createDocument({ width: 600, height: 400, name: 'Mask', layers: [layer] }), { kind: 'resize-canvas', width, height, anchor });
+      if (result.kind !== 'planned') throw new Error('Expected resize plan');
+      return { layer: result.after.layers[0]!, cut: result.resourceEntries[0]!.movedMaskCrop };
+    };
+    const moved = { ...look, maskProperties: { inverted: true, offset: { x: 10, y: -5 } } };
+    for (const [width, height, x, y] of [[500, 300, 50, 50], [500, 500, 50, -50]] as const) {
+      const { layer, cut } = resize(moved, width, height, 'center');
+      expect(cut).toMatchObject({ x: x - 10, y: y + 5, width, height });
+      expect(layer.maskProperties).toEqual({ inverted: true, offset: undefined });
+    }
+    // Nothing is cut off a larger canvas, so the part of the mask outside the photo stays for a later move.
+    const larger = resize(moved, 700, 400, 'bottom-right');
+    expect(larger.cut).toBeUndefined();
+    expect(larger.layer.maskProperties).toEqual(moved.maskProperties);
+    const still = resize(look, 500, 300, 'center');
+    expect(still.cut).toBeUndefined();
+    expect(still.layer.offset).toEqual({ x: 0, y: 0 });
   });
   it('keeps native resources and matches preview corners to the committed crop', () => {
     const before = createDocument({ width: 600, height: 400, name: 'Geometry', layers: [createRasterLayer({ width: 600, height: 400, name: 'Photo' })] });
@@ -95,5 +123,173 @@ describe('nudging a straightened crop', () => {
       expect(source.x).toBeLessThanOrEqual(600 + 1e-8);
       expect(source.y).toBeLessThanOrEqual(400 + 1e-8);
     }
+  });
+});
+
+describe('dragging a crop', () => {
+  const size = { width: 600, height: 400 };
+  const free = { ratio: null, shiftKey: false, altKey: false, size, angle: 0 };
+  const angle = 0.2;
+  const base = { x: 250, y: 150, w: 100, h: 80 };
+  const fits = (rect: { x: number; y: number; w: number; h: number }) => {
+    const output = cropOutputRect(rect, size, angle);
+    return output.x === rect.x && output.y === rect.y && output.w === rect.w && output.h === rect.h;
+  };
+
+  it('moves a straightened crop along the edge of the photo without changing its size', () => {
+    const moved = slideRotatedCrop(base, 900, 40, size, angle);
+    expect([moved.w, moved.h]).toEqual([base.w, base.h]);
+    expect(moved.x).toBeGreaterThan(base.x + 50);
+    expect(fits(moved)).toBe(true);
+    expect(moveConstrainedRotatedCrop(moved, 1, 0, size, angle)).toEqual(moved);
+  });
+
+  it('keeps the far corner still when a handle of a straightened crop is dragged past the photo', () => {
+    for (const ratio of [null, 1.25]) {
+      const grown = resizedCropRect(base, 900, 700, 'se', { ...free, ratio, angle });
+      expect([grown.x, grown.y]).toEqual([base.x, base.y]);
+      expect(grown.w).toBeGreaterThan(base.w);
+      expect(fits(grown)).toBe(true);
+      if (ratio) expect(Math.abs(grown.w - grown.h * ratio)).toBeLessThan(2.5);
+    }
+    const west = resizedCropRect(base, -900, 0, 'w', { ...free, angle });
+    expect([west.x + west.w, west.y, west.h]).toEqual([base.x + base.w, base.y, base.h]);
+  });
+
+  it('keeps a locked ratio whole when a box is drawn past the edge of the photo', () => {
+    const square = drawnCropRect({ x: 500, y: 300 }, { x: 900, y: 390 }, { ...free, ratio: 1 });
+    expect(square).toEqual({ x: 500, y: 300, w: 100, h: 100 });
+    const centered = drawnCropRect({ x: 100, y: 200 }, { x: 400, y: 380 }, { ...free, ratio: 2, altKey: true });
+    expect(centered).toEqual({ x: 0, y: 150, w: 200, h: 100 });
+  });
+
+  it('never lets Shift break a locked ratio; in Free it draws a square and resizes in proportion', () => {
+    expect(drawnCropRect({ x: 0, y: 0 }, { x: 160, y: 10 }, { ...free, ratio: 16 / 9, shiftKey: true })).toMatchObject({ w: 160, h: 90 });
+    expect(drawnCropRect({ x: 0, y: 0 }, { x: 160, y: 10 }, { ...free, shiftKey: true })).toMatchObject({ w: 160, h: 160 });
+    expect(resizedCropRect(base, 100, 0, 'se', { ...free, shiftKey: true })).toEqual({ x: 250, y: 150, w: 200, h: 160 });
+    expect(resizedCropRect(base, 50, 0, 'se', { ...free, ratio: 1.25, shiftKey: true })).toEqual({ x: 250, y: 150, w: 150, h: 120 });
+  });
+
+  it('resizes from the center with Alt and stops both sides at the photo', () => {
+    expect(resizedCropRect(base, 20, 10, 'se', { ...free, altKey: true })).toEqual({ x: 230, y: 140, w: 140, h: 100 });
+    expect(resizedCropRect({ ...base, x: 20 }, 300, 0, 'e', { ...free, altKey: true })).toEqual({ x: 0, y: 150, w: 140, h: 80 });
+  });
+});
+
+it('turns with the pointer round the middle of the photo, in tenths, up to 45° and across the ±180° seam', () => {
+  const size = { width: 200, height: 200 }, degrees = (radians: number) => radians * 180 / Math.PI;
+  expect(degrees(cropTurnAngle(0, { x: 200, y: 100 }, { x: 200, y: 110 }, size, false))).toBeCloseTo(5.7);
+  expect(degrees(cropTurnAngle(0, { x: 0, y: 99 }, { x: 0, y: 101 }, size, false))).toBeCloseTo(-1.1);
+  expect(degrees(cropTurnAngle(0, { x: 200, y: 100 }, { x: 100, y: 200 }, size, false))).toBeCloseTo(45);
+  expect(degrees(cropTurnAngle(0.1, { x: 200, y: 100 }, { x: 200, y: 120 }, size, true))).toBeCloseTo(15);
+});
+
+describe('autoStraighten', () => {
+  it.each([-12, -5, 0, 3, 10])('finds a synthetic horizon tilted %s degrees', degrees => {
+    const width = 320, height = 240, data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const value = y > height / 2 + Math.tan(degrees * Math.PI / 180) * (x - width / 2) ? 220 : 40;
+      const i = (y * width + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = value; data[i + 3] = 255;
+    }
+    const result = proposeStraighten({ width, height, data });
+    expect(result).not.toBeNull();
+    expect(result!.axis).toBe('horizontal');
+    expect(Math.abs(result!.angle * 180 / Math.PI + degrees)).toBeLessThan(1);
+  });
+  it.each([-10, 0, 8])('finds strong synthetic verticals tilted %s degrees', degrees => {
+    const width = 320, height = 240, data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const across = x + Math.tan(degrees * Math.PI / 180) * (y - height / 2);
+      const value = Math.floor(across / 50) % 2 ? 210 : 30;
+      const i = (y * width + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = value; data[i + 3] = 255;
+    }
+    const result = proposeStraighten({ width, height, data });
+    expect(result).not.toBeNull();
+    expect(result!.axis).toBe('vertical');
+    expect(Math.abs(result!.angle * 180 / Math.PI + degrees)).toBeLessThan(1);
+  });
+  it.each([0, -4, 4])('prefers plumb verticals over receding perspective horizontals at roll %s degrees', rollDegrees => {
+    const width = 360, height = 240, data = new Uint8Array(width * height * 4);
+    const rad = rollDegrees * Math.PI / 180;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    const slope = Math.tan(2.5 * Math.PI / 180);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const dx = x - width / 2, dy = y - height / 2;
+      const ux = dx * c + dy * s + width / 2;
+      const uy = -dx * s + dy * c + height / 2;
+      // Strong receding hallway ceiling and floor rails (slope +2.5 deg) plus architectural vertical locker panels (0 deg).
+      const railTop = height * 0.25 + slope * (ux - width / 2);
+      const railBot = height * 0.75 + slope * (ux - width / 2);
+      let value = Math.floor((ux + 1000) / 45) % 2 ? 195 : 115;
+      if (uy < railTop) value = 245;
+      else if (uy > railBot) value = 35;
+      const i = (y * width + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = value; data[i + 3] = 255;
+    }
+    const auto = proposeStraighten({ width, height, data });
+    expect(auto).not.toBeNull();
+    expect(auto!.axis).toBe('vertical');
+    expect(Math.abs(auto!.angle * 180 / Math.PI + rollDegrees)).toBeLessThan(1);
+    // Explicit axis query still measures the perspective horizontal slope separately.
+    const horiz = proposeStraighten({ width, height, data }, 'horizontal');
+    expect(horiz).not.toBeNull();
+    expect(horiz!.axis).toBe('horizontal');
+    expect(Math.abs((horiz!.angle - auto!.angle) * 180 / Math.PI)).toBeGreaterThan(1.5);
+  });
+  it('declines a flat image', () => {
+    expect(proposeStraighten({ width: 100, height: 100, data: new Uint8Array(40000).fill(255) })).toBeNull();
+  });
+
+  // A product placed at an angle (a pen or key lying diagonally on a plain sweep) is not camera roll. Its edges
+  // are outside the +-15 degree vote window, but the alignment gate still lets them vote at the window's last
+  // step, so the score maximum lands on the boundary. A boundary maximum is not a peak: abstain.
+  type Paint = (ux: number, uy: number) => number;
+  function render(width: number, height: number, rollDegrees: number, paint: Paint) {
+    const data = new Uint8Array(width * height * 4);
+    const rad = rollDegrees * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      let sum = 0;
+      // 3x3 supersampling gives anti-aliased edges like a resampled photo.
+      for (let sy = 0; sy < 3; sy++) for (let sx = 0; sx < 3; sx++) {
+        const dx = x + (sx + .5) / 3 - width / 2, dy = y + (sy + .5) / 3 - height / 2;
+        sum += paint(dx * c + dy * s, -dx * s + dy * c);
+      }
+      const i = (y * width + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = Math.round(sum / 9); data[i + 3] = 255;
+    }
+    return { width, height, data };
+  }
+  /** Long thin dark bar through the centre, its long axis `degrees` from horizontal (screen, y down). */
+  const bar = (degrees: number, length = 300, thickness = 22): Paint => {
+    const a = degrees * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+    return (ux, uy) => Math.abs(ux * c + uy * s) < length / 2 && Math.abs(-ux * s + uy * c) < thickness / 2 ? 60 : -1;
+  };
+  const backdrop = (paint: Paint): Paint => (ux, uy) => { const v = paint(ux, uy); return v >= 0 ? v : 240; };
+  const degreesOf = (result: { angle: number } | null) => result === null ? null : result.angle * 180 / Math.PI;
+
+  it.each([20, 30, 45, -30, 60, 70, -70])('abstains on one thin bar at %s degrees on a flat backdrop', degrees => {
+    const before = Object.values(straightenAbstentions).reduce((a, b) => a + b, 0);
+    expect(proposeStraighten(render(400, 400, 0, backdrop(bar(degrees))))).toBeNull();
+    // The null comes from the angled-product guard, not from the older confidence floor.
+    expect(Object.values(straightenAbstentions).reduce((a, b) => a + b, 0)).toBe(before + 1);
+  });
+  it.each([30, 60])('still finds a 5 degree roll from a level horizon beside a bar at %s degrees', degrees => {
+    const horizon: Paint = (ux, uy) => { const v = bar(degrees)(ux - 40, uy - 30); return v >= 0 ? v : uy > 70 ? 150 : 235; };
+    expect(degreesOf(proposeStraighten(render(400, 400, 5, horizon)))).toBeCloseTo(-5, 0);
+  });
+  it.each([30, 60])('still finds a 5 degree roll from box edges beside a bar at %s degrees', degrees => {
+    const scene: Paint = (ux, uy) => {
+      const v = bar(degrees, 220, 18)(ux + 90, uy + 60); if (v >= 0) return v;
+      return Math.abs(ux - 70) < 90 && Math.abs(uy - 40) < 110 ? 130 : 240;
+    };
+    expect(degreesOf(proposeStraighten(render(420, 420, 5, scene)))).toBeCloseTo(-5, 0);
+  });
+  it.each([3, 8, 12, -3, -8, -12])('still straightens an upright box rolled %s degrees on a flat backdrop', degrees => {
+    const box: Paint = (ux, uy) => Math.abs(ux) < 80 && Math.abs(uy) < 110 ? 120 : 240;
+    const result = degreesOf(proposeStraighten(render(400, 400, degrees, box)));
+    expect(result).not.toBeNull();
+    expect(Math.abs(result! + degrees)).toBeLessThan(.5);
   });
 });

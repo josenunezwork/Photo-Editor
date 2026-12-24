@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import encodeJpeg from 'jpeg-js/lib/encoder.js';
 import { decode as decodeJpeg } from 'jpeg-js';
 
-import { encodePixelsToBlob } from './encoding';
+import { encodePixelsToBlob } from './exportEncoders';
 import { JPEG_WASM_SHA256, encodeJpegWasm, jpegWasmEncodeCalls, setJpegWasmSourceForTests } from './jpegWasmEncode';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { JPEG_WASM_SHA256 as CLI_JPEG_WASM_SHA256 } from '@/../scripts/marketplaceBatch/jpegWasmEncoder';

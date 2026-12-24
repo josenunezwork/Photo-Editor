@@ -1,20 +1,7 @@
-// Video-scope synthesis: turn a composited RGBA8 (sRGB, display-referred) image
-// sample into the broadcast/colorist scopes editors rely on — a luma waveform,
-// an RGB parade, and a vectorscope. Everything here is a pure function over a
-// plain { width, height, data } sample so it is unit-testable in Node without a
-// GPU or DOM. The GPU side only has to hand us a downsampled readback.
-//
-// Conventions:
-// - Input `data` is sRGB RGBA8 with straight/unassociated alpha, row-major,
-//   top row first (matches Compositor readback).
-// - Waveform/parade output: X = image column, Y = signal level with bright at the
-//   top (Y=0) and black at the bottom, exactly like a hardware waveform monitor.
-// - Vectorscope output: a square where the center is neutral and a pixel is
-//   plotted at its chroma (R-Y / B-Y) angle+magnitude, the classic display.
-// - Straight RGB chooses the signal location; alpha is coverage. Fully transparent
-//   pixels contribute nothing, while partial alpha contributes proportional density
-//   without moving translucent colour toward an invented black backdrop.
-// All scopes accumulate density additively so overlapping samples build a glow.
+/**
+ * Scope maths: a small composite sample (sRGB RGBA8, straight alpha, top row first) turned into densities the Scopes
+ * panel paints. Transparent pixels count for nothing; partial alpha counts in proportion and never moves a colour.
+ */
 
 export interface ScopeSource {
   width: number;
@@ -22,361 +9,207 @@ export interface ScopeSource {
   data: Uint8Array | Uint8ClampedArray;
 }
 
-export interface ScopeImage {
+export type ScopeMode = 'histogram' | 'waveform' | 'parade' | 'vectorscope';
+export type ScopeChannel = 'luma' | 'red' | 'green' | 'blue';
+export type Rgb = readonly [number, number, number];
+
+/** Hits per cell, row-major. In a waveform row 0 is white and the last row black. */
+export interface ScopeTrace {
   width: number;
   height: number;
-  data: Uint8ClampedArray;
+  density: Float32Array;
 }
 
-export type ScopeMode = 'waveform' | 'parade' | 'vectorscope';
-
-export interface WaveformOptions {
-  /** Trace brightness multiplier applied to accumulated density. */
-  gain?: number;
-  /** Draw the 0/25/50/75/100 IRE graticule lines. */
-  graticule?: boolean;
+/** Shares, 0..1, of the visible pixels. `any` counts a pixel once however many of its channels are at the end. */
+export interface ClippedShare {
+  any: number;
+  red: number;
+  green: number;
+  blue: number;
 }
 
-export interface VectorscopeOptions {
-  /** Plotted-point brightness multiplier applied to accumulated density. */
-  gain?: number;
-  /** Chroma magnitude that reaches the edge of the scope (1 = max saturation). */
-  scale?: number;
-  /** Draw the center cross + saturation rings + primary/secondary targets. */
-  graticule?: boolean;
-  /** Tint each plotted point with the source pixel's own color. */
-  colorize?: boolean;
+export interface ScopeClipping {
+  shadows: ClippedShare;
+  highlights: ClippedShare;
+}
+
+export interface ScopeColorReading {
+  /** Mean chroma of the visible pixels, in vectorscope units. */
+  average: Chroma;
+  /** The saturation 99% of the visible pixels stay under, 0..1. */
+  vivid: number;
+}
+
+export interface Chroma {
+  /** B−Y, to the right. */
+  u: number;
+  /** R−Y, upward. */
+  v: number;
 }
 
 // Rec. 709 luma weights — matches lumaSrgb() in color.ts and the GPU luminance path.
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
 const LUMA_B = 0.0722;
-// Rec. 709 Pb/Pr divisors, 2·(1 − Kb) and 2·(1 − Kr), so chroma uses the same matrix as the luma
-// above (sRGB shares the Rec. 709 primaries). Each axis then spans about ±0.5.
+// 2·(1 − Kb) and 2·(1 − Kr), so chroma uses the same matrix as the luma above and each axis spans about ±0.5.
 const PB_DIVISOR = 2 * (1 - LUMA_B);
 const PR_DIVISOR = 2 * (1 - LUMA_R);
-// The skin-tone ("I") line: 123° counter-clockwise from +B−Y, in the upper-left quadrant.
-const SKIN_TONE_ANGLE = (123 * Math.PI) / 180;
-function createImage(width: number, height: number): ScopeImage {
-  return { width, height, data: new Uint8ClampedArray(width * height * 4) };
-}
 
-function emitTrace(
-  accumulator: Float32Array,
-  out: Uint8ClampedArray,
-  outWidth: number,
-  outHeight: number,
-  gain: number,
-  tint: readonly [number, number, number],
-  offsetX = 0,
-  spanWidth = outWidth,
-): void {
-  // Map accumulated hit density to additive RGB so dense areas glow toward white.
-  for (let x = 0; x < spanWidth; x += 1) {
-    const column = offsetX + x;
+export const WAVEFORM_LEVELS = 256;
+/** Chroma at the vectorscope's rim. Green, the farthest primary, sits at 0.596. */
+export const VECTORSCOPE_REACH = 0.6;
+/** The skin-tone ("I") line: 123° counter-clockwise from +B−Y. */
+export const SKIN_TONE_ANGLE = (123 * Math.PI) / 180;
+const CHANNEL_OFFSET = { red: 0, green: 1, blue: 2 } as const;
 
-    for (let y = 0; y < outHeight; y += 1) {
-      const density = accumulator[x * outHeight + y];
-
-      if (density <= 0) {
-        continue;
-      }
-
-      const intensity = Math.min(1, density * gain);
-      const index = (y * outWidth + column) * 4;
-      out[index] += intensity * tint[0] * 255;
-      out[index + 1] += intensity * tint[1] * 255;
-      out[index + 2] += intensity * tint[2] * 255;
-      out[index + 3] = 255;
+/** One column of levels per sampled column. */
+export function buildWaveform(source: ScopeSource, channel: ScopeChannel): ScopeTrace {
+  const { data, width, height } = source;
+  const density = new Float32Array(width * WAVEFORM_LEVELS);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 4;
+      const weight = data[offset + 3]! / 255;
+      if (weight <= 0) continue;
+      const level = channel === 'luma'
+        ? Math.round(data[offset]! * LUMA_R + data[offset + 1]! * LUMA_G + data[offset + 2]! * LUMA_B)
+        : data[offset + CHANNEL_OFFSET[channel]]!;
+      density[(WAVEFORM_LEVELS - 1 - level) * width + x] += weight;
     }
   }
+  return { width, height: WAVEFORM_LEVELS, density };
 }
 
-function fillBackground(image: ScopeImage, level: number): void {
-  const { data } = image;
-
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = level;
-    data[i + 1] = level;
-    data[i + 2] = level;
-    data[i + 3] = 255;
+/** Every pixel at its chroma. `reach` is the chroma at the rim; anything past the square is left out. */
+export function buildVectorscope(source: ScopeSource, size: number, reach = VECTORSCOPE_REACH): ScopeTrace {
+  const density = new Float32Array(size * size);
+  const center = (size - 1) / 2;
+  const { data } = source;
+  for (let offset = 0; offset < source.width * source.height * 4; offset += 4) {
+    const weight = data[offset + 3]! / 255;
+    if (weight <= 0) continue;
+    const { u, v } = rgbChroma(data[offset]! / 255, data[offset + 1]! / 255, data[offset + 2]! / 255);
+    const x = Math.round(center + (u / reach) * center);
+    const y = Math.round(center - (v / reach) * center);
+    if (x >= 0 && x < size && y >= 0 && y < size) density[y * size + x] += weight;
   }
-}
-
-function drawHLine(image: ScopeImage, y: number, rgba: readonly [number, number, number, number]): void {
-  if (y < 0 || y >= image.height) {
-    return;
-  }
-
-  for (let x = 0; x < image.width; x += 1) {
-    blend(image, x, y, rgba);
-  }
-}
-
-function blend(image: ScopeImage, x: number, y: number, rgba: readonly [number, number, number, number]): void {
-  if (x < 0 || x >= image.width || y < 0 || y >= image.height) {
-    return;
-  }
-
-  const index = (y * image.width + x) * 4;
-  const alpha = rgba[3];
-  const inv = 1 - alpha;
-  image.data[index] = image.data[index] * inv + rgba[0] * alpha;
-  image.data[index + 1] = image.data[index + 1] * inv + rgba[1] * alpha;
-  image.data[index + 2] = image.data[index + 2] * inv + rgba[2] * alpha;
-  image.data[index + 3] = 255;
+  return { width: size, height: size, density };
 }
 
 /**
- * Luma waveform: every image column becomes a vertical histogram of luminance,
- * so the trace shows the tonal range column-by-column — the single most useful
- * scope for exposure and contrast.
+ * Density as straight-alpha ink. The log curve keeps a thin tone visible beside a flat backdrop hundreds of times
+ * denser; `floor` is the faintest point drawn, so one stray sample still shows.
  */
-export function buildLumaWaveform(source: ScopeSource, outWidth: number, outHeight: number, options: WaveformOptions = {}): ScopeImage {
-  const image = createImage(outWidth, outHeight);
-  fillBackground(image, 8);
-
-  if (source.width <= 0 || source.height <= 0 || outWidth <= 0 || outHeight <= 0) {
-    return image;
+export function inkTrace(trace: ScopeTrace, floor: number, inkAt: Rgb | ((x: number, y: number) => Rgb)): Uint8ClampedArray {
+  const { density, height, width } = trace;
+  const out = new Uint8ClampedArray(width * height * 4);
+  let peak = 0;
+  for (const hits of density) if (hits > peak) peak = hits;
+  const span = Math.log1p(peak);
+  for (let index = 0; index < density.length; index += 1) {
+    const hits = density[index]!;
+    if (hits <= 0) continue;
+    const ink = typeof inkAt === 'function' ? inkAt(index % width, Math.floor(index / width)) : inkAt;
+    out[index * 4] = ink[0];
+    out[index * 4 + 1] = ink[1];
+    out[index * 4 + 2] = ink[2];
+    out[index * 4 + 3] = (floor + (1 - floor) * (Math.log1p(hits) / span)) * 255;
   }
-
-  const gain = options.gain ?? 0.5;
-  const accumulator = new Float32Array(outWidth * outHeight);
-  const { data, width, height } = source;
-  const lastRow = outHeight - 1;
-
-  for (let sy = 0; sy < height; sy += 1) {
-    for (let sx = 0; sx < width; sx += 1) {
-      const offset = (sy * width + sx) * 4;
-      const weight = data[offset + 3] / 255;
-
-      if (weight <= 0) {
-        continue;
-      }
-
-      const luma = (data[offset] * LUMA_R + data[offset + 1] * LUMA_G + data[offset + 2] * LUMA_B) / 255;
-      const column = Math.min(outWidth - 1, Math.floor((sx / width) * outWidth));
-      const row = Math.min(lastRow, Math.max(0, Math.round((1 - luma) * lastRow)));
-      accumulator[column * outHeight + row] += weight;
-    }
-  }
-
-  if (options.graticule ?? true) {
-    drawGraticuleLines(image, [0, 0.25, 0.5, 0.75, 1]);
-  }
-
-  emitTrace(accumulator, image.data, outWidth, outHeight, gain, [0.6, 1, 0.7]);
-  return image;
+  return out;
 }
 
-/**
- * RGB parade: three side-by-side waveforms (red, green, blue), the standard tool
- * for diagnosing color casts and white balance per tonal region.
- */
-export function buildRgbParade(source: ScopeSource, outWidth: number, outHeight: number, options: WaveformOptions = {}): ScopeImage {
-  const image = createImage(outWidth, outHeight);
-  fillBackground(image, 8);
-
-  if (source.width <= 0 || source.height <= 0 || outWidth <= 0 || outHeight <= 0) {
-    return image;
+export function readClipping(source: ScopeSource): ScopeClipping {
+  const shadows = { any: 0, red: 0, green: 0, blue: 0 };
+  const highlights = { any: 0, red: 0, green: 0, blue: 0 };
+  let total = 0;
+  const { data } = source;
+  for (let offset = 0; offset < source.width * source.height * 4; offset += 4) {
+    const weight = data[offset + 3]! / 255;
+    if (weight <= 0) continue;
+    total += weight;
+    const red = data[offset]!;
+    const green = data[offset + 1]!;
+    const blue = data[offset + 2]!;
+    if (red === 0) shadows.red += weight;
+    if (green === 0) shadows.green += weight;
+    if (blue === 0) shadows.blue += weight;
+    if (red === 0 || green === 0 || blue === 0) shadows.any += weight;
+    if (red === 255) highlights.red += weight;
+    if (green === 255) highlights.green += weight;
+    if (blue === 255) highlights.blue += weight;
+    if (red === 255 || green === 255 || blue === 255) highlights.any += weight;
   }
-
-  const gain = options.gain ?? 0.5;
-  const panelWidth = Math.max(1, Math.floor(outWidth / 3));
-  const { data, width, height } = source;
-  const lastRow = outHeight - 1;
-  const tints: ReadonlyArray<readonly [number, number, number]> = [
-    [1, 0.32, 0.32],
-    [0.36, 1, 0.42],
-    [0.42, 0.6, 1],
-  ];
-
-  if (options.graticule ?? true) {
-    drawGraticuleLines(image, [0, 0.25, 0.5, 0.75, 1]);
-  }
-
-  for (let channel = 0; channel < 3; channel += 1) {
-    const accumulator = new Float32Array(panelWidth * outHeight);
-
-    for (let sy = 0; sy < height; sy += 1) {
-      for (let sx = 0; sx < width; sx += 1) {
-        const offset = (sy * width + sx) * 4;
-        const weight = data[offset + 3] / 255;
-
-        if (weight <= 0) {
-          continue;
-        }
-
-        const value = data[offset + channel] / 255;
-        const column = Math.min(panelWidth - 1, Math.floor((sx / width) * panelWidth));
-        const row = Math.min(lastRow, Math.max(0, Math.round((1 - value) * lastRow)));
-        accumulator[column * outHeight + row] += weight;
-      }
+  if (total > 0) {
+    for (const share of [shadows, highlights]) {
+      for (const key of ['any', 'red', 'green', 'blue'] as const) share[key] /= total;
     }
-
-    emitTrace(accumulator, image.data, outWidth, outHeight, gain, tints[channel], channel * panelWidth, panelWidth);
   }
-
-  return image;
+  return { shadows, highlights };
 }
 
-/** Rec. 709 B−Y (u) and R−Y (v) chroma of a 0..1 sRGB colour; trace and targets both use this. */
-function rec709Chroma(r: number, g: number, b: number): { u: number; v: number } {
+export function readScopeColor(source: ScopeSource): ScopeColorReading {
+  const bySaturation = new Float32Array(101);
+  let total = 0;
+  let u = 0;
+  let v = 0;
+  const { data } = source;
+  for (let offset = 0; offset < source.width * source.height * 4; offset += 4) {
+    const weight = data[offset + 3]! / 255;
+    if (weight <= 0) continue;
+    const chroma = rgbChroma(data[offset]! / 255, data[offset + 1]! / 255, data[offset + 2]! / 255);
+    total += weight;
+    u += chroma.u * weight;
+    v += chroma.v * weight;
+    bySaturation[Math.min(100, Math.round(chromaSaturation(chroma) * 100))]! += weight;
+  }
+  if (total === 0) return { average: { u: 0, v: 0 }, vivid: 0 };
+  let above = 0;
+  let vivid = 100;
+  while (vivid > 0 && above + bySaturation[vivid]! < total * 0.01) {
+    above += bySaturation[vivid]!;
+    vivid -= 1;
+  }
+  return { average: { u: u / total, v: v / total }, vivid: vivid / 100 };
+}
+
+export function rgbChroma(r: number, g: number, b: number): Chroma {
   const y = r * LUMA_R + g * LUMA_G + b * LUMA_B;
   return { u: (b - y) / PB_DIVISOR, v: (r - y) / PR_DIVISOR };
 }
 
-/**
- * Vectorscope: plots every pixel by chroma (B-Y on X, R-Y on Y) so hue is angle
- * and saturation is radius. Skin tones land near the "I" line; primaries land at
- * their target boxes. The most direct read on color balance and saturation.
- */
-export function buildVectorscope(source: ScopeSource, size: number, options: VectorscopeOptions = {}): ScopeImage {
-  const image = createImage(size, size);
-  fillBackground(image, 8);
-
-  if (source.width <= 0 || source.height <= 0 || size <= 0) {
-    return image;
-  }
-
-  const gain = options.gain ?? 0.5;
-  const scale = options.scale ?? 1;
-  const colorize = options.colorize ?? true;
-  const center = (size - 1) / 2;
-  const radius = center;
-  const density = new Float32Array(size * size);
-  const colorR = colorize ? new Float32Array(size * size) : null;
-  const colorG = colorize ? new Float32Array(size * size) : null;
-  const colorB = colorize ? new Float32Array(size * size) : null;
-  const { data, width, height } = source;
-
-  for (let p = 0; p < width * height; p += 1) {
-    const offset = p * 4;
-    const weight = data[offset + 3] / 255;
-
-    if (weight <= 0) {
-      continue;
-    }
-
-    const r = data[offset] / 255;
-    const g = data[offset + 1] / 255;
-    const b = data[offset + 2] / 255;
-    // A full-saturation primary plots near half the radius, on its target box.
-    const chroma = rec709Chroma(r, g, b);
-    const u = chroma.u * scale;
-    const v = chroma.v * scale;
-    const px = Math.round(center + u * radius);
-    const py = Math.round(center - v * radius);
-
-    if (px < 0 || px >= size || py < 0 || py >= size) {
-      continue;
-    }
-
-    const index = py * size + px;
-    density[index] += weight;
-
-    if (colorR && colorG && colorB) {
-      colorR[index] += r * weight;
-      colorG[index] += g * weight;
-      colorB[index] += b * weight;
-    }
-  }
-
-  if (options.graticule ?? true) {
-    drawVectorscopeGraticule(image, center, radius, scale);
-  }
-
-  for (let i = 0; i < density.length; i += 1) {
-    const hits = density[i];
-
-    if (hits <= 0) {
-      continue;
-    }
-
-    const intensity = Math.min(1, hits * gain);
-    const index = i * 4;
-
-    if (colorR && colorG && colorB) {
-      const inv = 1 / hits;
-      image.data[index] += intensity * colorR[i] * inv * 255;
-      image.data[index + 1] += intensity * colorG[i] * inv * 255;
-      image.data[index + 2] += intensity * colorB[i] * inv * 255;
-    } else {
-      image.data[index] += intensity * 200;
-      image.data[index + 1] += intensity * 255;
-      image.data[index + 2] += intensity * 200;
-    }
-
-    image.data[index + 3] = 255;
-  }
-
-  return image;
+/** The spread between the strongest and weakest channel: 1 for a pure primary, 0 for gray, at any brightness. */
+export function chromaSaturation(chroma: Chroma): number {
+  const [r, g, b] = chromaOffsets(chroma);
+  return Math.max(r, g, b) - Math.min(r, g, b);
 }
 
-function drawGraticuleLines(image: ScopeImage, levels: readonly number[]): void {
-  const lastRow = image.height - 1;
-
-  for (const level of levels) {
-    const y = Math.round((1 - level) * lastRow);
-    const emphasis = level === 0 || level === 1 ? 0.22 : 0.12;
-    drawHLine(image, y, [120, 130, 150, emphasis]);
-  }
+/** A colour of this hue that reads on the scope's background, whatever the brightness of the pixels behind it. */
+export function chromaInk(chroma: Chroma, luma: number): Rgb {
+  const saturation = chromaSaturation(chroma);
+  const boost = saturation > 0 ? Math.min(0.75, saturation * 1.6 + 0.06) / saturation : 0;
+  const [r, g, b] = chromaOffsets(chroma);
+  const channel = (offset: number) => Math.round(Math.min(1, Math.max(0, luma + offset * boost)) * 255);
+  return [channel(r), channel(g), channel(b)];
 }
 
-function drawVectorscopeGraticule(image: ScopeImage, center: number, radius: number, scale: number): void {
-  const ring: readonly [number, number, number, number] = [120, 130, 150, 0.16];
-  drawCircle(image, center, center, radius * 0.75, ring);
-  drawCircle(image, center, center, radius * 0.5, [120, 130, 150, 0.1]);
-
-  // Center cross.
-  for (let x = 0; x < image.width; x += 1) {
-    blend(image, x, Math.round(center), [120, 130, 150, 0.08]);
-  }
-
-  for (let y = 0; y < image.height; y += 1) {
-    blend(image, Math.round(center), y, [120, 130, 150, 0.08]);
-  }
-
-  // Skin-tone line from the center out to the 75% ring.
-  const skinLength = radius * 0.75;
-  const skinSteps = Math.max(1, Math.ceil(skinLength * 2));
-  for (let i = 1; i <= skinSteps; i += 1) {
-    const t = (i / skinSteps) * skinLength;
-    blend(image, Math.round(center + Math.cos(SKIN_TONE_ANGLE) * t), Math.round(center - Math.sin(SKIN_TONE_ANGLE) * t), [230, 170, 130, 0.3]);
-  }
-
-  // Primary/secondary target boxes where a full-saturation patch plots, from the trace's own matrix.
-  const targets: ReadonlyArray<{ color: readonly [number, number, number]; rgb: readonly [number, number, number] }> = [
-    { color: [1, 0, 0], rgb: [255, 80, 80] }, // Red
-    { color: [1, 0, 1], rgb: [255, 80, 255] }, // Magenta
-    { color: [0, 0, 1], rgb: [120, 120, 255] }, // Blue
-    { color: [0, 1, 1], rgb: [120, 255, 255] }, // Cyan
-    { color: [0, 1, 0], rgb: [120, 255, 120] }, // Green
-    { color: [1, 1, 0], rgb: [255, 255, 120] }, // Yellow
-  ];
-
-  for (const target of targets) {
-    const chroma = rec709Chroma(target.color[0], target.color[1], target.color[2]);
-    const px = Math.round(center + chroma.u * scale * radius);
-    const py = Math.round(center - chroma.v * scale * radius);
-
-    for (let dx = -2; dx <= 2; dx += 1) {
-      blend(image, px + dx, py, [target.rgb[0], target.rgb[1], target.rgb[2], 0.5]);
-      blend(image, px, py + dx, [target.rgb[0], target.rgb[1], target.rgb[2], 0.5]);
-    }
-  }
+/** A plain name for the hue; near-gray has none. */
+export function chromaName(chroma: Chroma): string {
+  if (chromaSaturation(chroma) < 0.015) return 'Neutral';
+  const [r, g, b] = chromaOffsets(chroma);
+  const max = Math.max(r, g, b);
+  const spread = max - Math.min(r, g, b);
+  const sector = max === r ? (g - b) / spread : max === g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
+  const hue = (sector * 60 + 360) % 360;
+  return HUE_NAMES.find(([end]) => hue < end)?.[1] ?? 'Red';
 }
 
-function drawCircle(image: ScopeImage, cx: number, cy: number, r: number, rgba: readonly [number, number, number, number]): void {
-  if (r <= 0) {
-    return;
-  }
+const HUE_NAMES: ReadonlyArray<readonly [number, string]> = [
+  [15, 'Red'], [45, 'Orange'], [70, 'Yellow'], [160, 'Green'], [200, 'Cyan'], [255, 'Blue'], [290, 'Purple'], [335, 'Magenta'],
+];
 
-  const steps = Math.max(48, Math.round(r * 6));
-
-  for (let i = 0; i < steps; i += 1) {
-    const angle = (i / steps) * Math.PI * 2;
-    blend(image, Math.round(cx + Math.cos(angle) * r), Math.round(cy + Math.sin(angle) * r), rgba);
-  }
+/** Red, green and blue relative to the luma of a colour with this chroma. */
+function chromaOffsets({ u, v }: Chroma): Rgb {
+  const r = v * PR_DIVISOR;
+  const b = u * PB_DIVISOR;
+  return [r, -(LUMA_R * r + LUMA_B * b) / LUMA_G, b];
 }

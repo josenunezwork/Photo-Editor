@@ -3,7 +3,7 @@ import {
   type ProductListCandidate,
   type ProductListParseErrorReason,
 } from '@/lib/library/organization-lazy/productListMatch';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   menuLabel: 'Match to a Product List…',
@@ -38,7 +38,7 @@ export const PROJECT_PRODUCT_LIST_COPY = Object.freeze({
   pickPlaceholder: 'Choose a product…',
   skipPhoto: 'Leave unmatched',
   imageOrderBadge: (position: number) => `Photo ${position.toString()}`,
-  showMore: (shown: number, total: number) => `Showing ${shown.toString()} of ${total.toString()} — Show All`,
+  showMore: (shown: number, total: number) => `Showing ${countText(shown)} of ${countText(total)} — Show All`,
   confirmSave: (count: number) =>
     count > 0 ? `Save ${countNoun(count, 'Match', 'Matches')}` : 'Save Matches',
   savedNotice: (count: number) => `Saved product details on ${countNoun(count, 'photo')}.`,
@@ -54,7 +54,7 @@ export function productListParseErrorMessage(reason: ProductListParseErrorReason
     case 'empty-file':
       return 'That file is empty. Choose a CSV file exported from your shop.';
     case 'file-too-large':
-      return 'That file is larger than 32 MB. Export just the products for this catalogue and try again.';
+      return 'That file is larger than 32 MB. Export just the products for this catalog and try again.';
     case 'aborted':
       return 'Stopped reading the product list.';
     case 'not-product-list':

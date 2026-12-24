@@ -2,8 +2,8 @@ import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/e
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
-import { MAX_RECENT_COLORS, registerRecentColorBridge } from '@/lib/recent/recentColors';
-import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
+import { loadRecentColors, MAX_RECENT_COLORS, registerRecentColorBridge } from '@/lib/recent/recentColors';
+import { loadSavedColors, persistSavedColors, savedColorsMoved, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { DEFAULT_SHOW_RULERS } from '@/lib/shell/canvasViewDefaults';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
@@ -26,6 +26,7 @@ export interface WorkspaceSliceState {
   experienceMode: ExperienceMode;
   activeEditTarget?: { kind: 'layer' | 'mask'; layerId: string } | null;
   maskForegroundWhite: boolean;
+  quickMaskActive?: boolean;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];
@@ -77,6 +78,7 @@ export interface WorkspaceSliceActions {
   addSavedColors(colors: readonly string[]): SavedPaletteMutationReceipt;
   clearSavedColors(): SavedPaletteMutationReceipt;
   deleteSavedColor(color: string): SavedPaletteMutationReceipt;
+  moveSavedColor(color: string, index: number): SavedPaletteMutationReceipt;
   sortSavedColorsByHue(): SavedPaletteMutationReceipt;
   undoSavedPaletteChange(): boolean;
   swapColors(): void;
@@ -110,7 +112,8 @@ export interface WorkspaceSliceActions {
 }
 
 export type PanelDockFocusTarget = { documentId: string; layerId: string } & (
-  | { kind: 'effect'; nodeId: string }
+  /** `firstControl`: a just-added adjustment is ready to use, so focus skips its region and lands on its first control. */
+  | { kind: 'effect'; nodeId: string; firstControl?: true }
   | { kind: 'disclosure'; id: InspectorDisclosureId }
 );
 
@@ -120,7 +123,7 @@ export interface PanelDockFocusRequest {
   target?: PanelDockFocusTarget;
 }
 
-export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId'> & WorkspaceSliceActions;
+export type WorkspaceSlice = Omit<WorkspaceSliceState, 'document' | 'selectedEffectId' | 'activeEditTarget' | 'quickMaskActive'> & WorkspaceSliceActions;
 
 export interface WorkspaceSlicePorts<State extends WorkspaceSliceState> {
   set: SetState<State>;
@@ -128,17 +131,17 @@ export interface WorkspaceSlicePorts<State extends WorkspaceSliceState> {
   assertWorkspaceMutationAllowed(): void;
 }
 
-/** Mask colours are a tool palette; the normal painting palette is never overwritten. */
-export function maskPaintActive(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget'>): boolean {
-  return Boolean(state.document && state.activeEditTarget?.kind === 'mask'
-    && state.activeEditTarget.layerId === state.document.activeLayerId && activeLayerOf(state.document)?.hasMask);
+/** A layer mask or the Quick Mask is painted in black and white: a tool palette, so the painting colors are never overwritten. */
+export function maskPaintActive(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive'>): boolean {
+  return Boolean(state.document && (state.quickMaskActive || state.activeEditTarget?.kind === 'mask'
+    && state.activeEditTarget.layerId === state.document.activeLayerId && activeLayerOf(state.document)?.hasMask));
 }
 
-export function paintForegroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'maskForegroundWhite' | 'foregroundColor'>): string {
+export function paintForegroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'foregroundColor'>): string {
   return maskPaintActive(state) ? state.maskForegroundWhite ? '#ffffff' : '#000000' : state.foregroundColor;
 }
 
-export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'maskForegroundWhite' | 'backgroundColor'>): string {
+export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'backgroundColor'>): string {
   return maskPaintActive(state) ? state.maskForegroundWhite ? '#000000' : '#ffffff' : state.backgroundColor;
 }
 
@@ -222,7 +225,7 @@ function persistCanvasViewPreferences(preferences: CanvasViewPreferences): void 
 }
 
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
-  moveAutoSelect: 'layer', selectionMode: 'replace', marqueeShape: 'rectangle', marqueeAspectRatio: 'free', marqueeStyle: 'normal', marqueeFixedWidth: 200, marqueeFixedHeight: 200, lassoMode: 'freehand', magneticContrast: 50, magneticSampleMerged: true, featherRadius: 0, wandThreshold: 15, wandCriterion: 'composite', wandContiguous: true, wandDiagonal: false, wandSampleMerged: false, wandAntialias: true, wandFeather: 0, wandPreview: true, brushSize: 48, brushHardness: 80, healHardness: 80, brushOpacity: 100, brushFlow: 35, brushSpacing: 10, brushSmoothing: 0, brushTipId: null, brushTipAngle: 0, brushTipFollowDirection: false, eraserTipId: null, eraserTipAngle: 0, eraserTipFollowDirection: false, symmetryMode: 'off', symmetrySegments: 6, symmetryMirror: false, cloneAligned: false, cloneSampleMerged: false, cloneSourceArmed: false, healAutomatic: true, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50, spongeMode: 'saturate', spongeRate: 50, blurSharpenMode: 'blur', blurSharpenRate: 50, smudgeRate: 50, liquifyMode: 'push', liquifySize: 120, liquifyStrength: 50, paintBlendMode: 'normal', bucketThreshold: 15, bucketCriterion: 'composite', bucketContiguous: true, bucketDiagonal: false, bucketSampleMerged: false, bucketAntialias: true, fillOpacity: 100, gradientShape: 'linear', gradientColorMode: 'fg-bg', gradientBlendSpace: 'perceptual', gradientDither: true, gradientReverse: false, gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })), pickerTarget: 'foreground', pickerSampleMerged: true, pickerSampleSize: 1, textAlign: 'left', textBold: true, textContent: 'New text', textFontFamily: DEFAULT_TEXT_FONT_FAMILY, textFontSize: 48, textItalic: false, textLetterSpacing: 0, textLineHeight: 1.25, shapeKind: 'rect', shapeSides: 5, shapeCornerRadius: 0, vectorFillEnabled: true, vectorStrokeEnabled: false, vectorStrokeWidth: 4, cropAspectRatio: 'free',
+  moveAutoSelect: 'layer', selectionMode: 'replace', marqueeShape: 'rectangle', marqueeAspectRatio: 'free', marqueeStyle: 'normal', marqueeFixedWidth: 200, marqueeFixedHeight: 200, lassoMode: 'freehand', magneticContrast: 50, magneticSampleMerged: true, featherRadius: 0, wandThreshold: 15, wandCriterion: 'composite', wandContiguous: true, wandDiagonal: false, wandSampleMerged: false, wandAntialias: true, wandFeather: 0, wandPreview: true, quickSelectSize: 60, quickSelectMode: 'add', quickSelectSampleMerged: true, brushSize: 48, brushHardness: 80, healHardness: 80, brushOpacity: 100, brushFlow: 100, brushSpacing: 10, brushSmoothing: 0, brushTipId: null, brushTipAngle: 0, brushTipFollowDirection: false, eraserTipId: null, eraserTipAngle: 0, eraserTipFollowDirection: false, symmetryMode: 'off', symmetrySegments: 6, symmetryMirror: false, cloneAligned: false, cloneSampleMerged: false, cloneSourceArmed: false, healAutomatic: true, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50, spongeMode: 'saturate', spongeRate: 50, blurSharpenMode: 'blur', blurSharpenRate: 50, smudgeRate: 50, liquifyMode: 'push', liquifySize: 120, liquifyStrength: 50, paintBlendMode: 'normal', bucketThreshold: 15, bucketCriterion: 'composite', bucketContiguous: true, bucketDiagonal: false, bucketSampleMerged: false, bucketAntialias: true, fillOpacity: 100, gradientShape: 'linear', gradientColorMode: 'fg-bg', gradientBlendSpace: 'perceptual', gradientDither: true, gradientReverse: false, gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })), pickerTarget: 'foreground', pickerSampleMerged: true, pickerSampleSize: 1, textAlign: 'left', textBold: true, textContent: 'New text', textFontFamily: DEFAULT_TEXT_FONT_FAMILY, textFontSize: 48, textItalic: false, textLetterSpacing: 0, textLineHeight: 1.25, shapeKind: 'rect', shapeSides: 5, shapeCornerRadius: 0, vectorFillEnabled: true, vectorStrokeEnabled: false, vectorStrokeWidth: 4, cropAspectRatio: 'free',
 };
 
 /** Object-valued options (gradient stops) compare by identity: a fresh array is always a change. */
@@ -287,7 +290,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     cloneSource: null,
     setCloneSource: (cloneSource) => set({ cloneSource }),
     ...loadColorPreferences(),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, recentColors: [], savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
     setActiveTool: (activeTool) => set((state) => ({ activeTool,
       ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document
         ? { toolOptions: { ...state.toolOptions, textFontSize: startingTextFontSize(state.document.width, state.document.height) } } : {}),
@@ -304,6 +307,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     addSavedColors: (colors) => changeSavedPalette((before) => savedColorsWithMany(before, colors)),
     clearSavedColors: () => changeSavedPalette(() => []),
     deleteSavedColor: (color) => changeSavedPalette((before) => savedColorsWithout(before, color)),
+    moveSavedColor: (color, index) => changeSavedPalette((before) => savedColorsMoved(before, color, index)),
     sortSavedColorsByHue: () => changeSavedPalette(sortSavedColorsByHue),
     undoSavedPaletteChange: () => {
       const previous = ports.get().savedPaletteUndo;
@@ -321,7 +325,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       assertWorkspaceMutationAllowed();
       set((state) => {
         if (scope === 'preference') persistColorPreferences(DEFAULT_COLORS);
-        else if (maskPaintActive(state)) return { maskForegroundWhite: false };
+        else if (maskPaintActive(state)) return { maskForegroundWhite: state.quickMaskActive === true };
         return DEFAULT_COLORS;
       });
     },
@@ -359,6 +363,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   };
   registerRecentColorBridge({
     read: () => ports.get().recentColors ?? [],
+    readPalette: () => ports.get().savedColors ?? [],
     publish: (hex) => {
       const state = ports.get();
       if (maskPaintActive(state) || state.recentColors?.[0] === hex) return;

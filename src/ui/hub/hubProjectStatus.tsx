@@ -1,25 +1,24 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 
-import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { ProjectLookLabel } from '@/lib/library/libraryDb';
 import {
   diffProjectDeliveryState,
-  readProjectDeliveryHeads,
-  subscribeProjectDeliveryLedger,
   type ProjectDeliveryHeads,
 } from '@/lib/library/projectDeliveryLedger';
 import {
   projectExportReceiptStatus,
-  readProjectExportActivity,
-  subscribeProjectExportActivity,
   type ProjectExportReceipt,
 } from '@/lib/library/projectExportActivity';
 import { withoutSameContent } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
+import { projectNextStep, projectStageParts, sortingIsNext, type ProjectStage } from '@/ui/projects/overview/projectOverview';
+import { projectNextStepWords } from '@/ui/projects/overview/projectOverviewCopy';
+import { useProjectOverview } from '@/ui/projects/overview/useProjectOverview';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments } from '@/ui/projects/projectDeliverableDocuments';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { useProjectPhotoLookSnapshot } from '@/ui/projects/useProjectPhotoLookStates';
@@ -41,6 +40,8 @@ export interface HubProjectStatus {
   /** What the card strip shows first: the waiting signal, else the cull prompt, else nothing. */
   readonly waiting: ProjectWaiting | null;
   readonly secondaryWaiting: ProjectWaiting | null;
+  /** Absent or null until the records it counts are read. */
+  readonly standing?: HubProjectStanding | null;
 }
 
 export type HubProjectStatusSummary = Readonly<Record<HubProjectStatusKind, number>>;
@@ -50,22 +51,22 @@ export type HubProjectStatusSummary = Readonly<Record<HubProjectStatusKind, numb
  * saved version still matches what that export delivered. A partial, failed, stopped or unconfirmed
  * receipt, a missing or older ledger, or any changed or new photo is not "Exported".
  */
-export function projectIsExported({ project, documents: allDocuments, receipts, heads, lookStates, sameContent }: {
+export function projectIsExported({ project, documents: allDocuments, receipts, heads, decisions, sameContent }: {
   project: Pick<LibraryProject, 'id' | 'createdAt'>;
   documents: readonly LibraryDocumentRef[];
   receipts: readonly ProjectExportReceipt[];
   heads: ProjectDeliveryHeads | null;
-  /** Held and need-a-check photos are not delivered by an export, so they never take away "Exported". */
-  lookStates?: ReadonlyMap<string, ProjectPhotoLookState>;
+  /** Held photos and photos left out are not delivered by an export, so they never take away "Exported". */
+  decisions: PhotoDecisions;
   /** Photos that would come out the same as they were last written (`useExportRecord`); they do not take away "Exported". */
   sameContent?: ReadonlySet<string>;
 }): boolean {
-  const documents = projectDeliverableDocuments(allDocuments, lookStates);
+  const documents = projectDeliverableDocuments(allDocuments, decisions);
   if (documents.length === 0 || !heads) return false;
   const latest = receipts.reduce<ProjectExportReceipt | null>((best, entry) =>
     entry.projectId === project.id && entry.projectCreatedAt === project.createdAt && (!best || entry.at > best.at) ? entry : best, null);
   if (!latest || projectExportReceiptStatus(latest) !== 'complete' || heads.receiptId !== latest.id) return false;
-  return withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(allDocuments, lookStates, heads), heads).changedOrNew, sameContent ?? new Set()).length === 0;
+  return withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(allDocuments, decisions, heads), heads).changedOrNew, sameContent ?? new Set()).length === 0;
 }
 
 /** Waiting signals win; a project with none is "exported" only when `exported`, else idle. */
@@ -120,37 +121,51 @@ export function useHubProjectStatuses(): { statuses: readonly HubProjectStatus[]
   }, [record]);
 }
 
-const subscribeExportSources = (listener: () => void) => {
-  const offActivity = subscribeProjectExportActivity(listener);
-  const offLedger = subscribeProjectDeliveryLedger(listener);
-  return () => { offActivity(); offLedger(); };
-};
-
-function useProjectExported(project: LibraryProject): boolean {
-  const receipts = useSyncExternalStore(subscribeExportSources, readProjectExportActivity, readProjectExportActivity);
-  const read = () => readProjectDeliveryHeads(project.id, project.createdAt);
-  const heads = useSyncExternalStore(subscribeExportSources, read, read);
-  const { states } = useProjectPhotoLookSnapshot(project);
-  const { sameContent } = useExportRecord(project, project.documents);
-  return useMemo(
-    () => projectIsExported({ project, documents: project.documents, receipts, heads, lookStates: states, sameContent }),
-    [project, receipts, heads, states, sameContent],
-  );
+/** What a tile draws from the project's overview: plain values, so the status can be compared as text. */
+export interface HubProjectStanding {
+  readonly counts: Readonly<Record<ProjectStage, number>>;
+  /** The same photos counted once each, for the bar. */
+  readonly parts: Readonly<Record<ProjectStage, number>>;
+  /** The next step where no waiting item says it; null when there is none to say. */
+  readonly nextStep: string | null;
 }
 
-function useReportStatus(project: LibraryProject, waiting: ProjectWaiting | null, secondaryWaiting: ProjectWaiting | null) {
+function useProjectStanding(project: LibraryProject, waiting: ProjectWaiting | null) {
+  const looks = useProjectPhotoLookSnapshot(project);
+  const { sameContent } = useExportRecord(project, project.documents);
+  const { overview, receipts, heads } = useProjectOverview(project, looks, sameContent);
   const cull = useMemo(
     () => projectCullWaiting(projectCardDocumentSummary(project.documents), project.documents.length),
     [project.documents],
   );
+  const { states, fixKinds } = looks;
+  const exported = useMemo(
+    () => projectIsExported({ project, documents: project.documents, receipts, heads, decisions: { lookStates: states, fixKinds }, sameContent }),
+    [project, receipts, heads, states, fixKinds, sameContent],
+  );
+  const standing = useMemo((): HubProjectStanding | null => {
+    if (!overview.looksKnown || !overview.deliveryKnown) return null;
+    const step = waiting ? null : projectNextStep({ overview, waiting, cull });
+    const { ids } = overview;
+    return {
+      counts: { chosen: ids.chosen.size, edited: ids.edited.size, checked: ids.checked.size, delivered: ids.delivered.size },
+      parts: projectStageParts(ids),
+      nextStep: step && step.kind !== 'add' && step.kind !== 'sort' ? projectNextStepWords(step) : null,
+    };
+  }, [cull, overview, waiting]);
+  return { exported, standing, cull: sortingIsNext(overview) ? cull : null };
+}
+
+function useReportStatus(project: LibraryProject, waiting: ProjectWaiting | null, secondaryWaiting: ProjectWaiting | null) {
+  const { exported, standing, cull } = useProjectStanding(project, waiting);
   const primary = waiting ?? cull;
-  const exported = useProjectExported(project);
   const status: HubProjectStatus = {
     projectId: project.id,
     projectCreatedAt: project.createdAt,
     kind: hubProjectStatusKind(primary, exported),
     waiting: primary,
     secondaryWaiting,
+    standing,
   };
   // The hook builds fresh objects on many renders; publish only when the content changes.
   const key = JSON.stringify(status);

@@ -21,12 +21,16 @@ export interface DocumentTabsState {
   savedDocumentByTabId: ReadonlyMap<string, Document>;
   initialize: (tab: DocumentTabSession) => void;
   publish: (tabs: DocumentTabSession[], activeTabId?: string | null) => void;
+  /** Puts a tab in front of `beforeId`, or last for null. False when nothing moved or the strip is changing documents. */
+  moveBefore: (tabId: string, beforeId: string | null) => boolean;
   setBusy: (busy: boolean) => void;
   setTransitioning: (transitioning: boolean) => void;
   setAutomationLease: (lease: unknown) => void;
   setAutomationIsolation: (isolation: unknown) => void;
   /** Records delivery for this exact document; only a completed file write clears dirty. */
   markSavedDocument: (tabId: string, document: Document, projectName: string, destination?: DocumentSaveDestination, complete?: boolean) => boolean;
+  /** The tab's file now holds another document, so its own work is saved nowhere. */
+  markTabUnsaved: (tabId: string) => void;
 }
 
 /**
@@ -66,6 +70,16 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
       savedDocumentByTabId: retainedSaved,
     });
   },
+  moveBefore: (tabId, beforeId) => {
+    const { automationIsolation, automationLease, busy, publish, tabs, transitioning } = get();
+    const tab = tabs.find((candidate) => candidate.id === tabId);
+    if (!tab || busy || transitioning || automationLease !== null || automationIsolation !== null) return false;
+    const rest = tabs.filter((candidate) => candidate !== tab);
+    const at = beforeId === null ? rest.length : rest.findIndex((candidate) => candidate.id === beforeId);
+    if (at < 0 || at === tabs.indexOf(tab)) return false;
+    publish([...rest.slice(0, at), tab, ...rest.slice(at)]);
+    return true;
+  },
   setBusy: (busy) => set({ busy }),
   setTransitioning: (transitioning) => set({ transitioning }),
   setAutomationLease: (automationLease) => set({ automationLease }),
@@ -94,5 +108,18 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
       savedDocumentByTabId,
     });
     return true;
+  },
+  markTabUnsaved: (tabId) => {
+    const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
+    savedDocumentByTabId.delete(tabId);
+    set({
+      tabs: get().tabs.map((tab) => tab.id === tabId ? {
+        ...tab,
+        dirty: true,
+        saveDestination: undefined,
+        session: tab.session && { ...tab.session, dirty: true, savedProjectDestination: null },
+      } : tab),
+      savedDocumentByTabId,
+    });
   },
 }));

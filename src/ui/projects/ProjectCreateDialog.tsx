@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { TextField } from '@/ui/primitives/TextField';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -9,15 +10,20 @@ import {
 import { DialogDetails, type DialogTone } from '@/ui/primitives/dialogParts';
 import { PROJECT_CREATE_COPY as COPY } from './projectCreateCopy';
 import type { ProjectCreationWorkflow } from './useProjectCreationWorkflow';
+import { useProjectsHome } from './useProjectsHome';
 
-export function ProjectCreateDialog({ workflow, nameId }: {
+export function ProjectCreateDialog({ workflow, nameId, onImportFolder, onManageTemplates }: {
   workflow: ProjectCreationWorkflow;
   nameId: string;
+  /** The Hub's own folder import, offered beside the templates. */
+  onImportFolder?: () => void;
+  onManageTemplates?: () => void;
 }) {
   const formId = useId();
   const composing = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const shown = workflow.view;
+  const { home, failed } = useProjectsHome(shown?.phase === 'draft');
   if (!shown) return null;
   const pending = shown.phase === 'pending';
   const outcome = shown.phase === 'unconfirmed' || shown.phase === 'created';
@@ -52,7 +58,7 @@ export function ProjectCreateDialog({ workflow, nameId }: {
           form={formId}
           type="submit"
         >
-          {pending ? COPY.creating : COPY.create}
+          <SteadyLabel busy={pending} rest={COPY.create} working={COPY.creating} />
         </button>
       )}
     </>
@@ -99,6 +105,17 @@ export function ProjectCreateDialog({ workflow, nameId }: {
         />
         {shown.phase === 'draft' ? (
           <p className="!mt-1.5 pl-[80px] text-[12px] leading-4 text-secondary">{COPY.startsEmpty}</p>
+        ) : null}
+        {shown.phase === 'draft' && !failed ? (
+          // Holds the list's height while it loads, so the buttons do not move under the pointer.
+          <div className="min-h-[290px]">
+            {home ? <home.StartFromPicker
+              onImportFolder={onImportFolder ? () => { workflow.close(shown); onImportFolder(); } : undefined}
+              onManage={onManageTemplates ? () => { workflow.close(shown); onManageTemplates(); } : undefined}
+              onStart={start => workflow.changeStart(shown, start)}
+              start={shown.start ?? null}
+            /> : null}
+          </div>
         ) : null}
         <div
           aria-atomic="true"

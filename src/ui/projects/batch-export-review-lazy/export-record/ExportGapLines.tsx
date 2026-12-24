@@ -5,11 +5,13 @@ import { TriangleAlert } from 'lucide-react';
 import { RESERVE_LABEL, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 
 import { EXPORT_GAP_ORDER, type ExportGap } from './exportGap';
-import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
+import { EXPORT_RECORD_COPY as COPY, exportLeftOutText } from './exportRecordCopy';
 
 // The export sheet's own note and callout recipes (dialog-language.md), restated here because importing them from the
 // dialog would make the dialog and this file import each other.
 const NOTE_CLASS = 'grid gap-1.5 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
+/** With nothing left behind there is nothing to open: one line under the choice, not a box that looks like a field. */
+const PLAIN_CLASS = 'text-[11px] leading-4 text-secondary';
 const CALLOUT_CLASS = 'grid gap-1.5 rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary';
 const ROW_CLASS = 'flex flex-wrap items-center gap-x-2 gap-y-1.5';
 /** A list taller than this many names scrolls in place (8 rows of 16 px with 2 px between). */
@@ -27,12 +29,17 @@ export function ExportNameList({ names, label }: { readonly names: readonly stri
 }
 
 /**
- * The two facts an export must not hide: which project photos stay behind, and which photos in it go out without a
- * kept look. Each is one sentence with the names a press away. The only action is leaving the unfinished photos out;
+ * The two facts an export must not hide: which project photos stay behind and why, and which photos in it go out
+ * without a kept look. Each is one sentence with the names a press away; with `count` the first one also says how many
+ * go out, and says so when nothing stays behind. The only action is leaving the unfinished photos out;
  * exporting them anyway is the sheet's own primary button.
  */
-export function ExportGapLines({ gap, onLeaveOut }: {
+export function ExportGapLines({ gap, count, split, onLeaveOut }: {
   readonly gap: ExportGap;
+  /** Photos in the export; absent while the look states are unknown or where the count is already beside this line. */
+  readonly count?: number;
+  /** "30 results and 6 originals", when the export sends originals the person chose. */
+  readonly split?: string | null;
   readonly onLeaveOut: (ids: readonly string[]) => void;
 }): JSX.Element | null {
   const id = useId();
@@ -48,20 +55,22 @@ export function ExportGapLines({ gap, onLeaveOut }: {
     if (unfinishedCount === 0) outToggle.current?.focus();
   }, [unfinishedCount]);
   const { notInExport, unfinishedInExport } = gap;
-  if (notInExport.length === 0 && unfinishedCount === 0) return null;
+  const leftOut = exportLeftOutText(notInExport);
+  const summary = count ? COPY.exportSummary(count, leftOut, split) : leftOut;
+  if (summary === null && unfinishedCount === 0) return null;
 
   return (
     <div aria-live="polite" className="grid gap-2" data-batch-export-gap="true">
-      {notInExport.length > 0 ? (
-        <div className={NOTE_CLASS} data-batch-export-gap-line="not-in-export">
+      {summary !== null ? (
+        <div className={leftOut === null ? PLAIN_CLASS : NOTE_CLASS} data-batch-export-gap-line="not-in-export">
           <p className={ROW_CLASS}>
-            <span className="text-primary" id={`${id}-out`}>{COPY.notInExport(notInExport.length)}</span>
-            <button aria-controls={`${id}-out-names`} aria-describedby={`${id}-out`} aria-expanded={outShown} className={TEXT_LINK}
+            <span className={leftOut === null ? undefined : 'text-primary'} id={`${id}-out`}>{summary}</span>
+            {leftOut !== null ? <button aria-controls={`${id}-out-names`} aria-describedby={`${id}-out`} aria-expanded={outShown} className={TEXT_LINK}
               onClick={() => setOutShown(shown => !shown)} ref={outToggle} type="button">
               <span className={RESERVE_LABEL} data-reserve={COPY.show}>{outShown ? COPY.hide : COPY.show}</span>
-            </button>
+            </button> : null}
           </p>
-          {outShown ? (
+          {outShown && leftOut !== null ? (
             <div className="mo-reveal grid gap-2" id={`${id}-out-names`}>
               {EXPORT_GAP_ORDER.map((why) => {
                 const names = notInExport.filter(photo => photo.why === why).map(photo => photo.title);

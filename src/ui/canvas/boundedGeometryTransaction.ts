@@ -13,6 +13,7 @@ import {
   planDocumentGeometryResources,
   sliceDocumentGeometryResourceWork,
 } from '@/engine/documentGeometryResources';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
@@ -24,10 +25,19 @@ import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { type GeometryCompanion } from './geometryCompanion';
+import { withGeometryCompanion } from './geometryCompanionCommit';
 import {
-  geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditHistoryLabel, geometryEditProgressMessage,
-  geometryEditRecoveryRequiredMessage, geometryEditSuccessMessage, geometryEditMemoryMessage, geometryEditAllocationMessage, geometryEditRestoringMessage,
-} from './geometryEditCopy';
+  geometryEditFailedMessage,
+  geometryEditRecoveryRequiredMessage,
+  geometryEditSuccessMessage,
+  geometryEditCancelledMessage,
+  geometryEditHistoryLabel,
+  geometryEditProgressMessage,
+  geometryEditMemoryMessage,
+  geometryEditAllocationMessage,
+  geometryEditRestoringMessage,
+} from './geometryEditResultCopy';
 
 export const GEOMETRY_PROGRESS_DELAY_MS = 400;
 
@@ -37,6 +47,7 @@ export interface BoundedGeometryHost {
   readonly currentRuntime: () => Compositor | null;
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
+  readonly companion?: GeometryCompanion;
   readonly fitViewportOnAspectChange?: boolean;
   /**
    * The History step's name when the caller names it (an Ask Keep); otherwise the operation's own. A named step's
@@ -68,7 +79,7 @@ function resolveReplayAdapter(
 }
 
 export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise<DocumentCommitWitness | undefined> {
-  const initial = useEditorStore.getState();
+  const initial = withGeometryCompanion(useEditorStore.getState(), host.companion);
   const before = initial.document;
   const bridge = initial.resourceBridge;
   if (!before || !bridge) return;
@@ -183,7 +194,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         if (host.currentRuntime() !== replayRuntime || !verifyReplay()) throw new Error('Published geometry resources changed.');
       };
 
-      const witness = initial.commitCompletedDocumentResourceCommand(
+      const witness = publishPointMove(host.plan, () => initial.commitCompletedDocumentResourceCommand(
         host.historyLabel ?? geometryEditHistoryLabel(host.plan.operation),
         before,
         after,
@@ -194,7 +205,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         {
           isolationToken: token,
           fitViewportOnAspectChange: host.fitViewportOnAspectChange,
-          fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
+          fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
           resourceReplayRecovery: {
             compensateRedo: () => compensateInvertible(true),
             compensateUndo: () => compensateInvertible(false),
@@ -202,7 +213,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
             verifyPublishedUndo: verifyInvertible,
           },
         },
-      );
+      ));
       const committed = useEditorStore.getState().document;
       published = !!witness || committed !== before || useEditorStore.getState().history !== initial.history;
       if (!witness || !committed || committed.revision !== before.revision + 1) throw new Error('Geometry publication failed.');
@@ -292,7 +303,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       queueMicrotask(() => { void spill.beginSpill(); });
     };
 
-    const witness = initial.commitCompletedDocumentResourceCommand(
+    const witness = publishPointMove(host.plan, () => initial.commitCompletedDocumentResourceCommand(
       host.historyLabel ?? geometryEditHistoryLabel(host.plan.operation),
       before,
       after,
@@ -303,7 +314,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       {
         isolationToken: token,
         fitViewportOnAspectChange: host.fitViewportOnAspectChange,
-        fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image',
+        fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
         spillController: spill,
         disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint(retainedBefore); },
         resourceReplayRecovery: {
@@ -313,7 +324,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
           verifyPublishedUndo: verifyLossy,
         },
       },
-    );
+    ));
     const committed = useEditorStore.getState().document;
     published = !!witness || committed !== before || useEditorStore.getState().history !== initial.history;
     if (!witness || !committed || committed.revision !== before.revision + 1) throw new Error('Geometry publication failed.');

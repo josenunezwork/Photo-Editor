@@ -4,6 +4,58 @@
 
 @tailwind base;
 @tailwind components;
+/*
+ * A hairline is one device pixel. On a 2x screen a 1 px divider is two, which draws every seam as a rule, so
+ * structural lines halve and take the deeper ink. Only neutral divider colours match: a danger, warning or selected
+ * edge keeps its width, and so does a dashed one. Increased contrast keeps the full pixel.
+ * Outside every @layer: inside one, Tailwind copies the rules for each variant of these classes, some as !important.
+ */
+@media (min-resolution: 2dppx) and (prefers-contrast: no-preference) {
+  :is(.border-hairline, .border-border, .border-strong).border-t { border-top-width: 0.5px; border-top-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-b { border-bottom-width: 0.5px; border-bottom-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-l { border-left-width: 0.5px; border-left-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-r { border-right-width: 0.5px; border-right-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-x { border-inline-width: 0.5px; border-inline-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-y { border-block-width: 0.5px; border-block-color: var(--hairline-fine); }
+  .border-hairline.border:not(.border-dashed) { border-width: 0.5px; border-color: var(--hairline-fine); }
+
+  :is(.divide-hairline, .divide-border).divide-y > :not([hidden]) ~ :not([hidden]) { border-top-width: 0.5px; border-color: var(--hairline-fine); }
+  :is(.divide-hairline, .divide-border).divide-x > :not([hidden]) ~ :not([hidden]) { border-left-width: 0.5px; border-color: var(--hairline-fine); }
+
+  :is(.bg-hairline, .bg-border).h-px { height: 0.5px; background-color: var(--hairline-fine); }
+  :is(.bg-hairline, .bg-border).w-px { width: 0.5px; background-color: var(--hairline-fine); }
+}
+
+/*
+ * The light well is white, so on a white surface it disappears (the mask feather bar did). A white host recesses its
+ * wells instead; a panel nested inside one is grey again and takes the white well back. Outside every @layer, as above:
+ * the copies Tailwind makes for `after:` variants would give every host here an empty box.
+ */
+:root[data-theme='light'] :is(.bg-elevated, .bg-panel-raised) {
+  --bg-inset: var(--bg-inset-on-raised);
+}
+
+:root[data-theme='light'] :is(.bg-panel, .bg-app) {
+  --bg-inset: var(--bg-input);
+  --bg-panel-raised: #fcfcfc;
+}
+
+/* A raised card on a white dialog has nowhere lighter to go, so it steps down to the panel grey; on a panel it lifts again. */
+:root[data-theme='light'] .bg-elevated {
+  --bg-panel-raised: var(--bg-panel);
+}
+
+@media (prefers-contrast: more) {
+  /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
+     Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. Classes
+     are matched as attributes: Tailwind copies a rule with a `.bg-elevated` onto `::after` wherever `after:bg-elevated`
+     is used, which put an empty outlined box at the end of every filled control. */
+  :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is([class~='bg-panel'], [class~='bg-panel-raised'], [class~='bg-elevated'], [class~='bg-inset'], [class~='bg-control-fill']):is([class~='rounded'], [class~='rounded-floating'], [class~='rounded-panel'], [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], [class~='focus-ring'], [class~='btn'], [class~='control-field']) {
+    outline: 1px solid var(--border-control);
+    outline-offset: -1px;
+  }
+}
+
 @tailwind utilities;
 
 /* Radix's positioning wrapper must pass clicks through along with its tooltip content. */
@@ -12,6 +64,43 @@
 }
 
 @layer base {
+  /*
+   * One icon weight in screen pixels, whatever size the icon is drawn at (DESIGN_SYSTEM.md, Icons). It covers the
+   * library's icons and `createIcon`'s, and it overrides a `strokeWidth` prop, so no call site can drift.
+   */
+  .lucide {
+    stroke-width: 1.5px;
+  }
+
+  /* A size class outranks the `width` attribute, which the library always writes, so the attribute counts only without one. */
+  .lucide:is(.h-2, .h-2\.5, .h-3, .size-2, .size-2\.5, .size-3),
+  .lucide[width='8']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='9']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='10']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='11']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='12']:not([class*=' h-'], [class*=' size-']) {
+    stroke-width: 1.25px;
+  }
+
+  .lucide:is(.h-6, .h-7, .h-8, .h-9, .h-10, .h-11, .h-12, .h-14, .h-16, .size-6, .size-7, .size-8, .size-9, .size-10, .size-11, .size-12, .size-14, .size-16),
+  .lucide[width='24']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='26']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='28']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='30']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='32']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='36']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='40']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='44']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='48']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='56']:not([class*=' h-'], [class*=' size-']),
+  .lucide[width='64']:not([class*=' h-'], [class*=' size-']) {
+    stroke-width: 1.75px;
+  }
+
+  .lucide > * {
+    vector-effect: non-scaling-stroke;
+  }
+
   * {
     box-sizing: border-box;
   }
@@ -78,18 +167,20 @@
     height: 10px;
   }
 
-  ::-webkit-scrollbar-track {
-    background: var(--bg-panel);
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
 
+  /* The clear border insets the thumb without painting a surface colour, so one thumb suits every panel and dialog. */
   ::-webkit-scrollbar-thumb {
-    background: var(--bg-hover);
-    border: 2px solid var(--bg-panel);
+    background: var(--scroll-thumb) padding-box;
+    border: 3px solid transparent;
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--bg-active);
+    background-color: var(--scroll-thumb-hover);
   }
 }
 
@@ -114,6 +205,17 @@
     scrollbar-gutter: stable both-edges;
   }
 
+  /* The copy of a leaving notice (leaveGhost) is out of flow, so an emptied seat has no height left to show it in. */
+  .app-chrome > .editor-notice-seat.editor-notice-seat:has(> .mo-ghost) {
+    overflow: visible;
+  }
+
+  /* Empty but for its spoken line: a box that scrolls with no control in it is a nameless Tab stop in Chrome. */
+  .app-chrome:has(#canvas-workspace > [data-ask-draft-bar]) > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only, [data-transient-document-preview-chip]))),
+  .app-chrome > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only))) {
+    overflow: visible;
+  }
+
   /* Immediate Ask and recovery actions lead when the seat needs another row. */
   .editor-notice-seat > :is([data-agent-canvas-reply-peek-host], .editor-notice[role='alert'], [data-project-photo-conflict]) {
     order: -1;
@@ -131,27 +233,27 @@
   }
 
   /*
-   * Editor: the seat is the top-centre floating seat over the canvas gutter, 12 px under
+   * Editor: the seat is the top-centre floating seat over the canvas gutter, centered between rail and dock, 12 px under
    * the document tab strip (2rem). It takes no grid row, so the canvas never moves when a
-   * notice arrives. Notices stack downward to about two, then the seat scrolls. The seat itself
+   * notice arrives. Two four-line notices fit whole; past that the seat scrolls. The seat itself
    * ignores the pointer; its notices and scrollbar take it back.
    */
   .app-chrome[data-hub-open='false'] > .editor-notice-seat {
     align-content: flex-start;
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: var(--toolbar-w) 0;
+    inset-inline: var(--toolbar-w) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 8rem;
+    max-height: 10rem;
     overflow-x: hidden;
     padding: 0.25rem 0;
     pointer-events: none;
     position: absolute;
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
-    width: min(40rem, calc(100% - var(--toolbar-w) - 1.5rem));
-    z-index: 30;
+    width: min(40rem, calc(100% - var(--toolbar-w) - var(--editor-right-gutter, 0px) - 1.5rem));
+    z-index: var(--z-notice);
   }
 
   .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
@@ -164,8 +266,8 @@
 
   .app-chrome[data-hub-open='false'] > .editor-notice-seat > * {
     align-self: center;
-    border-radius: 0.625rem;
-    box-shadow: 0 6px 20px var(--shadow-floating);
+    border-radius: var(--radius-floating);
+    box-shadow: var(--elevation-floating);
     flex: none;
     height: 2.25rem;
     pointer-events: auto;
@@ -193,9 +295,10 @@
   }
 
   /*
-   * Hub: the seat floats too, so a Keep, rename or failure notice never moves the page
-   * under the pointer. It sits in the empty middle of the header row under the top bar,
-   * between Ask and Search library, and is narrow enough to clear both at 1280 px.
+   * Hub: the seat floats at the foot of the page column, above the selection bar when one is up, so a notice never
+   * covers the search box, the page's buttons or Ask beside it, and never moves the page. The hub is a layer of its own
+   * (`z-page`) drawn after this seat: only `--z-notice` keeps a notice in front of it. The project page publishes
+   * `--hub-notice-start` (its left edge) and `--hub-notice-lift` (its floating bar); elsewhere the rail is 168 px.
    * The notice grid row stays 0px; the page takes the third row explicitly because the
    * floating seat no longer holds the second one.
    */
@@ -209,26 +312,36 @@
 
   .app-chrome[data-hub-open='true'] > .editor-notice-seat {
     align-content: flex-start;
+    bottom: calc(0.5rem + var(--hub-notice-lift, 0px));
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: 0;
+    inset-inline: var(--hub-notice-start, 168px) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 8rem;
+    max-height: 14rem;
     overflow-x: hidden;
-    padding: 0;
+    padding: 0.5rem;
     pointer-events: none;
     position: absolute;
     scrollbar-gutter: auto;
-    top: calc(var(--topbar-h) + 0.25rem);
-    width: min(40rem, calc(100% - 33rem));
-    z-index: 30;
+    width: min(40rem, calc(100% - var(--hub-notice-start, 168px) - var(--editor-right-gutter, 0px)));
+    z-index: var(--z-notice);
   }
 
+  /* The archive and delete bar stands at the foot of the page column too, so notices stack above it. */
+  .app-chrome[data-hub-open='true']:has([data-project-lifecycle-float]) > .editor-notice-seat {
+    bottom: calc(4.25rem + var(--hub-notice-lift, 0px));
+  }
+
+  /* Cull covers the page and has no rail: centre over it, above its filmstrip. */
+  .app-chrome[data-hub-open='true']:has([data-cull-mode='true']) > .editor-notice-seat {
+    --hub-notice-lift: 5.5rem;
+    --hub-notice-start: 0px;
+  }
   .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
     align-self: center;
-    border-radius: 0.625rem;
-    box-shadow: 0 6px 20px var(--shadow-floating);
+    border-radius: var(--radius-floating);
+    box-shadow: var(--elevation-floating);
     flex: none;
     height: 2.25rem;
     pointer-events: auto;
@@ -262,8 +375,13 @@
   /* Grouping the hooks in :is() keeps material stronger than a background utility. */
   :is(.floating-material, [data-canvas-bottom-controls='true'],
       [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
-    border-radius: var(--radius-floating);
     background-color: var(--bg-panel-raised);
+  }
+
+  /* No specificity, so a pill or a tooltip on this material keeps its own radius. */
+  :where(.floating-material, [data-canvas-bottom-controls='true'],
+      [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+    border-radius: var(--radius-floating);
   }
 
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -275,11 +393,11 @@
     }
   }
 
-  /* Glass depth: a top highlight inside the edge, then a tight contact shadow under a soft, wide one. It is
-     written into the shadow utility's own variable, so a `ring-*` border on the same surface is kept. */
+  /* Glass depth: a top highlight inside the edge over the floating elevation. It is written into the shadow
+     utility's own variable, so a `ring-*` border on the same surface is kept. */
   :is(.floating-material, [data-canvas-bottom-controls='true'],
       [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
-    --tw-shadow: inset 0 1px 0 0 var(--material-highlight), 0 1px 2px rgba(0, 0, 0, 0.16), 0 12px 32px -8px var(--shadow-floating);
+    --tw-shadow: inset 0 1px 0 0 var(--material-highlight), var(--elevation-floating);
   }
 
   @media (prefers-reduced-transparency: reduce) {
@@ -337,10 +455,15 @@
     border-radius: 4px;
     background-color: var(--field-fill);
     box-shadow: inset 0 0 0 1.5px var(--control-edge);
-    color: var(--on-accent);
     cursor: pointer;
     vertical-align: middle;
     transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+  }
+
+  /* Tailwind's preflight gives a bare `input` `color: inherit` at specificity 0,0,1, which beats `:where()`: the tick
+     would take the label's text colour, near-invisible on the accent fill in both themes. */
+  input:where([type='checkbox'], [type='radio']) {
+    color: var(--on-accent);
   }
 
   :where(input[type='radio']) {
@@ -351,11 +474,13 @@
     content: '';
     width: 11px;
     height: 11px;
-    background-color: currentColor;
+    /* The token itself, not currentColor: Preflight's `input { color: inherit }` outranks this :where rule, so the mark
+       took the label's ink and vanished on its own fill. */
+    background-color: var(--on-accent);
     transform: scale(0);
   }
 
-  /* lucide `Check` at stroke 3; `indeterminate` is a lucide `Minus`. */
+  /* The icon tick at 1.375 px; `indeterminate` is the icon minus. */
   :where(input[type='checkbox'])::before {
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -390,6 +515,33 @@
     animation: pop-in var(--motion-fast) var(--ease-out);
   }
 
+  /*
+   * Tailwind's preflight sets `color: inherit; padding: 0` on bare `input` and `select`, which outranks a `:where()`.
+   * These three carry the element's own specificity so they win by order, and a class at the call site still beats them.
+   * Without them a check mark takes the text colour and disappears into its own fill.
+   */
+  input:where([type='checkbox'], [type='radio']) {
+    color: var(--on-accent);
+  }
+
+  input:where([type='checkbox'][role='switch']) {
+    padding: 2px;
+  }
+
+  input:where([type='color']) {
+    padding: 3px;
+  }
+
+  select:where(:not([multiple], [size])) {
+    padding: 0 26px 0 8px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
   @keyframes check-draw {
     from { clip-path: inset(0 100% 0 0); }
     to { clip-path: inset(0 0 0 0); }
@@ -398,6 +550,38 @@
   /* The check mark (and the dash) draws in left to right instead of popping; the radio dot keeps the pop. */
   :where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate)::before {
     animation: check-draw var(--motion-base) var(--ease-out);
+  }
+
+  /*
+   * A check on a photo is two lines, as every mark over a photo is: a white box in a dark casing over a dark veil, so it
+   * shows on a white backdrop, a black one and a busy one, in both appearances. The row's own hover tint would smudge the
+   * photo, so the box answers instead.
+   */
+  .on-photo-check > label:hover {
+    background-color: transparent;
+  }
+
+  .on-photo-check input[type='checkbox']:not(:checked, :indeterminate) {
+    background-color: rgba(0, 0, 0, 0.28);
+    box-shadow: inset 0 0 0 1.5px #fff, 0 0 0 1px rgba(0, 0, 0, 0.5);
+  }
+
+  .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
+    background-color: rgba(0, 0, 0, 0.45);
+  }
+
+  /* On the pale tiles of Light the grey wash reads as a half-ticked box, so an empty box there is white. */
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:not(:checked, :indeterminate) {
+    background-color: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
+    background-color: rgba(222, 222, 222, 0.95);
+  }
+
+  .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
+    box-shadow: 0 0 0 1px var(--canvas-ink-casing);
   }
 
   /* A checkbox with role="switch" is the Switch: a 30x18 track and a 14px knob. */
@@ -423,7 +607,7 @@
     mask: none;
     transform: none;
     animation: none;
-    transition: transform var(--motion-base) var(--ease-switch), width var(--motion-fast) var(--ease-out);
+    transition: transform var(--motion-base) var(--ease-out), width var(--motion-fast) var(--ease-out);
   }
 
   :where(input[type='checkbox'][role='switch']):where(:hover)::before {
@@ -460,7 +644,7 @@
 
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:disabled, [aria-disabled='true']) {
     cursor: not-allowed;
-    opacity: 0.4;
+    opacity: var(--dim-opacity);
   }
 
   /* Range: the Slider's 4px track and 14px white thumb (no fill; a raw range cannot paint one without script). */
@@ -476,13 +660,13 @@
   :where(input[type='range'])::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 9999px;
-    background: var(--control-track);
+    background: var(--slider-track);
   }
 
   :where(input[type='range'])::-moz-range-track {
     height: 4px;
     border-radius: 9999px;
-    background: var(--control-track);
+    background: var(--slider-track);
   }
 
   :where(input[type='range'])::-moz-range-progress {
@@ -727,20 +911,20 @@
 	   * The canvas takes keyboard focus from "Skip to canvas" and from Esc in Ask's empty box. Its own outline sits under
 	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them. It takes the canvas text tone,
 	   * because the light theme's dark ink vanishes on the dark surround; the inner line shows it over a pale photo.
+	   * One hairline: any shortcut pressed on the canvas shows it, and a heavier frame reads as a selection or an error.
 	   */
 	  #canvas-workspace:focus-visible::after {
 	    position: absolute;
-	    z-index: 40;
+	    z-index: var(--z-cover);
 	    inset: 0;
 	    pointer-events: none;
-	    box-shadow: inset 0 0 0 2px var(--text-on-canvas), inset 0 0 0 3px var(--bg-canvas);
+	    box-shadow: inset 0 0 0 1px var(--text-on-canvas), inset 0 0 0 2px var(--bg-canvas);
 	    content: '';
 	  }
 
 	  /*
-	   * Danger variant: an ink ring on a saturated-red destructive fill
-	   * reads as a color clash and is low-contrast. The unlayered rule below
-	   * draws a bright white ring (legible on red) through --focus-ring-color.
+	   * Danger variant: an ink ring laid on a saturated-red fill is low-contrast. The unlayered rule for filled
+	   * controls below gives it a surface-coloured keyline with the ink ring outside.
 	   */
 	  .focus-ring-danger {
 	    outline: 2px solid transparent;
@@ -763,77 +947,63 @@
 	      outline-offset: 2px;
 	    }
 	  }
-
-	  .cursor-zoom-tool {
-	    cursor: zoom-in;
-	  }
-
-	  .cursor-zoom-tool-out {
-	    cursor: zoom-out;
-	  }
-
-		  /* Eyedropper: the hotspot is the tip, which is the pixel a click samples. */
-		  .cursor-picker-tool {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair;
-		  }
-
-		  .cursor-crop-move {
-		    cursor: move;
-		  }
-
-		  .cursor-crop-ns {
-		    cursor: ns-resize;
-		  }
-
-		  .cursor-crop-ew {
-		    cursor: ew-resize;
-		  }
-
-		  .cursor-crop-nesw {
-		    cursor: nesw-resize;
-		  }
-
-		  .cursor-crop-nwse {
-		    cursor: nwse-resize;
-		  }
-
-		  /* Target: with Alt (or Set source armed) a Clone/Heal press picks the source point. */
-		  .cursor-clone-source {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3C/svg%3E") 12 12, crosshair;
-		  }
-
-		  /* Curved double arrow: a press here turns the photo. */
-		  .cursor-transform-rotate {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3C/svg%3E") 12 12, alias;
-		  }
-
-		  .cursor-select-add {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M18 14v7M14.5 17.5h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M18 14v7M14.5 17.5h7'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-subtract {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M14.5 17.5h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M14.5 17.5h7'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-intersect {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M15 14.5l6 6M21 14.5l-6 6'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M15 14.5l6 6M21 14.5l-6 6'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-constrain {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Crect x='14.5' y='14.5' width='6.5' height='6.5'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Crect x='14.5' y='14.5' width='6.5' height='6.5'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-center {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='18' r='3.2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='18' r='3.2'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
 		}
 
+/* Cull fills the screen and its filmstrip runs to the right edge, where the Activity button would cover photos. */
+:root:has([data-cull-mode='true']) [data-automation-jobs-launcher] {
+  display: none;
+}
+
+/* With photos selected, the Activity button is its icon alone, so it does not cover the selection bar's buttons. */
+:root:has([data-project-selection-bar]) [data-automation-jobs-launcher='true'] > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /*
- * With Ask open, Esc (putting a mark tool down, or in Ask's empty box) hands keyboard focus to the photo. Its ring stays
- * a ring for the keyboard, but one hairline, so it does not frame the photo loudly until the next press.
+ * The Activity button floats over the corner of these scrolling pages, so their last row can scroll clear of it: its
+ * 1rem seat, its height and 1rem of air. A selection bar already holds that much room, and a pane's padding lifts it.
  */
-[data-ask-stage='true'] #canvas-workspace:focus-visible::after {
-  box-shadow: inset 0 0 0 1px var(--text-on-canvas), inset 0 0 0 2px var(--bg-canvas);
+:root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
+  --activity-clearance: 4.25rem;
+  padding-bottom: var(--activity-clearance);
+  scroll-padding-bottom: var(--activity-clearance);
+}
+@media (pointer: coarse) {
+  :root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
+    --activity-clearance: 4.75rem;
+  }
+}
+
+/* The archive and delete notice floats over the foot of the project list, so the last row can scroll clear of it too. */
+:root:has([data-project-lifecycle-float]) [data-activity-clearance] {
+  padding-bottom: 4.25rem;
+  scroll-padding-bottom: 4.25rem;
+}
+
+/*
+ * An open disclosure in a one-line row (More on a run, Details on a result) keeps its place in that line. Without a box
+ * of its own, it leaves its heading in the row and only its content wraps to a full-width line below.
+ */
+@supports selector(::details-content) {
+  [data-details-inline] {
+    display: contents;
+  }
+  [data-details-inline]::details-content {
+    display: none;
+  }
+  [data-details-inline][open]::details-content {
+    display: block;
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--hairline);
+    padding-top: 0.5rem;
+  }
 }
 
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
@@ -872,6 +1042,41 @@
   [data-side][data-state='open']:not([class*='animate-']) {
     animation: pop-in var(--motion-fast) var(--ease-out);
     transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  /* One that names its own animation still grows from its anchor, not from its middle. */
+  :where([data-side][data-state][class*='animate-pop-']) {
+    transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  /* Keyboard in use (motionInput.ts): a menu, popover or the palette is there at once. Only the duration changes, so
+     moving the pointer over an open menu cannot replay its entrance, and Radix still gets the end event it waits for. */
+  :root[data-mo-keys] :is([data-side][data-state], [class*='animate-palette-']) {
+    animation-duration: 0.01ms !important;
+  }
+
+  /* Every disclosure opens and closes by height. Elsewhere than Chromium these are unsupported and it switches at once.
+     The clip lasts only as long as the motion, so an open fold never cuts off a shadow or a focus ring. */
+  @supports selector(::details-content) and (interpolate-size: allow-keywords) {
+    details:not([data-fold='none']) {
+      interpolate-size: allow-keywords;
+    }
+
+    details:not([data-fold='none'])::details-content {
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition: block-size var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-in),
+        content-visibility var(--motion-fast) allow-discrete;
+    }
+
+    details:not([data-fold='none'])[open]::details-content {
+      block-size: auto;
+      overflow: visible;
+      opacity: 1;
+      transition: block-size var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out),
+        content-visibility var(--motion-base) allow-discrete, overflow 0s var(--motion-base) allow-discrete;
+    }
   }
 
   [data-side][data-state='closed']:not([class*='animate-']) {
@@ -929,7 +1134,7 @@
   }
 
   /* Quiet labels brighten on the lifted hover so they keep 4.5:1. */
-  :root:not([data-theme='light']) .bg-panel button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not([role='combobox']):hover:not(:disabled):not([aria-disabled='true']) {
+  :root:not([data-theme='light']) [class~='bg-panel'] button:is(.bg-input, .border-control):is([class~='text-secondary'], [class~='text-muted']):not([role='combobox']):hover:not(:disabled):not([aria-disabled='true']) {
     color: var(--text-primary);
   }
 
@@ -942,17 +1147,25 @@
   }
 
   @media (prefers-contrast: more) {
+    /* The dark track is quiet by default; with more contrast asked for, a slider shows its whole length in both themes. */
+    :root:root {
+      --slider-track: var(--border-control);
+    }
+
     /* A quiet filled field (bg-control-fill, no border of its own) gets its outline back under increased contrast. The
        inset ring yields to the keyboard ring and to the invalid and warning edges. */
     :root :is(input, textarea, select, .control-field, .focus-ring-within).bg-control-fill:not(:focus-visible, :focus-within, [aria-invalid='true'], .border-danger) {
       box-shadow: inset 0 0 0 1px var(--border-control);
     }
 
-    /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
-       Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. */
-    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre).is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
-      outline: 1px solid var(--border-control);
-      outline-offset: -1px;
+    /* A Select stands beside those fields, so it is outlined with them. */
+    :root [role='combobox'].bg-button-fill:not(:focus-visible, [aria-invalid='true']) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
+    }
+
+    /* A choice card and a removable chip are told from the surface by fill alone. A chosen card keeps its ink edge. */
+    :root :is(.choice-card.bg-control-fill:not(:has(:checked)), .peer:not(:checked) ~ .choice-card, .chip-removable) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
     }
 
     :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .bg-panel, .border-control):not(:is(.bg-action, .bg-danger-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])),
@@ -985,7 +1198,8 @@
 
 @layer components {
   :root:not([data-theme='light']) .layer-row-active::before,
-  :root:not([data-theme='light']) .layer-row-selected::before {
+  :root:not([data-theme='light']) .layer-row-selected::before,
+  :root:not([data-theme='light']) [data-layer-id]:hover:not(.layer-row-active, .layer-row-selected)::before {
     content: '';
     position: absolute;
     inset: 2px 4px;
@@ -997,16 +1211,27 @@
   :root:not([data-theme='light']) .layer-row-active::before {
     background: var(--accent-surface-strong);
   }
+
+  /* A row under the pointer keeps the selected row's shape in a fainter wash, so it never reads as a second selection. */
+  :root:not([data-theme='light']) [data-layer-id]:hover:not(.layer-row-active, .layer-row-selected)::before {
+    pointer-events: none;
+    background: color-mix(in srgb, var(--bg-hover) 55%, transparent);
+  }
 }
 
 /* Theme scope preserves the independent Light hierarchy and explicit touch tiers. */
 @layer utilities {
-  :root:not([data-theme='light']) :is(.graphite-top, .graphite-status, .graphite-tabs, .graphite-canvas-frame, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
+  :root:not([data-theme='light']) :is(.graphite-top, .graphite-status, .graphite-tabs, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
     border-color: transparent;
   }
 
   :root:not([data-theme='light']) :is(.graphite-top, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
     background-color: var(--bg-app);
+  }
+
+  /* Two rounded cards that touch leave a dark notch at each side of the seam, so stacked panels keep a gap. */
+  .graphite-panel + .graphite-panel {
+    margin-top: 4px;
   }
 
   :root:not([data-theme='light']) .graphite-top.graphite-top {
@@ -1054,6 +1279,13 @@
       width: 36px;
     }
 
+    /* Pro's two columns give up 4px a row in both themes until the window is tall enough to show every tool. */
+    @media (max-height: 875px) {
+      :root #editor-tool-rail[data-tool-columns='2'] .graphite-icon-button.h-9 {
+        height: 32px;
+      }
+    }
+
     /* Panel icon rows keep their breathing room as their buttons follow the compact rhythm. */
     :root:not([data-theme='light']) #editor-panel-dock .graphite-icon-button.h-9 {
       margin-block: 4px;
@@ -1073,7 +1305,7 @@
     border: 1px solid transparent;
   }
 
-  :root:not([data-theme='light']) :is(.layer-row-active, .layer-row-selected) {
+  :root:not([data-theme='light']) :is(.layer-row-active, .layer-row-selected, [data-layer-id]:hover) {
     background-color: transparent;
   }
 
@@ -1133,8 +1365,31 @@
   outline-offset: 1px;
 }
 
-.focus-ring-danger:focus-visible {
-  --focus-ring-color: rgba(255, 255, 255, 0.92);
+/*
+ * A filled control hides a ring of its own hue, and a ring in the surface's hue vanishes into the surface. So a fill
+ * takes two tones: the outline becomes a surface-coloured keyline and the ring itself moves outside the fill. A parent
+ * that clips the outer ring still leaves the keyline. The attribute form also catches a fill on `::before` or `enabled:`.
+ * `:root` outranks the Ask hue that every `.focus-ring` takes inside Ask.
+ */
+:root .focus-ring-danger:focus-visible,
+:root .focus-ring:is(.bg-action, .bg-accent):focus-visible,
+:root .ask-focus-ring[class*='bg-ask-action']:focus-visible {
+  --focus-ring-color: var(--bg-input);
+  box-shadow: 0 0 0 2px var(--focus-ring-outer, var(--accent-hover));
+}
+
+:root .ask-focus-ring[class*='bg-ask-action']:focus-visible {
+  --focus-ring-outer: var(--ask-hover);
+}
+
+/*
+ * A menu or list focuses the row under the pointer, and the browser then calls that focus visible. The row's own
+ * highlight already answers the pointer; the ring is for the keyboard (`data-mo-keys`, src/ui/primitives/motionInput.ts).
+ */
+@media not (forced-colors: active) {
+  html:not([data-mo-keys]) :is([role^='menuitem'], [role='option'])[data-highlighted]:focus-visible {
+    outline-color: transparent;
+  }
 }
 
 .focus-ring-within:focus-within {
@@ -1168,10 +1423,6 @@
   background: var(--ask-action);
 }
 
-.ask-focus-ring.bg-ask-action:focus-visible {
-  --focus-ring-color: var(--on-ask-action);
-}
-
 @media (forced-colors: active) {
   .ask-focus-ring:focus-visible,
   [data-creative-partner-host] .focus-ring:focus-visible {
@@ -1180,13 +1431,14 @@
   }
 }
 
-/* The draft bar persists through Before and a closed Ask, so chrome follows the visible draft. */
+/* The draft bar persists through Before and a closed Ask, so chrome follows the visible draft. Once the draft is kept or
+   discarded the bar is only its short answer, and the tools come straight back. */
 @media not all and (prefers-contrast: more) {
   :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]) {
     transition: opacity var(--motion-fast) var(--ease-out);
   }
 
-  :root:not([data-theme='light']) .app-chrome:has(:is([data-ask-draft-bar], #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
+  :root:not([data-theme='light']) .app-chrome:has(:is([data-ask-draft-bar]:not([data-ask-result-bar='settled']), #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
     opacity: 0.6;
   }
 
@@ -1217,6 +1469,7 @@
 [data-catalogue-band-details-panel] [data-detail-body] { font-size: 12px; line-height: 1.4; }
 [data-catalogue-band-details-panel] [data-detail-body] :is(section, [role="group"], [data-project-delivery-receipt]) {
   margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px;
+  outline: 0 !important; /* The increased-contrast card edge would frame a part that is no card here. */
 }
 [data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
 
@@ -1229,39 +1482,9 @@
 }
 
 @layer utilities {
-  /* Fixed black shadows keep their dark appearance; light chrome needs a softer elevation ramp. */
-  :root[data-theme='light'] [class*='shadow-black/'] {
-    --tw-shadow-color: var(--shadow-floating);
-  }
-
-  :root[data-theme='light'] :is(.shadow-sm, .shadow-md)[class*='shadow-black/'] {
-    --tw-shadow-color: var(--shadow-raised);
-  }
-
-  :root[data-theme='light'] .shadow-2xl[class*='shadow-black/'] {
-    --tw-shadow-color: var(--shadow-modal);
-  }
-
   /* Wells are white in the light theme, where a white band cannot show; the sweep turns grey on them. */
   :root[data-theme='light'] :is(.bg-inset, .bg-input, .bg-panel-raised) > [data-skeleton-sheen] {
     --skeleton-band: rgba(0, 0, 0, 0.08);
-  }
-
-  /* An ink ring disappears into an ink fill. The field colour separates focus from the fill. */
-  :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
-    --focus-ring-color: var(--bg-input);
-    box-shadow:
-      inset 0 0 0 2px var(--bg-input),
-      0 0 0 3px var(--action-border);
-  }
-
-  /* The same keyline on the dark theme's light fill, and on any solid accent fill (a switch, a pressed swatch). */
-  :root:not([data-theme='light']) .focus-ring.bg-action:focus-visible,
-  .focus-ring.bg-accent:focus-visible {
-    --focus-ring-color: var(--bg-input);
-    box-shadow:
-      inset 0 0 0 2px var(--bg-input),
-      0 0 0 3px var(--action-border);
   }
 }
 
@@ -1286,14 +1509,123 @@
   filter: brightness(0.94);
 }
 
-/* The one solid action is lit from above; the keyboard ring owns the box shadow while it shows. */
-:root .btn.btn-solid:not(:focus-visible) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px var(--shadow-raised);
+/*
+ * A translucent fill barely moves under that filter, so quiet and ghost buttons take one more fill step instead: rest,
+ * hover, pressed. A button that is on, and red words on their red wash, keep their own fill and use the filter.
+ */
+:root .btn.btn:is(.btn-quiet, .btn-ghost):not(.btn-danger-ghost, .btn-segment, [aria-pressed='true']):active:not(:disabled, [aria-disabled='true']) {
+  background-color: var(--button-fill-pressed);
+  filter: none;
 }
 
-:root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+/*
+ * The one solid action is lit from above: a hair of light on its top edge, a darker hair on its base, the faintest sheen
+ * between. The hairs are its own 1 px border, translucent over the fill (`border-box` runs the sheen under it).
+ */
+:root .btn.btn-solid {
+  background-image: linear-gradient(var(--button-solid-sheen), transparent 70%);
+  background-origin: border-box;
+}
+
+:root .btn.btn-solid:not(:focus-visible) {
+  border-color: var(--button-solid-lit) transparent var(--button-solid-base);
+  box-shadow: 0 1px 2px var(--shadow-raised);
+}
+
+/* On a light surface coral needs its darker ink edge for a 3:1 boundary, so the light falls just inside it. */
+:root[data-theme='light'] .btn.btn-solid.border-ask:not(:focus-visible, :disabled, [aria-disabled='true']:not([aria-busy='true'])) {
+  border-color: var(--ask);
+  box-shadow: inset 0 1px 0 var(--button-solid-lit), 0 1px 2px var(--shadow-raised);
+}
+
+/* Saturated red takes less light before it looks like plastic. */
+:root .btn.btn-danger {
+  --button-solid-lit: rgba(255, 255, 255, 0.2);
+  --button-solid-sheen: rgba(255, 255, 255, 0.05);
+}
+
+/* Pressed in: the light goes, and the top edge casts into the button instead of the button onto the page. */
+:root .btn.btn-solid:active:not(:focus-visible, :disabled, [aria-disabled='true']) {
+  background-image: none;
+  border-top-color: transparent;
+  box-shadow: inset 0 1px 2px var(--button-well);
+}
+
+:root[data-theme='light'] .btn.btn-solid.border-ask:active:not(:focus-visible, :disabled, [aria-disabled='true']) {
+  border-color: var(--ask);
+  box-shadow: inset 0 1px 2px var(--button-well);
+}
+
+/* The quiet fill has the same light in a whisper, all in its own 1 px border, so nothing moves. More contrast swaps this for the control outline. */
+@media not (prefers-contrast: more) {
+  :root .btn.btn-quiet:not([class*='border-ask'], [class*='border-accent']) {
+    border-color: var(--button-lit-edge) var(--button-edge) var(--button-base-edge);
+  }
+
+  :root .btn.btn-quiet:not([class*='shadow-'], :focus-visible, :active, :disabled, [aria-disabled='true']) {
+    box-shadow: 0 1px 1px var(--shadow-raised);
+  }
+
+  :root .btn.btn-quiet:active:not([class*='border-ask'], [class*='border-accent'], :focus-visible, :disabled, [aria-disabled='true']) {
+    border-color: var(--button-edge);
+    box-shadow: inset 0 1px 2px var(--button-well);
+  }
+
+  /* The select trigger is the same button without a border, so its edge is drawn inside. */
+  :root .control-field[role='combobox'].bg-button-fill:not(:focus-visible, [aria-invalid='true']) {
+    box-shadow: inset 0 1px 0 var(--button-lit-edge), inset 0 -1px 0 var(--button-base-edge), inset 0 0 0 1px var(--button-edge), 0 1px 1px var(--shadow-raised);
+  }
+}
+
+:root .btn.btn.btn-ask-entry:hover:not(:disabled, [aria-disabled='true']) {
+  border-color: var(--ask);
+}
+
+/* A button that is on answers the pointer one step above its own fill, never by falling back to the hover of an off one. */
+:root .btn.btn.btn[class*='bg-accent-surface-strong'][aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+  background-color: var(--accent-surface-strong-hover);
+}
+
+:root .btn.btn.btn[class*='bg-accent-surface-strong'][aria-pressed='true']:active:not(:disabled, [aria-disabled='true']) {
+  background-color: var(--accent-surface-strong-pressed);
+  filter: none;
+}
+
+/* The chosen segment too. The track carries the change, so it reaches the ToggleGroup's gliding thumb as well as `.btn-segment`. */
+.control-segmented:has(.control-segment:is([aria-pressed='true'], [aria-checked='true']):not(:disabled, [aria-disabled='true']):hover) {
+  --segment-thumb: var(--segment-thumb-hover);
+}
+
+.control-segmented:has(.control-segment:is([aria-pressed='true'], [aria-checked='true']):not(:disabled, [aria-disabled='true']):active) {
+  --segment-thumb: var(--segment-thumb-pressed);
+}
+
+/* 20 px to look at, 24 px to press. */
+.btn-hit {
+  position: relative;
+}
+
+/* 24 px measured from the padding box, inside the 1 px border every recipe has. */
+.btn-hit::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
+/* The chosen segment is raised, and stays raised when it cannot be changed. */
+:root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']) {
+  background-color: var(--segment-thumb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+
+:root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']):not(:disabled, [aria-disabled='true']) {
+  color: var(--text-primary);
+}
+
+:root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-swap-held]) {
   background-color: var(--button-disabled-fill);
-  border-color: transparent;
+  background-image: none;
+  border-color: var(--button-edge);
   box-shadow: none;
   color: var(--button-disabled-text);
   cursor: default;
@@ -1303,8 +1635,9 @@
 }
 
 /* A ghost has no fill to flatten: only its words go grey. */
-:root .btn.btn-ghost:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+:root .btn.btn-ghost:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-swap-held]) {
   background-color: transparent;
+  border-color: transparent;
 }
 
 :root .btn.btn[aria-busy='true'] {
@@ -1312,7 +1645,18 @@
   opacity: 1;
 }
 
+/* Refused for under a second after a swap in place (`useHeldAfterSwap`): grey and back would read as a broken button. */
+:root .btn.btn[data-swap-held] {
+  cursor: default;
+  opacity: 1;
+}
+
 @media (forced-colors: active) {
+  :root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
   :root .btn.btn:is(:disabled, [aria-disabled='true']) {
     color: GrayText;
   }
@@ -1337,12 +1681,12 @@
   }
 
   /* Quiet words brighten on the hover fill, where secondary measures 4.38:1 on the app surface. */
-  :root[data-theme='light'] button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)):hover:not(:disabled):not([aria-disabled='true']) {
+  :root[data-theme='light'] button:is(.bg-input, .border-control):is([class~='text-secondary'], [class~='text-muted']):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)):hover:not(:disabled):not([aria-disabled='true']) {
     color: var(--text-primary);
   }
 
   /* Muted words on the grey fill measure 3.97:1 on the app surface; secondary measures 4.94:1. */
-  :root[data-theme='light'] button:is(.bg-input, .border-control).text-muted:not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)) {
+  :root[data-theme='light'] button:is(.bg-input, .border-control)[class~='text-muted']:not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)) {
     color: var(--text-secondary);
   }
 }

@@ -1,0 +1,14 @@
+{
+  "base": "f9e4b5dbce26b310f19fce155d7c04fe313b3560ec6410f7c25794418e224992",
+  "result": "b0990de41073f4daff78b2779b7f8a53542843e7a0565fc91a436c62b1a32fa6",
+  "declarations": [
+    {
+      "lane": "pw-markwords",
+      "files": [
+        "src/lib/automation/generalImage/sceneModelBuilder.ts"
+      ],
+      "kind": "equivalent",
+      "reason": "Only two sentences given when a person-selection query finds no area were reworded: one for a mark that only points at an object to remove, one for an empty mark; no mask, matte or hold is computed differently. No saved Look can reach them: a person-selection query belongs to one photo, so generalizeLayerProgramToRoleProgram refuses to save an edit that targets one. The engine's text patterns that read such a note give the old and new sentences the same result."
+    }
+  ]
+}

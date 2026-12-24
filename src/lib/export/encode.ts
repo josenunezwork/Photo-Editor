@@ -46,6 +46,8 @@ export interface EncodeOptions {
   squareSize?: number;
   /** Center the prepared pixels on a square canvas without resampling them. */
   padToSquare?: number;
+  /** As `padToSquare`, on a canvas of exactly this size. */
+  padToCanvas?: { readonly width: number; readonly height: number };
   /** Internal nested streams use their enclosing container’s profile. */
   omitColorProfile?: boolean;
   preset?: ExportPreset;
@@ -200,8 +202,8 @@ export async function blobMatchesExportFormat(blob: Blob, format: ExportFormat):
 /** Detect whether the browser can encode AVIF from a canvas. */
 export async function isAvifExportSupported(): Promise<boolean> {
   try {
-    const encoding = await import('./encoding');
-    return await encoding.isAvifExportSupported();
+    const encoders = await import('./exportEncoders');
+    return await encoders.isAvifExportSupported();
   } catch {
     return false;
   }
@@ -224,6 +226,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     resize: options.resize,
     squareSize: options.squareSize,
     padToSquare: options.padToSquare,
+    padToCanvas: options.padToCanvas ? { width: options.padToCanvas.width, height: options.padToCanvas.height } : undefined,
     omitColorProfile: options.omitColorProfile,
     preset: options.preset,
     metadataPolicy: options.metadataPolicy,
@@ -240,10 +243,10 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     return signal ? encodeCancelableInWorker({ width, height, data }, capturedOptions, signal, transferOwnedPixels)
       : encodeInWorker({ width, height, data }, capturedOptions, transferOwnedPixels);
   }
-  const encoding = await import('./encoding');
+  const encoders = await import('./exportEncoders');
   // No MozJPEG here: high-compression JPEG runs in exportEncode.worker.ts, which registers it (mozjpegRegister.ts).
   // Importing it from this shared file would inline the glue into every IIFE worker that reaches encode.ts.
-  return encoding.encodePixelsToBlob({ width, height, data }, capturedOptions);
+  return encoders.encodePixelsToBlob({ width, height, data }, capturedOptions);
 }
 
 /**
@@ -279,25 +282,11 @@ export async function encodeDeepPixelsToBlob(
     const { encodeDeepInWorker } = await import('./encoderWorker');
     return encodeDeepInWorker({ width, height, data }, capturedOptions, signal);
   }
-  const encoding = await import('./encoding');
-  return encoding.encodeDeepPixelsToBlob(
+  const encoders = await import('./exportEncoders');
+  return encoders.encodeDeepPixelsToBlob(
     { width, height, data },
     capturedOptions,
   );
-}
-
-/** Copy an image blob to the system clipboard. Throws if the browser lacks async-clipboard image support. */
-export async function copyImageBlobToClipboard(blob: Blob): Promise<void> {
-  if (
-    typeof navigator === 'undefined' ||
-    !navigator.clipboard ||
-    typeof navigator.clipboard.write !== 'function' ||
-    typeof ClipboardItem === 'undefined'
-  ) {
-    throw new Error('Copying images to the clipboard is not supported in this browser.');
-  }
-
-  await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {
@@ -341,8 +330,8 @@ export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
-  const encoding = await import('./encoding');
-  return encoding.decodeBlobToImageData(blob, options);
+  const encoders = await import('./exportEncoders');
+  return encoders.decodeBlobToImageData(blob, options);
 }
 
 export function maskDataToPixels(width: number, height: number, data: Float32Array): PixelBuffer {

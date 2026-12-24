@@ -10,8 +10,8 @@ const PARTNER = resolve(process.cwd(), 'src/ui/automation/agentRun/creative/part
 /** The set's sources: every `useAskSet*` hook, the runtime that mounts the controller, and the host's deferred door. */
 const SET_EFFECT_SOURCES = [
   'useAskSetController.ts', 'useAskSetEngine.ts', 'useAskSetFollowUps.ts', 'useAskSetInspection.ts', 'useAskSetKeepUndo.ts',
-  'useAskSetPreparation.ts', 'useAskSetScope.ts', 'useAskSetSession.ts', 'useAskSetTiles.ts', 'AskSetRuntime.tsx',
-  'useDeferredAskSet.tsx',
+  'useAskSetPreparation.ts', 'useAskSetReviewLeave.ts', 'useAskSetScope.ts', 'useAskSetSession.ts', 'useAskSetTiles.ts', 'AskSetRuntime.tsx',
+  'useDeferredAskSet.tsx', 'host/useAskSetFixIngress.ts',
 ];
 
 /**

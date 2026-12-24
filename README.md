@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 <a href="./docs/readme/readme-editor-layers.jpg">
-  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with a candle photo, a Cosy Season headline and a subhead as text layers, the layers panel, and Color Temperature open in the Inspector" width="1100" />
+  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with the sunset sample photo, a Golden Hour headline and a smaller line under it as text layers, three layers in the Layers panel, and Color Temperature open in the Adjust panel with its Cool to Warm color pad" width="1100" />
 </a>
 
 </div>
@@ -18,16 +18,18 @@
 
 https://github.com/user-attachments/assets/0d5494b2-9239-41b7-a23e-de38794226a8
 
-**[Open the video file (1:30, MP4)](./docs/readme/showcase.mp4)**: Ask cuts out a backpack on the device,
-Make These Consistent suggests a white look for eight product photos and runs it on all of them, a live Exposure slider in the layered editor, and a recorded automation that is saved, run on a project, checked and exported. It is a
-real, unstaged recording: every result is the app's own output from that take. Long waits are shortened and labelled on screen. Every
-photo was generated for the video with paid image generation, so no real products or brands appear.
+**[Open the video file (1:33, MP4)](./docs/readme/showcase.mp4)**: a new project is started; in the sample project a suggested look is tried on three photos,
+adjusted, run on all six and reviewed; one click and one sentence recolor a mug; Free Transform, looks and Levels
+in the layered editor; and a recorded automation that is saved, run on a project, checked and exported. It is a real recording
+of the app: every result is its own output from that take, on this device. Sped-up parts are labeled on
+screen, and the on-device models were loaded before filming. The photos are the app's built-in samples, so no real products or brands appear. The player above and the
+full-quality file below still show the previous edition, filmed before the current icons and controls.
 
 [Full quality (2880×1800, 60 fps, about 23 MB)](https://github.com/josenunezwork/Photo-Editor/releases/download/showcase-v4/gimpshop-web-showcase-2880x1800-60fps.mp4)
 
 GIMPshop Web is a client-side photo editor. Its image processing ports documented GIMP and GEGL
-algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and colour operations,
-filters, selections and colour management. Layers are composited on the GPU with WebGL2 in linear
+algorithms ([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)): blend modes, tone and color operations,
+filters, selections and color management. Layers are composited on the GPU with WebGL2 in linear
 light. Every adjustment stays an editable node, so nothing is baked into pixels until you export.
 The default build is a static site with no upload path. You can install it as an app and use it
 offline.
@@ -39,7 +41,7 @@ offline.
 - **Layers**: raster, group, adjustment, text and vector layers, with masks, clipping, opacity,
   locks and non-destructive transforms. A WebGL2 compositor, 61 blend modes, and layer styles
   rendered on the GPU.
-- **Selections**: marquee, lasso, magnetic lasso and magic wand, with add, subtract and intersect
+- **Selections**: marquee, lasso, magnetic lasso, magic wand and quick selection, with add, subtract and intersect
   modes, feather, grow, shrink, Color Range, Quick Mask, saved selections, and on-device Subject,
   Background and (experimental) Sky selection.
 - **Adjustments and filters**: each adjustment and Filter-menu effect is a node in a per-layer effect
@@ -51,43 +53,43 @@ offline.
 - **History**: undo and redo with retained GPU snapshots, named history snapshots, and crash
   recovery for open tabs.
 
-<img src="./docs/readme/clip-recolour.gif" alt="Two recolours in Ask: one Point click outlines a desk lamp's shade and “make it green” turns it green; then a Brush stroke over a white sneaker and “make this black” turns it black, each shown as a draft with Before, Discard and Keep" width="800" />
+<img src="./docs/readme/clip-recolour.gif" alt="A recolor in Ask on the sample Ceramic mug: one click on the photo outlines the mug, “make it green” is typed and sent, the green mug appears as a draft with Before, Discard and Keep, a divider is dragged across it to compare before and after, and Keep is pressed" width="800" />
 
-*Point or Brush marks the part, one sentence changes its colour, on this device ([Ask](./docs/manual/ask.md)).*
+*One click marks the mug, one sentence changes its color, on this device ([Ask](./docs/manual/ask.md)). Brush marks a smaller part.*
 
 The feature counts below come from the runtime registries:
 
-- **62 operations** — tone, colour, blur, sharpen, noise, pixel, stylize and distort.
+- **62 operations** — tone, color, blur, sharpen, noise, pixel, stylize and distort.
 - **8 layer styles** — drop and inner shadow, outer and inner glow, bevel and emboss, stroke, and
-  colour and gradient overlay.
+  color and gradient overlay.
 
 | | |
 |---|---|
 | **62** non-destructive operations across 8 categories | **61** GIMP/GEGL blend modes (40 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | **24** live-preview look presets |
 
-<img src="./docs/readme/clip-live-slider.gif" alt="A candle jar on pink faux fur in the editor: the Exposure slider in the Inspector is dragged up and down and the photo brightens and darkens as the pointer moves" width="720" />
+<img src="./docs/readme/clip-live-slider.gif" alt="The sunset sample photo in the editor: the Exposure slider in the Adjust panel is dragged up, down and back to zero, and the photo brightens and darkens as the pointer moves" width="720" />
 
 *Exposure is one node in the layer's effect stack: drag it and the photo follows.*
 
-**File formats.** Open PNG, JPEG, WebP, TIFF, HEIC/HEIF (phone photos, decoded on the device with
-their colour profile) and DNG camera raw, plus any other image type your browser can decode.
+**File formats.** Open PNG, JPEG, WebP, GIF, BMP, AVIF, TIFF, HEIC/HEIF (phone photos,
+decoded on the device with their color profile) and camera RAW (DNG, NEF and ARW). An animated image opens as its first frame.
 Export PNG, JPEG, WebP, TIFF (8- or 16-bit), BMP and PDF, and AVIF where the browser can encode it.
-The native `.gimpshop` format keeps layers, masks, effect stacks, text and colour profiles.
+The native `.gimpshop` format keeps layers, masks, effect stacks, text and color profiles.
 Layered OpenRaster (`.ora`) and a common subset of PSD are supported for exchange, with warnings
-when something cannot be kept. Other camera RAW formats are not supported.
+when something cannot be kept.
 See [Documents and files](./docs/manual/documents-and-files.md).
 
 ### Projects
 
 <a href="./docs/readme/readme-project-hub.jpg">
-  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub showing eight colour-labelled projects as photo mosaics" width="800" />
+  <img src="./docs/readme/readme-project-hub.jpg" alt="The Projects screen with eight projects as mosaics of sample photos, six of them with color labels" width="800" />
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
 The first save asks the browser to keep that storage; a browser can refuse, and may then clear
 projects when space runs low.
-No photos to hand? **Try Sample Photos** draws a small product set on the device so you can
+No photos to hand? **Try a Sample Project** draws a small product set on the device so you can
 walk the whole flow first.
 
 - **Import** files or a whole folder into a project without opening a tab for each one.
@@ -99,15 +101,15 @@ walk the whole flow first.
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project page with a suggested look, Before and After cards and the photo grid" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="The Sample products project: a suggested look with Before and After pictures of a honey jar, a mug and a can, its size, background and room choices, and the six photos below" width="800" />
 </a>
 
-### Project methods: one edit for a whole catalogue
+### Project methods: one edit for a whole catalog
 
-Use this to keep a product-photo catalogue consistent. Author an edit once from a few sample
+Use this to keep a product-photo catalog consistent. Author an edit once from a few sample
 photos, run it on hundreds of photos on the device, review the results, then export.
 
-<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look: the Before and After sample pairs fill in on one white background, then the Soft Shadow toggle is turned on and the pairs update" width="800" />
+<img src="./docs/readme/clip-catalogue-look.gif" alt="A suggested look: the After pictures of a honey jar, a mug and a can fill in on a white background, then Adjust opens, Light gray is chosen and the three After pictures update" width="800" />
 
 *A look suggested from three sample photos: tap a change and the sample pairs update before anything runs.*
 
@@ -118,16 +120,16 @@ photos, run it on hundreds of photos on the device, review the results, then exp
   check, and one status line above the grid names the next step.
 - **Review** results in a Storefront Grid. **Most Different First** puts the results that differ
   from the rest of their section first (or from a result you pin as the reference) and says why,
-  for example "Sits higher than the rest". **Hold the N That Differ** holds all of them in one press
+  for example "Sits higher than the rest". **Set Aside the N That Differ** sets all of them aside in one press
   before **Keep All Ready**. **Undo the N That Differ** undoes the kept ones through each photo's own
   Undo, and **Stop** ends it after the photo in progress.
 
-<img src="./docs/readme/clip-review-differ.gif" alt="The Sample products project of six product photos: Use This Look on All 6 is clicked and each tile goes from Working to Ready in turn. Review opens, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Hold the 2 That Differ puts both on hold" width="800" />
+<img src="./docs/readme/clip-review-differ.gif" alt="The Sample products project of six product photos: Use This Look on All 6 is clicked and the tiles turn from Working to Ready. In Review Results, Storefront Grid and Most Different First are turned on, the gift box and the mug move to the front with the lines “Has no shadow, unlike the rest” and “Shadow falls a different way from the rest”, and one press of Set Aside the 2 That Differ sets both aside" width="800" />
 
-*Run a look on the sample photos, then let review find the two results that do not match the rest and hold both in one press.*
+*Run a look on the sample photos, then let review find the two results that do not match the rest and set both aside in one press.*
 
 - With the image engine connected, **Teach a Step** lets the engine write an extra on-device step
-  from labelled examples. Some photos are held back as an unseen test and are never sent to the
+  from labeled examples. Some photos are held back as an unseen test and are never sent to the
   engine.
 
 The same work runs from the command line. These commands work offline and make no model provider
@@ -142,18 +144,19 @@ requests, except `catalogue:fix --class-cascade` (unless you add `--no-paid`) an
 | `npm run automation:run -- --automation FILE --in DIR --out DIR` | Repeat a recorded automation saved to a file on a folder of photos. Steps that add text or layers are held for the app. |
 | `npm run catalogue:consistency` | Measure a folder and write a consistency report and contact sheet. |
 | `npm run catalogue:fix` | Write corrected candidates from a consistency report. |
+| `npm run catalogue:one-shape` | Give every photo one shape and size, keeping its own backdrop. |
 | `npm run catalogue:tone` | Apply an explicit tone policy to a folder. |
 
-Originals are never changed. See [Prepare a catalogue](./docs/manual/catalogue.md),
-[Compare and normalize a catalogue](./docs/manual/catalogue-consistency.md),
+Originals are never changed. See [Prepare a catalog](./docs/manual/catalogue.md),
+[Compare and normalize a catalog](./docs/manual/catalogue-consistency.md),
 [Apply a saved look from the command line](./docs/manual/saved-look-cli.md) and
 [Repeat a recorded automation on a folder](./docs/manual/automations.md).
 
 ### Recorded automations: record an edit once, repeat it
 
-<img src="./docs/readme/record-automation.gif" alt="Recording an automation: select a product photo's background and brighten it, stop, guide it with “skip photos with people”, Claude Haiku decides the step applies to the background on every photo, try it on three photos (a photo with a person is held), save, run it on the project with three approved samples, then 3 photos are ready and 4 held for review, and the ready copies are exported" width="800" />
+<img src="./docs/readme/record-automation.gif" alt="Recording an automation: a sample photo of a bottle is opened, Record is pressed, and brightness and contrast are raised. Stop shows the edit as one step on the whole photo. It is named Brighter products, saved and run on the project: three samples are previewed and approved, then the other three photos are checked and exported, ending on “Exported 3 photos as a zip.”" width="800" />
 
-*Record an edit once, steer it in plain words, try it on three photos, then run it on a project: products come back ready and photos of people are held for review.*
+*Record an edit once, save it, approve it on three photos of a project, then run it on the rest. Everything here ran on this device.*
 
 - Press **Record** in the History panel, edit the photo, then **Stop**. The **Automation** sheet lists
   each step and where it goes on a photo. A change that cannot be repeated yet is marked
@@ -188,6 +191,7 @@ It then runs local image tools in a container sandbox on your machine. To try it
 
 ```bash
 npm run engine:doctor   # check what the engine needs
+npm run engine:setup-fill  # optional: build the sandbox with the local fill model (downloads about 204 MB)
 npm run engine          # start the engine on this machine
 npm run dev:engine      # start the editor build that can connect to it
 ```
@@ -237,11 +241,12 @@ browser it adds:
 - running SAM 3.1 selections on the Mac GPU, once a `desktop.json` file points at the model;
 - **Watch Folder…** on a project page: new photos dropped into a folder you choose are added to the
   project and get a saved Look, and kept results are saved into a folder inside it;
-- scheduling a saved Look to run on a project at a chosen time, with run progress on the Dock icon
-  and a notice when the run finishes.
+- scheduling a saved Look to run on a project at a chosen time while the app is open;
+- the progress of any project run: the Dock icon shows how many photos are left, or how many need you,
+  the menu bar shows the count done, and a notice tells you when a run ends while the window is hidden.
 
 There is no download. You build the app on your own Mac; it is signed ad hoc only (not with a
-developer identity, not notarised), has no auto-update, and is never published. The shell itself
+developer identity, not notarized), has no auto-update, and is never published. The shell itself
 sends nothing off the device; the engine follows the same sending rules as in the browser. See
 [desktop/README.md](./desktop/README.md).
 
@@ -258,9 +263,9 @@ npm run verify:quick   # typecheck, cached lint and the tests for your uncommitt
 npm run gate           # landing check: pins, static checks, build, related tests, bundle checks
 ```
 
-To deploy, serve `dist/` as static files from a host that applies `public/_headers`. Its
-cross-origin isolation header goes live over two releases, published in order, and a rollback must
-never go back past the first. See [Deployment](./docs/DEPLOYMENT.md).
+To deploy, serve `dist/` as static files from a host that applies `public/_headers`. A
+site that already runs a build from before 2026-12-16 takes two releases, in order, and must never
+roll back past the first. See [Deployment](./docs/DEPLOYMENT.md).
 
 ### Install as an app (PWA)
 
@@ -268,8 +273,8 @@ The default build ships a web manifest and a service worker. In a supporting bro
 browser's **Install** action. The installed app opens in its own window. After one online visit,
 autosave, crash recovery, saving, export and the main tools work with no network connection; larger
 everyday parts, such as Ask, finish downloading in the background soon after. The on-device models
-for cut-outs, Point and enlarging download the first time you use them and are then kept, so use each
-once while online if you need it offline.
+for cut-outs, Point and enlarging download the first time you use them (looks that cut out the product, and Ask's Point and Brush, ask first)
+and are then kept, so use each once while online if you need it offline.
 See [Offline and installing as an app](./docs/manual/performance-and-privacy.md#offline-and-installing-as-an-app).
 
 ### Feature stats
@@ -310,7 +315,7 @@ has been built (`npm run native:jpeg-turbo`).
 | `src/model` | Document, layer, mask and selection types |
 | `src/state` | Zustand store and undo history |
 | `src/tools` | Paint, selection and crop algorithms |
-| `src/lib` | Pure modules grouped by subject, including automation, colour, export and project code |
+| `src/lib` | Pure modules grouped by subject, including automation, color, export and project code |
 | `src/ui` | React panels, canvas, menus and dialogs |
 | `src/automationRuntime` | The live automation bridge in the app |
 | `scripts/` | Checks, the gate and the command-line pipelines ([index](./scripts/README.md)) |
@@ -324,14 +329,15 @@ Read [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full map,
 
 The default build runs in the browser and works offline. It has no upload path, no analytics and
 no telemetry. Apart from the app's own files, its only downloads are pinned on-device segmentation
-models, one for cut-outs and one for Ask's Point marks, each fetched once on first use and cached.
+models, one for cut-outs and one for Ask's Point and Brush marks. Each is fetched
+only after you press Download for it, then cached.
 They carry no photo or project data. Undo history, recovery
 data, recents, local analytics and file handles never leave the device in any build.
 
 **Optional hosted mode.** A separate hosted build adds passwordless sign-in with a CAPTCHA,
 admission leases for a limited pool of free seats, and billing. It is not available offline. It
 uploads project content only when a signed-in user turns on **Cloud backup** for one project. That
-uploads the project's metadata (name, notes, colour tag, thumbnails, ratings and flags) and the
+uploads the project's metadata (name, notes, color tag, thumbnails, ratings and flags) and the
 `.gimpshop` archive of each stored document to a private, owner-scoped store. It does not upload
 version history or files linked from disk. See
 [What leaves your device](./docs/manual/performance-and-privacy.md#what-leaves-your-device) and
@@ -348,6 +354,10 @@ service and the spending limit, and lets you choose what to send:
   with a short instruction; for a removal it names the object and up to three things beside it.
   This starts enabled when a service is available, with a $2.00 starting allowance. You can turn
   it off in the request setup or in **Preferences**.
+
+If you shared previews earlier in this tab, opening the engine panel gives the current photo to the engine on this
+computer, so it is ready when you send. Nothing goes to an online service until you press **Send**. The engine keeps
+the photo in memory until newer photos replace it or the engine stops.
 
 The `agentic` build can also let Ask use your own model API key, after you review the exact
 recipient and what is shared. See [Ask](./docs/manual/ask.md#using-a-model) and

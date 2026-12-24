@@ -1,4 +1,5 @@
 import type { GeneralImageImageRouteBlocker, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { PAID_REGIONAL_SLOT_HOLD_MICROS } from '@/lib/automation/generalImage/paidTurnCalls';
 import type { GeneralImageServiceAvailability } from './generalImageServiceAvailability';
 
 /** The reservation of one matte-registered regional call; never the full-photo headroom. */
@@ -22,6 +23,17 @@ export function isGeminiAutoSizeRevision(executionRevision: string): boolean {
 /** A fixed-2K Gemini recipient. */
 export function isGemini2KRevision(executionRevision: string): boolean {
   return /-2k-/u.test(geminiTransportRevision(executionRevision));
+}
+
+/**
+ * How a regional removal tells this recipient what to change. 'zone': a picture of the mask the device sent. 'target': a
+ * tagged mask the engine draws from the removal's target (the soft zone's core) when one is sent, else from that mask.
+ * 'words': the place of a box-shaped mark in words and no picture; any other shape as 'zone'.
+ */
+export type RemovalMaskStyle = 'zone' | 'target' | 'words';
+export function removalMaskStyle(service: ImageServiceDescriptor): RemovalMaskStyle {
+  if (service.provider !== 'gemini') return 'zone';
+  return /-nb3-v\d+-mask/u.test(String(service.executionRevision)) ? 'target' : 'words';
 }
 
 /** The per-call ceiling of one regional image call for this recipient. */
@@ -59,6 +71,28 @@ export function wholePhotoMinimumHoldMicros(service: ImageServiceDescriptor): nu
 export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor): boolean {
   const minimum = wholePhotoMinimumHoldMicros(service);
   return minimum === null || service.maxCostMicrosPerCall >= minimum;
+}
+
+/**
+ * What happens to the whole photo in a request with an area. Work for an area the person marked always stops and asks
+ * before the image service sees 90% of the photo or more, whatever it costs and however it is sent (`wholePhotoStop.ts`).
+ * For an area the engine found, only a call that holds more than was shown asks: `asks-first` is said when that holds for
+ * every call of the run, so the call must also cost more than an extra slot of the turn holds (`paidTurnCalls.ts`).
+ * agy holds next to nothing, so it asks beside every area.
+ */
+export type WholePhotoRoute = 'never' | 'asks-first' | 'sent-without-asking';
+export function wholePhotoRoute(service: ImageServiceDescriptor, engineArea = false): WholePhotoRoute {
+  if (!engineArea || service.provider === 'agy') return 'asks-first';
+  if (!wholePhotoCallFitsServiceCeiling(service)) return 'never';
+  return service.maxCostMicrosPerCall > Math.max(regionalImageDisclosedHoldMicros(service), PAID_REGIONAL_SLOT_HOLD_MICROS) ? 'asks-first' : 'sent-without-asking';
+}
+
+/**
+ * A Gemini whole-photo call holds too much for an extra slot of the turn, so only the turn's first call can be one. agy
+ * holds next to nothing and would fit any slot; the same rule is said outright for it.
+ */
+export function wholePhotoMayTakeSlot(service: Pick<ImageServiceDescriptor, 'provider'> | null | undefined, firstFree: boolean): boolean {
+  return service?.provider !== 'agy' || firstFree;
 }
 
 export interface ImageRouteAvailabilityInput {

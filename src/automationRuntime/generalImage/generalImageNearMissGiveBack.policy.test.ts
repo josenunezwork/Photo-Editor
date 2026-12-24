@@ -19,6 +19,7 @@ import {
 } from '@/lib/automation/generalImage/sources/nearMissRefinement';
 import { LIVE_TASK_NEAR_MISS, liveTaskOptions, liveTaskPaidShownBeforeStart } from '@/../scripts/generalImageWorker/liveTask';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import { withSimulatedWholePhotoHoldYes } from '@/test/generalImageWholePhotoHoldTestHelper';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { initialGeneralImageTaskView } from './generalImageTaskView';
 
@@ -112,7 +113,8 @@ function makeWholePhotoController(nearMissSecondPaid?: 'auto' | 'off', graphic =
     cancel: vi.fn(async () => undefined),
   };
   const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
-  const controller = createGeneralImageTaskController(worker, canvas, {
+  // The marked area's whole-photo call always asks first; the person says yes here.
+  const controller = withSimulatedWholePhotoHoldYes(createGeneralImageTaskController(worker, canvas, {
     createTaskId: () => 'live-task',
     createPreview: async (pixels, assetId, role) => ({
       assetId,
@@ -123,7 +125,7 @@ function makeWholePhotoController(nearMissSecondPaid?: 'auto' | 'off', graphic =
     }),
     ...(nearMissSecondPaid ? { nearMissSecondPaid } : {}),
     ...(graphic ? {} : { paidGraphicPrint: false }),
-  });
+  }));
   return { controller, worker, calls };
 }
 

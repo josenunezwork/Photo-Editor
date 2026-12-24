@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const status = vi.hoisted(() => vi.fn(async (_signal: AbortSignal) => ({ provider: 'fixture' })));
 const probedAddresses = vi.hoisted(() => [] as string[]);
 // The probe's own copy of the class: `resetModules` gives a later import another one, which `instanceof` refuses.
@@ -14,6 +14,26 @@ vi.mock('./generalImageConnectionProbe', async () => {
   } };
 });
 vi.mock('@/lib/automation/generalImage/statusDiscovery', () => ({ readGeneralImageWorkerStatus: async (session: { close: () => void }, signal: AbortSignal) => { try { return await status(signal); } finally { session.close(); } } }));
+/** Every message on every channel of the test's one browser, in order. Each test gets its own, so no tab of an earlier test answers. */
+let messages: { readonly name: string; readonly data: unknown }[] = [];
+/** Runs once a message is on its way and before anyone reads it. */
+let onSent: ((data: unknown) => void) | null = null;
+beforeEach(() => {
+  onSent = null;
+  const sent: typeof messages = messages = [];
+  const open = new Set<{ name: string; onmessage: ((event: { data: unknown }) => void) | null }>();
+  vi.stubGlobal('BroadcastChannel', class {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    constructor(readonly name: string) { open.add(this); }
+    postMessage(data: unknown) {
+      if (!open.has(this)) throw new DOMException('closed', 'InvalidStateError');
+      sent.push({ name: this.name, data });
+      for (const channel of [...open]) if (channel !== this && channel.name === this.name) queueMicrotask(() => { if (open.has(channel)) channel.onmessage?.({ data }); });
+      onSent?.(data);
+    }
+    close() { open.delete(this); }
+  });
+});
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); sessionStorage.clear(); localStorage.clear(); window.history.replaceState(null, '', '/'); status.mockClear(); probedAddresses.length = 0; });
 it('discovers without obtaining a credential and exchanges it only through Connect, without sending a task', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
@@ -32,6 +52,20 @@ it('discovers without obtaining a credential and exchanges it only through Conne
   expect(setup.get()).toBeNull();
   expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['discover', 'discover', 'connect']);
   expect(status).toHaveBeenCalledTimes(1);
+});
+it('[R1-3] holds the engine for a restart only on its own yes', async () => {
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  const answer = vi.fn(async () => new Response('{"held":true}'));
+  vi.stubGlobal('fetch', answer);
+  expect(await connection.holdForRestart()).toBe('unknown');
+  expect(answer).not.toHaveBeenCalled();
+  setup.offer('c'.repeat(64));
+  expect(await connection.holdForRestart()).toBe('held');
+  // Busy, an engine from before the question existed, and silence.
+  for (const status of [409, 404, 503]) { answer.mockResolvedValueOnce(new Response('{}', { status })); expect(await connection.holdForRestart(), String(status)).toBe(status === 409 ? 'busy' : 'unknown'); }
+  answer.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  expect(await connection.holdForRestart()).toBe('unknown');
 });
 it('reports an absent worker and drops an expired connection without assuming consent', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => { throw Error('offline'); }));
@@ -332,4 +366,219 @@ it('says an engine of another version is that, through later checks, until it is
   await connection.discover();
   expect(connection.get().phase).toBe('connected');
   expect(fetcher.mock.calls.every(([url]) => url.endsWith('/discover'))).toBe(true);
+});
+
+describe('another tab, and a link opened in a running tab (ADR 0097 as amended)', () => {
+  const one = '11'.repeat(32), two = '22'.repeat(32);
+  const addressOf = (token: string) => 'http://127.0.0.1:48732#' + token;
+  const choices = (token: string) => ({ pairingAddress: addressOf(token), sharePreviews: true, maxModelCostMicros: 1_000_000, pace: 'until-accepted' as const,
+    allowImageServices: true, maxImageCostMicros: 1_000_000, imageServiceName: 'fixture / image' });
+  /** The engine's one live link. A restart changes it; null is an engine that is off. */
+  let live: string | null = one;
+  let connects = 0;
+  beforeEach(() => {
+    live = one; connects = 0;
+    status.mockImplementation(async () => { if (live === null || !probedAddresses.at(-1)?.endsWith('#' + live)) throw Error('forbidden'); return { provider: 'fixture' }; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (live === null) throw Error('offline');
+      if (url.endsWith('/connect')) { connects += 1; return Response.json({ code: 'pairing-proof-required' }, { status: 403 }); }
+      return Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64), proofRequired: true });
+    }));
+  });
+  afterEach(() => { status.mockReset(); status.mockImplementation(async () => ({ provider: 'fixture' })); });
+  /** A page of its own: its modules, with an empty tab storage. (jsdom has one storage, so what is read back is the newest tab's.) */
+  async function tab() {
+    vi.resetModules(); sessionStorage.clear();
+    const { generalImageConnection: connection, generalImageSessionAddress: address } = await import('./generalImageConnection');
+    const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+    return { connection, address, setup };
+  }
+  async function connectedTab(token = one) {
+    const opened = await tab();
+    opened.setup.offer(token);
+    await opened.connection.discover();
+    expect(opened.connection.get().phase).toBe('connected');
+    return opened;
+  }
+  const everywhere = () => JSON.stringify([{ ...sessionStorage }, { ...localStorage }, window.location.href]);
+
+  it('gives a second tab the link on its own press only, on a channel no other tab hears, and stores it nowhere', async () => {
+    const first = await connectedTab();
+    const second = await tab();
+    await second.connection.discover();
+    expect(second.connection.get().phase).toBe('found');
+    expect(second.address()).toBeNull();
+    expect(JSON.stringify(messages)).not.toContain(one);
+    await second.connection.connect();
+    expect(second.connection.get().phase).toBe('connected');
+    expect(second.address()).toBe(addressOf(one));
+    expect(second.setup.get()).toBeNull();
+    const shared = messages[0]!.name;
+    const carrying = messages.filter(message => JSON.stringify(message.data).includes(one));
+    expect(carrying).toHaveLength(1);
+    expect(carrying[0]!.name).not.toBe(shared);
+    expect(everywhere()).not.toContain(one);
+    // A task started in this tab remembers its choices for the page, still without storing the link.
+    second.setup.set(choices(one));
+    expect(second.setup.get()?.sharePreviews).toBe(true);
+    expect(everywhere()).not.toContain(one);
+    second.setup.offerForReview();
+    expect(everywhere()).not.toContain(one);
+    expect(first.connection.get().phase).toBe('connected');
+    expect(connects).toBe(0);
+  });
+
+  it('brings a tab that lost its engine back on Reconnect once another tab has the new link, with its sharing choices cleared', async () => {
+    const lost = await connectedTab();
+    lost.setup.set(choices(one));
+    live = two;
+    await lost.connection.discover();
+    expect(lost.connection.get()).toMatchObject({ phase: 'proof-required', needsReconnect: true });
+    const other = await connectedTab(two);
+    await lost.connection.discover();
+    expect(lost.connection.get()).toMatchObject({ phase: 'found', needsReconnect: true });
+    expect(lost.address()).toBeNull();
+    sessionStorage.clear();
+    await lost.connection.reconnect();
+    expect(lost.connection.get()).toMatchObject({ phase: 'connected', needsReconnect: false });
+    expect(lost.address()).toBe(addressOf(two));
+    expect(lost.setup.get()).toBeNull();
+    expect(everywhere()).not.toContain(two);
+    expect(other.connection.get().phase).toBe('connected');
+  });
+
+  it('offers nothing from a tab whose own engine is gone', async () => {
+    const stale = await connectedTab();
+    const second = await tab();
+    live = two;
+    expect(stale.connection.get().phase).toBe('connected');
+    await second.connection.discover();
+    expect(second.connection.get().phase).toBe('proof-required');
+    // Being asked is also how that tab learns that its engine is gone.
+    await vi.waitFor(() => { expect(stale.connection.get()).toMatchObject({ phase: 'proof-required', needsReconnect: true }); });
+    expect(JSON.stringify(messages)).not.toContain(one);
+  });
+
+  it('never gives the link to a tab the person disconnected, and lets no tab hand on a link that was disconnected', async () => {
+    const kept = await connectedTab();
+    const left = await connectedTab();
+    await left.connection.disconnect();
+    expect(left.connection.get().phase).toBe('proof-required');
+    await left.connection.connect(); await left.connection.reconnect();
+    expect(left.address()).toBeNull();
+    const third = await tab();
+    await third.connection.connect();
+    expect(third.connection.get().phase).toBe('proof-required');
+    expect(third.address()).toBeNull();
+    expect(JSON.stringify(messages)).not.toContain(one);
+    // The other tab may be running work, so it keeps its own connection until its own Disconnect.
+    expect(kept.connection.get().phase).toBe('connected');
+    // After a restart the tab that was not disconnected joins again; the one that was still does not.
+    live = two;
+    await connectedTab(two);
+    await third.connection.connect(); await left.connection.connect();
+    expect(third.address()).toBe(addressOf(two));
+    expect(left.address()).toBeNull();
+    // Only the person's own link ends a Disconnect.
+    await left.connection.takeLink(two);
+    expect(left.connection.get().phase).toBe('connected');
+  });
+
+  it.each(['the tab that asked', 'another tab'] as const)('drops a link already on its way when Disconnect is pressed in %s', async where => {
+    const holder = await connectedTab();
+    const third = await connectedTab();
+    const second = await tab();
+    await second.connection.discover();
+    expect(second.connection.get().phase).toBe('found');
+    const presses: Promise<void>[] = [];
+    onSent = data => { if (data === one && presses.length === 0) presses.push((where === 'another tab' ? third : second).connection.disconnect()); };
+    await second.connection.connect();
+    await Promise.all(presses);
+    expect(presses).toHaveLength(1);
+    expect(second.address()).toBeNull();
+    expect(second.connection.get().phase).toBe('proof-required');
+    expect(holder.connection.get().phase).toBe('connected');
+  });
+
+  /** Holds the engine's answer about one link; the engine is asked about it before `asked` settles. */
+  function slowAnswer(token: string) {
+    let answer!: () => void, reached!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; }), asked = new Promise<void>(resolve => { reached = resolve; });
+    return { answer, asked, wait: async () => { if (probedAddresses.at(-1) === addressOf(token)) { reached(); await held; } } };
+  }
+
+  it.each([['the new link', two], ['the link it held, as the new one gave no answer', one]])('stays disconnected when Disconnect is pressed while a link opened there is taken in and the engine is still checking %s', async (_what, checked) => {
+    const page = await connectedTab();
+    live = two;
+    const slow = slowAnswer(checked);
+    let answers = checked === two;
+    status.mockImplementation(async () => {
+      const link = probedAddresses.at(-1);
+      if (!answers) { answers = true; throw Error('no answer'); }
+      await slow.wait();
+      if (link !== addressOf(two)) throw Error('forbidden');
+      return { provider: 'fixture' };
+    });
+    const opened = page.connection.takeLink(two);
+    await slow.asked;
+    const pressed = page.connection.disconnect();
+    slow.answer();
+    await opened; await pressed; await page.connection.discover();
+    expect(page.connection.get().phase).toBe('proof-required');
+    expect(page.address()).toBeNull();
+    expect(everywhere()).not.toContain(two);
+    // Opened again after that Disconnect, the same link connects.
+    await page.connection.takeLink(two);
+    expect(page.connection.get().phase).toBe('connected');
+  });
+
+  it('keeps the link opened last when an earlier one is answered after it', async () => {
+    const three = '33'.repeat(32);
+    const page = await connectedTab();
+    const slow = slowAnswer(two);
+    status.mockImplementation(async () => { await slow.wait(); return { provider: 'fixture' }; });
+    const earlier = page.connection.takeLink(two);
+    await slow.asked;
+    await page.connection.takeLink(three);
+    slow.answer();
+    await earlier;
+    expect(page.address()).toBe(addressOf(three));
+    expect(page.connection.get().phase).toBe('connected');
+  });
+
+  it('takes a new link in place: the tab that lost its engine still needs its one press, and its sharing choices are cleared', async () => {
+    const page = await connectedTab();
+    page.setup.set(choices(one));
+    live = two;
+    await page.connection.discover();
+    expect(page.connection.get()).toMatchObject({ phase: 'proof-required', needsReconnect: true });
+    await page.connection.takeLink(two);
+    expect(page.connection.get()).toMatchObject({ phase: 'connected', needsReconnect: true });
+    expect(page.setup.get()).toBeNull();
+    await page.connection.reconnect();
+    expect(page.connection.get()).toMatchObject({ phase: 'connected', needsReconnect: false });
+    expect(page.address()).toBe(addressOf(two));
+  });
+
+  it('asks for the same press when the new link replaces a connection the tab still thought was live', async () => {
+    const page = await connectedTab();
+    page.setup.set(choices(one));
+    live = two;
+    await page.connection.takeLink(two);
+    expect(page.connection.get()).toMatchObject({ phase: 'connected', needsReconnect: true });
+    expect(page.address()).toBe(addressOf(two));
+    expect(page.setup.get()).toBeNull();
+  });
+
+  it('keeps a working connection and its choices when its own link, or one from a stopped engine, is opened again', async () => {
+    const page = await connectedTab();
+    page.setup.set(choices(one));
+    const remembered = page.setup.get();
+    await page.connection.takeLink(one);
+    await page.connection.takeLink(two);
+    expect(page.setup.get()).toBe(remembered);
+    expect(page.connection.get()).toMatchObject({ phase: 'connected' });
+    expect(page.connection.get().needsReconnect).not.toBe(true);
+    expect(page.address()).toBe(addressOf(one));
+  });
 });

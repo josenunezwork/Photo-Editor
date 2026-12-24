@@ -1,9 +1,7 @@
 /**
  * Pure, React-free model helpers for the IMP8 Project Hub shell. Everything the
  * hub can decide without rendering — the fixed nav-rail section order, the
- * adaptive landing section, and the Continue-strip card projection — lives here
- * so it is exercised by node-environment vitest (see `hubModel.test.ts`) rather
- * than left to the browser pass. The React shell (`ProjectHub.tsx`) imports these
+ * adaptive landing section, and the Continue-strip card projection — lives here. The React shell (`ProjectHub.tsx`) imports these
  * and renders; it owns no branching logic that isn't reflected in this module.
  */
 
@@ -98,6 +96,8 @@ export function nextHubSection(current: HubSection, key: string): HubSection | n
 export interface ContinueTabCard {
   tabId: string;
   title: string;
+  /** The tab's own last picture; a tab restored without one has none. */
+  preview: string | undefined;
   dirty: boolean;
   isCurrent: boolean;
   /**
@@ -120,7 +120,7 @@ export function continueStripCards(tabs: readonly DocumentTabSummary[], activeTa
     if (tab.kind === 'document') titleCounts.set(tab.title, (titleCounts.get(tab.title) ?? 0) + 1);
   }
   return tabs.flatMap((tab, index) => tab.kind === 'document' ? [{
-    tabId: tab.id, title: tab.title, dirty: tab.dirty, isCurrent: tab.id === activeTabId,
+    tabId: tab.id, title: tab.title, preview: tab.preview, dirty: tab.dirty, isCurrent: tab.id === activeTabId,
     tabNumber: titleCounts.get(tab.title)! > 1 ? index + 1 : undefined,
   }] : []);
 }

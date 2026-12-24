@@ -24,8 +24,9 @@ npm run catalogue:release -- --in DIR --out DIR [--look FILE]. This runs Prepare
 first, then Method with logos: remove and --catalogue-release on the exact
 original paths held in Prepare's manifest, using the saved --sources list.
 It writes report.json: released output paths, remaining holds grouped by reason
-(including room-scene and source-too-small), and “logo kept: removal unsafe”
-advisories. Each photo is counted once at the route that releases it.
+(including room-scene and source-too-small), and advisories on released photos:
+“logo kept: removal unsafe”, or “the photo cuts the product off at the …”. Look at
+those pictures before you use them. Each photo is counted once at the route that releases it.
 A qualifying logo refusal retries once from the original with the keep policy.
 A verified retained logo must be native size with the original corner, inset and
 ink to release. Rerun the same command to verify and resume; keep originals and
@@ -37,7 +38,15 @@ longer than the 25th-percentile long edge of the originals); a supplied on-devic
 Look must use logos: remove. Use --dry-run to preview without writing, --recursive
 for nested folders, or audit-set to inspect a folder first. Saved-Look and recorded
 automation batches also run via npm run method and npm run automation:run. Advanced
-listing/spec jobs can still run Prepare and the held-source Method handoff separately.`
+listing/spec jobs can still run Prepare and the held-source Method handoff separately.
+
+Held photos go to the person. Only if the owner asked you in this session to look at
+them, add --review-pack NEW_DIR and read its 0-READ-FIRST.txt: opening that folder sends
+the photos to your provider. Answer under your own name with --answers FILE --reviewer
+NAME --owner-said "WORDS". Your picks are suggestions; a person accepts. If the output
+names a page with the first accepts, tell the owner where it is. Never use
+--person or catalogue:review --accept, never write a file for catalogue:review --answers
+yourself, and never call such a photo Ready.`
     : 'This checkout has no catalogue:prepare npm script. Use the shipped pipelines below; do not invent that command.'}
 
 - Optional catalogue correction: one folder per product to measured report.json and an HTML
@@ -67,6 +76,9 @@ separate, explicitly requested local-file path, not extra browser authority.
   words to a provider without the person's explicit visible choice and spending
   limit. Do not call a paid model/image service unless explicitly asked. A coding
   CLI's own authorized model session does not authorize an image service call.
+  If a command asks how photos should be finished, never answer for the person:
+  ask them. A run you start uses the answer they saved for that folder as it is.
+  Add --paid-outline only when they asked for it in this session.
 - Nothing changes an editor document without the person's action on that change.
   Previews write no History; one Keep is one History command with exact Undo.
   Adjustments remain non-destructive nodes. Never bypass publication checks.

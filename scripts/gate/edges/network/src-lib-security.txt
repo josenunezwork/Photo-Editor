@@ -1,0 +1,1 @@
+src/lib/security/cspPolicy.ts | host:huggingface.co host:us.aws.cdn.hf.co host:supabase.co host:api.openai.com host:generativelanguage.googleapis.com host:challenges.cloudflare.com | sends-nothing | The content policy: the list of addresses each build's page may reach.

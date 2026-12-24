@@ -3,13 +3,13 @@ import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { Selection } from '@/model/Selection';
 
 /** The normalized layer kinds the contextual command surface cares about. */
-export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text';
+export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text' | 'vector';
 
 /**
  * A deliberately small, serializable snapshot of the editor state.
  *
- * Text layers are normalized to `text` by the caller even though the document
- * model stores editable text metadata on a raster layer. Keeping that detail
+ * Text and shape layers are normalized to `text` and `vector` by the caller even
+ * though the document model stores both as metadata on a raster layer. Keeping that detail
  * out of this resolver makes the policy pure and easy to exercise in isolation.
  */
 export interface ContextualEditorContext {
@@ -28,6 +28,8 @@ export interface ContextualEditorContext {
    * (an undo, another edit). Read from state, not from a timer.
    */
   readonly newestChangeLabel?: string | null;
+  /** More than one layer is picked, so a step for one of them is not what is in hand. */
+  readonly severalLayers?: boolean;
   /** The selection leaves no unselected pixel on the canvas (Select All). */
   readonly selectionCoversCanvas?: boolean;
 }
@@ -36,14 +38,27 @@ export interface ContextualEditorContext {
  * How a suggestion that changes the photo can be auditioned on the canvas
  * without writing History: a look through the canvas's render-only look slot,
  * or an auto correction whose values are computed from the layer's histogram
- * and then shown through that same slot. Anything else does not preview.
+ * and then shown through that same slot. A step that changes the frame, the
+ * visible area or a place shows that as marks over the photo (`place`).
+ * Anything else does not preview.
  */
+export type ContextualPlacePreview = 'crop' | 'mask' | 'center';
 export type ContextualSuggestionPreview =
   | { readonly kind: 'look'; readonly presetId: string }
-  | { readonly kind: 'auto-contrast' };
+  | { readonly kind: 'auto'; readonly auto: 'color' | 'contrast' | 'white-balance' }
+  | { readonly kind: 'place'; readonly place: ContextualPlacePreview };
+
+interface StepPlace {
+  /** What the Adjust panel step edits, for its drawing. */
+  readonly edits?: 'adjustment' | 'shape' | 'text';
+  /** Always under the strip's More, however much room there is. */
+  readonly inMenu?: true;
+  /** Seats run 0 (left out), 1, 2, so a step that comes and goes moves none before it; a hairline parts 0 from the rest. */
+  readonly seat?: 1 | 2;
+}
 
 /** A live command from the canonical palette plus concise, contextual guidance. */
-export interface ContextualCommandSuggestion {
+export interface ContextualCommandSuggestion extends StepPlace {
   readonly command: PaletteCommand;
   /** Optional outcome-first copy for the compact canvas surface. */
   readonly label?: string;
@@ -52,7 +67,7 @@ export interface ContextualCommandSuggestion {
   readonly rationale: string;
 }
 
-interface Candidate {
+interface Candidate extends StepPlace {
   readonly id: string;
   readonly label?: string;
   /** The History label this command writes, so "just run" is read off the undo stack. */
@@ -63,10 +78,13 @@ interface Candidate {
   readonly wouldFail?: (context: ContextualEditorContext) => boolean;
 }
 
+/** How many steps lead: Search Commands shows these, and general steps fill up to this many. */
 export const MAX_CONTEXTUAL_COMMANDS = 3;
+const MAX_CONTEXTUAL_STEPS = 8;
 
 const SAVE_PROJECT: Candidate = {
   id: 'editor.file.save-project',
+  seat: 2,
   rationale: 'Save your latest edits as an editable project.',
 };
 
@@ -102,26 +120,54 @@ const FRESH_BLANK_CANVAS: readonly Candidate[] = [
   },
 ];
 
+/** Most needed first: what sits past the third seat is one press further away, under More. */
 const SELECTION: readonly Candidate[] = [
   {
-    id: 'editor.layer.add-mask-from-selection',
-    rationale: 'Turn the selection into a reversible layer mask.',
-  },
-  {
-    id: 'editor.select.feather',
-    label: 'Feather…',
-    rationale: 'Soften the selection edge.',
-  },
-  {
     id: 'editor.edit.content-aware-fill',
+    label: 'Content-Aware Fill',
+    historyLabel: 'Content-aware fill',
     rationale: 'Remove the selection and rebuild its background.',
     // The fill needs unselected source pixels on an editable raster layer.
     wouldFail: (context) => context.selectionCoversCanvas === true
       || context.activeLayerType !== 'raster' || context.activeLayerLocked,
   },
   {
+    id: 'editor.layer.add-mask-from-selection',
+    label: 'Add Mask',
+    preview: { kind: 'place', place: 'mask' },
+    rationale: 'Show only the selected area. The rest is hidden, not deleted.',
+  },
+  {
+    id: 'editor.select.feather',
+    inMenu: true,
+    label: 'Feather…',
+    rationale: 'Soften the selection edge.',
+  },
+  {
     id: 'editor.image.crop-to-selection',
+    label: 'Crop to Selection',
+    preview: { kind: 'place', place: 'crop' },
     rationale: 'Crop the canvas to the selected area.',
+    wouldFail: (context) => context.selectionCoversCanvas === true,
+  },
+  {
+    id: 'editor.select.invert',
+    seat: 1,
+    label: 'Invert Selection',
+    rationale: 'Select everything else instead.',
+    wouldFail: (context) => context.selectionCoversCanvas === true,
+  },
+  {
+    id: 'editor.view.fit-selection',
+    inMenu: true,
+    label: 'Zoom to Selection',
+    rationale: 'Fill the view with the selected area.',
+  },
+  {
+    id: 'editor.select.none',
+    seat: 1,
+    label: 'Deselect',
+    rationale: 'Drop the selection and keep the photo as it is.',
   },
 ];
 
@@ -138,6 +184,15 @@ const NO_ACTIVE_LAYER: readonly Candidate[] = [
     id: 'editor.file.place-as-layer',
     rationale: 'Bring another image into this document.',
   },
+];
+
+/** Only commands that act on the whole set: the menus' Align and photo corrections change the active layer alone. */
+const SEVERAL_LAYERS: readonly Candidate[] = [
+  { id: 'editor.layer.group-selected-layers', label: 'Group Layers', rationale: 'Keep these layers together as one.' },
+  { id: 'editor.layer.duplicate-selected-layers', rationale: 'Make a second copy of each.' },
+  { id: 'editor.layer.toggle-selected-layers', rationale: 'Show or hide them together.' },
+  { id: 'editor.layer.toggle-selected-layer-locks', inMenu: true, rationale: 'Lock or unlock them together.' },
+  { id: 'editor.layer.merge-layers', inMenu: true, rationale: 'Turn these layers into one.' },
 ];
 
 const LOCKED_LAYER: readonly Candidate[] = [
@@ -158,21 +213,24 @@ const LOCKED_LAYER: readonly Candidate[] = [
 const AUTO_CONTRAST: Candidate = {
   id: 'editor.image.auto-contrast',
   historyLabel: 'Auto Contrast',
-  preview: { kind: 'auto-contrast' },
+  preview: { kind: 'auto', auto: 'contrast' },
   rationale: 'Balance light and contrast.',
 };
 const AUTO_COLOR: Candidate = {
   id: 'editor.image.auto-color',
   historyLabel: 'Auto Color',
+  preview: { kind: 'auto', auto: 'color' },
   rationale: 'Balance the color channels.',
 };
 const AUTO_WHITE_BALANCE: Candidate = {
   id: 'editor.image.auto-white-balance',
   historyLabel: 'Auto White Balance',
+  preview: { kind: 'auto', auto: 'white-balance' },
   rationale: 'Neutralize the color cast.',
 };
 const VIVID: Candidate = {
   id: 'preset:look:vivid',
+  label: 'Vivid Look',
   historyLabel: 'Apply Vivid',
   preview: { kind: 'look', presetId: 'vivid' },
   rationale: 'Boost color and contrast.',
@@ -181,29 +239,68 @@ const CORRECTIONS = [AUTO_CONTRAST, AUTO_COLOR, AUTO_WHITE_BALANCE, VIVID];
 const RASTER_LAYER: readonly Candidate[] = [
   AUTO_CONTRAST,
   VIVID,
-  { id: 'editor.layer.add-text-layer', rationale: 'Add editable type over the image.' },
+  { id: 'editor.layer.add-text-layer', label: 'Add Text', seat: 1, rationale: 'Add editable type over the image.' },
+  AUTO_COLOR,
+  AUTO_WHITE_BALANCE,
 ];
 
-const FIT_TEXT: Candidate = {
-  id: 'editor.layer.fit-text-to-canvas',
-  rationale: 'Fit the text cleanly inside the canvas.',
-};
-const CENTER_TEXT: Candidate = {
-  id: 'editor.layer.center-text-in-canvas',
-  rationale: 'Center the text for a balanced layout.',
+const DUPLICATE: Candidate = {
+  id: 'editor.layer.duplicate-layer',
+  label: 'Duplicate',
+  seat: 1,
+  rationale: 'Make a second copy to change on its own.',
 };
 
 const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
+    edits: 'text',
     rationale: 'Edit the text, its font, and its color in the Adjust panel.',
   },
-  FIT_TEXT,
-  CENTER_TEXT,
+  {
+    id: 'editor.layer.fit-text-to-canvas',
+    label: 'Fit to Canvas',
+    rationale: 'Fit the text cleanly inside the canvas.',
+  },
+  {
+    id: 'editor.layer.center-text-in-canvas',
+    label: 'Center',
+    preview: { kind: 'place', place: 'center' },
+    rationale: 'Center the text on the canvas.',
+  },
+  DUPLICATE,
   {
     id: 'editor.layer.copy-text-html-and-css',
+    inMenu: true,
     rationale: 'Hand off this editable type for the web.',
+  },
+];
+
+const VECTOR_LAYER: readonly Candidate[] = [
+  {
+    id: 'editor.window.focus-properties-panel',
+    label: 'Fill and Stroke',
+    edits: 'shape',
+    rationale: 'Change the color and outline of the shape in the Adjust panel.',
+  },
+  {
+    id: 'editor.layer.center-layer-in-canvas',
+    label: 'Center',
+    preview: { kind: 'place', place: 'center' },
+    rationale: 'Center the shape on the canvas.',
+  },
+  {
+    id: 'editor.layer.vector-path-to-selection',
+    label: 'To Selection',
+    rationale: 'Select the area the shape covers.',
+  },
+  DUPLICATE,
+  {
+    id: 'editor.layer.rasterize-vector-layer',
+    inMenu: true,
+    label: 'Rasterize',
+    rationale: 'Turn the shape into pixels you can paint on.',
   },
 ];
 
@@ -211,6 +308,7 @@ const ADJUSTMENT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Adjustment',
+    edits: 'adjustment',
     rationale: 'Fine-tune this adjustment in the Adjust panel.',
   },
   {
@@ -257,7 +355,6 @@ const CHANGE_RULES: Readonly<Record<string, { readonly follows: readonly Candida
   ...Object.fromEntries(OP_PRESETS.map((preset) => ['Apply ' + preset.label, { follows: CORRECTIONS, layerType: 'raster' as const }])),
   'Crop': { follows: [EXPORT_AS] },
   'Crop to Selection': { follows: [EXPORT_AS] },
-  'Add text layer': { follows: [FIT_TEXT, CENTER_TEXT], layerType: 'text' },
 };
 
 function primaryCandidates(context: ContextualEditorContext): readonly Candidate[] {
@@ -277,6 +374,10 @@ function primaryCandidates(context: ContextualEditorContext): readonly Candidate
     return TEXT_LAYER;
   }
 
+  if (context.activeLayerType === 'vector') {
+    return VECTOR_LAYER;
+  }
+
   if (context.activeLayerType === 'adjustment') {
     return ADJUSTMENT_LAYER;
   }
@@ -284,13 +385,24 @@ function primaryCandidates(context: ContextualEditorContext): readonly Candidate
   return RASTER_LAYER;
 }
 
-function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
+interface CandidatePlan {
+  /** Steps for the thing in hand: the seats first, the rest under More. */
+  readonly steps: readonly Candidate[];
+  /** Takes a seat `steps` left empty, and is never listed under More. */
+  readonly fill: readonly Candidate[];
+}
+
+function candidatePlan(context: ContextualEditorContext): CandidatePlan {
   if (!context.hasDocument) {
-    return NO_DOCUMENT;
+    return { steps: NO_DOCUMENT, fill: [] };
   }
 
   if (context.hasSelection) {
-    return [...SELECTION, ...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS];
+    return { steps: SELECTION, fill: [...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS] };
+  }
+
+  if (context.severalLayers) {
+    return { steps: SEVERAL_LAYERS, fill: [] };
   }
 
   if (context.isFreshBlankCanvas || context.activeLayerType === null) {
@@ -298,36 +410,68 @@ function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
     // content is a dead-end first step. Keep the launch choices creative and
     // visible until the first authored content is committed.
     return context.activeLayerType === null
-      ? [...NO_ACTIVE_LAYER, ...FRESH_BLANK_CANVAS]
-      : FRESH_BLANK_CANVAS;
+      ? { steps: NO_ACTIVE_LAYER, fill: FRESH_BLANK_CANVAS }
+      : { steps: FRESH_BLANK_CANVAS, fill: [] };
   }
 
   const label = context.newestChangeLabel;
   const rule = label && Object.hasOwn(CHANGE_RULES, label) ? CHANGE_RULES[label] : undefined;
   if (rule && (!rule.layerType || (!context.activeLayerLocked && rule.layerType === context.activeLayerType))) {
-    return rule.follows;
+    return { steps: rule.follows, fill: [] };
   }
 
   const primary = primaryCandidates(context);
 
-  if (!context.dirty) {
-    return [...primary, ...FALLBACKS];
+  // Every step for text or a shape is about that object, so saving never takes one of its seats.
+  if (!context.dirty || (!context.activeLayerLocked && (context.activeLayerType === 'text' || context.activeLayerType === 'vector'))) {
+    return { steps: primary, fill: FALLBACKS };
   }
 
   // Keep two high-signal editing outcomes visible, then reserve the final
   // default slot for protecting unsaved work. Missing/disabled candidates are
   // filtered later, so the remaining primary and fallback actions can fill in.
-  return [
-    ...primary.slice(0, 2),
-    SAVE_PROJECT,
-    ...primary.slice(2),
-    ...FALLBACKS,
-  ];
+  return { steps: [...primary.slice(0, 2), SAVE_PROJECT, ...primary.slice(2)], fill: FALLBACKS };
+}
+
+function suggestionFor(candidate: Candidate, command: PaletteCommand): ContextualCommandSuggestion {
+  const { edits, inMenu, label, preview, rationale, seat } = candidate;
+  return {
+    command,
+    ...(edits ? { edits } : {}),
+    ...(inMenu ? { inMenu } : {}),
+    ...(label ? { label } : {}),
+    ...(preview ? { preview } : {}),
+    ...(seat ? { seat } : {}),
+    rationale,
+  };
+}
+
+/** What the Pro selection bar adds to the strip's own selection steps: the rest of the Select menu's work on an edge. */
+const SELECTION_EDGE: readonly Candidate[] = [
+  { id: 'editor.layer.layer-via-copy', label: 'Layer via Copy', rationale: 'Put a copy of the selected area on its own layer.' },
+  { id: 'editor.select.grow', label: 'Grow…', rationale: 'Move the edge outward.' },
+  { id: 'editor.select.shrink', label: 'Shrink…', rationale: 'Move the edge inward.' },
+  { id: 'editor.select.smooth', label: 'Smooth…', rationale: 'Round off jagged corners.' },
+  { id: 'editor.select.border', label: 'Border…', rationale: 'Select a band along the edge.' },
+  { id: 'editor.select.refine-edge', label: 'Refine Edge…', rationale: 'Clean up hair and soft edges.' },
+  { id: 'editor.select.transform-selection', label: 'Transform Selection', rationale: 'Move, scale or turn the outline, not the photo.' },
+];
+
+/** Every step for a selection that can run now, by command id. */
+export function selectionSteps(context: ContextualEditorContext, commands: readonly PaletteCommand[]): ReadonlyMap<string, ContextualCommandSuggestion> {
+  const wanted = new Map([...SELECTION, ...SELECTION_EDGE].filter((candidate) => !candidate.wouldFail?.(context)).map((candidate) => [candidate.id, candidate]));
+  const steps = new Map<string, ContextualCommandSuggestion>();
+  for (const command of commands) {
+    const candidate = wanted.get(command.id);
+    if (candidate && command.enabled && !steps.has(command.id)) steps.set(command.id, suggestionFor(candidate, command));
+  }
+  return steps;
 }
 
 /**
- * Resolve at most three context-aware actions from the canonical live command
- * list. Candidate identity is matched exclusively by stable command id; titles
+ * Resolve the context-aware actions from the canonical live command list: the
+ * first {@link MAX_CONTEXTUAL_COMMANDS} are the suggestions, and any after them
+ * are further steps for the same thing. Candidate identity is matched exclusively by stable command id; titles
  * and groups are intentionally ignored because their visible copy may change.
  * The returned command objects are the original live objects, and `run` is
  * never invoked while resolving suggestions.
@@ -347,7 +491,13 @@ export function resolveContextualCommands(
   const seenIds = new Set<string>();
   const suggestions: ContextualCommandSuggestion[] = [];
 
-  for (const candidate of candidatePlan(context)) {
+  const { steps, fill } = candidatePlan(context);
+
+  for (const [index, candidate] of [...steps, ...fill].entries()) {
+    if (suggestions.length >= (index < steps.length ? MAX_CONTEXTUAL_STEPS : MAX_CONTEXTUAL_COMMANDS)) {
+      break;
+    }
+
     if (seenIds.has(candidate.id)) {
       continue;
     }
@@ -368,16 +518,7 @@ export function resolveContextualCommands(
       continue;
     }
 
-    suggestions.push({
-      command,
-      ...(candidate.label ? { label: candidate.label } : {}),
-      ...(candidate.preview ? { preview: candidate.preview } : {}),
-      rationale: candidate.rationale,
-    });
-
-    if (suggestions.length === MAX_CONTEXTUAL_COMMANDS) {
-      break;
-    }
+    suggestions.push(suggestionFor(candidate, command));
   }
 
   return suggestions;

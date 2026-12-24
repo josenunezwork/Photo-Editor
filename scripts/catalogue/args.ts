@@ -6,17 +6,22 @@ import type { ToneScope } from './toneMatch';
 
 export type BatchErrorPolicy = 'report-and-continue' | 'fail';
 
-export interface Options extends Selection { concurrency?: number; onError?: BatchErrorPolicy; listings: string; assets: string; spec?: string; hero?: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true; comparableViewsPath?: string }
+export interface Options extends Selection { concurrency?: number; onError?: BatchErrorPolicy; listings: string; assets: string; spec?: string; hero?: string; out: string; resume: boolean; fresh?: true; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true; comparableViewsPath?: string }
 export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR [--spec FILE] [--hero FILE] --out DIR
-  --local-only --on-error report-and-continue|fail [--shard i/n] [--resume] [--only ID …] [--dry-run]
+  --local-only --on-error report-and-continue|fail [--shard i/n] [--resume | --fresh] [--only ID …] [--dry-run]
   [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--concurrency 1–8]
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
-  [--photo FILENAME …] [--concurrency 1–32 | --jobs 1–32] [--dry-run] [--resume] [--on-error report-and-continue|fail]
+  [--photo FILENAME …] [--concurrency 1–32 | --jobs 1–32] [--dry-run] [--resume | --fresh] [--on-error report-and-continue|fail]
 npm run catalogue:prepare -- audit-set --in DIR [--out DIR] [--limit N]   (audit a folder first; audit-set --help)
 Supply a spec, a hero photo, or both. Explicit spec fields win.
 Without --concurrency (or GIMPSHOP_PREPARE_CONCURRENCY), listing/spec preparation runs up to 4 editor sessions:
   one per spare CPU and per 4 GiB of available memory, at least 1.
-Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
+Run the same command again to continue an interrupted run: finished photos are kept, unfinished, failed and changed
+  photos are prepared. --resume also continues with changed settings; --fresh prepares every photo again.
+A photo whose worker dies is retried twice on a fresh worker, then reported as failed.
+Local candidate preparation. Photos held for review exit 0; a failed photo exits 1. Usage/environment errors exit 2.
+  --on-error fail exits 2 for any photo not prepared.`;
+const RESUME_OR_FRESH = '--resume keeps finished photos and --fresh prepares them again; choose one';
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
   let toneAnchors: 'off' | 'hardware' | undefined;
@@ -34,7 +39,7 @@ export function parseArgs(argv: string[]): Options {
       flags.add(key);
       continue;
     }
-    if (['--local-only', '--resume', '--dry-run'].includes(key)) {
+    if (['--local-only', '--resume', '--fresh', '--dry-run'].includes(key)) {
       if (flags.has(key)) throw new CatalogueUsageError(key + ': repeated');
       flags.add(key); continue;
     }
@@ -52,6 +57,7 @@ export function parseArgs(argv: string[]): Options {
   for (const flag of ['--listings', '--assets', '--out']) if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
   if (!values.has('--spec') && !values.has('--hero')) throw new CatalogueUsageError('--spec or --hero is required');
   if (!flags.has('--local-only')) throw new CatalogueUsageError('--local-only is required; this command has no provider route');
+  if (flags.has('--resume') && flags.has('--fresh')) throw new CatalogueUsageError(RESUME_OR_FRESH);
   const onError = values.get('--on-error');
   if (onError !== 'report-and-continue' && onError !== 'fail') throw new CatalogueUsageError('--on-error report-and-continue or fail is required');
   const match = values.has('--shard') ? /^([1-9][0-9]*)\/([1-9][0-9]*)$/u.exec(values.get('--shard')!) : null;
@@ -62,7 +68,7 @@ export function parseArgs(argv: string[]): Options {
     ...(values.has('--spec') ? { spec: resolve(values.get('--spec')!) } : {}),
     ...(values.has('--hero') ? { hero: resolve(values.get('--hero')!) } : {}),
     ...(onError === 'fail' ? { onError } : {}),
-    resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
+    resume: flags.has('--resume'), ...(flags.has('--fresh') ? { fresh: true } : {}), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
     ...(toneAnchors === 'hardware' ? { hardwareTone: true } : {}),
     ...(values.has('--comparable-views') ? { comparableViewsPath: resolve(values.get('--comparable-views')!) } : {}),
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
@@ -72,6 +78,10 @@ export function parseArgs(argv: string[]): Options {
 export const PREPARE_CONCURRENCY_ENV = 'GIMPSHOP_PREPARE_CONCURRENCY';
 /** Memory each editor session is sized at: measured about 3.5 GiB per extra session on 142 shop photos, plus headroom. */
 export const PREPARE_SESSION_BYTES = 4 * 1024 ** 3;
+/**
+ * More sessions do not finish sooner: on an idle 30-core Mac Studio 8 took 21-24 s against 21 s for 4 (48 synthetic photos), and
+ * on a busy 18-core MacBook 63 and 92 s against 74 s (96 photos), holding up to 31 GiB against 19 GiB (2026-12-23).
+ */
 const PREPARE_AUTO_MAX = 4;
 
 /** What the automatic count reads; absent fields mean this machine now. Readers are called only on the automatic route. */
@@ -110,6 +120,7 @@ export interface RoleCatalogueOptions {
   readonly photos: readonly string[];
   readonly dryRun: boolean;
   readonly resume?: boolean;
+  readonly fresh?: true;
   readonly onError?: BatchErrorPolicy;
   readonly concurrency?: number;
 }
@@ -122,7 +133,7 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
   for (let index = 0; index < argv.length; index++) {
     const key = argv[index]!;
     if (key === '--') continue;
-    if (key === '--local-only' || key === '--dry-run' || key === '--resume') {
+    if (key === '--local-only' || key === '--dry-run' || key === '--resume' || key === '--fresh') {
       if (flags.has(key)) throw new CatalogueUsageError('Repeated argument ' + key);
       flags.add(key);
       continue;
@@ -144,6 +155,7 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
     }
   }
   if (!flags.has('--local-only')) throw new CatalogueUsageError('--local-only is required; this command has no provider route');
+  if (flags.has('--resume') && flags.has('--fresh')) throw new CatalogueUsageError(RESUME_OR_FRESH);
   for (const flag of ['--program', '--assets', '--out']) {
     if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
   }
@@ -152,6 +164,7 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
   return {
     ...(onError ? { onError } : {}),
     ...(flags.has('--resume') ? { resume: true } : {}),
+    ...(flags.has('--fresh') ? { fresh: true } : {}),
     ...(concurrency !== undefined ? { concurrency } : {}),
     program: resolve(values.get('--program')!), assets: resolve(values.get('--assets')!), out: resolve(values.get('--out')!), photos, dryRun: flags.has('--dry-run'),
   };

@@ -275,7 +275,7 @@ interface ReviewResolveContext {
   readonly project: LibraryProject;
   readonly database: Pick<
     AutomationJobsDatabase,
-    'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate' | 'updateReviewedMethodFailure'
+    'load' | 'listItems' | 'readProjectMethodMarkSetJson' | 'stageReviewedMethodCandidate' | 'updateReviewedMethodFailure' | 'storeHeldMethodDraft'
   >;
   readonly readSource: ProjectMethodSourceReader;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
@@ -480,11 +480,16 @@ function isPointCutoutRetry(override: ProjectMethodReviewOverride | PointCutoutR
   return typeof override === 'object' && override.kind === 'product-click';
 }
 
+/** Why the entry left one photo needing the person: it was not run (the word), or its new run was refused (the checks). */
+export type ReviewStillHeld = 'moved-on' | 'photo-changed' | 'photo-unreadable' | 'no-smaller-size' | 'not-saved' | readonly string[];
+
 type ReviewGroupOptions = {
   readonly ordinals: readonly number[];
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
   readonly signal?: AbortSignal;
   readonly onProgress?: (done: number, total: number) => void;
+  /** Hears why each photo still needs the person, for display. It only listens and must not throw. */
+  readonly onStillHeld?: (ordinal: number, why: ReviewStillHeld) => void;
 };
 
 /**
@@ -500,7 +505,7 @@ export async function resolveNeedCheckGroupInReview(input: ReviewResolveContext 
 async function resolveHeldReviewRows(input: ReviewResolveContext & {
   readonly override: ProjectMethodReviewOverride | PointCutoutRetry;
 } & ReviewGroupOptions): Promise<ReviewGroupResolveOutcome> {
-  const { jobId, ordinals, override, project, database, readSource, subjectEvidence, openCapabilitySandbox, signal, onProgress } = input;
+  const { jobId, ordinals, override, project, database, readSource, subjectEvidence, openCapabilitySandbox, signal, onProgress, onStillHeld } = input;
   const loaded = await database.load(jobId);
   const job = loaded.job;
   if (!job) throw new Error('The run is no longer available.');
@@ -571,21 +576,26 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           ? item.methodFailureJson !== pointRetry.failure || methodProductPointDigest(pointRetry.failure) !== projectMethodSource(target).pixelDigest
           : methodReviewFailureDigest(item.methodFailureJson, expectedFailureToken) === null)) {
         stillNeedsCheck++;
+        onStillHeld?.(ordinal, 'moved-on');
         onProgress?.(i + 1, total);
         continue;
       }
       if (!projectMethodTargetCurrent(project, scope, target)) {
         stillNeedsCheck++;
+        onStillHeld?.(ordinal, 'photo-changed');
         onProgress?.(i + 1, total);
         continue;
       }
+      let read = false;
       try {
         const source = await readSource(project, target.documentRefId);
+        read = true;
         signal?.throwIfAborted();
         const expected = projectMethodSource(target);
         const witness = await methodSampleWitness(expected.id, source);
         if (!witness || !reviewSourceWitnessMatches(project, target.documentRefId, expected, witness)) {
           stillNeedsCheck++;
+          onStillHeld?.(ordinal, 'photo-changed');
           onProgress?.(i + 1, total);
           continue;
         }
@@ -595,6 +605,7 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
         const definition = useSmallerResult ? deriveReviewedMethodDefinition(derivedDefinition, reviewOverride, witness) : derivedDefinition;
         if (!definition) {
           stillNeedsCheck++;
+          onStillHeld?.(ordinal, 'no-smaller-size');
           onProgress?.(i + 1, total);
           continue;
         }
@@ -629,12 +640,15 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
           signal?.throwIfAborted();
           const stored = await database.stageReviewedMethodCandidate(jobId, item.methodFailureJson, record);
           if (stored.status === 'updated') promoted++;
-          else stillNeedsCheck++;
+          else {
+            stillNeedsCheck++;
+            onStillHeld?.(ordinal, 'not-saved');
+          }
         } else {
           if (isMarginText && !result.receipt.failures.includes('margin-text')) {
             const nextFailureJson = methodJobJson(result.receipt);
             if (nextFailureJson !== item.methodFailureJson) {
-              await database.updateReviewedMethodFailure(
+              const updated = await database.updateReviewedMethodFailure(
                 jobId,
                 ordinal,
                 reviewOverride,
@@ -642,13 +656,18 @@ async function resolveHeldReviewRows(input: ReviewResolveContext & {
                 nextFailureJson,
                 PROJECT_METHOD_COPY.failedChecks,
               ).catch(() => undefined);
+              if (updated?.status === 'updated' && result.draft) {
+                await database.storeHeldMethodDraft(jobId, ordinal, nextFailureJson, result.draft.preview).catch(() => false);
+              }
             }
           }
           stillNeedsCheck++;
+          onStillHeld?.(ordinal, result.receipt.failures);
         }
       } catch {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         stillNeedsCheck++;
+        onStillHeld?.(ordinal, read ? [] : 'photo-unreadable');
       }
       onProgress?.(i + 1, total);
     }

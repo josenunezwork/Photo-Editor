@@ -28,8 +28,7 @@ layers, the badge is not drawn; the tooltip and the tab's accessible name keep t
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Panels ▸ Layers** in Essentials, where it is disabled with "Layers is already open in the
-  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
+- **Window ▸ Panels ▸ Layers** in Essentials, where a tick marks the panel that is showing. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
   (The "… in Pro" / "… in Pro Workspace" wording belongs to the Pro-only panels — Automation, Scopes,
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
@@ -69,21 +68,27 @@ rendering; clearing it restores the previous affine transform.
 Each row is a five-cell grid:
 
 1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
+   Press an eye and drag up or down the column to show or hide every row you pass; **Escape**
+   before you let go leaves them as they were.
    A group that is hidden, or held at 0% opacity, stops every layer inside it reaching the canvas
    whatever those layers' own eyes say. Such a row is marked **Group off**, its eye is dimmed, and
    the tooltip names the group that is keeping it off screen.
 2. **Thumbnail** — a thumbnail of the layer's own pixels, and the button that makes those pixels the
    edit target. Group rows show a folder icon; adjustment layers, which have no pixels of their own,
-   show a placeholder icon. When it is the active target the border turns accent-coloured and the
-   tooltip reads "Layer pixels selected: <name>". Thumbnails refresh when an edit commits, not
+   show a placeholder icon. On a masked layer, a ring around the thumbnail or the mask shows which one
+   you are painting on. When the pixels are the active target the
+   tooltip reads "Layer pixels selected: <name>". A text layer shows a **T** until it is rasterized;
+   double-click the T to edit the text on the canvas. Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
-3. **Name** — click to select, double-click (or press **F2** with the name focused) to rename.
+3. **Name** — click to select, double-click (or press **Enter** or **F2** with the row focused) to rename.
    A pencil button at the right end of the row starts the same rename; it appears when you hover
-   the row or focus it from the keyboard, and it is drawn over the row rather than in it, so it
+   the row, and it is drawn over the row rather than in it, so it
    spends no width on a name that needs it. On a touch device, where there is no hover, it stays
-   visible. Under the name is a metadata line.
+   visible. While renaming, **Tab** keeps the name and renames the next row down; **Shift+Tab** goes
+   up. Under the name is a metadata line.
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
-   to enable or disable it. A disabled mask draws with a danger-coloured border at reduced opacity.
+   to enable or disable it. A disabled mask is faded and crossed out. A small broken-link badge marks
+   a mask that is unlinked from its layer. Right-click it for the mask commands alone.
 5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
 
 Cells 4 and 5 take no width at all when they are empty, which is the usual case, so a layer with
@@ -91,22 +96,23 @@ neither a mask nor a lock gives that space to its name. A row that does carry a 
 narrower — that is the cost of the mask being there, and it is why two rows in the same stack can
 truncate differently.
 
-A colour label, if set, paints a vertical bar down the left edge of the row. Indentation shows
+A color label, if set, paints a vertical bar down the left edge of the row. Indentation shows
 nesting depth; a clipped layer is indented a further 8 px and shows a corner-arrow glyph whose
 tooltip reads "Clipped to <base layer name>". Group rows add a chevron that collapses or expands
-the group.
+the group; **Option/Alt-click** it to do the same to every group.
 
 ### The metadata line
 
-The small grey line under the layer name summarises the state that matters when scanning a stack.
+The small gray line under the layer name summarizes the state that matters when scanning a stack.
 For a non-group layer it lists opacity percentage and blend-mode label only when they are not the
 defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
-`styles off`. It does not name the colour label: the stripe down the row's left edge already shows
+`styles off`. It does not name the color label: the stripe down the row's left edge already shows
 it, and the row tooltip still spells it out. A layer with nothing unusual to report has no
-line, only its name. Hover the line for the full detail, which always includes opacity and blend mode.
+line, only its name. Hover the line for the full detail, which always includes opacity and blend mode
+and names each layer style, marking the hidden ones.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
-Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
+Group rows read `Group · N layers`, then opacity if it is not 100%, then either the blend-mode
 label or the word `Isolated`.
 
 A row tooltip opens with the layer’s own kind, so a live text layer reads “Text layer: 100% ·
@@ -136,7 +142,8 @@ stronger accent marker and an inset accent bar; other selected rows carry a ligh
 | **Shift + Cmd/Ctrl**-click | Adds the range to the existing selection |
 | **Arrow Up / Down** with a row focused | Moves *which* layer is active up or down the visible list — it does not reorder the stack |
 | **Shift + Arrow Up / Down** | Extends or contracts the range from the anchor |
-| **Cmd/Ctrl + Space** | Toggles the focused row in or out of the selection |
+| **Cmd/Ctrl + Arrow Up / Down** | Moves focus along the list and leaves the selection alone |
+| **Space** (or **Cmd/Ctrl + Space**) | Toggles the focused row in or out of the selection |
 
 The active row always remains inside the selection. Removing the active row from a multi-selection
 promotes the nearest remaining row instead of leaving nothing active. If a filter or a collapsed
@@ -150,11 +157,11 @@ context menu is Title Case, **Duplicate 3 Selected Layers**, while a row's own c
 sentence case for the screen reader that reads them, *Hide 3 selected layers*.
 
 The short version of what acts on the whole selection: visibility, lock, opacity, blend mode,
-delete, duplicate, group, selected-layer naming, colour labels and drag/dialog reorder are **set-aware**; row rename, merge
+delete, duplicate, group, selected-layer naming, color labels and drag/dialog reorder are **set-aware**; row rename, merge
 down, ungroup, move up/down/top/bottom, clipping, masks, styles and transform act on **one layer**. The full
 table:
 
-| Layer command | Multi-selection behaviour |
+| Layer command | Multi-selection behavior |
 | --- | --- |
 | Delete Selected Layers (panel or the explicit plural command) | Set-aware; deletes the normalized roots and their group descendants in one confirmed history step |
 | Duplicate Selected Layers (panel, **Cmd/Ctrl+J**, or the plural command) | Set-aware; duplicates each normalized root once at its own source anchor and maps the selection to the copies |
@@ -164,7 +171,7 @@ table:
 | Layer-row drag/reorder | Set-aware; moves the normalized roots as one ordered block and keeps the exact selection |
 | Move Selected Layers dialog | Set-aware; choose Above, Below or Inside Group without changing selection while browsing |
 | Rename Selected Layers dialog | Renames every selected layer in one Undo step; a selected group and a selected layer inside it each get their own field |
-| Colour label | Set-aware when the initiating row belongs to the selection; otherwise labels that row only |
+| Color label | Set-aware when the initiating row belongs to the selection; otherwise labels that row only |
 | Opacity | Set-aware for direct edits and scrub/slider gestures; a mixed set reads **Mixed** until editing normalizes it, every preview covers the fixed target set, and the commit is one history step |
 | Blend mode | Set-aware and all-or-nothing; an adjustment layer in the set makes it ineligible, and Pass-through requires only groups |
 | Rename, Merge Down, Ungroup | Single-target; Rename keeps the exact set, Merge Down maps selected participants to the merged result, Ungroup reviews one group before removing its wrapper — both preserve unrelated selected layers and include the replacement active layer |
@@ -216,7 +223,7 @@ before reviewing it. A changed selection or document requires a fresh review.
 - **New layer** (plus icon) — adds an empty raster layer immediately.
 - **New group** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
-- **Duplicate layer** (copy icon).
+- **Duplicate layer** (copy icon): copies the whole layer, even when pixels are selected.
 - **Delete layer** (trash icon) — always asks for confirmation.
 
 From the **Layer** menu, with more options:
@@ -230,7 +237,9 @@ From the **Layer** menu, with more options:
 - **Layer ▸ Add Contact Shadow** adds a grounded contact shadow below the active raster layer.
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels Adjustment Layer**,
   **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**, and **New White Balance Adjustment Layer**.
-- **Layer ▸ Duplicate Layer** (**Cmd/Ctrl+J**) duplicates straight away with no dialog and is set-aware;
+- **Layer ▸ Duplicate Layer** duplicates the whole layer straight away with no dialog and is set-aware;
+  **Layer ▸ Layer via Copy** (**Cmd/Ctrl+J**) copies only the selected pixels to a new layer, or duplicates
+  the layer when nothing is selected.
   **Layer ▸ Duplicate Layer With Options…** opens a naming dialog. **Layer ▸ Selected Layers ▸ Duplicate Selected Layers** duplicates a whole
   selection in one step and is disabled with the reason "Select multiple layers first" when only one
   row is selected.
@@ -256,9 +265,17 @@ shows a dashed overlay reading **Drop image to place as layer, project to open**
 
 - Line at the top or bottom edge — the layer drops above or below that row, as a sibling. Beside a
   nested row the line starts at that row's name.
-- A thicker line across the middle of a **group** row — the layer drops *inside* that group. The
-  drop only registers as "inside" when the pointer is more than 52 px from the row's left edge and
-  within the middle band of the row height.
+- A ring around a **group** row — the layer drops *inside* that group. This is the middle half of
+  the row's height.
+- Rest on a closed group for a moment and it opens, so you can drop between its layers. It closes
+  again when the drag ends, unless you dropped inside it.
+- In the space under the last row — the layer drops at the bottom of the stack.
+
+**Hold Alt/Option** as you drop to leave the layer where it is and put a copy at the line instead; the
+line then carries a plus. The copy, or copies of the whole selection, is one History step.
+
+A drag can also end on three footer buttons, which light up under it and do what a click does:
+**Duplicate**, the folder (**Group**), and the trash, which asks before it deletes.
 
 Dragging a selected row moves the whole normalized selection as one ordered block; dragging an
 unselected row first makes it the only selection. A group can never be dropped into itself or into
@@ -320,7 +337,8 @@ unavailable for a nongroup target, with the explanation “Select a group layer 
 
 **Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** (also under **Groups** in any
 layer row's context menu) fold or reveal every group
-without touching visibility or compositing. They are disabled with an explicit reason when there
+without touching visibility or compositing. Folding is a view of the list: it adds no History step, Undo and
+Redo leave it as you set it, and it is saved with the project the next time you save. They are disabled with an explicit reason when there
 are no groups ("Add a group first") or when nothing would change ("All groups are already
 collapsed").
 
@@ -355,7 +373,7 @@ parent. That sibling is the **clipping base**; a run of consecutive clipped laye
 base.
 
 To clip the active layer, use the **Clip** button on the **Layer tools** row (a corner-arrow icon
-labelled `Clip`, or `Release` when it is already clipped). Its tooltip is one of:
+labeled `Clip`, or `Release` when it is already clipped). Its tooltip is one of:
 
 - "Clip <name> to the nearest raster or group below"
 - "Release <name> from its clipping base"
@@ -363,7 +381,8 @@ labelled `Clip`, or `Release` when it is already clipped). Its tooltip is one of
   eligible below, and the button is disabled.
 
 The same toggle is **Layer ▸ Create Clipping Mask** / **Release Clipping Mask**
-(**Cmd/Ctrl+Alt+G**), also in a row's context menu.
+(**Cmd/Ctrl+Alt+G**), also in a row's context menu. **Option/Alt-click** the line between two rows clips the
+upper layer to the lower one, or releases it; holding the key over the line names what will happen.
 
 Rules worth knowing:
 
@@ -421,9 +440,9 @@ The opacity control sits at the top right of the panel: a slider plus a scrubbab
 showing a percentage. Drag either; the canvas previews continuously and the change commits as one
 **Change layer opacity** history step when you release. The numeric field behaves like every other
 scrubby readout in the app: drag left/right, hold **Shift** for ×10 steps or **Alt** for ×0.1 steps,
-and double-click to reset to the default. It takes no keyboard focus of its own — the slider beside
-it owns the keyboard and the accessible name, so the two do not read as one value announced twice.
-Use the arrow keys on that slider.
+and double-click to reset to the default. Click it to type a number (sums such as `*2` work too):
+**Enter** keeps it as one History step and **Esc** drops it. The figure is not a Tab stop; from the
+keyboard, use the arrow keys on the slider beside it, or press a digit there to type.
 
 The preview belongs to the layer selection and editing context where the gesture began. Escape
 cancels an owned preview. **Finish Opacity** and **Cancel Opacity** let you settle an outstanding
@@ -466,9 +485,9 @@ There are 40 default modes and 21 legacy modes.
 | LCh | LCh Hue, LCh Chroma, LCh Color, LCh Lightness |
 | Group | Pass-through (offered only for group layers) |
 
-**Erase, Merge, Split, and Anti-erase are structural modes**: they act on alpha rather than colour,
+**Erase, Merge, Split, and Anti-erase are structural modes**: they act on alpha rather than color,
 and the compositor intercepts them before any blend-space mixing. **Color Erase** is GIMP's
-subtractive colour-removal mode and likewise bypasses the ordinary mixing path. None of these four
+subtractive color-removal mode and likewise bypasses the ordinary mixing path. None of these four
 has a legacy twin.
 
 ### Default versus Legacy
@@ -556,14 +575,15 @@ The mask thumbnail in the row is the edit target switch:
   is still editable, but stops affecting the picture; the status target reads **Mask off** with the
   tooltip "Editing disabled layer mask for <name> · enable the mask to see it".
 
-**Alt/Option-click** the mask thumbnail to inspect it alone in greyscale; repeat to return.
-With the mask targeted, `\` toggles a red rubylith overlay over the hidden coverage. With
+**Alt/Option-click** the mask thumbnail to inspect it alone in grayscale; repeat to return.
+With the mask targeted, `\` toggles a color overlay over the hidden coverage: red, or the color you pick
+in the notice above the photo. With
 pixels targeted the same key retains the before-effects hold-to-peek behavior. Both mask views
 are inspection only and write no History.
 
-The **Mask Properties** button names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
+The **Mask Properties** button, under the layer list, names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
-**View** switches the canvas between the photo, the mask alone and the red overlay.
+**View** switches the canvas between the photo, the mask alone and the color overlay.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
 Each committed property change has one Undo step. Density 0% reveals everything and 100%
 uses the full mask.
@@ -642,8 +662,21 @@ defaults** (disabled when already at defaults), **Hide/Show**, **Duplicate**, an
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
 hides or shows the whole stack at once.
 
-On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
-Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
+Click a card's name to fold it to its summary or open its controls. A layer opens on its newest
+style with the rest folded; a style you add opens and scrolls into view. Hide/Show and Delete stay on
+folded cards; the other actions sit under the open card's controls.
+
+An **Angle** row also has a dial: it points where the shadow falls, where a bevel's highlight sits, or
+towards Color 2 of a gradient. Drag it to turn, hold **Shift** for 15° steps, and press **Escape** to
+put the angle back.
+
+**Copy** in the section header copies every style on the layer. Select another layer and **Paste**
+appears there; it replaces that layer's styles as one undoable step.
+
+From the Layers panel, right-click a layer and open **Layer Styles** to **Add Soft Shadow**, **Add
+Stroke**, or **Hide Layer Styles**. Adding one opens its controls.
+
+On a coarse pointer, the style controls use 44 px targets inside the Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
 parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
@@ -664,7 +697,7 @@ Parameter ranges, exactly as shipped:
 
 ### Style presets
 
-Above the stack is a preset row with a search field ("Search style presets…"). The built-in presets
+Below the stack is a preset row with a search field ("Search style presets…"). The built-in presets
 are **Soft Shadow**, **Hard Shadow**, **Outline**, **Neon Glow**, **Sticker**, **Glow Pop**,
 **Embossed**, **Chrome**, **Gold Foil**, **Beveled Button**, and **Frosted Glass**. Clicking one
 applies its whole style stack.
@@ -703,11 +736,11 @@ bracket on the track marks the fully opaque span between the inner stops.
 
 The **channel** menu chooses what is tested: Gray, or a single Red, Green, or Blue channel. Gray uses
 Rec.709 luma on display values — exactly what the Histogram panel plots, so a stop tests the tone you
-can already see there. Photoshop's own Gray weights differ slightly, so a saturated colour can fall
+can already see there. Photoshop's own Gray weights differ slightly, so a saturated color can fall
 on the other side of a stop there.
 
-Blend If changes coverage, never colour, so it composes with layer opacity, masks, and clipping
-exactly as opacity does, and every blend mode honours it. Dragging a stop is one undo step for the
+Blend If changes coverage, never color, so it composes with layer opacity, masks, and clipping
+exactly as opacity does, and every blend mode honors it. Dragging a stop is one undo step for the
 whole drag. **Reset** (beside **Edit ranges…**) returns both bands to fully open, which is identical to the layer
 never having carried the property.
 
@@ -768,14 +801,14 @@ editor does not read. See [ADR 0045](../adr/0045-smart-objects.md).
 To swap the pixels behind an already positioned and masked layer without losing its geometry, mask,
 styles, or stack position, use **File ▸ Replace Contents…**, described under
 [Documents, tabs, and file formats](documents-and-files.md#replace-contents). To view or paint a
-single colour channel, see the Channels panel in
-[Colour management](color-management.md#the-channels-panel-pro).
+single color channel, see the Channels panel in
+[Color management](color-management.md#the-channels-panel-pro).
 
 ## Merging, stamping, and photographic merges
 
 **Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge Down**, or **Merge Down** in a row's context menu)
 rasterizes the visible composite of the active layer and the same-level layer below it into a new
-layer named `<lower layer name> merged`. It asks first, and the confirmation states exactly what is
+layer named `<lower layer name> merged` (a lower layer already named that way keeps its name). It asks first, and the confirmation states exactly what is
 being baked, for example: "Merge "Type" down into "Sky"? The current visible composite of the two
 layers will be rasterized into "Sky merged". This bakes 1 mask and 2 live effects into pixels. This
 can be undone from History."
@@ -785,6 +818,19 @@ Merge Down refuses, with a named reason, when:
 - the active layer is a group — "Group layers cannot merge down directly";
 - there is nothing at the same level beneath it — "No same-level layer below";
 - the layer beneath is a group — "Layer below is a group".
+
+**Merge Layers** (**Layer ▸ Merge Layers**, or **Merge 3 Selected Layers** in a row's context menu) turns
+the selected layers into one, at the top one's place. With one group selected it reads **Merge Group**.
+**Cmd/Ctrl+E** does this whenever several layers or a group are selected. A single base with layers
+clipped to it, or a group, keeps its blend mode, opacity and Blend If on the merged layer. Hidden
+layers in the set are left out, and the message says so; it also says when the photo looks different,
+which happens when a blend mode or adjustment had been reaching layers that were not merged.
+
+**Merge Visible** (**Layer ▸ Merge Visible**, or the context menu) turns everything showing into one layer
+without changing how the photo looks, and keeps hidden layers where they are. Photoshop's
+**Shift+Cmd/Ctrl+E** is **Export Image** here, so Merge Visible has no key.
+
+Neither asks first. Each is one History step. Both refuse a locked layer by name.
 
 **Stamp Visible** (**Layer ▸ Arrange ▸ Stamp Visible** (Pro menu; Search Commands in Essentials), or **Stamp Visible** in the context menu) creates a new
 raster layer from the current visible composite while leaving every source layer, live effect, mask,
@@ -823,7 +869,7 @@ History before trying again; nothing is retried or undone automatically. After a
 unless the calculation has already started. The dialog loads on first use, separately from the
 existing photographic code; if it cannot load, nothing changes.
 
-## Visibility, locking, and colour labels
+## Visibility, locking, and color labels
 
 - **Eye icon** toggles visibility. **Option-click** (Alt-click) it to *solo* the layer — the same as
   **Show only this layer**. Solo shows any clipping base needed by the selected layer or its parent groups.
@@ -834,21 +880,23 @@ existing photographic code; if it cannot load, nothing changes.
   things like "Select an unlocked pixel layer to paint."
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
-  Layers** / **Lock 3 Selected Layers**, and the change is one history step.
-- **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
-  menu (each with its colour, and a ✓ on the current one; with several rows selected the submenu reads
+  Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
+- **Color labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
+  menu (each with its color, and a ✓ on the current one; with several rows selected the submenu reads
   **Label 3 Selected Layers**). The eight values are
-  None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a colour label applies it to
+  None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a color label applies it to
   every selected layer, the same way Lock and Visibility do. If you right-click a layer that is not
-  part of the current selection, only that layer is labelled.
+  part of the current selection, only that layer is labeled.
 
-Layer visibility is document state, not a view setting: showing or hiding a layer lands on the undo
-stack and changes what exports.
+Showing or hiding a layer or a group adds no History step, whichever way you do it: Undo and Redo leave
+each eye as you set it, and the steps you can redo stay. Click the eye again to put a layer back. It is
+still part of the document: it is saved, marks the photo as changed, and changes what merges and exports.
+Undoing **Revert to Saved** brings the layers back shown or hidden as they were before it.
 
 ## Searching and filtering the stack
 
 Below the blend mode and opacity controls is a **Search layers** field. The compact row beneath it combines stack
-counts with **Filters**, which opens the colour-label swatches.
+counts with **Filters**, which opens the color-label swatches.
 
 With fewer than eight layers and no active search or filter, the search field, the counts-and-Filters
 row and **Select Matches** / **Add Matches** wait behind one **Find Layers** control. Choosing it shows
@@ -868,19 +916,19 @@ Layers**. At eight or more layers, or while a search or filter is active, they a
 - clipping state (`clipped`, `clipping mask`, `clipping base`, `unclipped`, `independent`);
 - adjustment scope words (`adjustment scope parent group`, `adjustment scope clipping base`);
 - group compositing words (`pass through`, `passthrough`, `isolated`, `backdrop`, `default`);
-- a group's direct child count (`4 children`);
+- a group's direct layer count (`4 layers` or `4 children`);
 - effect and style types and counts (`2 fx`, `effects off`, `3 styles`, `styles off`);
-- the colour label name;
+- the color label name;
 - text-layer content, font family, alignment, and `bold` / `italic`.
 
 Matching is token-prefix based: every word you type must prefix-match some token, so `iso` finds
 `isolated` and `mask dis` finds a layer with a disabled mask. Matching rows are tinted and their
-names drawn in the accent colour; ancestors and descendants of a match are shown as context. The
+names drawn in the accent color; ancestors and descendants of a match are shown as context. The
 count chip beside the field reads `4/17`, and its tooltip distinguishes matches from context rows:
 "Showing 9 layers with context for 4 layers matching out of 17 layers total."
 
 Open **Filters** to combine an exact **Type**, **Visibility**, **Lock** and **Mask** with search and
-colour label. All chosen criteria must match. Type and state choices read layer properties rather
+color label. All chosen criteria must match. Type and state choices read layer properties rather
 than words in names: a raster layer named “Text” does not match the Text type. Eye On/Off is each
 layer's own eye; a hidden group still hides an Eye On layer inside it. Enabled/Disabled Mask needs
 a real mask, so a clipping relationship alone does not match Has Mask.
@@ -959,7 +1007,7 @@ The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's
 Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
 the action target. Its top level is:
 
-Rename · Duplicate · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Rename · Duplicate · Copy Pixels · Merge Down (or Merge Layers / Merge Group) · Merge Visible · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
 Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
 adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
@@ -971,12 +1019,12 @@ printed beside them in a small chip.
 
 ## Undo, history, and the provenance inspector
 
-Every layer action described here is a single, named history command, and Undo/Redo restore the
-document, the active layer, and the layer selection together. Named commands you will see in History
-include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
+Every layer action described here, except folding a group and showing or hiding a layer, is a
+single, named history command, and Undo/Redo restore the document, the active layer, and the layer selection together. Named commands you will see in History
+include *Reorder layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
 *Add white mask*, *Add mask from selection*, *Disable layer mask* / *Enable layer mask*,
 *Feather layer mask*, *Unlink layer mask* / *Link layer mask*, *Apply layer mask*,
-*Delete layer mask*, *Group layer*, *Collapse group* / *Expand group*, and *Ungroup layer*. Layer
+*Delete layer mask*, *Group layer*, and *Ungroup layer*. Layer
 style rows name the style: *Add Drop Shadow*, *Hide Drop Shadow*, *Delete Drop Shadow*.
 
 Two related tools help when a stack does not look the way you expect:
@@ -986,7 +1034,7 @@ Two related tools help when a stack does not look the way you expect:
   state returns.
 - **View ▸ Inspect Pixel Provenance**, then click one image pixel, explains every stage that
   produced it. The read-only dialog walks the stack layer by layer and lists each checkpoint by
-  kind — source, adjustment, layer style, mask, opacity, and blend — with the layer name, the colour
+  kind — source, adjustment, layer style, mask, opacity, and blend — with the layer name, the color
   after that stage, and how far it moved the result. No document change, history entry, or export is
   created. This is the fastest way to answer "which layer, mask, or blend mode actually did this?"
   The inspection is bounded to 64 checkpoints and reports how many stages were omitted if a very
@@ -1002,7 +1050,7 @@ exports, copied composites, flattened images, snapshots, or history thumbnails. 
 is active, because the visible order is not the document order. Clear the filters with the **X**
 button and drag again.
 
-**The Clip button is greyed out.** The tooltip reads "Move this layer above a raster or group in the
+**The Clip button is grayed out.** The tooltip reads "Move this layer above a raster or group in the
 same parent first". There is no eligible base below the layer *within the same parent*, or the only
 layer below is an adjustment layer, which cannot anchor a clipping run.
 
@@ -1012,7 +1060,7 @@ cannot merge down directly", "No same-level layer below", or "Layer below is a g
 **A pass-through group is not passing through.** The row metadata says `Isolated`. Hover it: the
 tooltip names the modifier — enabled effects, an enabled mask, opacity below 100%, enabled layer
 styles, or a group transform — and tells you to reset it. Removing the modifier restores
-pass-through behaviour.
+pass-through behavior.
 
 **Painting does nothing.** Either the layer is locked ("Select an unlocked pixel layer to paint."),
 or it is not a raster layer, or the edit target is the mask rather than the pixels. The status bar
@@ -1037,8 +1085,8 @@ limit. Reduce the target size, or remove layers, masks, or history first." If th
 estimated at all, the message is "The memory this change would retain could not be estimated safely,
 so nothing was changed." Nothing is changed in either case.
 
-**A file dropped on the layer list is rejected.** The toast reads "This file type is not supported.
-Drop an image, .gimpshop, .ora, or .psd/.psb file."
+**A file dropped on the layer list is rejected.** The toast names the file, says why it cannot be
+opened, and says which kinds of file can.
 
 **A Copy action fails.** Clipboard writes report the browser's own reason, or a fallback such as
 "Could not copy layer stack summary." If the browser reports the document is not focused, the
@@ -1062,16 +1110,20 @@ original layers, masks, and effects are not independently editable in it.
 | Action | Shortcut |
 | --- | --- |
 | New Layer… | **Shift+Cmd/Ctrl+N** |
-| Duplicate layer or selection, with no dialog | **Cmd/Ctrl+J** |
+| Layer via Copy (duplicates the layer when nothing is selected) | **Cmd/Ctrl+J** |
 | Group Selected Layers | **Cmd/Ctrl+G** |
 | Ungroup Layer | **Shift+Cmd/Ctrl+G** |
 | Move Layer Down / Up | **Cmd/Ctrl+[** / **Cmd/Ctrl+]** |
 | Move Layer to Bottom / Top | **Shift+Cmd/Ctrl+[** / **Shift+Cmd/Ctrl+]** |
 | Select layer below / above | **Alt+[** / **Alt+]** |
 | Create or release clipping mask | **Cmd/Ctrl+Alt+G** |
-| Merge Down | **Cmd/Ctrl+E** |
+| Clip a layer to the one below it, or release it | **Option/Alt-click** the line between their rows |
+| Expand or collapse every group | **Option/Alt-click** a group's chevron |
+| Show or hide several layers | Drag along their eye icons |
+| Merge Down, or Merge Layers / Merge Group when several layers or a group are selected | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
 | Rename, with the layer's name button focused | **F2** |
+| Keep the name and rename the next / previous row | **Tab** / **Shift+Tab** |
 | Move the active-layer highlight up / down the list (not a reorder) | **Arrow Up / Down** |
 | Extend layer selection | **Shift + Arrow Up / Down** |
 | Toggle focused row in the selection | **Cmd/Ctrl + Space** |
@@ -1082,6 +1134,7 @@ original layers, masks, and effects are not independently editable in it.
 | Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
+| Duplicate a layer where you drop it | **Alt/Option-drag** its row |
 | Search Commands | **Cmd/Ctrl+K** |
 
 Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,

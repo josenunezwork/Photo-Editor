@@ -35,5 +35,29 @@
       "sizes": "512x512",
       "purpose": "maskable"
     }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" },
+  "file_handlers": [
+    {
+      "action": ".",
+      "accept": {
+        "image/png": [".png"],
+        "image/jpeg": [".jpg", ".jpeg", ".jpe"],
+        "image/webp": [".webp"],
+        "image/gif": [".gif"],
+        "image/bmp": [".bmp"],
+        "image/avif": [".avif"],
+        "image/tiff": [".tif", ".tiff"],
+        "image/heic": [".heic"],
+        "image/heif": [".heif", ".hif"],
+        "image/x-adobe-dng": [".dng"],
+        "image/x-nikon-nef": [".nef"],
+        "image/x-sony-arw": [".arw"],
+        "image/vnd.adobe.photoshop": [".psd", ".psb"],
+        "image/openraster": [".ora"],
+        "application/x-gimpshop": [".gimpshop"],
+        "application/x-gimpshop-project": [".gimpshoproj"]
+      }
+    }
   ]
 }

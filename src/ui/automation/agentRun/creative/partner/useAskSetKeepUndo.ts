@@ -1,5 +1,6 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
-import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
+import { acquireHubAskTransientLease, beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { useCallback } from 'react';
 import { reserveSetFollowUpSeq } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -25,6 +26,7 @@ import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
   commandPublishedForDocument,
+  newestCommandForDocument,
   documentCommandHasUndoPreimage,
   hasPendingRasterCommit,
   liveRasterGestureSettled,
@@ -36,7 +38,7 @@ import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
-import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { isUnreadableProjectRefusal, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { askSetStorageFit } from './askSetStorage';
@@ -44,15 +46,21 @@ import { undoAskSetHeldFix, readAskSetHeldRun, recordAskSetHeldFix } from './ask
 import type { AskSetReplyHandler } from './askSetReplies';
 import { canKeepSetTile, canKeepSetTileInBatch } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
+import { askSetInstructionsBlockKeep } from './askSetInstructions';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
+import { hasSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskSetUndoReceipt, InternalTileData, AskSetTileView, PreservedKeptRecord } from './askSetTypes';
-import { photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
+import { askSetGeometrySize, photoWriteRefusalNote, isPhotoWriteRefusalNote, hasRegionalTone, photoRecordKey } from './askSetTilePure';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
 import type { SetFollowUpConversationState, SetFollowUpLog } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
+
+/** Reasons Keep gives in full on the photo; anything else thrown reads as a failed save. */
+const KEEP_REFUSALS: ReadonlySet<string> = new Set([COPY.noteCropRefused, COPY.noteAlreadyShape, ASK_PROJECT_COPY.briefBlocked, ASK_PROJECT_COPY.whiteBlocked]);
 
 interface AskSetKeepUndoNeeds {
   readonly transientLeaseDepthRef: MutableRefObject<number>;
@@ -147,6 +155,9 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
+      const endHubKeep = wasHubOpen ? beginHubKeep() : null;
+      // From a project page the photo opens behind it: showing the editor for the save took the page, and focus, away.
+      const stayOnHub = wasHubOpen ? { preserveHubOnOpen: true } as const : {};
       transientLeaseDepthRef.current += 1;
       const subjectNote = tileView.productChosen ? COPY.chosenProductBadge : null;
       const deliveredLabel = activeIntent.backgroundFill && activeIntent.toneMatch !== 'none'
@@ -154,6 +165,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const applyRequest = {
         label: COPY.noteWithSubject(deliveredLabel, subjectNote),
         operations: internal.operations,
+        geometrySize: askSetGeometrySize(internal),
         backgroundFill: activeIntent.backgroundFill,
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
@@ -168,11 +180,16 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
         engineKeptUnconfirmed = false;
         if (!mayWrite() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
-        if (!engineResult) return await actions.applyAskSetFullSize!({
-          ...applyRequest,
-          expectedDocument: expectedDocument ?? undefined,
-          ...(mutation ? { mutation } : {}),
-        });
+        if (!engineResult) {
+          const applied = await actions.applyAskSetFullSize!({
+            ...applyRequest,
+            expectedDocument: expectedDocument ?? undefined,
+            ...(mutation ? { mutation } : {}),
+          });
+          // A crop that leaves the photo whole pushed no History command: recording the Keep would give its Undo whatever step was on top before.
+          if (applied && applied === expectedDocument && hasSetGeometry(applyRequest.operations)) throw new Error(COPY.noteAlreadyShape);
+          return applied;
+        }
         const engine = internal.engineController, engineKept = internal.engineKept;
         const task = engine?.getSnapshot();
         const selected = task?.candidates.find(candidate => candidate.id === task.selectedCandidateId);
@@ -293,6 +310,9 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         if (!project || !beforeRef || beforeRef.source.kind === 'placeholder') {
           throw new Error(COPY.noteSaveFailed);
         }
+        const instructed = engineResult ? null : askSetInstructionsBlockKeep(project.brief, { operations: applyRequest.operations,
+          backgroundFill: applyRequest.backgroundFill, toned: activeIntent.toneMatch !== 'none' || Boolean(applyRequest.toneAdjustment) });
+        if (instructed) throw new Error(instructed);
         snapshotEstimate = beforeRef.width * beforeRef.height * 4;
 
         const tabsState = useDocumentTabsStore.getState();
@@ -393,7 +413,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             savedRef = await actions.withTransientImageDocument(file, async lease => {
               if (engineResult) lease?.assertActive();
               return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
-            }, { allowTextureLimitResize: true });
+            }, { allowTextureLimitResize: true, ...stayOnHub });
           } else if (beforeRef.source.kind === 'snapshot') {
             const snapshotSource = beforeRef.source;
             savedRef = await actions.withTransientLibrarySnapshotDocument(
@@ -402,6 +422,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                 if (engineResult) lease?.assertActive();
                 return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
               },
+              stayOnHub,
             );
           } else {
             if (boundSource.kind !== 'handle') throw new Error(ASK_SET_COPY.changed);
@@ -412,7 +433,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                 if (engineResult) lease?.assertActive();
                 return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
               },
-              { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
+              { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion), ...stayOnHub },
             );
           }
         } catch (error) {
@@ -511,10 +532,10 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         return true;
       } catch (error) {
         const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, snapshotEstimate);
-        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
+        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to [\d,]+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isPhotoWriteRefusalNote(error.message)) ? error.message
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || KEEP_REFUSALS.has(error.message) || isUnreadableProjectRefusal(error) || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {
@@ -560,6 +581,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           }
         }
         releaseHubLease?.();
+        endHubKeep?.();
         transientLeaseDepthRef.current = Math.max(0, transientLeaseDepthRef.current - 1);
       }
     },
@@ -572,6 +594,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
     if (!internal || !receipt) return false;
+    if (receipt.tabUndo && openTextEditRefusesUndo()) return false;
     if (!receipt.tabUndo && !receipt.projectRestore) {
       // Nothing recorded to revert: saying "undone" would turn the kept photo back into a draft that a
       // second Keep would apply on top of the first.
@@ -601,7 +624,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const command = tabUndo.command;
         const state = useEditorStore.getState();
         if (!command || !state.document || state.history.undoStack.at(-1) !== command
-          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || newestCommandForDocument(state.document) !== command || hasPendingRasterCommit()
           || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
           // Load the exact replay before the project transaction, whose callback must run synchronously.
@@ -723,6 +746,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                   checked: !item.engineDraft && !item.smallerVersionAvailable && item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
+                  // Its task ended above, so a correction can only be made from the start; left open, Send Correction would do nothing.
+                  ...(item.engineResult ? { engineResult: { ...item.engineResult, correctUntil: null } } : {}),
                   note: item.engineDraft && !keepable ? COPY.noteUndoneEngine : COPY.noteUndone,
                 }
               : item,
@@ -827,6 +852,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     keepAbortRef.current = controller;
     setKeepingAll(true);
     setKeepProgress({ done: 0, total: batchSnapshots.length });
+    const endHubKeep = useEditorStore.getState().hubOpen ? beginHubKeep() : null;
 
     try {
       const targets = batchSnapshots.map(({ tile, internal }) => {
@@ -887,6 +913,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         );
       }
     } finally {
+      endHubKeep?.();
       if (keepAbortRef.current === controller) {
         keepAbortRef.current = null;
         setKeepingAll(false);

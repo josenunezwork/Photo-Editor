@@ -13,6 +13,7 @@ import { captureLookPreset } from '@/lib/effect/lookPresetCapture';
 import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import { AGENT_ADJUSTMENT_OPS_V1, parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import { LAYER_PROGRAM_ADJUST_PARAM_RULES, type LayerProgramAdjustOp } from '@/lib/automation/generalImage/layerProgramContract';
+import { isCpuAdjustmentOp } from '@/lib/automation/generalImage/cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
 import type { AdjustmentNodeValue, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
@@ -34,7 +35,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { applyAskSetFullSizeToActiveDocument } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 
 /**
- * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, channel-bound Selective Color, smooth-shift Glitch and Scanlines, and smooth Motion and Radial Blur taps) select an op's newer
+ * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, channel-bound Selective Color, smooth-shift Glitch and Scanlines, smooth Motion and Radial Blur taps, and even Film Grain) select an op's newer
  * rule. Each route that stores and replays a node must keep them, or a saved edit silently renders with the older
  * rule; AI providers must never be able to set them. Every op that declares one runs through every route below, so a
  * new hidden setting that some strict checker refuses or drops fails here.
@@ -81,8 +82,9 @@ function photo(): Raster {
   return { width, height, data };
 }
 
-/** The CPU renderer's bytes for a node: what the CLI, methods and project batches write. */
-function pixels(node: Pick<AdjustmentNode, 'type' | 'params'>): string {
+/** The CPU renderer's bytes for a node: what the CLI, methods and project batches write. Null for an op it refuses. */
+function pixels(node: Pick<AdjustmentNode, 'type' | 'params'>): string | null {
+  if (!isCpuAdjustmentOp(node.type)) return null;
   const source = photo();
   const value = { type: node.type, params: node.params } as AdjustmentNodeValue;
   const out = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: source.width, height: source.height }, null, value);
@@ -102,16 +104,16 @@ describe('hidden versioned settings', () => {
     installPhoto();
   });
 
-  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur and Radial Blur only, and select a different picture', () => {
-    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'glitch', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'scanlines', 'selective-color', 'sharpen']);
+  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur, Radial Blur and Film Grain only, and select a different picture', () => {
+    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'film-grain', 'glitch', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'scanlines', 'selective-color', 'sharpen']);
     for (const definition of VERSIONED) {
       for (const [name, value] of Object.entries(opVersionedParams(definition.type))) {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
-        // The CPU renderer draws none of Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur or
-        // Radial Blur; their newer rules are pinned on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`,
+        // The CPU renderer draws none of Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur,
+        // Radial Blur or Film Grain; their newer rules are pinned on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`,
         // `src/engine/ops/shaderMaths.browser.test.ts`, `src/engine/shaders/ops/stylizeAlpha.browser.test.ts`,
-        // `src/engine/shaders/ops/bilinearAlpha.parity.browser.test.ts`).
-        if (['lens-flare', 'lens-correction', 'selective-color', 'glitch', 'scanlines', 'motion-blur', 'radial-blur'].includes(definition.type)) continue;
+        // `src/engine/shaders/ops/bilinearAlpha.parity.browser.test.ts`, `src/engine/shaders/ops/evenGrain.test.ts`).
+        if (['lens-flare', 'lens-correction', 'selective-color', 'glitch', 'scanlines', 'motion-blur', 'radial-blur', 'film-grain'].includes(definition.type)) continue;
         const older = createAdjustmentNode(definition.type);
         expect(pixels({ type: older.type, params: { ...older.params, [name]: value } })).not.toBe(pixels(older));
       }
@@ -137,7 +139,7 @@ describe('hidden versioned settings', () => {
       expectSameNode(lastEffect(), original);
     });
 
-    it('recorded automation: save, reload, compile and plan keep the setting', () => {
+    it('recorded automation: save, reload, compile and plan keep the setting, or hold an op the CPU cannot draw', () => {
       useEditorStore.getState().addEffectToActiveLayer(op);
       const original = structuredClone(lastEffect());
       const stack = useEditorStore.getState().history.undoStack;
@@ -158,6 +160,11 @@ describe('hidden versioned settings', () => {
       const plan = planRecordedReplayV1(compileRecordedV1(stored as never), {
         sourceSha256: 'd'.repeat(64), atlas, context: buildRecordedStepContextV1(layout, null, atlas),
       } as never) as { status: string; layerProgram?: { pre?: ReadonlyArray<{ node?: AdjustmentNodeValue }> } };
+      if (!isCpuAdjustmentOp(op)) {
+        expect(plan.status).toBe('held');
+        expectSameNode((stored.steps[0] as { literal: { node: AdjustmentNodeValue } }).literal.node as never, original);
+        return;
+      }
       expect(plan.status).toBe('ready');
       expectSameNode(plan.layerProgram!.pre![0]!.node! as never, original);
     });

@@ -194,18 +194,22 @@ describe('project automation model', () => {
       type: 'add-text-layer',
       text: { content: 'Launch' },
     });
+    // A starter's square is sized to each photo, so its placeholder size is never listed.
+    const square = { type: 'resize-canvas', width: 1000, height: 1000, anchor: 'center' } as const;
+    expect(projectAutomationReviewedSteps({ id: 'social-pack-starter', steps: [square] })[0]!.label).toBe('Crop to a centered square');
+    expect(projectAutomationReviewedSteps({ id: 'mine', steps: [square] })[0]!.label).toContain('1000');
     expect(projectAutomationReviewedSteps(validation.plan!.recipe)).toEqual([
       {
         index: 1,
         type: 'add-text-layer',
-        label: 'Add text layer: Launch',
+        label: 'Text: Launch',
         detail: null,
       },
       {
         index: 2,
         type: 'export',
         label: 'Export social as PNG',
-        detail: 'PNG',
+        detail: null,
       },
       {
         index: 3,

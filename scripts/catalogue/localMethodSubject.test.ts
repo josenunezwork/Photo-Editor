@@ -1,17 +1,38 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, afterAll } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { assessSubjectMatte, deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import {
+  assessSubjectMatte,
+  deriveClassicalSubject,
+  LOCAL_OBJECT_ROUTE,
+} from '@/lib/automation/generalImage/methodLocalSubject';
 import { catalogueSubjectMask, catalogueSubjectPhoto, insetBottle, matchingShoes, shelfProducts } from '@/test/localMethodSamFixture';
 import { refineSamSubjectByBox } from '@/lib/automation/generalImage/methodLocalSam';
 import { localMethodFixture } from '@/test/localMethodFixture';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import { prepareCatalogueMethod } from './localMethod';
-import { runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
+import { CATALOGUE_RELEASE_MIN_EDGE } from '@/lib/automation/generalImage/methodSmallPhoto';
+import { runRoleProgramMethodFiles } from './methodRun';
+import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
+import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { METHOD_SAM_VERSION } from '@/lib/automation/generalImage/methodSamProtocol';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
+import { handBuiltMethodVersion, HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import jpeg from 'jpeg-js';
+import { readFileSync } from 'node:fs';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import {
+  createLocalSegmentationSelectionCandidate,
+  preprocessRgba8ForLocalSegmentation,
+  readLocalSegmentationSelectionCandidateAlpha8,
+} from '@/lib/automation/spatial/localSegmentation';
+import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
+import { loadLiteRtInNode, type LiteRtNodeCompiledModel, type LiteRtNodeModule } from '../marketplaceBatch/liteRtNode';
+import { deriveFaceConfidenceGridFromLogitsV1, projectPhotoPeopleV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 
 const W = 400, H = 320, CX = 200, CY = 160, R = 75;
 const inDisc = (x: number, y: number, cx = CX, cy = CY, r = R) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
@@ -151,23 +172,6 @@ describe('method subject from the local segmenter', () => {
     expect(result.status).toBe('needs-check');
     expect(result.receipt.failures.join()).toContain('split-subject');
   });
-  it('refuses a matte whose contour misses the photograph’s edges, a person, rival products and an unsure model', async () => {
-    const shifted = mask((x, y) => inDisc(x - 12, y));
-    const cases: [Parameters<typeof segmenter>[0], string, string][] = [
-      [{ text: [{ alpha: shifted, score: 0.9 }], box: [{ alpha: shifted, score: 0.98 }] }, 'edge-disagreement', 'not-separated'],
-      [{ text: [{ alpha: disc, score: 0.9 }], box: [{ alpha: disc, score: 0.98 }], person: [disc] }, 'person-or-animal', 'person-or-animal'],
-      [{ text: [{ alpha: disc, score: 0.9 }, { alpha: mask((x, y) => inDisc(x, y, 340, 60, 50)), score: 0.85 }] }, 'more-than-one-product', 'not-separated'],
-      [{ text: [{ alpha: disc, score: 0.5 }], box: [{ alpha: disc, score: 0.9 }] }, 'model-unsure', 'not-separated'],
-      [{ text: [] }, 'subject-prompt-not-found', 'not-separated'],
-    ];
-    for (const [answers, reason, failure] of cases) {
-      const result = await prepareCatalogueMethod({ method: await promptedMethod(), bytes: bytes(), subject: { segmenter: segmenter(answers).port }, subjectOverride: 'jar' });
-      expect(result.status, reason).toBe('needs-check');
-      expect(result.receipt.failures.join(), reason).toContain(failure);
-      const admission = 'subjectAdmission' in result.receipt ? result.receipt.subjectAdmission : undefined;
-      expect(admission?.attempts.map(attempt => attempt.reason), reason).toContain(reason);
-    }
-  });
   it('admits both parts of a matching pair without a saved noun and refuses a partial mask', async () => {
     const source = catalogueSubjectPhoto(matchingShoes);
     expect(deriveClassicalSubject(source).evidence).toMatchObject({ reason: 'not-separated', route: 'contrast' });
@@ -226,22 +230,6 @@ describe('subject noun in the stored method', () => {
 });
 
 describe('agent-supplied mattes on the method CLI', () => {
-  async function run(matte: Uint8Array) {
-    const root = await mkdtemp(join(tmpdir(), 'method-mattes-')); roots.push(root);
-    const input = join(root, 'in'), mattes = join(root, 'mattes'); await mkdir(input); await mkdir(mattes);
-    const source = bytes(); await writeFile(join(input, 'shelf.png'), source);
-    const rgba = new Uint8Array(W * H * 4); for (let i = 0; i < W * H; i++) rgba.set([matte[i]!, matte[i]!, matte[i]!, 255], i * 4);
-    await writeFile(join(mattes, createHash('sha256').update(source).digest('hex') + '.png'), encodeRgba8Png({ width: W, height: H, data: rgba }));
-    const receipt = await runMethodFiles({ method: await promptedMethod(null), input, out: join(root, 'out'), mattes });
-    expect(await readFile(join(input, 'shelf.png'))).toEqual(Buffer.from(source));
-    return receipt;
-  }
-  it('admits a digest-bound matte that passes the checks and refuses one that touches the frame', async () => {
-    const good = await run(Buffer.from(disc, 'base64'));
-    expect(good).toMatchObject({ written: 1, rows: [{ execution: { subject: { route: 'supplied-matte' } } }] });
-    const cropped = await run(Buffer.from(mask((x, y) => inDisc(x, y) || x < 30), 'base64'));
-    expect(cropped).toMatchObject({ written: 0, rows: [{ status: 'needs-check', failures: [expect.stringContaining('supplied-matte')] }] });
-  });
   it('uses admitted digest-bound mattes in the role program and reports invalid mattes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'role-method-mattes-')); roots.push(root);
     const input = join(root, 'in'), mattes = join(root, 'mattes'); await mkdir(input); await mkdir(mattes);
@@ -263,4 +251,179 @@ describe('agent-supplied mattes on the method CLI', () => {
     expect(bad?.photos).toHaveLength(0);
     expect(bad?.failedInputs).toEqual([{ photo: 'shelf.png', reason: expect.stringContaining('supplied-matte') }]);
   });
+});
+
+describe('localMethodObject', () => {
+  const W = 400, H = 320;
+  const inProduct = (x: number, y: number) => (x - 200) ** 2 / 90 ** 2 + (y - 160) ** 2 / 110 ** 2 <= 1;
+  /** A near-black product on dark checked cloth, which the classical routes refuse as not separated. */
+  function darkOnDarkCloth() {
+    const data = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const cloth = ((x >> 3) + (y >> 3)) % 2 ? 50 : 30;
+      data.set(inProduct(x, y) ? [12, 12, 14, 255] : [cloth, cloth - 4, cloth + 6, 255], (y * W + x) * 4);
+    }
+    return encodeRgba8Png({ width: W, height: H, data });
+  }
+  function objectModel(): LocalObjectModelPorts {
+    const size = SALIENT_OBJECT_MODEL.size;
+    return {
+      segmentObject: vi.fn(async () => ({ width: size, height: size, alpha: Uint8Array.from({ length: size * size }, (_, i) => inProduct(((i % size) + 0.5) * W / size, (Math.floor(i / size) + 0.5) * H / size) ? 255 : 0) })),
+      segmentPeople: vi.fn(async () => null),
+    };
+  }
+  async function nounMethod(noun: string | null) {
+    const method = await localMethodFixture() as unknown as Record<string, unknown> & { artifact: Record<string, unknown> };
+    method.artifact = { ...method.artifact, subjectPrompt: noun };
+    return method;
+  }
+
+  describe('command-line methods with the on-device object model and no SAM worker', () => {
+    it('a dark-on-dark product passes through the object model and the receipt names the route', async () => {
+      const bytes = darkOnDarkCloth();
+      expect((await prepareCatalogueMethod({ method: await localMethodFixture(), bytes, subject: {} })).status).toBe('needs-check');
+      const model = objectModel();
+      const result = await prepareCatalogueMethod({ method: await localMethodFixture(), bytes, subject: { objectModel: model } });
+      expect(result.status).toBe('checks-passed');
+      expect(result.receipt).toMatchObject({ subject: { route: LOCAL_OBJECT_ROUTE }, subjectAdmission: { route: LOCAL_OBJECT_ROUTE, classicalReason: 'not-separated' } });
+      expect(model.segmentObject).toHaveBeenCalledOnce();
+    });
+
+    it('runs IS-Net after an unavailable SAM attempt', async () => {
+      const model = objectModel();
+      const segmenter = { segment: vi.fn(async () => { throw new Error('offline'); }) };
+      const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes: darkOnDarkCloth(), subject: { objectModel: model, segmenter } });
+      expect(result.status).toBe('checks-passed');
+      expect(segmenter.segment).toHaveBeenCalledOnce();
+      expect(model.segmentObject).toHaveBeenCalledOnce();
+      expect(result.receipt).toMatchObject({ subjectAdmission: { route: LOCAL_OBJECT_ROUTE, attempts: [
+        { route: 'sam31-text', reason: 'local-segmenter-unavailable' },
+        { route: LOCAL_OBJECT_ROUTE, reason: null },
+      ] } });
+    });
+
+    it.each(['admitted', 'excluded', 'low-score-excluded'])('keeps the SAM decision when its subject is %s', async verdict => {
+      const model = objectModel();
+      const alpha8Base64 = Buffer.from(Uint8Array.from({ length: W * H }, (_, i) => inProduct(i % W, Math.floor(i / W)) ? 255 : 0)).toString('base64');
+      const segmenter = { segment: vi.fn(async (request: MethodSamRequest): Promise<MethodSamResponse> => {
+        const masks = request.mode === 'interactive' || request.text === 'jar' || (verdict !== 'admitted' && request.text === 'animal')
+          ? [{ alpha8Base64, score: verdict === 'low-score-excluded' ? 0.7 : 0.98,
+            scoreKind: request.mode === 'interactive' ? 'predicted-iou' as const : 'detector-confidence' as const }]
+          : [];
+        return { version: METHOD_SAM_VERSION, requestId: request.requestId, sourceSha256: request.source.sha256,
+          width: request.source.width, height: request.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
+          backend: 'mps', mode: request.mode, masks, detectedCount: masks.length, hasMore: false, elapsedMs: { encode: 0, decode: 0 } };
+      }) };
+      const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes: darkOnDarkCloth(), subject: { objectModel: model, segmenter } });
+      expect(model.segmentObject).not.toHaveBeenCalled();
+      if (verdict !== 'admitted') {
+        expect(result.status).toBe('needs-check');
+        expect(result.receipt.failures.join()).toContain('person-or-animal');
+      } else {
+        expect(result.status).toBe('checks-passed');
+        expect(result.receipt).toMatchObject({ subject: { route: 'sam31-box' } });
+      }
+    });
+
+    it('does not ask either model once a classical matte is admitted', async () => {
+      const data = new Uint8Array(W * H * 4);
+      for (let i = 0; i < W * H; i++) data.set([12, 12, 14, inProduct(i % W, Math.floor(i / W)) ? 255 : 0], i * 4);
+      const bytes = encodeRgba8Png({ width: W, height: H, data });
+      const model = objectModel();
+      const segmenter = { segment: vi.fn(async () => { throw new Error('unexpected SAM call'); }) };
+      const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes, subject: { objectModel: model, segmenter } });
+      expect(result.status).toBe('checks-passed');
+      expect(result.receipt).toMatchObject({ subject: { route: 'source-alpha' } });
+      expect(segmenter.segment).not.toHaveBeenCalled();
+      expect(model.segmentObject).not.toHaveBeenCalled();
+    });
+
+    it('keeps an admitted opaque classical matte even when the map names a subject', async () => {
+      const data = new Uint8Array(W * H * 4);
+      for (let i = 0; i < W * H; i++) data.set(inProduct(i % W, Math.floor(i / W)) ? [12, 12, 14, 255] : [255, 255, 255, 255], i * 4);
+      const bytes = encodeRgba8Png({ width: W, height: H, data });
+      const model = objectModel();
+      const segmenter = { segment: vi.fn(async () => { throw new Error('unexpected SAM call'); }) };
+      const result = await prepareCatalogueMethod({ method: await nounMethod('jar'), bytes, subjectOverride: 'bottle', subject: { objectModel: model, segmenter } });
+      expect(result.status).toBe('checks-passed');
+      expect(result.receipt).toMatchObject({ subjectAdmission: { route: 'plain-background', attempts: [] } });
+      expect(segmenter.segment).not.toHaveBeenCalled();
+      expect(model.segmentObject).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('localMethod.releaseMinimum', () => {
+  const squarePhoto = (edge: number, product: number) => {
+    const data = new Uint8Array(edge * edge * 4).fill(255);
+    const start = (edge - product) / 2;
+    for (let y = start; y < start + product; y++) {
+      for (let x = start; x < start + product; x++) data.set([70, 90, 110, 255], 4 * (y * edge + x));
+    }
+    return encodeRgba8Png({ width: edge, height: edge, data });
+  };
+  const look1200 = async () => (await handBuiltMethodVersion({
+    ...HAND_BUILT_DEFAULTS, name: 'Square studio 1200', request: '', size: { width: 1200, height: 1200 }, margin: 0.075,
+  })).definition;
+
+  describe('catalogue release minimum for a smaller frame', () => {
+    afterEach(() => vi.restoreAllMocks());
+    it('is the 1000 px marketplace zoom minimum', () => expect(CATALOGUE_RELEASE_MIN_EDGE).toBe(1000));
+
+    it('finishes a small product on the smallest frame a release allows, enlarged to the limit', async () => {
+      const method = await look1200();
+      const bytes = squarePhoto(900, 400);
+      const strict = await prepareCatalogueMethod({ method, bytes });
+      expect(strict).toMatchObject({ status: 'needs-check', receipt: { failures: ['source-enlargement-required'], keepSizeEligible: false } });
+      const release = await prepareCatalogueMethod({ method, bytes, allowSmaller: true, catalogueRelease: true });
+      expect(release).toMatchObject({ status: 'checks-passed', framingFallback: { kind: 'limited-enlargement' }, candidate: { width: 1000, height: 1000 } });
+      if (release.status !== 'checks-passed') throw new Error('Missing candidate.');
+      expect(release.candidate.transform.scale).toBeGreaterThan(1.23);
+      expect(release.candidate.transform.scale).toBeLessThanOrEqual(1.25);
+    });
+  });
+});
+
+describe('projectPhotoPeople.generated', () => {
+// Generated (not shop) photos at half size: five people-free products and two photos of a person.
+const FIXTURES = new URL('../../src/ui/canvas/segmentation-lazy/__fixtures__/generated-products/', import.meta.url);
+let loaded = null as Promise<{ module: LiteRtNodeModule; model: LiteRtNodeCompiledModel }> | null;
+const model = () => loaded ??= (async () => {
+  const module = await loadLiteRtInNode();
+  const bytes = new Uint8Array(readFileSync(new URL('../../src/assets/models/selfie_multiclass_256x256.tflite', import.meta.url)));
+  return { module, model: await module.loadAndCompile(bytes, { accelerator: 'wasm' }) };
+})();
+afterAll(async () => { (await loaded)?.model.delete(); });
+
+async function evidence(name: string) {
+  const image = jpeg.decode(readFileSync(new URL(`${name}.jpg`, FIXTURES)), { useTArray: true });
+  const { width, height } = image;
+  const rgba = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
+  const { module, model: compiled } = await model();
+  const { input, preprocess } = preprocessRgba8ForLocalSegmentation(rgba, width, height);
+  const tensor = new module.Tensor(input, [1, 256, 256, 3]);
+  const outputs = await compiled.run(tensor).finally(() => tensor.delete());
+  try {
+    const logits = await outputs[0]!.data() as Float32Array;
+    const binding = { source: {}, document: {}, documentId: 'generated', revision: 0, generation: 0, sourceDigest: await sha256Bytes(rgba), width, height };
+    const person = readLocalSegmentationSelectionCandidateAlpha8(await createLocalSegmentationSelectionCandidate({
+      binding, rgba, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess, logits }));
+    const face = deriveFaceConfidenceGridFromLogitsV1(logits, preprocess);
+    return { width, height, face, person, product: plainBackgroundCutout({ width, height, data: rgba }) };
+  } finally { outputs.forEach(output => output.delete()); }
+}
+
+describe('project photo people check on generated photos', () => {
+  it('releases the lamp', async () => { expect(projectPhotoPeopleV1(await evidence('w07-lamp'))).toBe('clear'); }, 60_000);
+  it.each(['w08-person-tote', 'w09-person-headphones'])('holds the real person in %s', async name => {
+    const e = await evidence(name);
+    expect(e.face).not.toBeNull();
+    expect(projectPhotoPeopleV1(e)).toBe('detected');
+  }, 60_000);
+  it('holds a faceless photo whose body-outline matte covers a large share', () => {
+    const width = 10, height = 10, person = new Uint8Array(100).fill(255, 0, 40);
+    expect(projectPhotoPeopleV1({ width, height, face: null, person, product: null })).toBe('detected');
+    expect(projectPhotoPeopleV1({ width, height, face: null, person: person.fill(0, 30), product: null })).toBe('clear');
+  });
+});
 });

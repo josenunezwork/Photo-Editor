@@ -20,26 +20,40 @@ disconnected, the **Image Engine Address** disclosure in Image Engine setup lets
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a
 thumbnail of the photo (and of any reference), the image-service switch with its money line and
-image limit, then optional marking and references. Choose one of:
+image limit, then optional marking and references. **Esc** or **Back to Ask** closes the card; nothing
+leaves this computer. Choose one of:
 
-- **Send with photo** — also sends previews to the named model provider.
-- **Send only words to the planner** — the planner receives only your words and metadata; an image
-  service that is on still receives the photo.
+- **Send with photo** — also sends previews and close-ups of the photo to the named model provider.
+- **Send only words to the planner** — the planner receives your words, the photo's
+  size, and the names, places and colours of things in it, but no picture; an
+  image service that is on still receives the photo.
 
-The card names the image service that may receive the whole photo or a crop when paid image
+When Looks from the open project go along, the planner gets their names and descriptions with either
+button. If an edit you kept before is close to this request, its steps and settings can go too, without your
+earlier words or photo. The card says so in both cases. If a press would send something the card had not
+named, such as a Look saved after the card opened, nothing is sent; the card names it and waits for you to press again.
+
+The card names the image service that may receive the whole photo or crops of it when paid image
 editing is enabled. This applies to either Send button. A short written instruction goes with the
 picture; for a removal it names the object to remove and up to three things beside it, and it no
 longer carries reviewer notes or follow-up text. The Send click captures the current
 photo and starts the request with the choices shown. Ask remembers the request setup in this tab.
 **What leaves this device** holds the full disclosure for the card. **Full setup** opens the full setup for references, masks, edit area, limits and sharing.
 
+If you shared previews earlier in this tab, opening the engine panel gives the current photo to the engine on this
+computer, so it is ready when you send. Nothing goes to an online service until you press **Send**. The engine keeps
+the photo in memory until newer photos replace it or the engine stops.
+
+When Ask opens the engine because it cannot make your change on this device, it always stops at the Send card and
+says so there, even when the tab remembers a setup.
+
 In the full setup, **Use Current Photo** explicitly captures the composite before submission.
 **Add Reference** and **Add Mask** attach images, and **Edit Area** chooses how the selection is
 used. **Limits** holds the spending limit ($1.50 initial model allowance by default) and pace.
 **What leaves this device** holds the full disclosure. **Let the image service edit this photo** starts
-enabled when a service is available, with a $2.00 initial image-service allowance (capped at $0.50
-for regional crop handoffs). Turn it off here or turn off **Allow paid images** in
-**Preferences**. **Start** submits the captured photo with these reviewed choices;
+enabled when a service is available, with a $2.00 initial image-service allowance. When you
+send from Ask with an area marked, the allowance starts at $0.50 instead. Turn it off
+here or turn off **Allow paid images** in **Preferences**. **Start** submits the captured photo with these reviewed choices;
 it does not capture a replacement automatically. During a request, **Details** →
 **Request setup** shows the choices that were used.
 
@@ -48,7 +62,7 @@ where it goes. The graphic is placed on this device. If you also tick the attach
 service, the service is asked to print it onto the surface, and the print replaces the on-device placement only
 when it matches your graphic. A print that does not match is discarded and asked for once more; both tries are
 charged. The paid line then reads **Up to 2 tries** with the most both can hold, before you send. Without the
-tick nothing about the graphic is sent or charged. A graphic too close in colour to its surface, and a photo
+tick nothing about the graphic is sent or charged. A graphic too close in color to its surface, and a photo
 larger than about 2.8 megapixels, keep the on-device placement at no cost.
 
 After the first request, **Send** or a starting point can reuse the kept choices. Requests
@@ -71,7 +85,7 @@ Each new result appears over the photo. **Checking whether this draft can be kep
 a required photo check is still running. **Keep** becomes available once the browser's
 integrity checks and any required local-worker check pass. The model may still be reviewing the draft then. Keep stops that review and any further work for the result.
 If model review finishes first, a **Checked:** line gives its advice, including any concern.
-Detected regions appear as labelled outlines over the captured photo.
+Detected regions appear as labeled outlines over the captured photo.
 These are the engine's reported regions, so inspect whether they identify the intended objects.
 Each model call reserves its ceiling before it runs; your provider determines the final charge.
 
@@ -86,7 +100,7 @@ Enter on it) to see your own photo; **Compare** adds a divider that starts at th
 with the arrow keys. The panel gives one short result sentence, drawn from the review or the edit summary;
 it retains any uncertainty or visual limitation. Read the full review in **Details** and judge
 what is on the photo. The photo bar offers **Keep**, **Try Again** and **Discard**.
-**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Colour Is Off**,
+**Try Again** opens reasons beneath the result: **Edges Look Rough**, **Color Is Off**,
 **Too Strong**, **Too Subtle** and **Changed Too Much**. Choosing one sends that correction;
 you can also write your own and choose **Try This Correction**. **Discard** stops
 the request and takes the result off the photo. Where the result cannot show over the photo (another document is
@@ -252,7 +266,7 @@ Model, image-service, and total allowances cover the whole collection. Collectio
 
 Reservations and conservative holds are upper estimates, not invoices. Failed or uncertain requests can retain reservations; reopening or resuming does not create a fresh allowance. The provider determines actual charges. A budget hold calls for inspecting remaining limits and retained outcomes, rather than assuming another request can run.
 
-Storage and job quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local jobs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
+Storage and run quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local runs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
 
 ## Check the workflow without a provider
 

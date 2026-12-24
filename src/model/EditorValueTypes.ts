@@ -19,6 +19,11 @@ export interface Viewport {
   panY: number;
 }
 
+/** A view as a project file or recovery copy keeps it. `fit` means the photo was at Fit, so it opens at Fit in any window. */
+export interface SavedViewport extends Viewport {
+  fit?: true;
+}
+
 export interface CanvasSize {
   width: number;
   height: number;
@@ -56,6 +61,8 @@ export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both' | 'radial'
  */
 export type LassoMode = 'freehand' | 'polygon' | 'ring-assist';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
+/** The Marquee has no Flip, so each photo ratio is listed both ways round. */
+export type MarqueeAspectRatioPreset = AspectRatioPreset | '3:4' | '2:3' | '4:5' | '9:16';
 export type CropAspectRatioPreset = AspectRatioPreset | 'original' | '4:5' | '9:16';
 export type PickerTarget = 'foreground' | 'background';
 export type MoveAutoSelect = 'off' | 'layer' | 'group';
@@ -96,6 +103,8 @@ export interface TextLayerOptions {
   boxWidth?: number;
   boxHeight?: number;
   overflow?: TextContent['overflow'];
+  /** Styles of single letters and words; read only together with `content`, whose offsets they use. */
+  runs?: TextContent['runs'];
   name?: string;
   position?: Point;
 }
@@ -104,6 +113,8 @@ export interface DuplicateLayerOptions {
   name?: string;
   /** Layer via Copy: with a selection on one raster layer, copy only the selected pixels. */
   fromSelection?: boolean;
+  /** Put the copies here, as a drop would, instead of above their sources. */
+  dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
 }
 
 export interface PickedColorReadout {
@@ -122,7 +133,7 @@ export interface ToolOptionsState {
   moveAutoSelect: MoveAutoSelect;
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
-  marqueeAspectRatio: AspectRatioPreset;
+  marqueeAspectRatio: MarqueeAspectRatioPreset;
   marqueeStyle: MarqueeStyle;
   marqueeFixedWidth: number;
   marqueeFixedHeight: number;
@@ -138,6 +149,10 @@ export interface ToolOptionsState {
   wandAntialias: boolean;
   wandFeather: number;
   wandPreview: boolean;
+  /** Diameter in document pixels; its own, so painting never resizes the selection brush. */
+  quickSelectSize: number;
+  quickSelectMode: 'add' | 'subtract';
+  quickSelectSampleMerged: boolean;
   brushSize: number;
   brushHardness: number;
   /** Heal keeps its own hardness so moving one slider never changes the other tool. */

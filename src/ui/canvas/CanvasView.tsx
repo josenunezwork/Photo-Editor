@@ -1,20 +1,34 @@
+import { restoreStoredAdjustmentAreas } from '@/model/AdjustmentArea';
 import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
+import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
+import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
+import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
-import { MaskViewNotice } from './overlay/MaskViewNotice';
+import { InlineTextStrip } from './overlay/InlineTextStrip';
+import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
+import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
-import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
+import type { GeometryProgressWork } from './GeometryProgressDialog';
 import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
-import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
+import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
+import { TRIM_COPY } from './trimCopy';
+import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
+import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
+import type { TrimRect } from '@/lib/document/trimScan';
+import { useTransformSelectionOpen } from './transformSelectionState';
+import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
 import type { Command } from '@/state/history';
@@ -22,7 +36,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
-import { usesAdjustmentDragPreview } from './adjustmentDragPreview';
+import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -35,10 +49,12 @@ import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { windowTitle } from '@/lib/shell/windowTitle';
-import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { createRecoveryStorageRetry } from './recoveryStorageRetry';
+import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
+  RECOVERY_STORAGE_FULL_ACTION,
   recoveryCheckpointUnavailableMessage,
   recoveryRestoreBatchSummary,
   RECOVERY_REVIEW_BOUNDARY,
@@ -50,17 +66,24 @@ import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPrese
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { Component, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
 
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
+import { Eye, GripVertical } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
-import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';
+import { canvasCursor } from './cursors/canvasCursors';
+import { preciseCursorOn, usePreciseCursor } from './cursors/preciseCursor';
+import { brushRingAnswerLevel, newBrushRingAnswer, noteBrushInHand, type BrushRingState } from './overlay/brushRing';
+import { paintBrushRing } from './overlay/brushRingPainter';
+import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
+import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
+import { crisp, crispLine, drawHandle, drawReadout, drawTargetMark, strokeCased, type HandleState } from './overlay/markPainters';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -68,6 +91,7 @@ import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
   drawMarqueeDragOverlay,
+  drawSelectionCarryReadout,
 } from './overlay/selectionDragOverlay';
 import type { Compositor, LayerResourceResidencyWitnessV1, ReadbackPixels } from '@/engine/Compositor';
 import { rendererFirstUse } from '@/engine/rendererFirstUse';
@@ -76,29 +100,16 @@ import type { RetainedLayerThumbnail } from '@/engine/layerThumbnailRetention';
 import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { ResourceManager, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
-import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
-import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
+import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
+import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
+import { draftTextShown, inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
+import { lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
-import {
-  geometryEditBusyMessage,
-  geometryEditCanvasLimitMessage,
-  geometryEditDocumentChangedMessage,
-  geometryEditFailedMessage,
-  geometryEditHistoryLabel,
-  geometryEditLayerLimitMessage,
-  geometryEditNotReadyMessage,
-  geometryEditRecoveryRequiredMessage,
-  geometryEditRendererUnavailableMessage,
-  geometryEditResourceLimitMessage,
-  geometryEditSuccessMessage,
-  geometryEditUnrepresentableMessage,
-} from './geometryEditCopy';
+import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
   createSelectionFromMask,
   type PointShape,
@@ -121,6 +132,7 @@ import {
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
@@ -128,6 +140,7 @@ import {
   getRecoveryResourcePoolSize,
   isTiledRecoverySession,
   loadTiledRecoveryMaskFloat32,
+  loadTiledRecoveryDepth,
   loadTiledRecoveryPixels,
   loadTiledRecoverySnapshot,
   migrateRecoveryDocumentMetadata,
@@ -143,9 +156,11 @@ import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { checkpointPixels, writeRecoveryCheckpointTabs } from './recoveryCheckpointWriter';
+import { DOCUMENT_DEPTH_COPY } from './hooks/projectSaveCopy';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
+import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -161,14 +176,14 @@ import {
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
-import { clampNumber } from '@/lib/mathUtils';
 import {
-  anchorPositionText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT, pickedColorDetailText,
+  anchorPositionText, cornerRadiusText, guideDragText, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
-} from './canvasHudText';
+} from './photoReadoutText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import {
   createEmptyDocumentTab,
   documentTabTitle,
@@ -178,25 +193,28 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { cropOutputRect, documentForCropRotation, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
-import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   sourceToDocumentPoint,
   trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
-import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
+import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
+import { paintDraftShape } from './overlay/draftShapePainter';
+import { heldPlacementLines } from './hooks/placementSnap';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
+import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -207,14 +225,13 @@ import {
 } from '@/lib/platform/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import {
   isCurrentRecentCapture,
   retireRecentCapture,
 } from './snapshot/recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import {
-  checkedClipboardImageTargetDimensions,
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
@@ -227,8 +244,10 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
-import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
+import { canvasPointer } from '@/state/canvasPointerStore';
+import { commandPublishedForDocument, commandPublishedForWitness, flushPendingRasterCommit, hasActiveMaskPropertiesDraft, hasPendingRasterCommit, recoveryCopyHoldsDocument, useEditorStore, type CompletedResourceCommandOptions, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerResourceBridge, type LayerThumbnail } from '@/state/editorStore';
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { HISTORY_THUMBNAIL_MAX_EDGE, historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -245,45 +264,34 @@ import {
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { IconButton } from '@/ui/primitives/IconButton';
-import { Tooltip } from '@/ui/primitives/Tooltip';
-import { LayerName } from '@/ui/primitives/LayerName';
-import { MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
-import {
-  MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
-} from '@/ui/primitives/menuStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import type { RestoredProjectDetails } from '@/lib/project/projectArchive';
+import type { ProjectRestoreProgress } from '@/ui/projects/ProjectRestoreDialog';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
+import { watchDevicePixelRatio } from '@/lib/shell/devicePixelRatioWatch';
 import { guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
-import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
   CANVAS_GUIDE_INSTRUCTIONS,
-  DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
-import { isAutomationWorkspaceTarget, SHORTCUTS, isLocalShortcutBoundary } from '@/lib/shell/keymap';
-import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
+import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
+import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
-  appendActiveNotification,
   conditionNotificationPolicy,
+  recoveryStorageFullPolicy,
   operationNotificationPolicy,
-  notificationWasUndone,
+  notificationsAfterClear,
   retireNotificationCondition,
-  appendNotificationHistory,
-  snapshotNotificationDetails,
   type EditorNotification,
-  type NotificationDetail,
   type NotificationLifetime,
-  type NotificationPolicy,
 } from '@/lib/platform/notifications';
-import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushCursorMetrics, liquifyRingMark, type LiquifyRingMark } from '@/lib/shell/brushCursor';
+import { brushRingMetrics, brushInHand, brushRingMark, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
@@ -291,22 +299,17 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { copyImageBlobToClipboard, encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { checkedRgba8BufferByteLength, MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { CarveImage } from '@/lib/seamCarving';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
-import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
+import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
-import { resolveWholeLayerFilterParams } from './pixelOps/wholeLayerFilterResolvedParams';
-import {
-  wholeLayerFilterCoverage,
-  type WholeLayerFilterCoverage,
-  type WholeLayerFilterSelectionScope,
-} from './pixelOps/wholeLayerFilterSelection';
+import { type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
 import type { WholeLayerFilterWorkerHost } from './pixelOps/wholeLayerFilterWorkerHost';
 import { clampColorRangeFeather, clampColorRangeThreshold, colorRangeReference, type ColorRangeSettings } from '@/lib/color/colorRange';
 import { attachSelectionBlockSummary, buildSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -316,19 +319,25 @@ import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
-import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
-import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
+import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
+import { usePhotoColorSource } from './hooks/usePhotoColorSource';
+import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
+import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
+import { PhotoPlate } from '@/ui/canvas/overlay/PhotoPlate';
+import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
+import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
-import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
+import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
 import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import { useOpenDocumentCloseLauncher } from './hooks/useOpenDocumentCloseLauncher';
 import { OpenDocumentCloseReviewHost } from './OpenDocumentCloseReviewHost';
-import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
+import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
 import {
@@ -408,7 +417,7 @@ import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agent/agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, useEditorCoachKeylessSessionV1, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type HistoryScrubPreview, type LayerBlendModePreviewRequest, type LibrarySnapshotCaptureRequest, type LocalSelectionCandidatePreviewRequestV1, type LocalSelectionCandidatePreviewResultV1, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { MATCH_COLOR_COPY } from './hooks/matchColorCopy';
 import { matchColorReferences, type MatchColorReference, type MatchColorReview } from './hooks/matchColorReference';
 import type { LutAsset } from '@/model/LutAsset';
@@ -416,22 +425,8 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './snapshot/boundedCompositeSnapshot';
-import {
-  commitSpatialContentAwareFillResourceTransaction,
-  spatialContentAwareFillMutationIsAllowed,
-  sourceRasterEditSessionBlocksTransientDocument,
-  sourceDocumentDraftBlocksTransientDocument,
-  SpatialContentAwareFillIntegrityError,
-  selectionFromSpatialContentAwareFillMask,
-  snapshotSpatialContentAwareFillRequest,
-  type SpatialContentAwareFillRequest,
-} from './pixelOps/spatialContentAwareFill';
-import {
-  commitSpatialOpaqueCoverResourceTransaction,
-  opaqueCoverReviewedMask as applyOpaqueCoverReviewedMask,
-  SpatialOpaqueCoverIntegrityError,
-  type SpatialOpaqueCoverRequest,
-} from './pixelOps/spatialOpaqueCover';
+import { spatialContentAwareFillMutationIsAllowed, sourceRasterEditSessionBlocksTransientDocument, sourceDocumentDraftBlocksTransientDocument, selectionFromSpatialContentAwareFillMask, snapshotSpatialContentAwareFillRequest, type SpatialContentAwareFillRequest } from './pixelOps/spatialContentAwareFill';
+import { type SpatialOpaqueCoverRequest } from './pixelOps/spatialOpaqueCover';
 // `spatialRegionalGaussianBlur` is reached only once a Regional Blur actually
 // runs — every one of its values is used inside `regionalGaussianBlurReviewedMask`,
 // an awaited canvas action, and `regionalGaussianBlurApprovedMask` already
@@ -444,53 +439,45 @@ import type { SpatialRegionalGaussianBlurRequest } from './pixelOps/spatialRegio
 // that first use instead of boot. It drags spatialMaskStore and
 // localSegmentationAcceptedStore with it; a static import here was the only
 // boot-path edge to all three.
-import {
-  commitWholeLayerPixelOpTransaction,
-  wholeLayerPixelOpPublicationIsExact,
-  wholeLayerPixelOpReadbackMatches,
-  WholeLayerPixelOpIntegrityError,
-} from './pixelOps/wholeLayerPixelOpTransaction';
-import { planWholeLayerFilterUpload } from './pixelOps/wholeLayerFilterUploadPlan';
-import { stageWholeLayerReadbackForWorker, type StagedWholeLayerReadback } from './pixelOps/wholeLayerReadbackStaging';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
+import { NotificationCenterHost } from './overlay/NotificationCenterHost';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
-import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
-import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
-import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
+import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
+import { moveOutlines } from './hooks/gestureGeometry';
+import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/cropFramePainters';
+import { drawGradientLine } from './overlay/gradientLinePainter';
+import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
+import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { SelectionBar } from './SelectionBar';
+import { useMadeFrame } from './useMadeFrame';
+import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
+import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
+import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
-  layerRect,
+  quadCentroid,
   rectHasArea,
-  transformCorners,
+  shapeDragHasExtent,
   transformEdgeMidpoints,
   transformRotateHandles,
+  transformSideHasMark,
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
-import {
-  eraseCoverageForTarget,
-  fillSelectionRegion,
-  selectionSourceRect,
-  selectionValue,
-} from './pixelOps/coverage';
-import {
-  createCompatibleRegionTileDiffCommandParts,
-  fullLayerHistoryBytes,
-  imagePixelsRegion,
-  planRegionTileHistory,
-  regionTileRects,
-  type PixelRegionRect,
-  type RegionTileDiff,
-  type RegionTileHistoryPlan,
-} from './pixelOps/regionTileHistory';
+import { eraseCoverageForTarget, selectionValue } from './pixelOps/coverage';
+import { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistory, regionTileRects, type PixelRegionRect, type RegionTileDiff, type RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
+import { brushStampOptions } from './pixelOps/strokeSamples';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
-import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
+import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
+import { scopedExportPixelsAsync, scopedExportPixels } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -502,19 +489,17 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
-  drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
   drawGuideSnapMarks,
-  guideAccessibleLabel,
   guidePositionAnnouncement,
   guideStrokeStyle,
-  guideTooltip,
   guidesWithDraft,
   RULER_LEFT_WIDTH,
   RULER_TOP_HEIGHT,
   RulerOverlay,
   strokeDocumentPolylines,
+  useRulerTicks,
   vectorAnchorsInDocumentSpace,
   vectorPolylinesInDocumentSpace,
 } from './overlay/overlayPainters';
@@ -529,7 +514,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 //   5. Active targets and chrome helpers        — Layer lookup and shell-state helpers keep target and document-tab presentation aligned.
 //   6. Mutation fences                          — Cancellation checks fail closed before raster work begins.
 //   7. Canvas coordinator                       — One closure owns refs and rAF loops, I/O, exports, spatial and whole-image ops, gateway input, and JSX (export and merge families: hooks/useCompositeExport.ts, hooks/useLayerMergeActions.ts).
-// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, overlay/inlineTextEditorBoundary.test.ts, overlay/notificationCenterMount.test.ts, optionalSurfaceLoader.test.ts, overlayIdleGate.contract.test.ts, overlay/pixelProvenanceBoundary.test.ts, recoverySessionDismissal.test.ts, segmentation-lazy/segmentationLazyBoundary.test.ts, pixelOps/spatialContentAwareFill.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: documentByteAdmissionWiring.test.ts, recoverySessionDismissal.test.ts, pixelOps/spatialContentAwareFill.test.ts.
 // 2026-09-15 (ADR 0068 §2 addendum): the bottom-right view bar is overlay/CanvasViewBar.tsx and
 // the corner's four seat insets are overlay/canvasCornerSeats.ts, which also declares
 // CANVAS_PEEK_INSET_VARIABLE (re-exported here). A chmod-000 probe of this file failed 52 suites —
@@ -537,8 +522,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 // 2026-09-16 (ADR 0068 §2 addendum): the composite export/clipboard family is
 // hooks/useCompositeExport.ts and the five layer-merge actions are
 // hooks/useLayerMergeActions.ts; both take ports and neither may import this file back. A
-// second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it — and only
-// CanvasView.guideAnnouncement.contract.test.ts pinned moved code.
+// second chmod-000 probe failed 53 suites — 47 read it as text, 6 import it.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. First-use surface boundaries ──────────────────────────────────────────
@@ -620,8 +604,7 @@ function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): React
  * dynamic import, exactly as the first-use dialog above does. Nothing about the
  * ring, the candidate model, or the copy may be reachable from this file
  * statically: `scripts/check-segmentation-lazy-boundary.ts` fails the build if
- * any of it appears in an eager sourcemap, and `segmentationLazyBoundary.test.ts`
- * fails the source graph first.
+ * any of it appears in an eager sourcemap.
  */
 type CircleItRegionSourceV1 = Readonly<{
   document: EditorDocument;
@@ -682,7 +665,15 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // together until a person opens a text layer, while remaining precached for
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
-const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
+const LayerPickerMenu = retryableSurface(async () => ({ default: (await import('./PhotoMenu')).PhotoMenu }), 'Photo Menu', 'corner');
+const GradientLineOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/GradientLineOverlay')).GradientLineOverlay }), 'Gradient', 'inline');
+const ProjectRestoreResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreResultDialog }), 'Project Archive', 'inline');
+const ProjectRestoreProgressDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectRestoreDialog')).ProjectRestoreProgressDialog }), 'Restore Progress', 'inline');
+const OversizedFileDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/OversizedFileDialogHost')).OversizedFileDialogHost }), 'Large File', 'dialog', { rows: 3, title: null });
+function OversizedFileSeat() {
+  const review = useOversizedFileStore((state) => state.review);
+  return review === undefined ? null : <OversizedFileDialog loadOpen={review !== null} onLoadClose={closeOversizedFileReview} />;
+}
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'corner');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review', 'dialog', { title: RECOVERY_REVIEW_COPY.label, rows: 4 });
 const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
@@ -690,9 +681,12 @@ const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (aw
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
+const MaskViewNotice = retryableSurface(async () => ({ default: (await import('./overlay/MaskViewNotice')).MaskViewNotice }), 'Mask View', 'corner');
+const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
+const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
+const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
 const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'corner');
-const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'corner');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
  *
@@ -703,6 +697,11 @@ const NotificationCenterLazy = retryableSurface(async () => ({ default: (await i
  * is the loader plus one hook read; everything the Guard is lives behind it.
  */
 const EditorGuardSurfaceLazy = retryableSurface(async () => ({ default: (await import('./editor-coach-lazy/EditorGuardSurface')).EditorGuardSurface }), 'Editor Guide', 'corner');
+/** Fetched when a tool is first picked. A hint that cannot load stays away: it is no reason to interrupt. */
+const ToolHintLazy = lazy(async () => {
+  await new Promise<void>((picked) => { const stop = useEditorStore.subscribe((state, before) => { if (state.activeTool !== before.activeTool) { stop(); picked(); } }); });
+  return import('./editor-coach-lazy/ToolHint').then(({ ToolHint }) => ({ default: ToolHint as ComponentType }), () => ({ default: () => null }));
+});
 const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudio/creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
@@ -733,6 +732,7 @@ export function createLazyGeneralImageCanvasPort(
     publish: async (input, mutation) => (await resolvePort()).publish(input, mutation),
     readOperationCrop: async (binding, crop, signal) => signal.aborted ? null : (await resolvePort()).readOperationCrop?.(binding, crop, signal) ?? null,
     readAreaWriteScope: async (binding, signal) => signal.aborted ? null : (await resolvePort()).readAreaWriteScope?.(binding, signal) ?? null,
+    isMarkedNow: async (region) => await (await resolvePort()).isMarkedNow?.(region) ?? false,
     registerCanonicalRegion: async (input) => (await resolvePort()).registerCanonicalRegion?.(input) ?? null,
     deferCanonicalRegion: async (binding, key) => (await resolvePort()).deferCanonicalRegion?.(binding, key) ?? null,
     stageNativeAdjustmentStep: async (input) => input.signal.aborted ? null : (await resolvePort()).stageNativeAdjustmentStep?.(input) ?? null,
@@ -976,6 +976,9 @@ function normalizeProjectFileName(name: string): string {
 }
 
 async function readImageFileFromClipboard(): Promise<File | null> {
+  const copying = imageCopyInProgress();
+  const copied = copying && await copying;
+  if (copied) return new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type });
   if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
     throw new Error('Reading images from the clipboard is not supported in this browser.');
   }
@@ -1047,14 +1050,14 @@ function activeVectorLayer(document: EditorDocument | null): Layer | null {
   return layer?.vector ? layer : null;
 }
 
-function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
+function publishDocumentTabsBusyToAppFrame(busy: boolean): void {
   const chrome =
     globalThis.document.querySelector<HTMLElement>('.app-chrome');
   if (!chrome) return;
 
   if (busy) {
     chrome.dataset.documentTabsBusy = 'true';
-    chrome.setAttribute('inert', '');
+    if (!(hubKeepRunning() && useEditorStore.getState().hubOpen)) chrome.setAttribute('inert', '');
     return;
   }
 
@@ -1080,10 +1083,10 @@ function isLocalBlobDownloadActivation(event: Event): boolean {
  * authority so a stopped queued operation cannot begin mutating later.
  */
 function assertCanvasMutationActive(options?: CanvasMutationOptions): void {
-  if (options?.signal?.aborted) throw new Error('Canvas mutation was cancelled before it began.');
+  if (options?.signal?.aborted) throw new Error('Canvas mutation was canceled before it began.');
   options?.assertActive?.();
   options?.mutationAuthority?.assertActive();
-  if (options?.signal?.aborted) throw new Error('Canvas mutation was cancelled before it began.');
+  if (options?.signal?.aborted) throw new Error('Canvas mutation was canceled before it began.');
 }
 
 // ── 7. Canvas coordinator ────────────────────────────────────────────────────
@@ -1129,10 +1132,26 @@ export interface OverlayLiveSignature {
   readonly snapMarks: unknown;
   /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
   readonly snapFadeStep: number;
+  /** `overlayMotionStep()` — moves every frame while a pulse fades on the photo; 0 with none, so rest stays skipped. */
+  readonly motionStep: number;
+  /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
+  readonly hoveredHandle: string;
+  /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
+  readonly moveMarks: unknown;
+  /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
+  readonly moveHover: string | null;
+  /** The store's `selectedLayerIds` with Move or Transform, else null: whose outlines or shared frame are drawn. */
+  readonly moveSelection: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
-  /** The Liquify ring's marks: the mode, reversed by Alt (`altHeldRef`) or by a stroke that began with it (`liquifyRef`). */
-  readonly liquifyMark: LiquifyRingMark;
+  /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
+  readonly brushRingHidden: boolean;
+  /** `brushRingStateRef.current` — replaced (never mutated) by a resize drag or a smoothed stroke. */
+  readonly brushRingState: BrushRingState | null;
+  /** Which way the brush in hand works, as marks on its ring: the mode, reversed by Alt or by a stroke that began with it. */
+  readonly ringMark: BrushRingMark;
+  /** The ring is answering a new size or hardness. With motion on `motionStep` moves too; under reduce motion only this does. */
+  readonly brushAnswering: boolean;
   /** Whole-pixel dash step of the committed ants (`antsDashStep`); 0 with no ants or under reduced motion. */
   readonly antsCommittedStep: number;
   /** Whole-pixel dash step of the wand/overlay preview ants; 0 with no preview ants or under reduced motion. */
@@ -1219,10 +1238,18 @@ export function overlayRepaintIsRedundant(
     && painted.quickMaskSession === live.quickMaskSession
     && painted.quickMaskRevision === live.quickMaskRevision
     && painted.selectionCarry === live.selectionCarry
-    && painted.liquifyMark === live.liquifyMark
+    && painted.ringMark === live.ringMark
+    && painted.brushAnswering === live.brushAnswering
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
-    && painted.pressBlocked === live.pressBlocked;
+    && painted.motionStep === live.motionStep
+    && painted.hoveredHandle === live.hoveredHandle
+    && painted.moveMarks === live.moveMarks
+    && painted.moveHover === live.moveHover
+    && painted.moveSelection === live.moveSelection
+    && painted.pressBlocked === live.pressBlocked
+    && painted.brushRingHidden === live.brushRingHidden
+    && painted.brushRingState === live.brushRingState;
 }
 
 /**
@@ -1455,9 +1482,7 @@ const CanvasZoomReadout = memo(function CanvasZoomReadout({
   }
 
   return (
-    <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel'}>
-      {Math.round(zoomReadout * 100)}%
-    </div>
+    <PhotoPlate className="absolute left-1/2 top-9 z-[12] -translate-x-1/2" text={Math.round(zoomReadout * 100).toString() + '%'} />
   );
 });
 
@@ -1528,17 +1553,11 @@ export function rectMeasurementPlacement(
 }
 
 /**
- * The Free Transform "W x H" chip for a quad: it reads the quad's own side
- * lengths (what the Transform fields show) and is seated off the bounding box
- * of the quad on screen, not off the layer's pre-transform box.
+ * The size the Free Transform readout prints for a quad: the quad's own side
+ * lengths (what the Transform fields show), not the layer's pre-transform box.
  */
-export function transformMeasurement(corners: TransformCorners): { rect: RectShape; size: { w: number; h: number } } {
-  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return {
-    rect: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
-    size: layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } }),
-  };
+export function transformMeasurement(corners: TransformCorners): { w: number; h: number } {
+  return layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } });
 }
 
 /**
@@ -1551,162 +1570,15 @@ export function transformMeasurement(corners: TransformCorners): { rect: RectSha
  * Both names are declared in `overlay/canvasCornerSeats.ts`, beside the bar
  * height they are derived from, and re-exported here because this module's
  * exports are the ones other files and a scanner name.
- * `SELECTION_HUD_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
+ * `SELECTION_BAR_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
  * because an inline style cannot carry the coarse-pointer media query the
  * taller view bar needs.
  */
 export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
-const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
+const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_BAR_BOTTOM_INSET_CLASS;
 
-const EMPTY_LAYER_PICKER_LAYERS: readonly Layer[] = [];
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
 const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-export interface LayerPickerMenuProps {
-  /** The open picker — its document point and the stack of layer ids under it — or `null` when closed. */
-  readonly picker: LayerPickerState | null;
-  /** The open document's layer tree, used to resolve each id to its name. */
-  readonly layers: readonly Layer[];
-  /**
-   * The surface the context-menu gesture opened this from. Focus returns here
-   * on every close, because the opener is a pointer gesture on the canvas
-   * rather than a button that could hold focus itself.
-   */
-  readonly openerRef: RefObject<HTMLElement | null>;
-  readonly onClose: () => void;
-  readonly onSelectLayer: (layerId: string) => void;
-  /** The menu bar's registered commands; the photo's rows run these. */
-  readonly getCommands?: () => readonly EditorCommandSource[];
-  /** Runs one of the photo's rows. */
-  readonly onRunCommand?: (command: EditorCommandSource, picker: LayerPickerState) => void;
-}
-
-/**
- * The photo's right-click menu: a few menu-bar commands, then the layers under the pointer when there is more than
- * one to choose from. Ask's "Pick Layer…" opens the same menu with the layers alone.
- *
- * It is a real menu, so it is built from the same Radix menu primitive every
- * other menu in this app uses rather than from bare `role="menu"` markup. That
- * is what supplies the interaction the roles promise — focus enters the menu on
- * open, a roving `tabindex` moves between items, Arrow/Home/End and typeahead
- * navigate, Escape dismisses, and focus returns to the opener on close.
- *
- * The anchor is a zero-area element parked at the pointer point inside the
- * canvas workspace; Radix's popper positions the portaled content against it
- * and keeps it on screen. Because the roles are real, the canvas keymap's existing
- * `[role="menu"]` boundary (`isEditableTarget`, `src/lib/shell/keymap.ts`)
- * fences the whole menu off from the canvas key bindings — no arrow key here
- * can reach the Move-tool nudge, and no bare letter can switch tools.
- */
-export const LayerPickerMenu = memo(function LayerPickerMenu({ getCommands, layers, onClose, onRunCommand, onSelectLayer, openerRef, picker }: LayerPickerMenuProps) {
-  const labelId = useId();
-  const open = picker !== null;
-  // The last menu keeps its rows and place while it fades out.
-  const [shown, setShown] = useState(picker);
-  if (picker && picker !== shown) setShown(picker);
-  const groups = shown?.point && getCommands ? canvasContextGroups(getCommands()) : [];
-  const layerEntries = (shown?.layerIds ?? [])
-    .map((layerId) => findLayerById(layers, layerId))
-    .filter((layer): layer is Layer => layer !== null);
-  const entries = groups.length > 0 && layerEntries.length < 2 ? [] : layerEntries;
-
-  return (
-    <DropdownMenu.Root
-      modal={false}
-      onOpenChange={(nextOpen) => {
-        // The picker is opened by the canvas context-menu gesture, never by the
-        // anchor. Only Radix's close intents (Escape, outside interaction, item
-        // select) are adopted.
-        if (!nextOpen) {
-          onClose();
-        }
-      }}
-      open={open}
-    >
-      <DropdownMenu.Trigger asChild>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute h-0 w-0"
-          data-layer-picker-anchor="true"
-          style={{ left: shown?.x ?? 0, top: shown?.y ?? 0 }}
-          tabIndex={-1}
-        />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          alignOffset={0}
-          // Radix labels its content from the trigger; the trigger here is the
-          // invisible anchor, so the visible heading names a list of layers and
-          // a label names the photo's menu.
-          {...(groups.length > 0 ? { 'aria-label': CANVAS_CONTEXT_COPY.menu, 'aria-labelledby': undefined } : { 'aria-labelledby': labelId })}
-          {...MENU_PLACEMENT}
-          className={'w-56 ' + MENU_SURFACE_CLASS}
-          data-gimpshop-focus-layer="true"
-          data-layer-picker="true"
-          onCloseAutoFocus={(event) => {
-            // Radix would restore focus to the anchor, which is hidden and
-            // inert. Send it back to the canvas workspace the gesture came from.
-            // A row may have moved focus on already, as Ask does to its composer.
-            event.preventDefault();
-            const active = globalThis.document.activeElement;
-            if (!active || active === globalThis.document.body || active.closest('[data-layer-picker]')) openerRef.current?.focus({ preventScroll: true });
-          }}
-          onPointerDown={(event) => {
-            // Keep a press inside the menu from reaching the canvas surface,
-            // which would clear the picker and start a tool interaction.
-            event.stopPropagation();
-          }}
-          onWheel={(event) => event.stopPropagation()}
-          side="bottom"
-          sideOffset={0}
-        >
-          {groups.map((group, index) => (
-            <Fragment key={group[0]?.command.id}>
-              {index > 0 ? <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
-              {group.map(({ command, label }) => (
-                <MenuReasonTip key={command.id} reason={command.enabled ? null : command.disabledReason}><DropdownMenu.Item
-                  aria-label={!command.enabled && command.disabledReason ? `${label}, unavailable: ${command.disabledReason}` : undefined}
-                  className={`${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`}
-                  onSelect={(event) => {
-                    if (!command.enabled) { event.preventDefault(); return; }
-                    if (!shown) return;
-                    openerRef.current?.focus({ preventScroll: true });
-                    onRunCommand?.(command, shown);
-                  }}
-                  {...(command.enabled ? {} : REFUSED_ROW_PROPS)}
-                >
-                  <span className="min-w-0 truncate">{label}</span>
-                  {command.shortcut ? <MenuKeys keys={command.shortcut} /> : null}
-                </DropdownMenu.Item></MenuReasonTip>
-              ))}
-            </Fragment>
-          ))}
-          {groups.length > 0 && entries.length > 0 ? <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
-          {entries.length > 0 ? (
-            <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS} id={labelId}>
-              {CANVAS_CONTEXT_COPY.layers}
-            </DropdownMenu.Label>
-          ) : null}
-          {entries.map((layer) => (
-            <DropdownMenu.Item
-              aria-label={layer.name + (layer.text ? ' Text' : ' Layer')}
-              className={MENU_ROW_CLASS}
-              key={layer.id}
-              title={layer.name}
-              onSelect={() => {
-                onSelectLayer(layer.id);
-              }}
-            >
-              <LayerName name={layer.name} />
-              <span className="shrink-0 text-[11px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
-            </DropdownMenu.Item>
-          ))}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-});
-
 function readImagePalette(compositor: Compositor, document: EditorDocument, medianCut: typeof import('@/lib/medianCut').medianCut): string[] {
   compositor.invalidate();
   const composite = readPixelOnlyDocumentOutput(
@@ -1726,11 +1598,13 @@ export function CanvasView() {
   const cropPreviewCompletionRef = useRef<CropPreviewCompletion | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  // Outlives the overlay effect, which restarts on every step of a drag: a fresh one would flash the controls back.
+  const [handleChromeYield] = useState(createHandleChromeYield);
+  useEffect(() => () => handleChromeYield.dispose(), [handleChromeYield]);
   const cloneCursorPreviewRef = useRef(new CloneCursorPreview());
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const comparisonDividerPointerIdRef = useRef<number | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
-  const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
   const inlineTextBoxControlsRef = useRef<HTMLSpanElement | null>(null);
   const inlineTextLockNoticeRef = useRef<string | null>(null);
   const inlineTextToastRef = useRef<(message: string, tone: ToastTone, lifetime?: NotificationLifetime) => void>(() => undefined);
@@ -1743,7 +1617,7 @@ export function CanvasView() {
   // File System Access handles captured during a picker/drop, keyed by an
   // opaque per-open token rather than a basename. Two folders may both contain
   // `poster.png`; only the exact successful open may retain its own handle.
-  const pendingHandlesRef = useRef<Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>>(new Map());
+  const pendingHandlesRef = useRef<Map<object, { readonly file?: File; readonly handle: FileSystemFileHandle }>>(new Map());
   const latestRecentCaptureTokensRef = useRef<Map<string, object>>(new Map());
   const activeRecentCaptureTokensRef = useRef<Set<object>>(new Set());
   const recentCapturePredecessorsRef = useRef<WeakMap<object, object | undefined>>(new WeakMap());
@@ -1784,6 +1658,7 @@ export function CanvasView() {
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const selectionRefinement = useSelectionRefinementWorkflow(compositorRef);
+  const transformingSelection = useTransformSelectionOpen();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   const [samSelectionOpen, setSamSelectionOpen] = useState(false);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
@@ -1865,9 +1740,12 @@ export function CanvasView() {
     activeSpatialDocumentIsolationRef,
   } = documentTabFacadesRef.current;
   const canvasInteractionState = useCanvasInteractionState();
+  const brushAnswerRef = useRef(newBrushRingAnswer());
   const {
     brushCursorRef,
     pressBlockedRef,
+    brushRingHiddenRef,
+    brushRingStateRef,
     altHeldRef,
     healStrokeRef,
     cloneAlignedOffsetRef,
@@ -1883,6 +1761,7 @@ export function CanvasView() {
     layerPicker,
     liquifyRef,
     moveRef,
+    moveHoverRef,
     selectionMoveRef,
     dragPreviewDocumentRef,
     pinchRef,
@@ -1902,6 +1781,7 @@ export function CanvasView() {
   // the canvas exactly like the wand's hover preview: it renders as provisional
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
+  const [overlayPreviewAlone, setOverlayPreviewAlone] = useState(false);
   const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
   const backdropPreviewRef = useRef<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>(null);
   const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
@@ -1918,7 +1798,6 @@ export function CanvasView() {
   const zoomReadoutControllerRef = useRef<((zoom: number) => void) | null>(null);
   const lastViewportActivityAtRef = useRef(-Infinity);
   const previousViewportRef = useRef<ContextViewportSample | null>(null);
-  const toastIdRef = useRef(0);
   const scheduleRenderRef = useRef<() => void>(() => {});
   const cancelIdleRetirementRef = useRef<() => void>(() => {});
   const dirtyRef = useRef(true);
@@ -2022,7 +1901,10 @@ export function CanvasView() {
     savedSelections: unknown;
   } | null>(null);
   const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
+  const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
+  useEffect(() => useMaskTintStore.subscribe(() => { dirtyRef.current = true; }), []);
+  useEffect(() => useCropSession.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
@@ -2100,7 +1982,19 @@ export function CanvasView() {
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
-  const actualSize = useEditorStore((state) => state.actualSize);
+  // The tip whose outline the brush ring draws. A tip that turns with the stroke has no one angle, so it keeps the circle.
+  const brushCursorTip = useEditorStore((state) => {
+    const { tip, tipFollowDirection } = brushStampOptions(state.activeTool, state.toolOptions);
+    return tip && !tipFollowDirection ? tip : null;
+  });
+  // Cmd/Ctrl+1 holds the detail under the pointer. A click on a menu or button has left the photo, so it has no pointer.
+  const actualSize = useCallback(() => {
+    const state = useEditorStore.getState();
+    const pointer = canvasPointer();
+    const { panX, panY, zoom } = state.viewport;
+    if (pointer) state.actualSize(panX + (pointer.x + 0.5) * zoom, panY + (pointer.y + 0.5) * zoom);
+    else state.actualSize();
+  }, []);
   const resizeCanvasInStore = useEditorStore((state) => state.resizeCanvas);
   const addGuide = useEditorStore((state) => state.addGuide);
   const moveGuide = useEditorStore((state) => state.moveGuide);
@@ -2251,7 +2145,7 @@ export function CanvasView() {
   // exists. Fence the entire editor chrome during that window so an already
   // open menu or keyboard command cannot mutate the captured source session.
   useEffect(() => {
-    publishDocumentTabsBusyToEditorChrome(documentTabsBusy);
+    publishDocumentTabsBusyToAppFrame(documentTabsBusy);
     if (!documentTabsBusy && dirtyRef.current) scheduleRenderRef.current();
   }, [documentTabsBusy]);
 
@@ -2267,11 +2161,15 @@ export function CanvasView() {
         // Cancel Batch while a batch ran.
         || isLocalShortcutBoundary(event.target)
         || isLocalBlobDownloadActivation(event)
+        // Ask is keeping photos behind the project page, where Stop, scrolling and looking around stay in use.
+        || hubKeepLetsThrough(event)
       ) {
         return;
       }
       if (event.cancelable) event.preventDefault();
       event.stopImmediatePropagation();
+      // No dim says the window is busy during such a Keep, so a refused press does.
+      if (event.type === 'click' && hubKeepRunning() && useEditorStore.getState().hubOpen) contextRestoreNoticeRef.current?.(HUB_KEEP_WAIT);
     };
     const blockedEvents = [
       'beforeinput',
@@ -2304,16 +2202,17 @@ export function CanvasView() {
     added: number;
     projectId: string;
     projectName: string;
-    addedDocuments: ArchiveResultItem[];
+    details: RestoredProjectDetails;
     skipped: ArchiveResultItem[];
     /** True when the import stopped early because storage ran out. */
     stopped?: boolean;
     sourceFile?: File;
   } | null>(null);
+  const [archiveImportProgress, setArchiveImportProgress] = useState<ProjectRestoreProgress | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
+  const refuseInlineTextStyle = useCallback((reason: TextRunFormatFailure) => inlineTextToastRef.current(textStyleRefusalMessage(reason), 'error'), []);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
   const [inlineTextEditVersion, setInlineTextEditVersion] = useState(0);
-  const [inlineTextActionsSize, setInlineTextActionsSize] = useState({ height: 36, width: 230 });
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   useEffect(() => {
     if (!showPerfHud || perfHud || perfHudUnavailable) return;
@@ -2341,7 +2240,14 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
-  const inlineTextBox = useInlineTextBox({ editRef: inlineTextEditRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
+  const settleInlineTextOnDocument = useSettledInlineText({ composingRef: inlineTextComposingRef, editRef: inlineTextEditRef,
+    sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit, toastRef: inlineTextToastRef, visibilityTargetRef: inlineTextVisibilityTargetRef });
+  const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
+    compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
+  const inlineTextBox = useInlineTextBox({
+    editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
+    onStyleRefused: refuseInlineTextStyle, readUnder: readUnderNewText,
+  });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
     return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
@@ -2362,7 +2268,7 @@ export function CanvasView() {
     // deferred commit until their pointerup/cancel path settles. Saving or a
     // document transition here could serialize a pre-commit model after its
     // pixels have already changed.
-    || interactionRef.current !== null
+    || (interactionRef.current !== null && !cropFrameAtRest(interactionRef.current))
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [healStrokeRef, cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
@@ -2400,29 +2306,36 @@ export function CanvasView() {
     // unrelated edit dirtied the canvas.
   }, [adjustmentBefore, canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, effectDraft, quickMaskActive, viewport]);
 
+  // Quick Mask paints and a mask edit act on something other than the layer the frame would hold.
+  const madeFrameOffered = (activeTool === 'shape' || activeTool === 'text') && inlineTextEdit === null && !quickMaskActive && !hubOpen
+    && activeEditTarget?.kind !== 'mask' && !transformingSelection;
   const renderCropAngle = interaction?.type === 'crop' ? (interaction.angle ?? 0) : 0;
   const renderResizingLayerId = interaction?.type === 'transform'
     && interaction.mode !== 'rotate'
     && interaction.mode !== 'quad-move'
-    ? interaction.layerId
+    ? interaction.set?.memberIds ?? interaction.layerId
     : null;
-  const previousRenderInteractionRef = useRef<{ cropAngle: number; resizingLayerId: string | null }>({
+  const renderReshapedLayerId = reshapedLayerId(interaction);
+  const previousRenderInteractionRef = useRef<{ cropAngle: number; reshapedLayerId: string | null; resizingLayerId: string | readonly string[] | null }>({
     cropAngle: renderCropAngle,
+    reshapedLayerId: renderReshapedLayerId,
     resizingLayerId: renderResizingLayerId,
   });
   useLayoutEffect(() => {
     const previous = previousRenderInteractionRef.current;
     if (
       previous.cropAngle !== renderCropAngle
+      || previous.reshapedLayerId !== renderReshapedLayerId
       || (previous.resizingLayerId !== null && renderResizingLayerId === null)
     ) {
       dirtyRef.current = true;
     }
     previousRenderInteractionRef.current = {
       cropAngle: renderCropAngle,
+      reshapedLayerId: renderReshapedLayerId,
       resizingLayerId: renderResizingLayerId,
     };
-  }, [renderCropAngle, renderResizingLayerId]);
+  }, [renderCropAngle, renderReshapedLayerId, renderResizingLayerId]);
 
   useEffect(() => {
     if (hubOpen || !document) {
@@ -2458,6 +2371,8 @@ export function CanvasView() {
       return;
     }
 
+    if (settleInlineTextOnDocument(document) !== inlineTextEdit) return;
+
     const layer = inlineTextEdit.newLayer ?? findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
     if ((inlineTextEdit.newLayer ? inlineTextEdit.documentId : inlineTextVisibilityTargetRef.current?.documentId) !== document?.id) {
@@ -2472,37 +2387,19 @@ export function CanvasView() {
       return;
     }
 
-    if (layer.locked) {
+    if (!inlineTextEdit.newLayer && document && layerHasLockedAncestry(document, layer)) {
       const noticeKey = `${document?.id ?? 'none'}:${layer.id}`;
       if (inlineTextLockNoticeRef.current !== noticeKey) {
         inlineTextLockNoticeRef.current = noticeKey;
-        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info', 'inline-text-locked-draft');
+        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name, !layer.locked), 'info', 'inline-text-locked-draft');
       }
       return;
     }
 
     inlineTextLockNoticeRef.current = null;
-  }, [document, inlineTextEdit, setInlineTextEdit]);
+  }, [document, inlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument]);
 
-  useLayoutEffect(() => {
-    const actions = inlineTextActionsRef.current;
-    if (!actions) return;
-    const measure = () => {
-      const rect = actions.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      setInlineTextActionsSize((current) => current.width === rect.width && current.height === rect.height
-        ? current : { height: rect.height, width: rect.width });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(actions);
-    return () => observer.disconnect();
-  }, [inlineTextEdit, viewport.zoom]);
-
-  useLayoutEffect(() => {
-    publishInlineTextStyle(inlineTextEdit?.currentText ?? null);
-  }, [inlineTextEdit, publishInlineTextStyle]);
-  useEffect(() => () => publishInlineTextStyle(null), [publishInlineTextStyle]);
+  useInlineTextStylePublication({ edit: inlineTextEdit, inputRef: inlineTextAreaRef, publish: publishInlineTextStyle });
 
   useEffect(() => {
     if (compareEffectsPeek) {
@@ -2896,6 +2793,12 @@ export function CanvasView() {
     if (lookPhotoDocumentId) void loadLookPhotoAdaptation().catch(() => undefined);
   }, [lookPhotoDocumentId]);
 
+  const smallPhotoSource = useCallback(() => {
+    const renderer = compositorRef.current;
+    return renderer && !renderer.isContextLost()
+      ? { renderer, isBusy: () => sourceDocumentEditIsActive() || hasPendingRasterCommit() } : null;
+  }, [sourceDocumentEditIsActive]);
+
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
     if (request.kind === 'clear') {
       return clearLookPresetPreview();
@@ -2911,7 +2814,7 @@ export function CanvasView() {
     }
 
     const currentPreview = lookPresetPreviewRef.current;
-    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset)) {
+    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset, request.strength)) {
       return true;
     }
 
@@ -2922,6 +2825,7 @@ export function CanvasView() {
       request.preset,
       renderRevision,
       measureLookPhoto(() => useEditorStore.getState().resourceBridge?.captureCompositeSample(256)),
+      request.strength,
     );
 
     if (!nextPreview) {
@@ -3271,8 +3175,7 @@ export function CanvasView() {
         setPixelProvenancePlacementActive(false);
       }
     };
-    window.addEventListener('keydown', cancelPlacement);
-    return () => window.removeEventListener('keydown', cancelPlacement);
+    return addCanvasKeyListener(window, 'keydown', cancelPlacement);
   }, [annotationPlacementActive, pixelProvenancePlacementActive]);
 
   useEffect(() => {
@@ -3289,7 +3192,7 @@ export function CanvasView() {
 
   const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
   const hubSection = useLibraryStore((state) => state.hubSection);
-  // A save to the linked Project clears the tab dot; the title's `*` follows the same rule.
+  // A save to the linked Project clears the tab dot; the title's dot follows the same rule.
   const projectSaveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
   const libraryProjects = useLibraryStore((state) => state.projects);
   useEffect(() => {
@@ -3298,6 +3201,8 @@ export function CanvasView() {
   }, [activeDocumentTabId, dirty, document, documentTabs, hubOpen, hubProjectName, hubSection, libraryProjects, projectSaveEpoch]);
 
   useEffect(() => {
+    // Not `registerUnloadGuard`: that one stops refusing once the desktop "photos are being worked on" sheet is
+    // answered, and only this refusal makes the desktop app then ask about unsaved edits.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       const state = useEditorStore.getState();
       const projects = useLibraryStore.getState().projects;
@@ -3325,7 +3230,7 @@ export function CanvasView() {
         if (!leavingDocument || !documentTabHasUnsavedWork(latest, projects)) return [];
         return [[tab.id, recoveryCheckpointIdsForDeparture(
           tab.id,
-          (captured) => documentMatchesHistoryCheckpoint(leavingDocument, captured),
+          (captured) => recoveryCopyHoldsDocument(leavingDocument, captured),
           state.savedSelections[leavingDocument.id] ?? EMPTY_SAVED_SELECTIONS,
         )]];
       }));
@@ -3423,13 +3328,15 @@ export function CanvasView() {
       prepare: async (documentId) => {
         const recorded = contextReopenSourceFor(documentId);
         if (!recorded) throw new Error('No source was recorded for this document.');
-        return prepareContextReopen(recorded.source, { maxTextureSize: compositor.caps.maxTextureSize });
+        return prepareContextReopen(recorded.source, { maxTextureSize: compositor.caps.maxTextureSize, deepSource: compositor.caps.colorBufferFloat });
       },
       install: (prepared, document) => installPreparedReopen(prepared, document as EditorDocument, {
         resources: compositor.resources,
         uploadImageToLayer: (layerId, source) => compositor.uploadImageToLayer(layerId, source),
         clearLayer: (layerId, color) => compositor.clearLayer(layerId, color),
         uploadPixelsToLayer: (layerId, width, height, pixels) => compositor.uploadPixelsToLayer(layerId, width, height, pixels),
+        uploadDeepPixelsToLayer: (layerId, pixels) => compositor.uploadDeepPixelsToLayer(layerId, pixels),
+        readLayerPixelsSrgb: (layer) => compositor.readLayerPixelsSrgb(layer),
       }),
       release: releasePreparedContextReopen,
       publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
@@ -3516,13 +3423,15 @@ export function CanvasView() {
           compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
-        flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
+        flipLayer: (layerId, horizontal, vertical, within) => compositor.flipLayerResources(layerId, horizontal, vertical, within),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
+        bakeMaskPlacement: (layer) => compositor.bakeMaskPlacement(layer),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
         createMask: (layer, fill) => compositor.createMask(layer, fill),
         installLayerMaskCheckedAsync: (layer, width, height, alpha8, options) =>
           compositor.installLayerMaskCheckedAsync(layer, width, height, alpha8, options),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
+        maskPixelToken: (layerId) => compositor.getMaskPixelRevisionToken(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         stageLayerBackup: (sourceId, targetId) => compositor.stageLayerBackup(sourceId, targetId),
         beginLazyLayerBackup: (sourceId, targetId) => compositor.beginLazyLayerBackup(sourceId, targetId),
@@ -3540,6 +3449,8 @@ export function CanvasView() {
           compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixelBounds: (layer) => compositor.readLayerPixelBounds(layer),
+        readLayerAlphaNear: (layer, point, reach) => compositor.readLayerAlphaNear(layer, point, reach),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
@@ -3614,6 +3525,11 @@ export function CanvasView() {
               (target) => compositor.captureCompositeSampleAsync(target, maxEdge, signal),
             )
             : null;
+        },
+        whenPhotoDrawn: async (signal) => {
+          // The canvas may draw this edit later in the calling frame, so the fence is set once that frame has run.
+          await new Promise<void>((resolve) => { window.setTimeout(resolve, 0); });
+          await compositor.whenGpuIdle(signal);
         },
         getPerfStats: () => compositor.getPerfStats(),
         runBenchmark: (iterations) => {
@@ -3695,7 +3611,8 @@ export function CanvasView() {
     const pixelWidth = Math.max(1, Math.round(width * dpr));
     const pixelHeight = Math.max(1, Math.round(height * dpr));
 
-    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    const cleared = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+    if (cleared) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
     }
@@ -3719,6 +3636,12 @@ export function CanvasView() {
       }
     }
     dirtyRef.current = true;
+    if (!cleared) return;
+    // Sizing the canvas wiped the photo, and the scheduled frame comes after this one is shown: draw now, or the room
+    // goes black for a frame. React has not committed the new box and view yet, so they come from the store.
+    const { document: storeDocument, canvasSize, viewport } = useEditorStore.getState();
+    if (storeDocument === latestRef.current.document) latestRef.current = { ...latestRef.current, canvasSize, viewport };
+    renderNowRef.current?.(performance.now());
   }, [setCanvasSize]);
   // Resizing clears the canvas, and a Keep's presentation hold presents nothing, so a resize waits for the hold to end.
   const syncCanvasStageSize = useCallback(() => whenCanvasPresentationFree(applyCanvasStageSize), [applyCanvasStageSize]);
@@ -3804,8 +3727,10 @@ export function CanvasView() {
     observer.observe(container);
     syncCanvasStageSize();
     window.addEventListener('resize', syncCanvasStageSize);
+    const stopPixelRatioWatch = watchDevicePixelRatio(syncCanvasStageSize);
 
     return () => {
+      stopPixelRatioWatch();
       observer.disconnect();
       window.removeEventListener('resize', syncCanvasStageSize);
     };
@@ -3850,6 +3775,7 @@ export function CanvasView() {
       interactiveEffectTracker.lastSourceRevisions.clear();
       interactiveEffectTracker.unsettled = false;
       interactiveEffectTracker.settleDue = false;
+      interactiveEffectTracker.lastSplitView = null;
     };
     /** Latched by a throwing idle retirement; see the branch that sets it. */
     let retirementFailed = false;
@@ -3912,7 +3838,7 @@ export function CanvasView() {
       );
       const transforming = interactionRef.current;
       const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
-        ? transforming.layerId : null;
+        ? transforming.set?.memberIds ?? transforming.layerId : null;
       return dirtyRef.current
         || wantQuickMaskGpu !== presentedQuickMaskGpu
         || compositor !== presentedQuickMaskCompositor
@@ -3946,7 +3872,7 @@ export function CanvasView() {
       // Turning or moving a layer keeps its averaged copy; only a new size would need another one each frame.
       const transforming = interactionRef.current;
       const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
-        ? transforming.layerId : null;
+        ? transforming.set?.memberIds ?? transforming.layerId : null;
       if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
@@ -3959,7 +3885,9 @@ export function CanvasView() {
             // A move or transform drag in flight: draw its newest preview while
             // the store still holds the object that preview replaces.
             const dragPreview = dragPreviewDocumentRef.current;
-            const liveDocument = dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document;
+            const liveDocument = documentForReshape(
+              dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document, interactionRef.current,
+            );
             const renderDocumentWithPreviews = transientDocumentPreviewRef.current
               ? documentForTransientDocumentPreview(liveDocument, transientDocumentPreviewRef.current)
               : effectSoloPreviewRef.current
@@ -3976,6 +3904,7 @@ export function CanvasView() {
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
+            compositor.setMaskTint(useMaskTintStore.getState().tint.rgb);
             compositor.setQuickMaskView(quickMaskGpuActive);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
@@ -4012,6 +3941,7 @@ export function CanvasView() {
                   renderDocument,
                   canPreviewCompare && isCompositeChannelView(latest.channelView),
                   (layerId) => compositor.getSourceRevision(layerId),
+                  latest.viewport,
                 );
                 if (mode === 'draft-preview') {
                   compositor.renderDraftComparison(renderDocument, latest.viewport, latest.canvasSize, split);
@@ -4065,6 +3995,13 @@ export function CanvasView() {
                 compositor.renderBackdropPreview(renderDocument, latest.viewport, latest.canvasSize, backdropPreviewRef.current.spec);
               } else if (usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument)) {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
+                resetInteractiveEffectPreview();
+                compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+              } else if (dragPreview?.preview === renderDocument
+                && isCompositeChannelView(latest.channelView)
+                && useMaskViewStore.getState().mode === null
+                && usesGeometryDragPreview(dragPreview)
+                && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize)) {
                 resetInteractiveEffectPreview();
                 compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
               } else {
@@ -4274,10 +4211,17 @@ export function CanvasView() {
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
     });
+    const cornersOnScreen = (corners: TransformCorners): TransformCorners => (
+      [toScreen(corners[0]), toScreen(corners[1]), toScreen(corners[2]), toScreen(corners[3])]
+    );
+    /** A lasso's first point, once there are enough points for a click on it to close the outline. */
+    const closingPointZones = (points: readonly LocalPoint[], enough: number) => (
+      points.length >= enough ? [pointZone(toScreen(points[0]!))] : []
+    );
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
     let wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
@@ -4297,6 +4241,7 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
+    noteBrushInHand(brushAnswerRef.current, brushInHand(activeTool, toolOptions), brushRingStateRef.current?.adjusting != null || sourceDocumentEditIsActive());
     let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
       canvasInk = readCanvasInk();
@@ -4353,6 +4298,7 @@ export function CanvasView() {
             canvasSize,
             undefined,
             cache?.tint ?? null,
+            useMaskTintStore.getState().tint.rgb,
           ),
           strokeSession: session,
           strokeRevision: null,
@@ -4397,60 +4343,52 @@ export function CanvasView() {
     };
 
     const drawRect = (rect: RectShape) => {
-      const accent = canvasInk.ink;
       const a = toScreen({ x: rect.x, y: rect.y });
-      const w = rect.w * viewport.zoom;
-      const h = rect.h * viewport.zoom;
-      context.strokeStyle = accent;
-      context.lineWidth = canvasInk.light ? 2 : 1;
-      context.setLineDash([]);
-      context.strokeRect(a.x, a.y, w, h);
-
-      for (const handle of [
-        [a.x, a.y],
-        [a.x + w / 2, a.y],
-        [a.x + w, a.y],
-        [a.x, a.y + h / 2],
-        [a.x + w, a.y + h / 2],
-        [a.x, a.y + h],
-        [a.x + w / 2, a.y + h],
-        [a.x + w, a.y + h],
-      ] as const) {
-        context.fillStyle = inkHandleFill(canvasInk);
-        context.strokeStyle = accent;
-        context.fillRect(handle[0] - 4, handle[1] - 4, 8, 8);
-        context.strokeRect(handle[0] - 4, handle[1] - 4, 8, 8);
-      }
+      const b = toScreen({ x: rect.x + rect.w, y: rect.y + rect.h });
+      context.beginPath();
+      const x = crispLine(a.x, canvasInk);
+      const y = crispLine(a.y, canvasInk);
+      context.rect(x, y, crispLine(b.x, canvasInk) - x, crispLine(b.y, canvasInk) - y);
+      strokeCased(context, canvasInk);
     };
 
-    const drawRectMeasurement = (rect: RectShape, size: { w: number; h: number } = rect) => {
+    const drawSizeChip = (size: { w: number; h: number }, place: (box: RectMeasurementBox) => LocalPoint) => {
       if (size.w < 1 || size.h < 1) {
         return;
       }
 
-      const a = toScreen({ x: rect.x, y: rect.y });
-      const w = rect.w * viewport.zoom;
-      const h = rect.h * viewport.zoom;
-      const label = dimensionText(Math.round(size.w), Math.round(size.h));
-      const padX = 6;
-      const height = 20;
+      drawReadout(context, dimensionText(Math.round(size.w), Math.round(size.h)), place);
+    };
 
-      context.font = '11px Inter, system-ui, sans-serif';
-      context.textBaseline = 'middle';
+    const drawRectMeasurement = (rect: RectShape) => drawSizeChip(rect, (box) => rectMeasurementPlacement(
+      toScreen({ x: rect.x, y: rect.y }),
+      { height: rect.h * viewport.zoom, width: rect.w * viewport.zoom },
+      box,
+      canvasSize,
+    ));
 
-      const width = Math.ceil(context.measureText(label).width) + padX * 2;
-      const { x, y } = rectMeasurementPlacement(a, { height: h, width: w }, { height, width }, canvasSize);
-
-      context.setLineDash([]);
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.95)';
-      context.lineWidth = 1;
-      context.fillRect(x, y, width, height);
-      context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-      context.fillStyle = '#ececf0';
-      context.fillText(label, x + padX, y + height / 2);
-      // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
-      context.textBaseline = 'alphabetic';
+    const canvasBox = {
+      left: showRulers ? RULER_LEFT_WIDTH : 0,
+      right: canvasSize.width,
+      top: showRulers ? RULER_TOP_HEIGHT : 0,
+      bottom: canvasSize.height,
+    };
+    /** Set by the frame painters each repaint; null when nothing on screen has a handle to keep clear. */
+    let handleClaim: HandleClaim | null = null;
+    /** The floating controls' boxes as of the last claim. */
+    let floatingSeats: ReturnType<typeof handleChromeYield.sync> = [];
+    /** Clears the floating controls off a frame's handles; returns what its readouts must stay off. */
+    const claimHandles = (claim: HandleClaim) => {
+      handleClaim = claim;
+      floatingSeats = handleChromeYield.sync(overlay, claim, performance.now());
+      return claim.drag ? [...claim.zones, ...floatingSeats, pointerZone(claim.drag)] : [...claim.zones, ...floatingSeats];
+    };
+    /** The angle beside the pointer during a turn, clear of the frame's handles and the floating controls. */
+    const drawAngleReadout = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
+      drawPointReadout(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
+    /** The size readout of a frame with handles, given its corners on screen. */
+    const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
+      drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
     const drawCropShield = (rect: RectShape, dragging: boolean) => {
@@ -4484,111 +4422,49 @@ export function CanvasView() {
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
     // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
-      const accent = canvasInk.ink;
-      const handleFill = (kind: 'corner' | 'edge', index: number) => (
-        drag?.mode === kind && drag.handleIndex === index ? accent : inkHandleFill(canvasInk)
+    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS) => {
+      const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
+        drag?.mode === kind && drag.handleIndex === index ? 'active'
+          : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
       );
-      const corners = quadCorners.map(toScreen);
-      const first = corners[0];
-
-      if (!first) {
-        return;
-      }
-
-      const outlineWidth = canvasInk.light ? 2 : 1;
-      context.setLineDash([]);
+      const [a, b, c, d] = quadCorners.map(toScreen) as [LocalPoint, LocalPoint, LocalPoint, LocalPoint];
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      // An upright box sits on whole pixels, which keeps its hairline one row wide; a tilted one is smoothed anyway.
+      const upright = a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x;
+      const at = (value: number) => (upright ? crispLine(value, canvasInk) : value);
       context.beginPath();
-      context.moveTo(first.x, first.y);
-
-      for (let index = 1; index < corners.length; index += 1) {
-        const corner = corners[index];
-
-        if (corner) {
-          context.lineTo(corner.x, corner.y);
-        }
-      }
-
+      context.moveTo(at(a.x), at(a.y));
+      for (const corner of [b, c, d]) context.lineTo(at(corner.x), at(corner.y));
       context.closePath();
-      context.strokeStyle = inkCasing(canvasInk, 0.6);
-      context.lineWidth = outlineWidth + 2;
-      context.stroke();
-      context.strokeStyle = accent;
-      context.lineWidth = outlineWidth;
-      context.stroke();
+      strokeCased(context, canvasInk);
 
-      for (const [index, midpoint] of transformEdgeMidpoints(quadCorners).map(toScreen).entries()) {
-        context.save();
-        context.translate(midpoint.x, midpoint.y);
-        context.rotate(Math.PI / 4);
-        context.fillStyle = handleFill('edge', index);
-        context.strokeStyle = accent;
-        context.fillRect(-3, -3, 6, 6);
-        context.strokeRect(-3, -3, 6, 6);
-        context.restore();
-      }
+      transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
+        if (!marks.sides.includes(index) || (marks.corners && !transformSideHasMark(quadCorners, index, viewport.zoom))) return;
+        drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
+      });
+      if (marks.corners) [a, b, c, d].forEach((corner, index) => {
+        drawHandle(context, 'corner', corner, canvasInk, stateOf('corner', index), upright ? 0 : angle);
+      });
 
-      for (const [index, corner] of corners.entries()) {
-        context.fillStyle = handleFill('corner', index);
-        context.strokeStyle = accent;
-        context.fillRect(corner.x - 4, corner.y - 4, 8, 8);
-        context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
-      }
-
+      if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
+      if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
       if (drag && drag.mode !== 'rotate') return;
-      for (const handle of transformRotateHandles(quadCorners, viewport.zoom).map(toScreen)) {
-        context.beginPath();
-        context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
-        context.fillStyle = '#1f1f22';
-        context.strokeStyle = 'rgba(236,236,240,0.85)';
-        context.fill();
-        context.stroke();
-      }
+      transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
+        // At the ends of a line two of them share one spot.
+        if (!marks.corners && index % 2 === 1) return;
+        drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
+      });
     };
 
+    const madeInHand = () => (madeFrameOffered ? madeFrame(document, activeTool, useEditorStore.getState().selectedLayerIds, viewport.zoom) : null);
+
     const drawPixelGrid = () => {
-      if (!document || !showPixelGrid || viewport.zoom < PIXEL_GRID_MIN_ZOOM) {
-        return;
-      }
-
-      const left = viewport.panX;
-      const top = viewport.panY;
-      const right = viewport.panX + document.width * viewport.zoom;
-      const bottom = viewport.panY + document.height * viewport.zoom;
-      const startX = Math.max(0, Math.floor((0 - viewport.panX) / viewport.zoom));
-      const endX = Math.min(document.width, Math.ceil((canvasSize.width - viewport.panX) / viewport.zoom));
-      const startY = Math.max(0, Math.floor((0 - viewport.panY) / viewport.zoom));
-      const endY = Math.min(document.height, Math.ceil((canvasSize.height - viewport.panY) / viewport.zoom));
-      const minY = Math.max(0, top);
-      const maxY = Math.min(canvasSize.height, bottom);
-      const minX = Math.max(0, left);
-      const maxX = Math.min(canvasSize.width, right);
-
-      if (minX >= maxX || minY >= maxY) {
-        return;
-      }
-
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = viewport.zoom >= 16 ? 'rgba(236,236,240,0.18)' : 'rgba(236,236,240,0.11)';
-      context.beginPath();
-
-      for (let x = startX; x <= endX; x += 1) {
-        const screenX = Math.round(viewport.panX + x * viewport.zoom) + 0.5;
-        context.moveTo(screenX, minY);
-        context.lineTo(screenX, maxY);
-      }
-
-      for (let y = startY; y <= endY; y += 1) {
-        const screenY = Math.round(viewport.panY + y * viewport.zoom) + 0.5;
-        context.moveTo(minX, screenY);
-        context.lineTo(maxX, screenY);
-      }
-
-      context.stroke();
+      if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
     };
 
     let snapMarks: readonly GuideSnapMark[] | null = null;
+    let hovered: HoveredHandle | null = null;
+    let hoveredAt: { readonly cursor: LocalPoint | null; readonly viewport: typeof viewport } | null = null;
     const drawGuides = () => {
       if (!document || !showGuides) {
         return;
@@ -4623,8 +4499,6 @@ export function CanvasView() {
         ) + 0.5;
 
         const stroke = guideStrokeStyle(active, canvasInk);
-        context.lineWidth = stroke.lineWidth;
-        context.strokeStyle = stroke.strokeStyle;
         context.beginPath();
 
         if (guide.orientation === 'vertical') {
@@ -4635,6 +4509,11 @@ export function CanvasView() {
           context.lineTo(documentLeft + documentWidth, position);
         }
 
+        context.lineWidth = stroke.lineWidth + 2;
+        context.strokeStyle = stroke.casingStyle;
+        context.stroke();
+        context.lineWidth = stroke.lineWidth;
+        context.strokeStyle = stroke.strokeStyle;
         context.stroke();
       }
 
@@ -4648,17 +4527,17 @@ export function CanvasView() {
         const top = viewport.panY + frame.y * viewport.zoom;
         const width = frame.width * viewport.zoom;
         const height = frame.height * viewport.zoom;
-        context.setLineDash([5, 4]);
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.82);
-        context.strokeRect(left + 0.5, top + 0.5, width, height);
+        context.beginPath();
+        context.rect(crisp(left), crisp(top), width, height);
+        strokeCased(context, canvasInk, { alpha: 0.82, dash: [5, 4], width: 1 });
         const safeLeft = left + frame.safeArea.left * viewport.zoom;
         const safeTop = top + frame.safeArea.top * viewport.zoom;
         const safeWidth = width - (frame.safeArea.left + frame.safeArea.right) * viewport.zoom;
         const safeHeight = height - (frame.safeArea.top + frame.safeArea.bottom) * viewport.zoom;
         // One ink for the frame and its safe area: the finer dash tells them apart.
-        context.setLineDash([2, 3]);
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.78);
-        context.strokeRect(safeLeft + 0.5, safeTop + 0.5, Math.max(0, safeWidth), Math.max(0, safeHeight));
+        context.beginPath();
+        context.rect(crisp(safeLeft), crisp(safeTop), Math.max(0, safeWidth), Math.max(0, safeHeight));
+        strokeCased(context, canvasInk, { alpha: 0.78, dash: [2, 3], width: 1 });
         // Column strokes are deliberately clipped to the frame's content box.
         // A half-pixel canvas stroke otherwise leaks into the margin at every
         // zoom level, despite `layoutFrameColumns` itself returning geometry
@@ -4671,14 +4550,14 @@ export function CanvasView() {
         context.beginPath();
         context.rect(contentLeft, contentTop, contentWidth, contentHeight);
         context.clip();
-        context.setLineDash([2, 3]);
-        context.strokeStyle = 'rgba(236, 236, 240, 0.38)';
         for (const column of layoutFrameColumns(frame)) {
           const x = viewport.panX + column.x * viewport.zoom;
           const y = viewport.panY + column.y * viewport.zoom;
           const columnWidth = column.width * viewport.zoom;
           const columnHeight = column.height * viewport.zoom;
-          context.strokeRect(x + 0.5, y + 0.5, columnWidth, columnHeight);
+          context.beginPath();
+          context.rect(crisp(x), crisp(y), columnWidth, columnHeight);
+          strokeCased(context, canvasInk, { alpha: 0.4, dash: [2, 3], width: 1 });
         }
         context.restore();
       }
@@ -4812,7 +4691,7 @@ export function CanvasView() {
           h: Math.min(document.height, rect.y + rect.h) - Math.max(0, rect.y),
         };
       } else {
-        const layer = activeRasterLayer(document);
+        const layer = pickerSampleLayer(document);
 
         if (!layer) {
           return;
@@ -4854,35 +4733,26 @@ export function CanvasView() {
         return;
       }
 
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.fillStyle = inkAlpha(canvasInk.ink, 0.12);
-      context.strokeStyle = inkCasing(canvasInk, 0.9);
-
+      context.beginPath();
       if (footprintCorners) {
         const screenCorners = footprintCorners.map(toScreen);
-        context.beginPath();
         context.moveTo(screenCorners[0]?.x ?? 0, screenCorners[0]?.y ?? 0);
         for (let index = 1; index < screenCorners.length; index += 1) {
           context.lineTo(screenCorners[index]?.x ?? 0, screenCorners[index]?.y ?? 0);
         }
         context.closePath();
-        context.fill();
-        context.stroke();
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
-        context.stroke();
       } else {
         const origin = toScreen({ x: rect.x, y: rect.y });
         const width = Math.max(5, rect.w * viewport.zoom);
         const height = Math.max(5, rect.h * viewport.zoom);
-        context.fillRect(origin.x, origin.y, width, height);
-        context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
-        context.strokeRect(origin.x, origin.y, width, height);
+        // Zoomed out, the smallest box still centers on the pixels it stands for.
+        context.rect(origin.x - (width - rect.w * viewport.zoom) / 2, origin.y - (height - rect.h * viewport.zoom) / 2, width, height);
       }
+      strokeCased(context, canvasInk);
     };
 
-    const drawPickedColorHud = () => {
+    // Where the last pick was taken. The loupe and Tool Options say which colour it was.
+    const drawLastPickMark = () => {
       if (!document || activeTool !== 'picker' || !lastPickedColor) {
         return;
       }
@@ -4892,68 +4762,18 @@ export function CanvasView() {
       }
 
       const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      const detailText = pickedColorDetailText(lastPickedColor);
-      // The panel fits its widest line: swatch (39 px) on the left, 10 px on the right.
-      context.font = '12px Inter, system-ui, sans-serif';
-      const hexWidth = context.measureText(lastPickedColor.hex).width;
-      context.font = '10px Inter, system-ui, sans-serif';
-      const detailWidth = context.measureText(detailText).width;
-      const panelWidth = hudPanelWidth([hexWidth, detailWidth], 49, canvasSize.width, 120);
-      const panelHeight = 39;
-      const panelX = clampNumber(anchor.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
-      const panelY = clampNumber(anchor.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = inkCasing(canvasInk, 0.95);
-      context.beginPath();
-      context.moveTo(anchor.x - 7, anchor.y);
-      context.lineTo(anchor.x + 7, anchor.y);
-      context.moveTo(anchor.x, anchor.y - 7);
-      context.lineTo(anchor.x, anchor.y + 7);
-      context.stroke();
-      context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
       context.beginPath();
       context.moveTo(anchor.x - 6, anchor.y);
       context.lineTo(anchor.x + 6, anchor.y);
       context.moveTo(anchor.x, anchor.y - 6);
       context.lineTo(anchor.x, anchor.y + 6);
-      context.stroke();
-      context.strokeRect(anchor.x - 3, anchor.y - 3, 6, 6);
-
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.98)';
-      context.fillRect(panelX, panelY, panelWidth, panelHeight);
-      context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-      context.fillStyle = lastPickedColor.hex;
-      context.fillRect(panelX + 7, panelY + 7, 24, 24);
-      context.strokeStyle = 'rgba(14,14,16,0.9)';
-      context.strokeRect(panelX + 6.5, panelY + 6.5, 25, 25);
-      context.font = '12px Inter, system-ui, sans-serif';
-      context.fillStyle = '#ececf0';
-      context.fillText(lastPickedColor.hex, panelX + 39, panelY + 16);
-      context.font = '10px Inter, system-ui, sans-serif';
-      context.fillStyle = '#a6a6b0';
-      context.fillText(detailText, panelX + 39, panelY + 30);
+      context.rect(anchor.x - 3, anchor.y - 3, 6, 6);
+      strokeCased(context, canvasInk);
     };
 
-    // A one-line readout in the Eyedropper panel's style, offset from a screen point.
-    const drawHudPill = (text: string, anchor: { x: number; y: number }) => {
-      context.font = '11px Inter, system-ui, sans-serif';
-      const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
-      const pillHeight = 20;
-      const pillX = clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6));
-      const pillY = clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6));
-
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.98)';
-      context.fillRect(pillX, pillY, pillWidth, pillHeight);
-      context.strokeRect(pillX + 0.5, pillY + 0.5, pillWidth - 1, pillHeight - 1);
-      context.fillStyle = '#ececf0';
-      context.fillText(text, pillX + 8, pillY + 14);
-    };
+    // A one-line readout, offset from a screen point.
+    const drawPointReadout = (text: string, anchor: LocalPoint, avoid: ReturnType<typeof claimHandles> = []) =>
+      drawReadout(context, text, (size) => pointerPillPlacement(anchor, size, canvasBox, avoid));
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
     const cloneLayer = activeTool === 'clone' ? activeRasterLayer(document) : null;
@@ -4976,9 +4796,24 @@ export function CanvasView() {
       viewport = viewportRef.current;
       const quickMaskSession = quickMaskStrokeRef.current;
       const frameNow = performance.now();
+      beginOverlayFrame(frameNow, prefersReducedMotionRef.current);
       // A mark outlives its drag in the ref; only a live drag shows it.
       snapMarks = moveRef.current !== null || guideDragRef.current !== null ? guideSnapMarksRef.current : null;
+      // The effect re-runs for a new document, tool or gesture; between runs only the pointer and the view move.
+      const pointer = brushCursorRef.current;
+      if (document && (hoveredAt?.cursor !== pointer || hoveredAt.viewport !== viewport)) {
+        hoveredAt = { cursor: pointer, viewport };
+        const over = pointer && { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom };
+        const made = interaction ? null : madeInHand();
+        const madeHit = over && made && hitMadeFrame(made, over, viewport.zoom, altHeldRef.current);
+        hovered = madeHit && madeHit.kind !== 'body' ? { kind: madeHit.kind, index: madeHit.index } : over && hoveredHandle({
+          activeTool, document, interaction, selectedLayerIds: useEditorStore.getState().selectedLayerIds, zoom: viewport.zoom,
+          point: over,
+        });
+      }
+      const brushAnswerLevel = brushRingAnswerLevel(brushAnswerRef.current, frameNow, prefersReducedMotionRef.current);
       const liveSignature: OverlayLiveSignature = {
+        hoveredHandle: hoveredHandleKey(hovered),
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
         surfaceHeight: overlay.height,
@@ -4994,10 +4829,21 @@ export function CanvasView() {
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
+        motionStep: overlayMotionStep(),
+        moveMarks: moveRef.current?.marks ?? null,
+        moveHover: activeTool === 'move' ? moveHoverRef.current : null,
+        moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
-        liquifyMark: activeTool === 'liquify'
-          ? liquifyRingMark(useEditorStore.getState().toolOptions.liquifyMode, liquifyRef.current ? liquifyRef.current.invertMode : altHeldRef.current)
-          : 'none',
+        // Under Caps Lock the crosshair stands in for the ring, which still answers a new size.
+        brushRingHidden: brushRingHiddenRef.current || (preciseCursorOn() && brushAnswerLevel === 0),
+        brushRingState: brushRingStateRef.current,
+        ringMark: brushRingMark(activeTool, useEditorStore.getState().toolOptions, {
+          keys: { altKey: altHeldRef.current, shiftKey: false },
+          strokeReversed: liquifyRef.current?.invertMode ?? strokeRef.current?.invertMode
+            ?? (convolveRef.current ? convolveRef.current.mode !== useEditorStore.getState().toolOptions.blurSharpenMode : null),
+          hasSelection: Boolean(document?.selection?.bounds),
+        }),
+        brushAnswering: brushAnswerLevel > 0,
         antsCommittedStep: committedAntsPresent ? antsDashStep(frameNow, ANTS_COMMITTED_STEP_MS, prefersReducedMotionRef.current) : 0,
         antsPreviewStep: previewAntsPresent ? antsDashStep(frameNow, ANTS_PREVIEW_STEP_MS, prefersReducedMotionRef.current) : 0,
       };
@@ -5010,6 +4856,8 @@ export function CanvasView() {
       }
 
       if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature)) {
+        // Controls that moved since: repaint next frame so the readout stays off them.
+        if (handleChromeYield.recheck(overlay, frameNow)) paintedOverlaySignature = null;
         frame = window.requestAnimationFrame(draw);
         return;
       }
@@ -5020,7 +4868,7 @@ export function CanvasView() {
         || boundaryViewport.zoom !== viewport.zoom
       ) {
         boundaryViewport = viewport;
-        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && document?.selection?.bounds
+        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
           ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
           : null;
         wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
@@ -5032,6 +4880,7 @@ export function CanvasView() {
       }
 
       paintedOverlaySignature = liveSignature;
+      handleClaim = null;
 
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
@@ -5055,6 +4904,10 @@ export function CanvasView() {
           context.translate(carried.x * viewport.zoom, carried.y * viewport.zoom);
           drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
           context.restore();
+          const carriedBounds = document?.selection?.bounds;
+          if (carriedBounds && brushCursorRef.current) {
+            drawSelectionCarryReadout(context, { x: carriedBounds.x + carried.x, y: carriedBounds.y + carried.y }, brushCursorRef.current, canvasSize);
+          }
         } else {
           drawMarchingAnts(context, committedSelectionBoundary, liveSignature.antsCommittedStep);
         }
@@ -5080,8 +4933,10 @@ export function CanvasView() {
           cursorScreen: brushCursorRef.current,
           ink: canvasInk,
         });
+        claimHandles({ zones: [], drag: toScreen(interaction.current) });
       } else if (interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
+        if (rectHasArea(interaction.rect)) drawSnapLines(context, toScreen, heldPlacementLines('text', interaction.rect, interaction.snapLines), canvasInk);
         drawRectMeasurement(interaction.rect);
       } else if (interaction?.type === 'lasso') {
         drawLassoDragOverlay(context, {
@@ -5093,6 +4948,10 @@ export function CanvasView() {
           cursorScreen: brushCursorRef.current,
           ink: canvasInk,
         });
+        const lastPoint = interaction.points[interaction.points.length - 1];
+        // Between a polygon's clicks no button is down, so only its closing point claims room.
+        if (interaction.mode === 'polygon') claimHandles({ zones: closingPointZones(interaction.points, 3), drag: null });
+        else if (lastPoint) claimHandles({ zones: [], drag: toScreen(lastPoint) });
       } else if (interaction?.type === 'magneticLasso') {
         drawMagneticLassoDragOverlay(context, interaction, {
           toScreen,
@@ -5100,6 +4959,7 @@ export function CanvasView() {
           cursorScreen: brushCursorRef.current,
           ink: canvasInk,
         });
+        claimHandles({ zones: closingPointZones(interaction.anchors, 2), drag: null });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
         // rubber band: the same `shapePathFromRect` the store calls, flattened.
@@ -5109,27 +4969,30 @@ export function CanvasView() {
           toolOptions.shapeSides,
           { cornerRadius: toolOptions.shapeCornerRadius },
         );
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.strokeStyle = canvasInk.ink;
-        strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
+        const outline = flattenVectorPath(preview);
+        // A Line is always a stroke, whatever the two switches say.
+        const isLine = toolOptions.shapeKind === 'line';
+        if (document && shapeDragHasExtent(toolOptions.shapeKind, interaction.rect)) {
+          paintDraftShape(context, toScreen, outline, {
+            fill: !isLine && toolOptions.vectorFillEnabled ? foregroundColor : null,
+            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: backgroundColor, width: toolOptions.vectorStrokeWidth } : null,
+          }, { zoom: viewport.zoom, size: document });
+          drawSnapLines(context, toScreen, heldPlacementLines(toolOptions.shapeKind, interaction.rect, interaction.snapLines), canvasInk);
+        }
+        strokeDocumentPolylines(context, toScreen, outline, canvasInk);
         // A line's box is signed and often has no height, so it reads out its own
         // length and angle at the end being dragged.
         const box = interaction.rect;
         if (toolOptions.shapeKind !== 'line') {
           drawRectMeasurement(box);
         } else if (Math.hypot(box.w, box.h) >= 1) {
-          drawHudPill(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
+          drawPointReadout(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
         }
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
 
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.strokeStyle = canvasInk.ink;
-
         if (draft) {
-          strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft));
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft), canvasInk);
         }
 
         // Rubber band from the last anchor to the cursor so the next segment is visible
@@ -5139,81 +5002,78 @@ export function CanvasView() {
           : penNextSegment(interaction.anchors, interaction.cursor, viewport.zoom);
 
         if (nextSegment) {
-          context.setLineDash([4, 4]);
-          context.strokeStyle = canvasInk.ink;
-          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment));
-          context.setLineDash([]);
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment), canvasInk, { dash: [4, 4] });
         }
 
         drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor, canvasInk);
 
         const closeCue = interaction.drag ? null : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom);
         const firstAnchor = interaction.anchors[0];
-        if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
+        if (closeCue && firstAnchor) drawPointReadout(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
-        const start = toScreen(interaction.start);
-        const end = toScreen(interaction.current);
-        context.setLineDash([]);
-        context.strokeStyle = canvasInk.ink;
-        context.lineWidth = 1;
-        context.beginPath();
-        context.moveTo(start.x, start.y);
-        context.lineTo(end.x, end.y);
-        context.stroke();
-        context.fillStyle = canvasInk.ink;
-        context.fillRect(start.x - 3, start.y - 3, 6, 6);
-        context.fillRect(end.x - 3, end.y - 3, 6, 6);
+        drawGradientLine(context, toScreen(interaction.start), toScreen(interaction.current), canvasInk);
+        const dx = interaction.current.x - interaction.start.x;
+        const dy = interaction.current.y - interaction.start.y;
+        if (Math.hypot(dx, dy) >= 1) drawPointReadout(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
-        const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
+        // Until a new box has an area the frame it replaces stays, so the shade never blinks off.
+        const redrawn = interaction.drag?.kind === 'draw' && interaction.drag.pointerId >= 0 && !rectHasArea(interaction.rect)
+          ? interaction.drag.baseRect : null;
+        const drag = redrawn ? undefined : interaction.drag;
+        const shownRect = redrawn ?? interaction.rect;
+        const cropRect = document ? cropOutputRect(shownRect, document, interaction.angle ?? 0, interaction.constrain !== false) : shownRect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect, interaction.drag !== undefined);
-          drawRectMeasurement(cropRect);
-          const a = toScreen({ x: cropRect.x, y: cropRect.y });
-          const w = cropRect.w * viewport.zoom;
-          const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
-          context.beginPath();
-          context.moveTo(a.x + w / 3, a.y);
-          context.lineTo(a.x + w / 3, a.y + h);
-          context.moveTo(a.x + (w * 2) / 3, a.y);
-          context.lineTo(a.x + (w * 2) / 3, a.y + h);
-          context.moveTo(a.x, a.y + h / 3);
-          context.lineTo(a.x + w, a.y + h / 3);
-          context.moveTo(a.x, a.y + (h * 2) / 3);
-          context.lineTo(a.x + w, a.y + (h * 2) / 3);
-          context.stroke();
-          drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
+          const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
+          drawCropShield(cropRect, turning || drag !== undefined);
+          const origin = toScreen({ x: cropRect.x, y: cropRect.y });
+          const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
+          drawCropGrid(context, box, turning ? 'turning' : drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
+          drawCropFrame(context, box, drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
+          const held = interaction.horizon?.current ?? (drag || interaction.turn ? interaction.current : null);
+          const zones = cropHandleZones(box);
+          // The frame Crop starts with is up for as long as the tool is, so it leaves the zoom bar alone until it is dragged.
+          const resting = redrawn !== null || cropFrameAtRest(interaction);
+          const avoid = claimHandles({ zones: resting ? [] : zones, drag: held && toScreen(held) });
+          if (resting) avoid.push(...zones);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            drawHudPill(rotationAngleText(interaction.angle ?? 0), end);
+            avoid.push(drawAngleReadout(interaction.horizon.proposed ?? interaction.angle ?? 0, end, zones));
           }
+          if (interaction.turn) avoid.push(drawAngleReadout(interaction.angle ?? 0, toScreen(interaction.current), zones));
+          drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
-        const corners = interaction.corners ?? null;
-
-        // Live quad drags carry their corners; a legacy box-scale or rotate drag
-        // is described by its rect plus the scalar angle.
-        drawTransformQuad(corners ?? transformCorners({
-          offset: { x: interaction.rect.x, y: interaction.rect.y },
-          rotation: interaction.rotation,
-          size: { w: interaction.rect.w, h: interaction.rect.h },
-        }), interaction);
-        const measured = corners ? transformMeasurement(corners) : null;
-        drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
-
-        if (interaction.mode === 'rotate') {
-          drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
+        const { corners, marks } = interaction;
+        drawTransformQuad(corners, interaction, madeInHand()?.marks);
+        if (marks) {
+          drawSnapLines(context, toScreen, marks.lines, canvasInk);
+          drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
         }
+        const zones = transformHandleZones(cornersOnScreen(corners));
+        const pointer = toScreen(interaction.current);
+        claimHandles({ zones, drag: pointer });
+        // One readout, by the pointer: beside a large box it would be far from where the eyes are.
+        if (marks) drawPointReadout(marks.text, pointer, [...zones, ...floatingSeats]);
       } else if (activeTool === 'transform' && document) {
-        const layer = activeRasterLayer(document);
+        const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
+        const setFrame = set && layerSetFrame(set);
+        const layer = set ? null : activeRasterLayer(document);
 
-        if (layer) {
-          drawTransformQuad(transformCorners(layer));
-          const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
-          drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
+        if (setFrame) {
+          drawTransformQuad(setFrame);
+          const shown = cornersOnScreen(setFrame);
+          drawFrameSize(shown, transformMeasurement(setFrame), claimHandles({ zones: transformHandleZones(shown), drag: null }));
+        } else if (layer) {
+          const quad = layerContentCorners(layer);
+          drawTransformQuad(quad);
+          const shown = cornersOnScreen(quad);
+          drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
+      } else if (!interaction) {
+        const made = madeInHand();
+        if (made) drawTransformQuad(made.corners, null, made.marks);
       }
 
       // Committed vector geometry, drawn for the two tools that care about it.
@@ -5231,60 +5091,61 @@ export function CanvasView() {
             ? interaction
             : null;
           const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
-          const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
-          context.setLineDash([]);
-          context.lineWidth = 1;
-          context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
-          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
+          const rounding = vectorEdit?.kind === 'radius' ? vectorEdit : null;
+          const selected = activeTool === 'directSelect' && !rounding ? vectorEdit?.ref ?? vectorSelection : null;
+          if (document && content !== vectorLayer.vector) paintReshapedLayer(context, toScreen, { content, document, layer: vectorLayer, zoom: viewport.zoom });
+          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, { alpha: 0.8 });
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
-          drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk);
+          drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk, hovered?.kind === 'vector' ? hovered : null);
+
+          if (activeTool === 'directSelect' && (!vectorEdit || rounding)) {
+            for (const grip of rectCornerGrips(vectorLayer, content, viewport.zoom)) {
+              const at = toScreen(grip.documentPoint);
+              const held = rounding !== null && sameAnchorRef(grip.ref, rounding.ref);
+              const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
+              drawHandle(context, 'round', at, canvasInk, held ? 'active' : over ? 'hover' : 'rest');
+              const radius = held ? roundedRectOf(content.shapes[grip.ref.shapeIndex]!.path)?.radius : undefined;
+              if (rounding && radius !== undefined) drawPointReadout(cornerRadiusText(radius), toScreen(rounding.currentDocument));
+            }
+          }
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
             : undefined;
-          if (dragged) drawHudPill(anchorPositionText(dragged.point), toScreen(dragged.point));
+          if (dragged) drawPointReadout(anchorPositionText(dragged.point), toScreen(dragged.point));
         }
       }
 
-      drawPickedColorHud();
+      if (!handleClaim) handleChromeYield.sync(overlay, null, frameNow);
+
+      if (activeTool === 'move' && document) {
+        const marks = moveRef.current?.marks;
+        if (marks) {
+          drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
+          drawSnapLines(context, toScreen, marks.lines, canvasInk);
+          drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
+          drawPointReadout(marks.text, toScreen(marks.pointer));
+        } else {
+          const { selectedLayerIds } = useEditorStore.getState();
+          const hovered = liveSignature.moveHover;
+          drawMoveOutlines(context, toScreen, moveOutlines(document, selectedLayerIds), canvasInk);
+          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(document, [hovered]), canvasInk, { hover: true });
+        }
+      }
+
+      drawLastPickMark();
 
       if (guideDraft && document) {
-        drawHudPill(guideDragText(guideDraft), toScreen(guideDraft.point));
+        drawPointReadout(guideDragText(guideDraft), toScreen(guideDraft.point));
       } else if (rulerHover && document?.guides.length === 0 && !interaction) {
         // Until the first guide exists, a ruler says what it is for.
         const top = rulerHover.orientation === 'horizontal';
-        drawHudPill(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
+        drawPointReadout(RULER_HINT_TEXT[rulerHover.orientation], { x: top ? rulerHover.point.x : RULER_LEFT_WIDTH - 6, y: top ? RULER_TOP_HEIGHT - 6 : rulerHover.point.y });
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
-        const source = toScreen(sourcePoint);
-        const markerSize = 7;
-        const panelWidth = 164;
-        const panelHeight = 34;
-        const panelX = clampNumber(source.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
-        const panelY = clampNumber(source.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-        // The options bar's own words; Healing has no alignment to state.
-        const modeText = (activeTool === 'heal' ? '' : (toolOptions.cloneAligned ? 'Aligned' : 'Same spot') + ' · ') + (toolOptions.cloneSampleMerged ? 'All layers' : 'This layer');
-        const coordText = 'x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString();
-
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.strokeStyle = inkCasing(canvasInk, 0.95);
-        context.beginPath();
-        context.moveTo(source.x - markerSize - 1, source.y);
-        context.lineTo(source.x + markerSize + 1, source.y);
-        context.moveTo(source.x, source.y - markerSize - 1);
-        context.lineTo(source.x, source.y + markerSize + 1);
-        context.stroke();
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
-        context.beginPath();
-        context.moveTo(source.x - markerSize, source.y);
-        context.lineTo(source.x + markerSize, source.y);
-        context.moveTo(source.x, source.y - markerSize);
-        context.lineTo(source.x, source.y + markerSize);
-        context.stroke();
-        context.strokeRect(source.x - 3, source.y - 3, 6, 6);
-
+        // The mark rides on the point the next dab copies: the picked source until the pointer or an Aligned offset moves it.
+        let mark = sourcePoint;
         if (brushCursorRef.current) {
           const layer = activeRasterLayer(document);
           const cursor = brushCursorRef.current;
@@ -5293,7 +5154,7 @@ export function CanvasView() {
             y: (cursor.y - viewport.panY) / viewport.zoom,
           };
           const destinationIsValid = Boolean(layer && layerContainsDocumentPoint(layer, brushPoint));
-          const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
+          const metrics = brushRingMetrics(activeTool, toolOptions, viewport.zoom);
 
           if (layer && destinationIsValid && metrics) {
             // A stroke in progress samples with its own offset, Fixed or Aligned.
@@ -5313,6 +5174,7 @@ export function CanvasView() {
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
               : layerContainsDocumentPoint(layer, previewSource);
+            mark = previewSource;
 
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
@@ -5354,92 +5216,23 @@ export function CanvasView() {
                 );
               }
 
-              if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
-                context.setLineDash([4, 4]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
-                context.beginPath();
-                context.moveTo(cursor.x, cursor.y);
-                context.lineTo(preview.x, preview.y);
-                context.stroke();
-              }
-
-              context.setLineDash([]);
-              context.strokeStyle = inkAlpha(canvasInk.ink, 0.85);
-              context.beginPath();
-              context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
-              context.stroke();
-
-              if (metrics.innerRadius) {
-                context.setLineDash([3, 3]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
-                context.beginPath();
-                context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
-                context.stroke();
-                context.setLineDash([]);
-              }
+              drawSourceRing(context, preview, cursor, metrics, canvasInk);
             }
           }
         }
 
-        context.fillStyle = 'rgba(31,31,34,0.94)';
-        context.strokeStyle = 'rgba(58,58,66,0.98)';
-        context.fillRect(panelX, panelY, panelWidth, panelHeight);
-        context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-        context.fillStyle = 'rgba(236,236,240,0.12)';
-        context.strokeStyle = 'rgba(236,236,240,0.55)';
-        context.fillRect(panelX + 7, panelY + 8, 20, 18);
-        context.strokeRect(panelX + 7.5, panelY + 8.5, 19, 17);
-        context.font = '10px Inter, system-ui, sans-serif';
-        context.fillStyle = '#ececf0';
-        context.fillText('SRC', panelX + 9, panelY + 21);
-        context.font = '11px Inter, system-ui, sans-serif';
-        context.fillStyle = '#ececf0';
-        context.fillText(modeText, panelX + 35, panelY + 15);
-        context.font = '10px Inter, system-ui, sans-serif';
-        context.fillStyle = '#a6a6b0';
-        context.fillText(coordText, panelX + 35, panelY + 28);
+        drawSourceMark(context, toScreen(mark), canvasSize, canvasInk);
       } else {
         cloneCursorPreviewRef.current.reset();
       }
 
-      // The ring is a registry fact, not a list: `brush-cursor` is exactly the set
-      // of tools that draw it, and `brushCursorMetrics` already refuses every other
-      // tool, so this gate is only a data-availability check.
-      if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
-        const cursor = brushCursorRef.current;
-        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
-
-        if (metrics) {
-          context.setLineDash([]);
-          context.lineWidth = 1;
-          context.strokeStyle = activeTool === 'eraser'
-            ? 'rgba(239,68,68,0.95)'
-            : activeTool === 'clone' || activeTool === 'heal'
-              ? inkAlpha(canvasInk.ink, 0.95)
-              : 'rgba(236,236,240,0.95)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
-          context.stroke();
-
-          if (metrics.innerRadius) {
-            context.setLineDash([3, 3]);
-            context.strokeStyle = activeTool === 'eraser'
-              ? 'rgba(239,68,68,0.55)'
-              : activeTool === 'clone' || activeTool === 'heal'
-                ? inkAlpha(canvasInk.ink, 0.55)
-                : 'rgba(236,236,240,0.55)';
-            context.beginPath();
-            context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
-            context.stroke();
-            context.setLineDash([]);
-          }
-
-          context.strokeStyle = 'rgba(0,0,0,0.7)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
-          context.stroke();
-          drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
-        }
+      if (document) {
+        paintBrushRing(context, {
+          activeTool, toolOptions, tip: brushCursorTip, document, viewport, toScreen, canvasBox,
+          controlsHeight: canvasSize.fitInsets?.bottom ?? 0, quickMaskActive, foregroundColor, canvasInk,
+          pointer: brushCursorRef.current, pressBlocked: pressBlockedRef.current, ringHidden: liveSignature.brushRingHidden,
+          ringState: liveSignature.brushRingState, mark: liveSignature.ringMark, answer: brushAnswerRef.current.adjusting, answerLevel: brushAnswerLevel, drawPlate: drawPointReadout,
+        });
       }
 
       frame = window.requestAnimationFrame(draw);
@@ -5452,10 +5245,12 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
+  // An opacity drag publishes ordinary revisions, and no thumbnail shows a layer's opacity.
+  const layerOpacityDragging = useEditorStore((state) => state.opacityDraft?.phase === 'active');
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
   const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
   useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
@@ -5484,6 +5279,7 @@ export function CanvasView() {
     if (isTransientRenderRevision(thumbnailDocumentRevision)) {
       return undefined;
     }
+    if (layerOpacityDragging) return undefined;
 
     const controller = new AbortController();
     let frame = 0;
@@ -5517,7 +5313,7 @@ export function CanvasView() {
       // which sources actually moved; anything it cannot prove is re-read.
       const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
         layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
-      void import('@/engine/layerThumbnailRetention').then(({ retainLayerThumbnailsAsync }) => (
+      void import('@/engine/layerThumbnailRetention').then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
         controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
@@ -5544,12 +5340,13 @@ export function CanvasView() {
               return {};
             }
 
+            const { width, height } = layerThumbnailSize(layerSourceSize(layer));
             const [layerThumb, maskThumb] = await Promise.all([
               layer.type === 'raster'
-                ? compositor.captureLayerThumbnailAsync(layer, false, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, false, width, height, controller.signal)
                 : Promise.resolve(null),
               layer.hasMask
-                ? compositor.captureLayerThumbnailAsync(layer, true, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, true, width, height, controller.signal)
                 : Promise.resolve(null),
             ]);
             return {
@@ -5579,7 +5376,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
@@ -5611,26 +5408,8 @@ export function CanvasView() {
     zoomReadoutControllerRef.current?.(zoom);
   }, []);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction, details?: readonly NotificationDetail[], policy?: NotificationLifetime | NotificationPolicy) => {
-    toastIdRef.current += 1;
-    const id = toastIdRef.current;
-    const documentId = document?.id ?? null;
-    const resolvedPolicy = typeof policy === 'string' ? conditionNotificationPolicy(documentId, policy)
-      : policy ?? operationNotificationPolicy(documentId, tone);
-    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone, ...resolvedPolicy, ...(details?.length ? { details: snapshotNotificationDetails(details) } : {}) };
-    // Mirror error-tone toasts into the local diagnostic ring buffer so an
-    // exported bug report counts surfaced failures as well as uncaught throws.
-    // Display text can name private files; only a fixed code enters diagnostics.
-    // Never records the info/success tones — those are not failures.
-    if (tone === 'error') {
-      recordDiagnostic({ kind: 'notification', code: 'editor-notification', message: 'editor-notification-error' });
-    }
-    if (!notificationWasUndone(notification, useEditorStore.getState().history.redoStack)) {
-      setToasts((current) => appendActiveNotification(current, notification));
-    }
-    setNotificationHistory((current) => appendNotificationHistory(current, notification));
-    // Timed toasts expire inside NotificationCenter, which pauses them under the pointer or focus.
-  }, [document?.id]);
+  const showToast = useShowNotification(document?.id ?? null, setToasts, setNotificationHistory);
+  const showToolToast = useToolNotification(showToast);
   // The grid only draws close up, so turning it on from further out would look broken.
   const pixelGridWasShownRef = useRef(showPixelGrid);
   useEffect(() => {
@@ -5775,6 +5554,7 @@ export function CanvasView() {
     autosaveUnprotectedTabsSnapshot,
   );
   const autosaveSaveProjectActionRef = useRef<(tabId?: string) => void>(() => undefined);
+  const reviewRecoveryCopiesRef = useRef<() => void>(() => undefined);
   const autosaveProtectionToastedRef = useRef(new Map<string, { readonly code: UnprotectedAutosaveCode; readonly documentId: string }>());
   useEffect(() => {
     const toasted = autosaveProtectionToastedRef.current;
@@ -5808,8 +5588,8 @@ export function CanvasView() {
       if (shown) retire(shown.documentId);
       toasted.set(entry.tabId, { code: entry.code, documentId });
       const action = entry.code === 'quota' ? {
-        label: OPEN_PROJECTS_FOR_STORAGE,
-        run: openProjectsForStorage,
+        label: RECOVERY_STORAGE_FULL_ACTION,
+        run: () => { reviewRecoveryCopiesRef.current(); },
       } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {
@@ -5817,14 +5597,15 @@ export function CanvasView() {
         },
       };
       showToast(autosaveDocumentProtectionMessage(entry.code, entry.documentName, entry.requiredBytes), 'error', action,
-        undefined, conditionNotificationPolicy(documentId, 'autosave-protection'));
+        undefined, entry.code === 'quota' ? recoveryStorageFullPolicy(documentId) : conditionNotificationPolicy(documentId, 'autosave-protection'));
     }
   }, [activeDocumentTabId, autosaveUnprotectedTabs, document?.id, documentTabsRef, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
-    setNotificationHistory([]);
-    setToasts([]);
-  }, []);
+    // Clear empties the record, not the facts: a warning whose condition still holds is never raised twice.
+    setNotificationHistory((current) => notificationsAfterClear(current, toasts));
+    setToasts((current) => notificationsAfterClear(current, toasts));
+  }, [toasts]);
 
   const openNewDocumentSetup = useCallback(() => {
     const command = commandRegistry.getCommands().find((candidate) => candidate.id === NEW_DOCUMENT_COMMAND_ID);
@@ -5853,17 +5634,28 @@ export function CanvasView() {
     run();
   }, [commandRegistry, showToast]);
 
-  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command) => {
+  const reopenInlineText = useCallback((edit: InlineTextEditState, session: TextDraftSession) => {
+    setLayerPicker(null);
+    if (!edit.newLayer) inlineTextVisibilityTargetRef.current = { documentId: edit.documentId, layerId: edit.layerId };
+    dirtyRef.current = true;
+    setInlineTextEditVersion((version) => version + 1);
+    setInlineTextEdit(edit);
+    inlineTextDraftSessionRef.current = session;
+  }, [setInlineTextEdit, setLayerPicker]);
+  const { borrowTextTool, leave: leaveInlineText, noticeEmptied, offerBringBack } = useInlineTextExit({
+    containerRef, editRef: inlineTextEditRef, reopen: reopenInlineText, showToast,
+  });
+
+  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command, press?: InlineTextPress) => {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
-    if (!currentDocument || !layer.text || layer.locked) {
+    if (!currentDocument || !layer.text || layerHasLockedAncestry(currentDocument, layer)) {
       return false;
     }
 
     const sourceSize = layerSourceSize(layer);
-    const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-    const bounds = selection.bounds ?? {
+    const bounds = textSourceInkBounds(layer.text, sourceSize) ?? {
       x: Math.max(0, layer.text.x),
       y: Math.max(0, layer.text.y),
       w: Math.min(sourceSize.w, Math.max(160, layer.text.fontSize * 6)),
@@ -5874,8 +5666,9 @@ export function CanvasView() {
     // text draft against the document after selection settles.
     const editDocument = useEditorStore.getState().document;
     const editLayer = findLayerById(editDocument?.layers, layer.id);
-    if (!editDocument || !editLayer?.text || editLayer.locked) return false;
+    if (!editDocument || !editLayer?.text || layerHasLockedAncestry(editDocument, editLayer)) return false;
     setLayerPicker(null);
+    borrowTextTool();
     inlineTextVisibilityTargetRef.current = {
       documentId: editDocument.id,
       layerId: editLayer.id,
@@ -5888,6 +5681,7 @@ export function CanvasView() {
       bounds,
       baseContent: editLayer.text.content,
       baseRevision: editDocument.revision,
+      baseText: editLayer.text,
       currentText: editLayer.text,
       documentId: editDocument.id,
       expectedDocument: editDocument,
@@ -5895,6 +5689,7 @@ export function CanvasView() {
       layerId: editLayer.id,
       original: editLayer.text.content,
       splices: [],
+      ...(press ? { openedAt: press } : {}),
     });
     inlineTextDraftSessionRef.current = createTextDraftSession(editLayer.text, {
       direction: 'forward',
@@ -5902,15 +5697,17 @@ export function CanvasView() {
       start: 0,
     });
     return true;
-  }, [setInlineTextEdit, setLayerPicker]);
+  }, [borrowTextTool, setInlineTextEdit, setLayerPicker]);
 
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
     inlineTextCommitQueuedRef.current = false;
     const edit = inlineTextEditRef.current;
     if (edit?.creationCommand) useEditorStore.getState().cancelTextLayerCreation(edit.layerId, edit.creationCommand);
+    else if (edit) offerBringBack(edit, inlineTextDraftSessionRef.current);
     setInlineTextEdit(null);
-  }, [setInlineTextEdit]);
+    leaveInlineText();
+  }, [leaveInlineText, offerBringBack, setInlineTextEdit]);
 
   const editActiveTextOnCanvas = useCallback((documentId: string, layerId: string): boolean => {
     const state = useEditorStore.getState();
@@ -5922,7 +5719,7 @@ export function CanvasView() {
       || renderHaltedRef.current || guideWorkflowEditIsActive()) return false;
 
     const layer = findLayerById(document.layers, layerId);
-    if (!layer?.text || layer.locked || !layerHasVisibleAncestry(document, layer)) return false;
+    if (!layer?.text || layerHasLockedAncestry(document, layer) || !layerHasVisibleAncestry(document, layer)) return false;
     const origin = trySourceToDocumentPoint(layer, layer.text);
     const workspace = containerRef.current;
     if (!origin || !workspace || !beginInlineTextEdit(layer)) return false;
@@ -5943,7 +5740,7 @@ export function CanvasView() {
       inlineTextCommitQueuedRef.current = true;
       return { kind: 'queued-for-composition' };
     }
-    const edit = inlineTextEditRef.current;
+    const edit = settleInlineTextOnDocument(useEditorStore.getState().document);
 
     if (!edit) {
       return { kind: 'settled', status: 'inactive' };
@@ -5956,21 +5753,24 @@ export function CanvasView() {
         return { kind: 'retained', status };
       }
       setInlineTextEdit(null);
+      leaveInlineText();
       return { kind: 'settled', status };
     }
     const beforeEdit = useEditorStore.getState();
     const layer = findLayerById(beforeEdit.document?.layers, edit.layerId) ?? null;
-    if (!layer?.text || layer.locked) {
+    if (!beforeEdit.document || !layer?.text || layerHasLockedAncestry(beforeEdit.document, layer)) {
       showInlineTextToast(textCommitRefusalMessage('target-unavailable'), 'error');
       return { kind: 'retained', status: 'target-unavailable' };
     }
 
+    const draftText = inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText;
     const status = beforeEdit.commitTextSplices(edit.layerId, {
       baseContent: edit.baseContent,
       baseRevision: edit.baseRevision,
       documentId: edit.documentId,
       expectedDocument: edit.expectedDocument,
-      layout: inlineTextDraftSessionRef.current?.current.currentText ?? edit.currentText,
+      layout: draftText,
+      ...(draftText.runs === layer.text.runs ? {} : { runs: draftText.runs ?? null }),
       finalContent: inlineTextDraftSessionRef.current?.current.currentText.content ?? edit.draft,
       splices: (inlineTextDraftSessionRef.current?.splices ?? edit.splices).slice(0, inlineTextDraftSessionRef.current?.current.spliceCount ?? edit.splices.length),
     });
@@ -5979,8 +5779,14 @@ export function CanvasView() {
       return { kind: 'retained', status };
     }
     setInlineTextEdit(null);
+    leaveInlineText();
+    if (status === 'committed') noticeEmptied(edit.documentId, edit.layerId);
     return { kind: 'settled', status };
-  }, [setInlineTextEdit, showInlineTextToast]);
+  }, [leaveInlineText, noticeEmptied, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
+  // Choosing another tool is moving on: the text is applied, as a click away does. A refused edit stays open and says why.
+  useEffect(() => {
+    if (activeTool !== 'text' && inlineTextEditRef.current && useEditorStore.getState().activeTool !== 'text') commitInlineTextEdit();
+  }, [activeTool, commitInlineTextEdit]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
     const current = inlineTextEditRef.current;
@@ -6013,7 +5819,8 @@ export function CanvasView() {
       const finished = finishTextDraftComposition(setTextDraftSelection(session, change.selection));
       inlineTextDraftSessionRef.current = finished;
       setInlineTextEdit({ ...current, currentText: finished.current.currentText, draft: finished.current.currentText.content, splices: finished.splices.slice(0, finished.current.spliceCount) });
-      if (liveDocument !== current.expectedDocument) {
+      const settled = settleInlineTextOnDocument(liveDocument);
+      if (!settled?.newLayer && liveDocument !== settled?.expectedDocument) {
         inlineTextCommitQueuedRef.current = false;
         showInlineTextToast(textCommitRefusalMessage('document-stale'), 'error');
         return;
@@ -6023,27 +5830,10 @@ export function CanvasView() {
       inlineTextCommitQueuedRef.current = false;
       queueMicrotask(commitInlineTextEdit);
     }
-  }, [commitInlineTextEdit, setInlineTextEdit, showInlineTextToast]);
+  }, [commitInlineTextEdit, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
 
-  const handleInlineTextHistoryIntent = useCallback((intent: 'undo' | 'redo') => {
-    const current = inlineTextEditRef.current;
-    const session = inlineTextDraftSessionRef.current;
-    if (!current || !session) return;
-    const node = inlineTextAreaRef.current;
-    const selection = node
-      ? { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const
-      : session.current.selection;
-    const draftAtSelection = setTextDraftSelection(session, selection);
-    const nextSession = intent === 'undo' ? undoTextDraft(draftAtSelection) : redoTextDraft(draftAtSelection);
-    if (nextSession === session) return;
-    inlineTextDraftSessionRef.current = nextSession;
-    setInlineTextEdit({ ...current, currentText: nextSession.current.currentText, draft: nextSession.current.currentText.content, splices: nextSession.splices.slice(0, nextSession.current.spliceCount) });
-    queueMicrotask(() => {
-      const selection = nextSession.current.selection;
-      inlineTextAreaRef.current?.setSelectionRange(selection.start, selection.end, selection.direction);
-    });
-  }, [setInlineTextEdit]);
-  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: handleInlineTextHistoryIntent });
+  useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
+  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -6082,6 +5872,9 @@ export function CanvasView() {
    * kernel.
    */
   const wholeLayerWorkerHostRef = useRef<WholeLayerFilterWorkerHost | null>(null);
+  // Loaded with the worker host and kept, so a later run reaches its busy check without yielding.
+  const wholeLayerPixelOpRunRef = useRef<typeof import('./pixelOps/wholeLayerPixelOpRun') | null>(null);
+  const matchColorRunRef = useRef<typeof import('./pixelOps/matchColorRun') | null>(null);
   /** The exact controller that owns the in-flight cooperative Content-Aware Scale job. */
   const contentAwareScaleOperationRef = useRef<AbortController | null>(null);
   /** Set once the view is tearing down, so a host constructed across an await is not retained. */
@@ -6119,6 +5912,7 @@ export function CanvasView() {
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
     captureRecentAssetRef,
+    pendingHandlesRef,
     latestRecentCaptureTokensRef,
     activeRecentCaptureTokensRef,
     recentCapturePredecessorsRef,
@@ -6157,6 +5951,7 @@ export function CanvasView() {
     closeDocumentTab,
     createNewDocumentInTab,
     createSampleInTab,
+    duplicateDocumentTab,
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
@@ -6294,13 +6089,10 @@ export function CanvasView() {
         if (!captureStillAllowed()) return refused();
         // An edit, draft or stroke may have started while the capture waited for typing to pause.
         if (captureStillCurrent()) try {
-          // The incremental capture rewrites the pixel arrays of the checkpoint it
-          // returned last time, so that one stops being restorable the moment the
-          // next capture starts. Its signature is already stale, so nothing is lost.
-          resourceCheckpointRef.current = null;
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
+            // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, undefined, () => { resourceCheckpointRef.current = null; })
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -6317,13 +6109,14 @@ export function CanvasView() {
             const coveredDocumentIds = tabsBeforeCapture.flatMap((tab) => tab.session?.document ? [tab.session.document.id] : []);
             forgetContextReopenSources(coveredDocumentIds);
             pruneContextReopenSources(new Set(coveredDocumentIds));
+            pruneSavedRevertFiles(new Set(coveredDocumentIds));
             // Read by the context-loss proof to judge the cost of the early first checkpoint.
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
         } catch {
-          // Release a stale checkpoint rather than implying an oversized or changed
-          // resource map can be restored exactly.
-          resourceCheckpointRef.current = null;
+          // Refused with nothing moved, so for the photo itself (too large), and every later capture will be too: the
+          // last checkpoint would only get older. A loss or edit during the capture keeps it, untouched, to resume from.
+          if (captureStillCurrent()) resourceCheckpointRef.current = null;
         }
       }
 
@@ -6335,6 +6128,9 @@ export function CanvasView() {
     // The capture may have been dropped or refused; the stored copy is written
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
+    // The stored copy is about to be newer than a checkpoint of earlier edits. Resuming that one after a display loss
+    // would let the next autosave overwrite or clear the newer copy, so it goes, whatever stopped the capture.
+    if (resourceCheckpointRef.current?.signature !== signatureAtStart) resourceCheckpointRef.current = null;
     let releaseResourceVisit: (() => void) | undefined;
     const savedTabIds: string[] = [];
     const result = await writeRecoveryCheckpointTabs(
@@ -6387,9 +6183,12 @@ export function CanvasView() {
     };
     const unsubscribeTabs = useDocumentTabsStore.subscribe(reconcile);
     const unsubscribeLibrarySave = useProjectCollectionSaveStore.subscribe(reconcile);
+    // A project save counts once the Library shows its row, which can follow its receipt (useDocumentIO notes the savepoint first).
+    const unsubscribeLibrary = useLibraryStore.subscribe((state, previous) => { if (state.projects !== previous.projects) reconcile(); });
     return () => {
       unsubscribeTabs();
       unsubscribeLibrarySave();
+      unsubscribeLibrary();
     };
   }, [activeDocumentTabIdRef, runDeferredRecoveryCleanup]);
 
@@ -6430,10 +6229,10 @@ export function CanvasView() {
 
       // Read before the document goes live; a missing project or photo restores unlinked.
       const linkRestoredDocument = await prepareRecoveryProjectLink(session.projectLink);
-      const settled = await settleRestoredMasks(session, {
+      const settled = await settleRestoredMasks(session, restoreStoredAdjustmentAreas({
         ...migrateRecoveryDocumentMetadata(session.document),
         selection,
-      });
+      }));
       const sourceDocument: EditorDocument = settled.document;
       assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(sourceDocument);
@@ -6459,6 +6258,7 @@ export function CanvasView() {
         const concurrency = Math.min(getRecoveryResourcePoolSize(), layers.length);
         let nextLayerIndex = 0;
         let firstError: unknown = null;
+        let restoredIn8Bit = false;
 
         await Promise.all(
           Array.from({ length: concurrency }, async () => {
@@ -6487,7 +6287,13 @@ export function CanvasView() {
                   source = pixels.data;
                   createdResourceIds.push(layer.id);
                   resourceTracked = true;
-                  compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+                  const deep = references.deepSource && compositor.caps.colorBufferFloat ? await loadTiledRecoveryDepth(snapshot, references.deepSource) : null;
+                  if (firstError !== null) return;
+                  if (deep) compositor.uploadDeepPixelsToLayer(layer.id, deep);
+                  else {
+                    compositor.uploadPixelsToLayer(layer.id, sourceSize.w, sourceSize.h, source);
+                    if (sourceDocument.bitDepth === 16) restoredIn8Bit = true;
+                  }
                   source = null;
                 }
 
@@ -6543,8 +6349,11 @@ export function CanvasView() {
           runtimeProject.document.selection?.data ?? null,
         );
         installRecoveredDocument(runtimeProject.document, { dirty: true, savedProjectName: null, transitionToken, initialSavedSelections },
-          { install: setLoadedDocument, link: linkRestoredDocument });
+          { install: setLoadedDocument, link: linkRestoredDocument, showToast });
         compositor.invalidate();
+        if (restoredIn8Bit) {
+          showToast(compositor.caps.colorBufferFloat ? DOCUMENT_DEPTH_COPY.recoveredIn8Bit : DOCUMENT_DEPTH_COPY.recoveredOn8BitDevice, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });
+        }
         // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
         reportLostMasks(settled, 'restored', (message, tone) => {
           showToast(message, tone, undefined, undefined, { ...operationNotificationPolicy(null, 'error'), subject: { kind: 'application', key: 'restored-mask' } });
@@ -6564,7 +6373,8 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
-      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
+      const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
+      if (refusal) return refusal;
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
@@ -6605,12 +6415,34 @@ export function CanvasView() {
     const notice = recoveryRestoreBatchSummary(result.statuses);
     if (controls.canPresent()) {
       const restored = result.statuses.includes('restored');
-      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 ? 'error' : 'info');
+      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 || (!restored && result.statuses.includes('kept')) ? 'error' : 'info');
     }
     return { retained: result.retained, unattempted: result.unattempted, notice };
-  }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
+  }, [activeDocumentTabIdRef, documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
-  const recoveryReview = useRecoveryReview(restoreSessions, showToast);
+  const autosaveDeferMs = useCallback((): number => {
+    const deferMs = contextCheckpointDeferMs({
+      now: Date.now(),
+      lastViewportActivityAt: lastViewportActivityAtRef.current,
+      gestureActive: canvasInteractionState.panRef.current !== null
+        || pinchRef.current !== null
+        || sourceDocumentEditIsActive()
+        || hasPendingRasterCommit()
+        || hasActiveMaskPropertiesDraft()
+        || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+    });
+    return deferMs;
+  }, [canvasInteractionState.panRef, pinchRef, sourceDocumentEditIsActive]);
+  const autosaveRetryPortRef = useRef({ deferMs: autosaveDeferMs, write: autosaveRecovery });
+  autosaveRetryPortRef.current = { deferMs: autosaveDeferMs, write: autosaveRecovery };
+  const [autosaveStorageRetry] = useState(() => createRecoveryStorageRetry({
+    deferMs: () => autosaveRetryPortRef.current.deferMs(),
+    write: () => autosaveRetryPortRef.current.write(),
+  }));
+  useEffect(() => autosaveStorageRetry.cancel, [autosaveStorageRetry]);
+
+  const recoveryReview = useRecoveryReview(restoreSessions, showToast, autosaveStorageRetry.request);
+  reviewRecoveryCopiesRef.current = recoveryReview.review;
   const { observeHandled: observeRecoveryHandled } = recoveryReview;
   useLayoutEffect(() => {
     recoverySuccessObserverRef.current = observeRecoveryHandled;
@@ -6630,16 +6462,7 @@ export function CanvasView() {
 
     let timer = 0;
     const runOrDefer = () => {
-      const deferMs = contextCheckpointDeferMs({
-        now: Date.now(),
-        lastViewportActivityAt: lastViewportActivityAtRef.current,
-        gestureActive: canvasInteractionState.panRef.current !== null
-          || pinchRef.current !== null
-          || sourceDocumentEditIsActive()
-          || hasPendingRasterCommit()
-          || hasActiveMaskPropertiesDraft()
-          || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
-      });
+      const deferMs = autosaveDeferMs();
       if (deferMs > 0) {
         timer = window.setTimeout(runOrDefer, deferMs);
         return;
@@ -6649,7 +6472,7 @@ export function CanvasView() {
     timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
-  }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, history]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
@@ -7450,7 +7273,7 @@ export function CanvasView() {
     const bounds = document?.selection?.bounds;
 
     if (!document || !bounds) {
-      showToast('Make a selection before fitting the view to it.', 'error');
+      showToast('Make a selection before fitting the view to it.', 'refused');
       return;
     }
 
@@ -7467,7 +7290,7 @@ export function CanvasView() {
       return;
     }
 
-    setViewport(nextViewport);
+    glideViewportChange(useEditorStore.getState, () => setViewport(nextViewport));
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {
@@ -7480,7 +7303,7 @@ export function CanvasView() {
     const layer = activeRasterLayer(currentDocument);
 
     if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to cut pixels.', 'error');
+      showToast('Select an unlocked raster layer to cut pixels.', 'refused');
       return;
     }
     const blocked = fullResolutionBlockReason(currentDocument.id);
@@ -7492,48 +7315,17 @@ export function CanvasView() {
     try {
       const sourceSize = layerSourceSize(layer);
       const selection = currentDocument.selection;
-      const clipboardRegion = selectedLayerClipboardRegion(layer, selection);
-      if (!clipboardRegion) {
-        showToast('No selected pixels on the active layer.', 'info');
-        return;
-      }
       const sourceRevision = compositor.getSourceRevision(layer.id);
       const stillCurrent = () => compositorRef.current === compositor
         && useEditorStore.getState().document === currentDocument
         && compositor.getSourceRevision(layer.id) === sourceRevision
         && !resourceBridge.isDocumentEditActive?.();
-
-      // Clipboard resampling floors source coordinates. Expand the inverse
-      // center-sampling bound by one source pixel before the readback.
-      const candidate = selection && selectionSourceRect(layer, sourceSize.w, sourceSize.h, clipboardRegion, 0.5);
-      const x = candidate ? Math.max(0, candidate.x - 1) : 0;
-      const y = candidate ? Math.max(0, candidate.y - 1) : 0;
-      const readRect = candidate ? {
-        x, y,
-        w: Math.min(sourceSize.w, candidate.x + candidate.w + 1) - x,
-        h: Math.min(sourceSize.h, candidate.y + candidate.h + 1) - y,
-      } : undefined;
-      const sourcePixels = await (readRect
-        ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
-        : compositor.readLayerPixelsSrgbAsync(layer));
-      if (!stillCurrent()) return;
-      const clipboardPixels = sourcePixels
-        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
-        : null;
-      if (!clipboardPixels) {
-        showToast('No selected pixels on the active layer.', 'info');
+      const prepared = await copyLayerPixelsForCut({ compositor, document: currentDocument, layer, requestedScale, stillCurrent });
+      if (!prepared.copied) {
+        showToast(prepared.message, prepared.tone);
         return;
       }
-
-      const { scale } = checkedClipboardImageTargetDimensions(
-        clipboardPixels.width,
-        clipboardPixels.height,
-        requestedScale,
-      );
-      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png', scale }, true);
-      if (!stillCurrent()) return;
-      await copyImageBlobToClipboard(blob);
-      if (!stillCurrent()) return;
+      const { scale } = prepared;
 
       const target = { layer, kind: 'layer' as const, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
       const coverage = eraseCoverageForTarget(target, selection);
@@ -7652,7 +7444,7 @@ export function CanvasView() {
    */
   useEffect(() => {
     const host = wholeLayerWorkerHostRef.current;
-    if (host?.busy) host.cancel('The active document changed, so the filter was cancelled.');
+    if (host?.busy) host.cancel('The active document changed, so the filter was canceled.');
     contentAwareScaleOperationRef.current?.abort();
   }, [document]);
 
@@ -7689,8 +7481,7 @@ export function CanvasView() {
       busyWork?.cancel();
       window.requestAnimationFrame(() => globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
     };
-    window.addEventListener('keydown', cancelOnUnhandledEscape);
-    return () => window.removeEventListener('keydown', cancelOnUnhandledEscape);
+    return addCanvasKeyListener(window, 'keydown', cancelOnUnhandledEscape);
   }, [cancelContentAwareScale]);
 
   useEffect(() => {
@@ -7720,7 +7511,7 @@ export function CanvasView() {
         }
 
         pending.settled = true;
-        pending.reject(new Error('Canvas work was cancelled because the editor view closed.'));
+        pending.reject(new Error('Canvas work was canceled because the editor view closed.'));
       }
 
       pendingHeavyWork.clear();
@@ -7755,7 +7546,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
-        showToast(messages.noLayer, 'error');
+        showToast(messages.noLayer, 'refused');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
       }
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
@@ -7861,7 +7652,7 @@ export function CanvasView() {
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
         // The editor stayed usable while the worker ran, so the same fence decides again before anything is written.
         if (filled.kind !== 'ok' || !readLiveLayer()) {
-          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was cancelled.`;
+          noOpReason = filled.kind === 'failed' ? filled.reason : `${label} was canceled.`;
           showToast(noOpReason, filled.kind === 'failed' ? 'error' : 'info');
           return;
         }
@@ -7997,113 +7788,12 @@ export function CanvasView() {
       return canvasActionNoOp(reason, revisionBefore);
     }
 
-    const { inpaint } = await import('@/lib/patchMatch');
-    let noOpReason: string | null = null;
-    const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
-    await deferHeavyWork('Content-aware fill', () => {
-      // Recheck after the heavy-work yield and immediately before touching GPU pixels.
-      const currentState = useEditorStore.getState();
-      const currentDocument = currentState.document;
-      const currentLayer = activeRasterLayer(currentDocument);
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      if (!currentDocument || !currentLayer || currentState.resourceBridge !== resourceBridge || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-        documentId: currentDocument.id,
-        revision: currentDocument.revision,
-        activeRasterLayerId: currentDocument.activeLayerId,
-        width: currentDocument.width,
-        height: currentDocument.height,
-      }, hasActiveRasterEditSession(currentLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      // Read only after deferred work has established the exact live lease,
-      // document/layer fence, and no concurrent raster edit session.
-      const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) {
-        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-        return;
-      }
-
-      const result = fillSelectionRegion(
-        currentLayer,
-        sourcePixels,
-        mask.selection,
-        { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
-        (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 }),
-      );
-      if ('skip' in result) {
-        noOpReason = result.skip.message;
-        return;
-      }
-
-      // The source/session is checked again directly before the pixel mutation.
-      const beforeMutation = useEditorStore.getState();
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      const mutationDocument = beforeMutation.document;
-      const mutationLayer = activeRasterLayer(mutationDocument);
-      if (!mutationDocument || !mutationLayer || beforeMutation.resourceBridge !== resourceBridge || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-        documentId: mutationDocument.id,
-        revision: mutationDocument.revision,
-        activeRasterLayerId: mutationDocument.activeLayerId,
-        width: mutationDocument.width,
-        height: mutationDocument.height,
-      }, hasActiveRasterEditSession(mutationLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      const backupId = createId('fill-backup');
-      const finalId = createId('fill-final');
-      try {
-        commitSpatialContentAwareFillResourceTransaction({
-          backupId,
-          finalId,
-          layerId: currentLayer.id,
-          original: sourcePixels,
-          copyLayer: copyLayerChecked,
-          upload: () => compositor.uploadPixelsToLayer(currentLayer.id, sourcePixels.width, sourcePixels.height, result.output),
-          readback: () => compositor.readLayerPixelsSrgb(currentLayer),
-          restoreLayer: restoreLayerChecked,
-          disposeBackup: resourceBridge.disposeBackup,
-          commit: () => {
-            const isolation = activeSpatialDocumentIsolationRef.current;
-            commitResult.witness = commitCompletedResourceCommand(
-              'Content-aware fill',
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
-              [finalId, backupId],
-              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-              isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
-            );
-          },
-        });
-        dirtyRef.current = true;
-      } catch (error) {
-        if (error instanceof SpatialContentAwareFillIntegrityError) {
-          throw error;
-        }
-        noOpReason = 'Could not apply Content-Aware Fill.';
-      }
+    const [{ inpaint }, { executeReviewedContentAwareFill }] = await Promise.all([import('@/lib/patchMatch'), import('./pixelOps/reviewedMaskFillRun')]);
+    return await executeReviewedContentAwareFill({
+      deferHeavyWork, activeRasterLayer, snapshot, driftReason, resourceBridge, hasActiveRasterEditSession,
+      activeSpatialContentAwareFillLeaseRef, compositor, mask, inpaint, copyLayerChecked, restoreLayerChecked,
+      activeSpatialDocumentIsolationRef, commitCompletedResourceCommand, dirtyRef, canvasActionNoOp, revisionBefore, canvasActionAppliedAtRevision,
     });
-
-    if (noOpReason) return canvasActionNoOp(noOpReason, revisionBefore);
-    const commitWitness = commitResult.witness;
-    if (!commitWitness || commitWitness.documentId !== snapshot.expectedDocumentId
-      || commitWitness.revision !== snapshot.expectedDocumentRevision + 1) {
-      return canvasActionNoOp('Could not confirm the Content-Aware Fill revision.', revisionBefore);
-    }
-    return canvasActionAppliedAtRevision('Content-aware fill', revisionBefore, commitWitness.revision);
   }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const opaqueCoverReviewedMask = useCallback(async (
@@ -8152,103 +7842,12 @@ export function CanvasView() {
       return canvasActionNoOp('Select an unlocked raster layer to cover.', revisionBefore);
     }
 
-    let noOpReason: string | null = null;
-    const commitResult: { witness: DocumentCommitWitness | null } = { witness: null };
-    await deferHeavyWork('Opaque cover', () => {
-      const currentState = useEditorStore.getState();
-      const currentDocument = currentState.document;
-      const currentLayer = activeRasterLayer(currentDocument);
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      if (!currentDocument || !currentLayer || currentState.resourceBridge !== resourceBridge
-        || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-          documentId: currentDocument.id,
-          revision: currentDocument.revision,
-          activeRasterLayerId: currentDocument.activeLayerId,
-          width: currentDocument.width,
-          height: currentDocument.height,
-        }, hasActiveRasterEditSession(currentLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      const sourcePixels = compositor.readLayerPixelsSrgb(currentLayer);
-      if (!sourcePixels) {
-        noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-        return;
-      }
-      const result = applyOpaqueCoverReviewedMask(currentLayer, sourcePixels, snapshot);
-      if (!result.ok) {
-        noOpReason = result.reason;
-        return;
-      }
-
-      // Fence the exact live lease/document/layer immediately before upload.
-      const beforeMutation = useEditorStore.getState();
-      const mutationDocument = beforeMutation.document;
-      const mutationLayer = activeRasterLayer(mutationDocument);
-      try {
-        snapshot.lease.assertActive();
-      } catch {
-        noOpReason = driftReason;
-        return;
-      }
-      if (!mutationDocument || !mutationLayer || beforeMutation.resourceBridge !== resourceBridge
-        || !spatialContentAwareFillMutationIsAllowed(snapshot, {
-          documentId: mutationDocument.id,
-          revision: mutationDocument.revision,
-          activeRasterLayerId: mutationDocument.activeLayerId,
-          width: mutationDocument.width,
-          height: mutationDocument.height,
-        }, hasActiveRasterEditSession(mutationLayer.id), activeSpatialContentAwareFillLeaseRef.current)) {
-        noOpReason = driftReason;
-        return;
-      }
-
-      const backupId = createId('opaque-cover-backup');
-      const finalId = createId('opaque-cover-final');
-      try {
-        commitSpatialOpaqueCoverResourceTransaction({
-          backupId,
-          finalId,
-          layerId: currentLayer.id,
-          original: sourcePixels,
-          expected: { width: sourcePixels.width, height: sourcePixels.height, data: result.output },
-          copyLayer: copyLayerChecked,
-          upload: () => compositor.uploadPixelsToLayer(currentLayer.id, sourcePixels.width, sourcePixels.height, result.output),
-          readback: () => compositor.readLayerPixelsSrgb(currentLayer),
-          restoreLayer: restoreLayerChecked,
-          disposeBackup: resourceBridge.disposeBackup,
-          commit: () => {
-            const isolation = activeSpatialDocumentIsolationRef.current;
-            commitResult.witness = commitCompletedResourceCommand(
-              'Opaque cover',
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, currentLayer.id),
-              () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, currentLayer.id),
-              [finalId, backupId],
-              fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-              isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined,
-            );
-          },
-        });
-        dirtyRef.current = true;
-      } catch (error) {
-        if (error instanceof SpatialOpaqueCoverIntegrityError) throw error;
-        noOpReason = 'Could not apply Opaque cover.';
-      }
+    const { executeReviewedOpaqueCover } = await import('./pixelOps/reviewedMaskFillRun');
+    return await executeReviewedOpaqueCover({
+      deferHeavyWork, activeRasterLayer, snapshot, driftReason, resourceBridge, hasActiveRasterEditSession,
+      activeSpatialContentAwareFillLeaseRef, compositor, copyLayerChecked, restoreLayerChecked, activeSpatialDocumentIsolationRef, commitCompletedResourceCommand,
+      dirtyRef, canvasActionNoOp, revisionBefore, canvasActionAppliedAtRevision,
     });
-
-    if (noOpReason) return canvasActionNoOp(noOpReason, revisionBefore);
-    const commitWitness = commitResult.witness;
-    if (!commitWitness || commitWitness.documentId !== snapshot.expectedDocumentId
-      || commitWitness.revision !== snapshot.expectedDocumentRevision + 1) {
-      return canvasActionNoOp('Could not confirm the Opaque Cover revision.', revisionBefore);
-    }
-    return canvasActionAppliedAtRevision('Opaque cover', revisionBefore, commitWitness.revision);
   }, [activeSpatialContentAwareFillLeaseRef, activeSpatialDocumentIsolationRef, healStrokeRef, cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
@@ -8529,7 +8128,7 @@ export function CanvasView() {
       const { noLayerMsg, successMsg } = entry;
       // The History entry names the parameters the operator actually chose (IMP32). At defaults
       // this is byte-identical to the catalogue label, so nothing existing changes.
-      const label = photoActionHistoryLabel(method, entry.label, params);
+      const label = filterHistoryLabel(method, entry.label, params);
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
@@ -8541,7 +8140,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
-        showToast(noLayerMsg, 'error');
+        showToast(noLayerMsg, 'refused');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
       }
       const sourceRefusal = bakedFilterSourceRefusal(layer);
@@ -8553,10 +8152,14 @@ export function CanvasView() {
       useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
 
       let host = wholeLayerWorkerHostRef.current;
-      if (!host) {
+      let runModule = wholeLayerPixelOpRunRef.current;
+      if (!host || !runModule) {
         try {
-          const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
-          host = createWholeLayerFilterWorkerHost();
+          const [{ createWholeLayerFilterWorkerHost }, loadedRun] = await Promise.all([
+            import('./pixelOps/wholeLayerFilterWorkerFactory'), import('./pixelOps/wholeLayerPixelOpRun'),
+          ]);
+          runModule = loadedRun;
+          host ??= createWholeLayerFilterWorkerHost();
         } catch {
           const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
           showToast(reason, 'error');
@@ -8567,6 +8170,7 @@ export function CanvasView() {
           const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
           return canvasActionNoOp(reason, revisionBefore);
         }
+        wholeLayerPixelOpRunRef.current = runModule;
         wholeLayerWorkerHostRef.current ??= host;
         host = wholeLayerWorkerHostRef.current;
       }
@@ -8582,339 +8186,13 @@ export function CanvasView() {
         return canvasActionNoOp(reason, revisionBefore);
       }
 
-      // Minted HERE, before the Cancel control below is exposed, and deliberately not after the
-      // two-frame yield. `cancel()` bumps the host generation unconditionally, but with no pending
-      // job it leaves no other record; an identity minted after the yield would carry the bumped
-      // generation and `run` would admit the very job the operator just cancelled. Minted from the
-      // retained pre-defer captures, which the in-defer fence below proves are still the live
-      // document/layer/revision, so every scalar is byte-identical to the old post-defer mint on
-      // every path that proceeds. Nothing else crosses: no registry function, no store, no GPU
-      // resource, no authority object.
-      const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
-
-      /**
-       * True while a pointer-driven raster gesture owns this layer's GPU pixels.
-       *
-       * Those tools write coverage on every pointer event and publish to history only when the
-       * gesture completes, so the document revision can be unchanged while the layer's pixels are
-       * not. Follows the reviewed Regional Blur precedent exactly.
-       */
-      const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
-        || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId
-        || liquifyRef.current?.layerId === layerId;
-
-      let noOpReason: string | null = null;
-      let cancelledBeforeAdmission = false;
-      const staged: {
-        original: StagedWholeLayerReadback | null;
-        coverage: { width: number; height: number; value: WholeLayerFilterCoverage } | null;
-      } = { original: null, coverage: null };
-
-      const readbackAbort = new AbortController();
-      const abortReadback = () => { readbackAbort.abort(); };
-      options?.signal?.addEventListener('abort', abortReadback, { once: true });
-
-      // The busy label is registered here, around the whole asynchronous job, so it survives the
-      // worker round trip; `deferHeavyWork` below pushes and pops its own entry underneath it.
-      // `reject` is what the teardown effect calls, so unmount terminates the worker.
-      const busyEntry = {
-        firstFrame: null as number | null,
-        label,
-        reject: () => {
-          readbackAbort.abort();
-          workerHost.cancel('The filter was cancelled because the editor view closed.');
-        },
-        resolve: () => { /* settled by this function's own control flow */ },
-        secondFrame: null as number | null,
-        settled: false,
-        timer: null as number | null,
-      };
-      deferHeavyWorkRef.current.add(busyEntry);
-      setBusyLabel(label);
-      setCancellableBusyWork({
-        cancel: () => {
-          readbackAbort.abort();
-          workerHost.cancel('The filter was cancelled.');
-        },
-        label,
-        owner: busyEntry,
+      return await runModule.executeWholeLayerPixelOp({
+        workerHost, currentDocument, layer, strokeRef, healStrokeRef, cloneRef, liquifyRef,
+        options, entry, deferHeavyWorkRef, setBusyLabel, setCancellableBusyWork, deferHeavyWork, assertCanvasMutationActive,
+        activeRasterLayer, compositorRef, compositor, resourceBridge, method, selectionScope, showToast,
+        canvasActionNoOp, revisionBefore, params, commitLayerTileCommand, label, copyLayerChecked, restoreLayerChecked,
+        commitCompletedResourceCommand, successMsg, dirtyRef, canvasActionAppliedAtRevision,
       });
-
-      try {
-        await deferHeavyWork(label, async () => {
-          // This is deliberately the first work after the two-frame yield. Do
-          // not move a GPU readback, CPU process, or resource allocation above
-          // this exact identity/revision fence.
-          // First instruction after deferHeavyWork resolves: Stop must win
-          // before identity checks, readback, allocation, or processing.
-          assertCanvasMutationActive(options);
-          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-          // Cancel is clickable from the moment the busy overlay first paints, which is a whole
-          // frame before this callback runs. `cancel()` on an idle host records nothing except the
-          // generation bump, so this comparison against the pre-yield identity is the only thing
-          // that sees such a click — and seeing it here is what saves the operator the full-layer
-          // GPU readback below. `run`'s own stale-identity refusal remains the backstop.
-          if (workerHost.generation !== identity.generation) {
-            cancelledBeforeAdmission = true;
-            return;
-          }
-          const liveState = useEditorStore.getState();
-          const liveDocument = liveState.document;
-          const liveLayer = activeRasterLayer(liveDocument);
-          if (compositorRef.current !== compositor
-            || liveState.resourceBridge !== resourceBridge
-            || liveDocument !== currentDocument
-            || liveDocument.revision !== currentDocument.revision
-            || !liveLayer
-            || liveLayer.id !== layer.id
-            || hasActiveRasterEditSession(liveLayer.id)) {
-            noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
-            return;
-          }
-
-          // Fail fast before paying for a full-layer GPU→CPU readback when the selection misses this layer,
-          // and keep the computed mask so the worker call below does not scan 24 MP a second time.
-          const liveSourceSize = layerSourceSize(liveLayer);
-          const coverage = wholeLayerFilterCoverage(
-            method,
-            selectionScope,
-            liveLayer,
-            { width: liveSourceSize.w, height: liveSourceSize.h },
-            liveDocument.selection,
-          );
-          if (coverage === 'none') {
-            noOpReason = 'The selection does not overlap the active layer.';
-            return;
-          }
-          staged.coverage = { width: liveSourceSize.w, height: liveSourceSize.h, value: coverage };
-
-          // Re-check immediately before the first expensive GPU→CPU readback.
-          assertCanvasMutationActive(options);
-          const sourcePixels = liveLayer.size.w * liveLayer.size.h > 262_144
-            ? await compositor.readLayerPixelsSrgbAsync(liveLayer, readbackAbort.signal)
-            : compositor.readLayerPixelsSrgb(liveLayer);
-          if (!sourcePixels) {
-            if (readbackAbort.signal.aborted && !options?.signal?.aborted) {
-              cancelledBeforeAdmission = true;
-              return;
-            }
-            assertCanvasMutationActive(options);
-            noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-            return;
-          }
-          // The readback's own buffer crosses to the worker; nothing here reads it again. Rollback
-          // is verified on the GPU against the backup (`verifyRollback`), so no CPU copy is kept.
-          staged.original = stageWholeLayerReadbackForWorker(sourcePixels);
-        });
-
-        if (cancelledBeforeAdmission) {
-          // 'info', not 'error': the operator asked for this, exactly as with the worker's own
-          // `kind: 'cancelled'` outcome. `noOpReason` is deliberately not reused — it is surfaced
-          // as an error, and an honoured Cancel is not a failure.
-          const reason = 'The filter was cancelled.';
-          showToast(reason, 'info');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        const sourcePixels = staged.original;
-        if (noOpReason || !sourcePixels) {
-          const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        const runCoverage = staged.coverage
-          && staged.coverage.width === sourcePixels.width
-          && staged.coverage.height === sourcePixels.height
-          ? staged.coverage.value
-          : wholeLayerFilterCoverage(method, selectionScope, layer, sourcePixels, currentDocument.selection);
-        const outcome = await workerHost.run({
-          coverage: runCoverage,
-          height: sourcePixels.height,
-          identity,
-          method,
-          // Resolved here, against the authoritative descriptor table, so the worker carries no
-          // copy of it and only the closed scalar vocabulary crosses.
-          params: resolveWholeLayerFilterParams(method, params),
-          pixels: sourcePixels.pixels,
-          width: sourcePixels.width,
-        }, options?.signal);
-
-        if (outcome.kind !== 'ok') {
-          showToast(outcome.reason, outcome.kind === 'cancelled' ? 'info' : 'error');
-          return canvasActionNoOp(outcome.reason, revisionBefore);
-        }
-        if (outcome.width !== sourcePixels.width
-          || outcome.height !== sourcePixels.height
-          || outcome.data.byteLength !== sourcePixels.byteLength) {
-          const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
-        const backupId = createId('op-backup');
-        const finalId = createId('op-final');
-        // With a selection, write back only its rectangle: a full 8-bit upload would requantise
-        // every stored texel outside it. Whole scope keeps exactly the full-layer path.
-        const uploadPlan = planWholeLayerFilterUpload({
-          coverage: runCoverage,
-          width: sourcePixels.width,
-          height: sourcePixels.height,
-          regionSupported: !layer.quad && !!resourceBridge.applyImageRegion
-            && !!resourceBridge.captureDrawableTiles && !!resourceBridge.restoreDrawableTilesChecked,
-        });
-        const regionPlan = uploadPlan.kind === 'region' ? uploadPlan : null;
-        const regionExpected = regionPlan
-          ? { width: regionPlan.rect.w, height: regionPlan.rect.h, data: imagePixelsRegion(output, sourcePixels.width, regionPlan.rect) }
-          : null;
-        const preparedUpload = !regionPlan && output.byteLength > 1_048_576
-          && await compositor.prepareWholeLayerPixelsAsync(
-            backupId,
-            finalId,
-            sourcePixels.width,
-            sourcePixels.height,
-            output,
-            readbackAbort.signal,
-          );
-        let historyOwnsSnapshots = false;
-
-        try {
-          // ── THE PUBLICATION FENCE ────────────────────────────────────────────────────────────────
-          // Everything from here to the transaction is one synchronous run. No await, no yield, no
-          // allocation that could trigger one. The store's resource-only commit cannot reject a
-          // stale result after the GPU has been written, so this is the only thing standing between
-          // a superseded computation and the wrong layer's pixels.
-          assertCanvasMutationActive(options);
-          useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-          const mutationState = useEditorStore.getState();
-          const mutationDocument = mutationState.document;
-          const mutationLayer = activeRasterLayer(mutationDocument);
-          if (workerHost.generation !== identity.generation) {
-            const reason = 'The filter was cancelled.';
-            showToast(reason, 'info');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-          if (compositorRef.current !== compositor
-            || compositor.isContextLost()
-            || mutationState.resourceBridge !== resourceBridge
-            || mutationDocument !== currentDocument
-            || mutationDocument.revision !== currentDocument.revision
-            || !mutationLayer
-            || mutationLayer.id !== layer.id
-            || hasActiveRasterEditSession(mutationLayer.id)) {
-            const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
-            showToast(reason, 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-
-          // Region write-back (selection scope only): read the live rect inside this fence, upload
-          // only that rect, and verify the same rect. Undo/redo then never touch texels outside it.
-          const regionOriginal = regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
-          if (regionPlan && regionExpected && (!regionOriginal || wholeLayerPixelOpReadbackMatches(regionExpected, regionOriginal))) {
-            const reason = regionOriginal ? 'The filter did not change the selected area.' : PIXEL_EDIT_FAILURE_COPY.unreadable;
-            showToast(reason, regionOriginal ? 'info' : 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-          const uploadRegion = (): boolean => !!regionPlan && !!regionExpected && resourceBridge.applyImageRegion?.(
-            layer.id, 'layer', layer.id, sourcePixels.width, sourcePixels.height, regionPlan.rect, regionExpected.data, 1, true,
-          ) === true;
-          const readRegion = () => regionPlan ? compositor.readLayerRegionPixelsSrgb(layer, regionPlan.rect) : null;
-          const isolation = options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined;
-
-          let commitWitness: DocumentCommitWitness;
-          try {
-            if (regionPlan?.history === 'tiles' && regionOriginal && regionExpected) commitWitness = commitBoundedRegionPixelOpTransaction({
-              expectedDocumentId: currentDocument.id,
-              expectedRevision: currentDocument.revision + 1,
-              original: regionOriginal,
-              expected: regionExpected,
-              rects: regionPlan.tileRects,
-              captureTiles: (rects) => resourceBridge.captureDrawableTiles!(layer.id, 'layer', layer.id, rects, { preferHalfFloat: true }),
-              uploadReplaceRegion: uploadRegion,
-              readbackRegion: readRegion,
-              restoreTilesChecked: (desired, current) => resourceBridge.restoreDrawableTilesChecked!(layer.id, 'layer', desired, current),
-              commit: (diff) => commitLayerTileCommand(label, layer.id, diff, isolation),
-            });
-            else commitWitness = commitWholeLayerPixelOpTransaction({
-              backupId,
-              finalId,
-              layerId: layer.id,
-              expectedDocumentId: currentDocument.id,
-              expectedRevision: currentDocument.revision + 1,
-              original: null,
-              expected: { width: sourcePixels.width, height: sourcePixels.height, data: output },
-              copyLayer: (sourceId, targetId) => (
-                preparedUpload && sourceId === layer.id && targetId === finalId
-                  ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
-                  : copyLayerChecked(sourceId, targetId)
-              ),
-              upload: () => compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output),
-              readback: () => compositor.readLayerPixelsSrgb(layer),
-              uploadAndVerify: () => regionExpected
-                ? uploadRegion() && wholeLayerPixelOpReadbackMatches(regionExpected, readRegion())
-                : preparedUpload
-                ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, sourcePixels.width, sourcePixels.height)
-                : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, sourcePixels.width, sourcePixels.height, output),
-              verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
-              restoreLayer: restoreLayerChecked,
-              disposeBackup: resourceBridge.disposeBackup,
-              commit: () => {
-                const witness = commitCompletedResourceCommand(
-                  label,
-                  () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-                  () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-                  [finalId, backupId],
-                  fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height),
-                  isolation,
-                );
-                if (witness) historyOwnsSnapshots = true;
-                return witness;
-              },
-            });
-          } catch (error) {
-            if (error instanceof WholeLayerPixelOpIntegrityError || error instanceof BoundedRegionPixelOpIntegrityError) {
-              historyOwnsSnapshots = true;
-              throw error;
-            }
-            const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-            showToast(reason, 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-
-          const publishedState = useEditorStore.getState();
-          const published = publishedState.document;
-          const publishedCommand = commandPublishedForDocument(published);
-          const publication = {
-            witness: commitWitness,
-            published,
-            publishedCommand,
-            topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-          };
-          if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-            const reason = PIXEL_EDIT_FAILURE_COPY.unconfirmed;
-            showToast(reason, 'error');
-            return canvasActionNoOp(reason, revisionBefore);
-          }
-          try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
-
-          showDocumentEditSuccess(showToast, successMsg, commitWitness);
-          dirtyRef.current = true;
-          return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
-        } finally {
-          if (preparedUpload && !historyOwnsSnapshots) {
-            try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-            try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-          }
-        }
-      } finally {
-        options?.signal?.removeEventListener('abort', abortReadback);
-        busyEntry.settled = true;
-        deferHeavyWorkRef.current.delete(busyEntry);
-        const remaining = Array.from(deferHeavyWorkRef.current);
-        setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
-        setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
-      }
     },
     [healStrokeRef, cloneRef, commitCompletedResourceCommand, commitLayerTileCommand, deferHeavyWork, liquifyRef, setCancellableBusyWork, showToast, strokeRef],
   );
@@ -9010,7 +8288,7 @@ export function CanvasView() {
     }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
-      showToast(reason, 'error');
+      showToast(reason, 'refused');
       return canvasActionNoOp(reason, revisionBefore);
     }
     const sourceRefusal = bakedFilterSourceRefusal(layer);
@@ -9030,7 +8308,7 @@ export function CanvasView() {
       }
     }
     if (!reference) {
-      const reason = 'No raster layer below to match colour from.';
+      const reason = 'No raster layer below to match color from.';
       showToast(reason, 'info');
       return canvasActionNoOp(reason, revisionBefore);
     }
@@ -9039,10 +8317,14 @@ export function CanvasView() {
     useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
 
     let host = wholeLayerWorkerHostRef.current;
-    if (!host) {
+    let runModule = matchColorRunRef.current;
+    if (!host || !runModule) {
       try {
-        const { createWholeLayerFilterWorkerHost } = await import('./pixelOps/wholeLayerFilterWorkerFactory');
-        host = createWholeLayerFilterWorkerHost();
+        const [{ createWholeLayerFilterWorkerHost }, loadedRun] = await Promise.all([
+          import('./pixelOps/wholeLayerFilterWorkerFactory'), import('./pixelOps/matchColorRun'),
+        ]);
+        runModule = loadedRun;
+        host ??= createWholeLayerFilterWorkerHost();
       } catch {
         const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
         showToast(reason, 'error');
@@ -9052,6 +8334,7 @@ export function CanvasView() {
         host.dispose();
         return canvasActionNoOp(featureLoadDocumentChanged, revisionBefore);
       }
+      matchColorRunRef.current = runModule;
       wholeLayerWorkerHostRef.current ??= host;
       host = wholeLayerWorkerHostRef.current;
     }
@@ -9072,259 +8355,12 @@ export function CanvasView() {
 
     const label = 'Match color';
     const referenceLayer = reference;
-    const identity = workerHost.nextIdentity(currentDocument.id, layer.id, currentDocument.revision);
-    const hasActiveRasterEditSession = (layerId: string): boolean => strokeRef.current?.layerId === layerId
-      || healStrokeRef.current?.layerId === layerId
-      || cloneRef.current?.layerId === layerId
-      || liquifyRef.current?.layerId === layerId;
-
-    let noOpReason: string | null = null;
-    let cancelledBeforeAdmission = false;
-    const staged: {
-      original: StagedWholeLayerReadback | null;
-      targetCopy: Uint8ClampedArray | null;
-      refCopy: Uint8ClampedArray | null;
-      refWidth: number;
-      refHeight: number;
-    } = {
-      original: null,
-      targetCopy: null,
-      refCopy: null,
-      refWidth: 0,
-      refHeight: 0,
-    };
-
-    const readbackAbort = new AbortController();
-    const abortReadback = () => { readbackAbort.abort(); };
-    options?.signal?.addEventListener('abort', abortReadback, { once: true });
-
-    const busyEntry = {
-      firstFrame: null as number | null,
-      label,
-      reject: () => {
-        readbackAbort.abort();
-        workerHost.cancel('Match color was cancelled because the editor view closed.');
-      },
-      resolve: () => { /* settled by this function's own control flow */ },
-      secondFrame: null as number | null,
-      settled: false,
-      timer: null as number | null,
-    };
-    deferHeavyWorkRef.current.add(busyEntry);
-    setBusyLabel(label);
-    setCancellableBusyWork({
-      cancel: () => {
-        readbackAbort.abort();
-        workerHost.cancel('Match color was cancelled.');
-      },
-      label,
-      owner: busyEntry,
-    });
-
-    try {
-      await deferHeavyWork(label, async () => {
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        if (workerHost.generation !== identity.generation) {
-          cancelledBeforeAdmission = true;
-          return;
-        }
-        const liveState = useEditorStore.getState();
-        const liveDocument = liveState.document;
-        const liveLayer = activeRasterLayer(liveDocument);
-        const liveRef = liveDocument?.layers.find((cand) => cand.id === referenceLayer.id && cand.type === 'raster') ?? null;
-        if (compositorRef.current !== compositor
-          || liveState.resourceBridge !== resourceBridge
-          || liveDocument !== currentDocument
-          || liveDocument.revision !== currentDocument.revision
-          || !liveLayer
-          || liveLayer.id !== layer.id
-          || !liveRef
-          || hasActiveRasterEditSession(liveLayer.id)
-          || hasActiveRasterEditSession(liveRef.id)) {
-          noOpReason = PIXEL_EDIT_FAILURE_COPY.changedBeforeStart;
-          return;
-        }
-
-        assertCanvasMutationActive(options);
-        const targetPixels = liveLayer.size.w * liveLayer.size.h > 262_144
-          ? await compositor.readLayerPixelsSrgbAsync(liveLayer, readbackAbort.signal)
-          : compositor.readLayerPixelsSrgb(liveLayer);
-        const refPixels = targetPixels
-          ? (liveRef.size.w * liveRef.size.h > 262_144
-            ? await compositor.readLayerPixelsSrgbAsync(liveRef, readbackAbort.signal)
-            : compositor.readLayerPixelsSrgb(liveRef))
-          : null;
-        if (!targetPixels || !refPixels) {
-          if (readbackAbort.signal.aborted && !options?.signal?.aborted) {
-            cancelledBeforeAdmission = true;
-            return;
-          }
-          assertCanvasMutationActive(options);
-          noOpReason = PIXEL_EDIT_FAILURE_COPY.unreadable;
-          return;
-        }
-        // Both readbacks' own buffers cross to the worker; neither is read here again.
-        staged.original = stageWholeLayerReadbackForWorker(targetPixels);
-        staged.targetCopy = staged.original.pixels;
-        staged.refCopy = stageWholeLayerReadbackForWorker(refPixels).pixels;
-        staged.refWidth = refPixels.width;
-        staged.refHeight = refPixels.height;
+    return await runModule.executeMatchColor({
+      workerHost, currentDocument, layer, strokeRef, healStrokeRef, cloneRef, liquifyRef,
+      options, label, deferHeavyWorkRef, setBusyLabel, setCancellableBusyWork, deferHeavyWork, assertCanvasMutationActive,
+      activeRasterLayer, referenceLayer, compositorRef, compositor, resourceBridge, showToast, canvasActionNoOp,
+      revisionBefore, copyLayerChecked, restoreLayerChecked, commitCompletedResourceCommand, dirtyRef, canvasActionAppliedAtRevision,
       });
-
-      if (cancelledBeforeAdmission) {
-        const reason = 'Match color was cancelled.';
-        showToast(reason, 'info');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-
-      const targetPixels = staged.original;
-      const targetCopy = staged.targetCopy;
-      const refCopy = staged.refCopy;
-      if (noOpReason || !targetPixels || !targetCopy || !refCopy) {
-        const reason = noOpReason ?? PIXEL_EDIT_FAILURE_COPY.unreadable;
-        showToast(reason, 'error');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-
-      const outcome = await workerHost.runMatchColor({
-        identity,
-        width: targetPixels.width,
-        height: targetPixels.height,
-        pixels: targetCopy,
-        referenceWidth: staged.refWidth,
-        referenceHeight: staged.refHeight,
-        referencePixels: refCopy,
-      }, options?.signal);
-
-      if (outcome.kind !== 'ok') {
-        showToast(outcome.reason, outcome.kind === 'cancelled' ? 'info' : 'error');
-        return canvasActionNoOp(outcome.reason, revisionBefore);
-      }
-      if (outcome.width !== targetPixels.width
-        || outcome.height !== targetPixels.height
-        || outcome.data.byteLength !== targetPixels.byteLength) {
-        const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-        showToast(reason, 'error');
-        return canvasActionNoOp(reason, revisionBefore);
-      }
-      const output = new Uint8Array(outcome.data.buffer, outcome.data.byteOffset, outcome.data.byteLength);
-      const backupId = createId('match-backup');
-      const finalId = createId('match-final');
-      const preparedUpload = output.byteLength > 1_048_576
-        && await compositor.prepareWholeLayerPixelsAsync(
-          backupId,
-          finalId,
-          targetPixels.width,
-          targetPixels.height,
-          output,
-          readbackAbort.signal,
-        );
-      let historyOwnsSnapshots = false;
-
-      try {
-        assertCanvasMutationActive(options);
-        useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
-        const mutationState = useEditorStore.getState();
-        const mutationDocument = mutationState.document;
-        const mutationLayer = activeRasterLayer(mutationDocument);
-        if (workerHost.generation !== identity.generation) {
-          const reason = 'Match color was cancelled.';
-          showToast(reason, 'info');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        if (compositorRef.current !== compositor
-          || compositor.isContextLost()
-          || mutationState.resourceBridge !== resourceBridge
-          || mutationDocument !== currentDocument
-          || mutationDocument.revision !== currentDocument.revision
-          || !mutationLayer
-          || mutationLayer.id !== layer.id
-          || hasActiveRasterEditSession(mutationLayer.id)) {
-          const reason = PIXEL_EDIT_FAILURE_COPY.changedBeforeApply;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        let commitWitness: DocumentCommitWitness;
-        try {
-          commitWitness = commitWholeLayerPixelOpTransaction({
-            backupId,
-            finalId,
-            layerId: layer.id,
-            expectedDocumentId: currentDocument.id,
-            expectedRevision: currentDocument.revision + 1,
-            original: null,
-            expected: { width: targetPixels.width, height: targetPixels.height, data: output },
-            copyLayer: (sourceId, targetId) => (
-              preparedUpload && sourceId === layer.id && targetId === finalId
-                ? compositor.verifyLayerMatchesBackupBitExact(layer.id, finalId)
-                : copyLayerChecked(sourceId, targetId)
-            ),
-            upload: () => compositor.uploadPixelsToLayer(layer.id, targetPixels.width, targetPixels.height, output),
-            readback: () => compositor.readLayerPixelsSrgb(layer),
-            uploadAndVerify: () => preparedUpload
-              ? compositor.installPreparedWholeLayerPixelsChecked(layer.id, finalId, targetPixels.width, targetPixels.height)
-              : compositor.uploadAndVerifyPixelsToLayerChecked(layer.id, targetPixels.width, targetPixels.height, output),
-            verifyRollback: () => compositor.verifyLayerMatchesBackupBitExact(layer.id, backupId),
-            restoreLayer: restoreLayerChecked,
-            disposeBackup: resourceBridge.disposeBackup,
-            commit: () => {
-              const witness = commitCompletedResourceCommand(
-                label,
-                () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-                () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-                [finalId, backupId],
-                fullLayerHistoryBytes(targetPixels.width, targetPixels.height),
-                options?.mutationAuthority ? { isolationToken: options.mutationAuthority.isolationToken } : undefined,
-              );
-              if (witness) historyOwnsSnapshots = true;
-              return witness;
-            },
-          });
-        } catch (error) {
-          if (error instanceof WholeLayerPixelOpIntegrityError) {
-            historyOwnsSnapshots = true;
-            throw error;
-          }
-          const reason = PIXEL_EDIT_FAILURE_COPY.failed;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-
-        const publishedState = useEditorStore.getState();
-        const published = publishedState.document;
-        const publishedCommand = commandPublishedForDocument(published);
-        const publication = {
-          witness: commitWitness,
-          published,
-          publishedCommand,
-          topUndoCommand: publishedState.history.undoStack[publishedState.history.undoStack.length - 1],
-        };
-        if (!wholeLayerPixelOpPublicationIsExact(publication)) {
-          const reason = PIXEL_EDIT_FAILURE_COPY.unconfirmed;
-          showToast(reason, 'error');
-          return canvasActionNoOp(reason, revisionBefore);
-        }
-        try { options?.onCheckedDocumentSuccessor?.(publication.published); } catch { /* publication is already proven */ }
-
-        dirtyRef.current = true;
-        showDocumentEditSuccess(showToast, `Matched colour to ${referenceLayer.name}`, commitWitness);
-        return canvasActionAppliedAtRevision(label, revisionBefore, commitWitness.revision);
-      } finally {
-        if (preparedUpload && !historyOwnsSnapshots) {
-          try { resourceBridge.disposeBackup(finalId); } catch { /* best-effort cleanup */ }
-          try { resourceBridge.disposeBackup(backupId); } catch { /* best-effort cleanup */ }
-        }
-      }
-    } finally {
-      options?.signal?.removeEventListener('abort', abortReadback);
-      busyEntry.settled = true;
-      deferHeavyWorkRef.current.delete(busyEntry);
-      const remaining = Array.from(deferHeavyWorkRef.current);
-      setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
-      setCancellableBusyWork((current) => current?.owner === busyEntry ? null : current);
-    }
   }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, healStrokeRef, liquifyRef, setCancellableBusyWork, showToast, sourceDocumentEditIsActive, strokeRef]);
 
   const pasteImageFromClipboard = useCallback(async () => {
@@ -9337,7 +8373,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent, { recordRecent: false });
+      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true });
     } catch (error) {
       showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }
@@ -9354,21 +8390,23 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
     // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
+    companion?: GeometryCompanion,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
-    const fitViewportOnSizeChange = operation.kind === 'scale-image';
+    const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
     return (async (): Promise<DocumentCommitWitness | undefined> => {
       const initial = useEditorStore.getState();
       const beforeDocument = initial.document;
       const runtime = compositorRef.current;
       const bridge = initial.resourceBridge;
       if (!beforeDocument || !runtime || !bridge || !renderPrecision || sourceDocumentEditIsActive()) {
-        showToast(geometryEditNotReadyMessage, 'error');
+        showToast(geometryEditNotReadyMessage, 'refused');
         return;
       }
       let documentGeometryModule: typeof import('@/lib/document/documentGeometry');
       let resourceModule: typeof import('@/engine/documentGeometryResources');
       let bundleModule: typeof import('@/engine/agentDocumentGeometryResources');
+      let transactionModule: typeof import('./manualGeometryTransaction');
       let work: ReturnType<typeof import('@/engine/documentGeometryResources').planDocumentGeometryResources>;
       let accounting;
       let planned: Extract<ReturnType<typeof import('@/lib/document/documentGeometry').planDocumentGeometry>, { readonly kind: 'planned' }>;
@@ -9376,10 +8414,11 @@ export function CanvasView() {
         // These helpers are cold-path only. Module loading happens before the
         // strict mutation lease; this gesture remains tied to its original
         // document and refuses if that source changes while loading.
-        [documentGeometryModule, resourceModule, bundleModule] = await Promise.all([
+        [documentGeometryModule, resourceModule, bundleModule, transactionModule] = await Promise.all([
           import('@/lib/document/documentGeometry'),
           import('@/engine/documentGeometryResources'),
           import('@/engine/agentDocumentGeometryResources'),
+          import('./manualGeometryTransaction'),
         ]);
         // Before the resize: a recovered mask fits the layer's present size only.
         const settled = await settleMissingMasks({ document: beforeDocument, tabId: activeDocumentTabIdRef.current, masks: runtime,
@@ -9412,7 +8451,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange, historyLabel,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -9428,211 +8467,11 @@ export function CanvasView() {
         showToast(geometryEditResourceLimitMessage, 'error');
         return;
       }
-      if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize) {
-        showToast(geometryEditCanvasLimitMessage(runtime.caps.maxTextureSize), 'error');
-        return;
-      }
-      if (work.afterPlan.some((entry) => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
-        showToast(geometryEditLayerLimitMessage(runtime.caps.maxTextureSize), 'error');
-        return;
-      }
-      const plannedSelectionBytes = planned.selectionPlan?.outputBytes ?? selectionRetainedBytes(beforeDocument.selection);
-      const durableAdmission = admitPredictedDocumentByteGrowth({
-        beforeDocument,
-        predictedAfterRetainedBytes: planned.predictedRetainedBytes,
-        historyBytes: initial.history.estimatedMemoryBytes,
-        additionalCommandHistoryBytes: accounting.retainedCpuBytes + selectionRetainedBytes(beforeDocument.selection) + plannedSelectionBytes,
+      return await transactionModule.executeCheckedGeometry({
+        planned, runtime, showToast, work, beforeDocument, initial, accounting,
+        companion, bridge, compositorRef, sourceDocumentEditIsActive, bundleModule, documentGeometryModule, afterTransform,
+        historyLabel, operation, fitViewportOnAspectChange, fitViewportOnSizeChange, resourceModule,
       });
-      const transientAdmission = admitPredictedDocumentByteGrowth({
-        beforeDocument,
-        // Canvas performs a complete post-swap recapture for its publication
-        // witness. The adapter accounts only its largest staged-component
-        // readback, so reserve a complete retained bundle as well.
-        predictedAfterRetainedBytes: estimateDocumentRetainedBytes(beforeDocument) + accounting.incrementalPeakBytes
-          + accounting.retainedCpuBytes + plannedSelectionBytes,
-        historyBytes: initial.history.estimatedMemoryBytes,
-        additionalCommandHistoryBytes: 0,
-      });
-      const admission = !durableAdmission.admitted ? durableAdmission : transientAdmission;
-      if (!admission.admitted) {
-        showToast(admission.refusal.message, 'error');
-        return;
-      }
-      try {
-        await runtime.prepareAgentDocumentGeometryResources();
-      } catch {
-        showToast(geometryEditRendererUnavailableMessage, 'error');
-        return;
-      }
-      const prepared = useEditorStore.getState();
-      if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
-        || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
-        showToast(geometryEditDocumentChangedMessage, 'error');
-        return;
-      }
-      let token: DocumentIsolationToken;
-      try { token = prepared.acquireDocumentIsolation(beforeDocument.id, { mode: 'strict' }); }
-      catch { showToast(geometryEditBusyMessage, 'error'); return; }
-      let beforeBundle: AgentDocumentGeometryResourceBundle | null = null;
-      let afterBundle: AgentDocumentGeometryResourceBundle | null = null;
-      let released = false;
-      let resourcesMutated = false;
-      let publicationStarted = false;
-      const current = () => {
-        const state = useEditorStore.getState();
-        return state.document === beforeDocument && state.history === initial.history && state.resourceBridge === bridge
-          && compositorRef.current === runtime && !runtime.isContextLost();
-      };
-      const captureEquals = (targetRuntime: Compositor, plan: typeof work.beforePlan, expected: AgentDocumentGeometryResourceBundle): boolean => {
-        let captured: AgentDocumentGeometryResourceBundle | null = null;
-        try {
-          captured = targetRuntime.captureAgentDocumentGeometryResources(plan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          return bundleModule.agentDocumentGeometryResourceBundlesEqual(plan, expected, captured, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        } finally { if (captured) bundleModule.disposeAgentDocumentGeometryResourceBundle(captured); }
-      };
-      const release = (postcondition: () => boolean) => {
-        prepared.releaseDocumentIsolation(token, postcondition);
-        released = true;
-      };
-      const quarantine = () => {
-        try { useEditorStore.getState().quarantineDocumentIsolation(token, 'restore-integrity-failed'); } catch { /* terminal state is already retained */ }
-      };
-      const rollback = (): boolean => {
-        try {
-          if (!resourcesMutated) return current();
-          if (!beforeBundle) return false;
-          runtime.restoreAgentDocumentGeometryResourcesChecked(work.beforePlan, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          return captureEquals(runtime, work.beforePlan, beforeBundle) && current();
-        } catch { return false; }
-      };
-      try {
-        if (!current()) throw new Error('Geometry transaction lost currentness.');
-        const rawAfter = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
-        const afterDocument = rawAfter && afterTransform ? afterTransform(rawAfter) : rawAfter;
-        if (!afterDocument) throw new Error('Geometry plan is stale.');
-        if (work.beforePlan.length === 0) {
-          // Resource-free geometry still needs the completed-resource command
-          // replay route: its History-owned replay deliberately does not reuse
-          // this released strict isolation token.
-          const witness = prepared.commitCompletedDocumentResourceCommand(
-            historyLabel ?? geometryEditHistoryLabel(operation),
-            beforeDocument,
-            afterDocument,
-            () => {},
-            () => {},
-            undefined,
-            0,
-            { isolationToken: token, fitViewportOnAspectChange, fitViewportOnSizeChange },
-          );
-          const published = useEditorStore.getState().document;
-          publicationStarted = witness !== null || published !== beforeDocument || useEditorStore.getState().history !== initial.history;
-          if (!witness || !published || published.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
-          release(() => useEditorStore.getState().document === published);
-          if (historyLabel === undefined) showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
-          return witness;
-        }
-        beforeBundle = runtime.captureAgentDocumentGeometryResources(work.beforePlan, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        afterBundle = resourceModule.transformDocumentGeometryResourceBundle(work, beforeBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        resourcesMutated = true;
-        runtime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, afterBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        if (!captureEquals(runtime, work.afterPlan, afterBundle) || !current()) throw new Error('Geometry restore could not be verified.');
-        const retainedBefore = beforeBundle;
-        const retainedAfter = afterBundle;
-        let retired = false;
-        const retire = () => {
-          if (retired) return;
-          retired = true;
-          bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedBefore);
-          bundleModule.disposeAgentDocumentGeometryResourceBundle(retainedAfter);
-        };
-        // History has already matched the document to this step; a Redo republishes it as a new object, so only the pixels are compared here.
-        const restore = (predecessorPlan: typeof work.beforePlan, predecessorBundle: AgentDocumentGeometryResourceBundle,
-          targetPlan: typeof work.beforePlan, targetBundle: AgentDocumentGeometryResourceBundle) => {
-          const replayRuntime = compositorRef.current;
-          const replayBridge = useEditorStore.getState().resourceBridge;
-          if (!replayRuntime || !replayBridge || replayRuntime.isContextLost()
-            || !captureEquals(replayRuntime, predecessorPlan, predecessorBundle)) {
-            throw new Error('Geometry history predecessor is unavailable.');
-          }
-          replayRuntime.restoreAgentDocumentGeometryResourcesChecked(targetPlan, targetBundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          if (compositorRef.current !== replayRuntime || useEditorStore.getState().resourceBridge !== replayBridge || replayRuntime.isContextLost()
-            || !captureEquals(replayRuntime, targetPlan, targetBundle)) {
-            throw new Error('Geometry history restore could not be verified.');
-          }
-          replayVerification = Object.freeze({ runtime: replayRuntime, bridge: replayBridge, plan: targetPlan, bundle: targetBundle });
-        };
-        let replayVerification: Readonly<{ runtime: Compositor; bridge: LayerResourceBridge; plan: typeof work.beforePlan; bundle: AgentDocumentGeometryResourceBundle }> | null = null;
-        const compensate = (plan: typeof work.beforePlan, bundle: AgentDocumentGeometryResourceBundle) => {
-          const recoveryRuntime = compositorRef.current;
-          const recoveryBridge = useEditorStore.getState().resourceBridge;
-          if (!recoveryRuntime || !recoveryBridge || recoveryRuntime.isContextLost()) throw new Error('Geometry history compensation runtime is unavailable.');
-          recoveryRuntime.restoreAgentDocumentGeometryResourcesChecked(plan, bundle, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-          if (compositorRef.current !== recoveryRuntime || useEditorStore.getState().resourceBridge !== recoveryBridge
-            || !captureEquals(recoveryRuntime, plan, bundle)) throw new Error('Geometry history compensation could not be verified.');
-        };
-        const verifyReplay = () => {
-          const witness = replayVerification;
-          if (!witness || compositorRef.current !== witness.runtime || useEditorStore.getState().resourceBridge !== witness.bridge
-            || witness.runtime.isContextLost() || !captureEquals(witness.runtime, witness.plan, witness.bundle)) {
-            throw new Error('Published geometry history resources could not be verified.');
-          }
-        };
-        const witness = prepared.commitCompletedDocumentResourceCommand(
-          historyLabel ?? geometryEditHistoryLabel(operation),
-          beforeDocument,
-          afterDocument,
-          () => restore(work.beforePlan, retainedBefore, work.afterPlan, retainedAfter),
-          () => restore(work.afterPlan, retainedAfter, work.beforePlan, retainedBefore),
-          undefined,
-          accounting.retainedCpuBytes,
-          {
-            isolationToken: token,
-            fitViewportOnAspectChange,
-            fitViewportOnSizeChange,
-            disposeRetainedSnapshots: retire,
-            resourceReplayRecovery: {
-              compensateRedo: () => compensate(work.beforePlan, retainedBefore),
-              compensateUndo: () => compensate(work.afterPlan, retainedAfter),
-              verifyPublishedRedo: verifyReplay,
-              verifyPublishedUndo: verifyReplay,
-            },
-          },
-        );
-        const committedAfter = useEditorStore.getState().document;
-        publicationStarted = witness !== null || committedAfter !== beforeDocument || useEditorStore.getState().history !== initial.history;
-        if (!witness || !committedAfter || committedAfter.revision !== beforeDocument.revision + 1) throw new Error('Geometry publication could not be verified.');
-        const liveRuntime = compositorRef.current;
-        const liveBridge = useEditorStore.getState().resourceBridge;
-        if (!liveRuntime || !liveBridge || liveRuntime.isContextLost()) throw new Error('Published geometry renderer is unavailable.');
-        if (liveRuntime !== runtime) liveRuntime.restoreAgentDocumentGeometryResourcesChecked(work.afterPlan, retainedAfter, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-        release(() => useEditorStore.getState().document === committedAfter && compositorRef.current === liveRuntime
-          && useEditorStore.getState().resourceBridge === liveBridge && !liveRuntime.isContextLost()
-          && captureEquals(liveRuntime, work.afterPlan, retainedAfter));
-        if (historyLabel === undefined) showDocumentEditSuccess(showToast, geometryEditSuccessMessage(operation), witness);
-        return witness;
-      } catch {
-        const state = useEditorStore.getState();
-        if (publicationStarted || state.document !== beforeDocument || state.history !== initial.history) {
-          quarantine();
-          showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
-            subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
-          });
-          return;
-        }
-        const restored = rollback();
-        if (beforeBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(beforeBundle);
-        if (afterBundle) bundleModule.disposeAgentDocumentGeometryResourceBundle(afterBundle);
-        if (!restored) {
-          quarantine();
-          showToast(geometryEditRecoveryRequiredMessage(operation), 'error', undefined, undefined, {
-            subject: { kind: 'document', documentId: beforeDocument.id }, ending: { kind: 'dismissed' },
-          });
-          return;
-        }
-        try { if (!released) release(current); } catch { quarantine(); }
-        showToast(geometryEditFailedMessage(operation), 'error');
-        return;
-      }
     })();
   }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
   manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
@@ -9649,18 +8488,55 @@ export function CanvasView() {
         resizeCanvasInStore(safeWidth, safeHeight, anchor, { isolationToken: options.mutationAuthority.isolationToken });
         return;
       }
-      executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
+      return executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
     },
     [executeManualDocumentGeometry, resizeCanvasInStore],
   );
 
+  const resizeCanvasWithFill = useCallback(({ width, height, anchor, color }: CanvasFillRequest) => {
+    const companion = canvasFillCompanion(color);
+    void executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
+      .then(witness => { if (!witness) companion.discard(); });
+  }, [executeManualDocumentGeometry]);
+
+  const trimCanvas = useCallback((rect: TrimRect) => {
+    void executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
+      .then(witness => { if (witness) showDocumentEditSuccess(showToast, TRIM_COPY.applied, witness); });
+  }, [executeManualDocumentGeometry, showToast]);
+
+  const turnCanvas = useCallback((degrees: number) => {
+    const source = useEditorStore.getState().document;
+    const operation = source && turnCanvasOperation(source, degrees);
+    if (operation) void executeManualDocumentGeometry(operation);
+  }, [executeManualDocumentGeometry]);
+
+  const revealAll = useCallback(() => {
+    const source = useEditorStore.getState().document;
+    if (!source) return;
+    const operation = revealAllOperation(source);
+    if (!operation) showToast('Nothing is outside the canvas.', 'info');
+    else if (Math.max(operation.width, operation.height) > MAX_PROJECT_DIMENSION) {
+      showToast(geometryEditCanvasLimitMessage(MAX_PROJECT_DIMENSION), 'error');
+    } else void executeManualDocumentGeometry(operation);
+  }, [executeManualDocumentGeometry, showToast]);
+
   const scaleImage = useCallback(
-    ({ width, height }: SizeRequest) => {
+    ({ width, height, dpi, sampling }: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
-      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight });
+      const state = useEditorStore.getState();
+      const source = state.document;
+      if (source && dpi !== undefined && source.width === safeWidth && source.height === safeHeight) {
+        if (dpi === source.dpi) return;
+        const witness = state.commitDocumentChange('Set resolution', source, { ...source, dpi });
+        // Nothing on the canvas moves, so it is said.
+        showDocumentEditSuccess(showToast, `Resolution set to ${numberText(dpi)} ppi.`, witness);
+        return;
+      }
+      executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
+        dpi === undefined ? undefined : (after) => ({ ...after, dpi }));
     },
-    [executeManualDocumentGeometry],
+    [executeManualDocumentGeometry, showToast],
   );
 
   const contentAwareScale = useCallback(
@@ -9907,7 +8783,7 @@ export function CanvasView() {
 
     if (!compositor || !currentDocument) {
       const reason = 'Open an image to extract a palette.';
-      showToast(reason, 'error');
+      showToast(reason, 'refused');
       return canvasActionNoOp(reason, revisionBefore, 'workspace');
     }
 
@@ -9959,6 +8835,13 @@ export function CanvasView() {
       return null;
     }
     return compositor.readLayerSampleSrgb(layer, maxEdge);
+  }, []);
+
+  const readActiveLayerPixels = useCallback(async (rect: { x: number; y: number; w: number; h: number } | null) => {
+    const compositor = compositorRef.current;
+    const layer = activeRasterLayer(useEditorStore.getState().document);
+    if (!compositor || !layer || bakedFilterSourceRefusal(layer)) return null;
+    return rect ? compositor.readLayerRegionPixelsSrgbAsync(layer, rect) : compositor.readLayerPixelsSrgbAsync(layer);
   }, []);
 
   const resolveWandWorkerHost = useCallback(async (): Promise<WandSelectWorkerHost | null> => {
@@ -10473,7 +9356,7 @@ export function CanvasView() {
       state.assertDocumentTransitionIdle();
       state.applySelection(selection, mode, label);
     } catch {
-      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
+      showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
       return false;
     }
     setCircleItRegion(null);
@@ -10501,8 +9384,9 @@ export function CanvasView() {
     [guideWorkflowEditIsActive, tabTransitionRef],
   );
 
-  const previewSelectionOverlay = useCallback((selection: Selection | null) => {
+  const previewSelectionOverlay = useCallback((selection: Selection | null, alone = false) => {
     setOverlayPreviewSelection(selection);
+    setOverlayPreviewAlone(alone);
     dirtyRef.current = true;
   }, []);
 
@@ -10510,6 +9394,7 @@ export function CanvasView() {
     cropToSelection,
     flattenImage,
     mergeDown,
+    mergeLayers,
     captureLayerPhotographicMerge,
     runReviewedMultiLayerMerge,
     runMultiLayerMerge,
@@ -10534,21 +9419,27 @@ export function CanvasView() {
   // the imported project's detail view; running out of storage stops it with
   // everything written so far kept.
   const importProjectArchiveFile = useCallback(async (file: File): Promise<void> => {
+    setArchiveImportProgress({ name: file.name, contents: [], done: 0, total: 0 });
     try {
       const [
         { openProjectArchive, importProjectArchive },
         { ingestFilesToProject, ingestSaveFailureSentence },
         { syncArchiveToSnapshot },
         { saveProjectDocumentSnapshotAtIdV1, discardFreshProjectDocumentSnapshotV1 },
+        { saveRestoredProjectDetails },
+        { backupContentsLines },
       ] =
         await Promise.all([
           import('@/lib/project/projectArchive'),
           import('@/lib/library/bulkIngest'),
           import('@/lib/library/syncArchive'),
           loadProjectDocuments(),
+          import('@/ui/projects/projectBackupDetails'),
+          import('@/ui/projects/projectBackupCopy'),
         ]);
 
       const opened = await openProjectArchive(file);
+      const contents = backupContentsLines(opened.manifest);
 
       const result = await importProjectArchive(opened, {
         existingProjectNames: useLibraryStore.getState().projects.map((project) => project.name),
@@ -10562,6 +9453,9 @@ export function CanvasView() {
           }
           return project;
         },
+        saveDetails: saveRestoredProjectDetails,
+        // Hiding the dialog clears the state, and progress never brings it back.
+        onProgress: (done, total) => setArchiveImportProgress(shown => shown && { name: opened.manifest.project.name, contents, done, total }),
         addDocumentToProject: (projectId, ref) => useLibraryStore.getState().addDocumentToProject(projectId, ref),
         archiveToSnapshot: (archiveBytes) => syncArchiveToSnapshot(archiveBytes),
         // A fresh identity makes the snapshot reclaimable if its ref cannot be added.
@@ -10586,7 +9480,7 @@ export function CanvasView() {
         added: result.added,
         projectId: result.projectId,
         projectName: importedName,
-        addedDocuments: result.addedDocuments,
+        details: result.details,
         skipped: result.skipped,
         stopped: result.storageFull !== undefined,
         sourceFile: file,
@@ -10599,6 +9493,8 @@ export function CanvasView() {
       }
     } catch {
       showToast(EDITOR_ERROR.importArchive, 'error');
+    } finally {
+      setArchiveImportProgress(null);
     }
   }, [showToast]);
 
@@ -10648,6 +9544,7 @@ export function CanvasView() {
   } = useDocumentIO({
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
+    captureRecentAssetRef,
     compositorRef,
     documentTabsRef,
     fileInputRef,
@@ -10670,6 +9567,7 @@ export function CanvasView() {
     recentCaptureStatesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
+    switchDocumentTab,
     withTransientDocumentLease,
     setLoadedDocument,
     showToast,
@@ -10683,6 +9581,13 @@ export function CanvasView() {
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
   const requestDocumentSave = useCallback(() => saveCurrentDocument(projectSavePorts, projectSaveReady), [projectSavePorts, projectSaveReady]);
   saveCurrentDocumentRef.current = requestDocumentSave;
+  const revertDocumentToSaved = useCallback(async () => {
+    try {
+      const { revertToSaved } = await import('./hooks/revertToSaved');
+      await revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
+        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast });
+    } catch { showToast(REVERT_COPY.failed, 'error'); }
+  }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const handleWindowDrop = useCallback((event: DragEvent) => {
     const files = Array.from(event.dataTransfer?.files ?? []);
     const handles = Array.from(event.dataTransfer?.items ?? [])
@@ -10691,6 +9596,7 @@ export function CanvasView() {
     void handleCanvasDrop(files, handles);
   }, [handleCanvasDrop]);
   const fileDrag = useWindowFileDrop(handleWindowDrop);
+  useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
@@ -10950,6 +9856,7 @@ export function CanvasView() {
       openFileList,
       openFolderPicker,
       openDocumentInTab,
+      duplicateDocumentTab,
       captureLibrarySnapshot,
       openLibrarySnapshotInTab,
       withTransientLibrarySnapshotDocument,
@@ -10961,6 +9868,7 @@ export function CanvasView() {
       saveProject: projectSaveFeedback.save,
       canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
+      revertToSaved: revertDocumentToSaved,
       leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
@@ -10988,6 +9896,10 @@ export function CanvasView() {
       cutPixelsToClipboard,
       pasteImageFromClipboard,
       resizeCanvas: resizeCanvasAction,
+      resizeCanvasWithFill,
+      trimCanvas,
+      turnCanvas,
+      revealAll,
       scaleImage,
       contentAwareScale,
       contentAwareFill,
@@ -11008,6 +9920,7 @@ export function CanvasView() {
       captureImagePalette,
       previewLayerBlendMode,
       previewLookPreset,
+      smallPhotoSource,
       previewEffectSolo,
       previewTransientDocument,
       previewTransientResources,
@@ -11015,6 +9928,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       sampleActiveLayerPixels,
+      readActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement,
@@ -11026,6 +9940,7 @@ export function CanvasView() {
       stampVisible,
       flattenImage,
       mergeDown,
+      mergeLayers,
       runMultiLayerMerge,
       captureLayerPhotographicMerge,
       runReviewedMultiLayerMerge,
@@ -11038,7 +9953,7 @@ export function CanvasView() {
   });
 
   const straightPaintGesture = useStraightPaintGesture({
-    enabled: (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')
+    enabled: drawsStraightLines(activeTool)
       && !hubOpen && !annotationPlacementActive && !pixelProvenancePlacementActive && !creativePartnerRegionReview
       && !historyScrubPreview && !transientDocumentPreviewState && !lookPresetPreviewState
       && !effectSoloPreviewState,
@@ -11105,7 +10020,7 @@ export function CanvasView() {
     setViewport,
     showGuides,
     showRulers,
-    showToast,
+    showToast: showToolToast,
     showZoomReadout,
     snapToGuides,
     state: canvasInteractionState,
@@ -11121,6 +10036,8 @@ export function CanvasView() {
     commitCrop,
     cursorClass,
     endPointer,
+    gradientControls,
+    gradientLine,
     healEdgeReadoutRef,
     onCanvasClick,
     onCanvasContextMenu,
@@ -11132,9 +10049,16 @@ export function CanvasView() {
     pressBlockReadoutRef,
     updateCropPreviewRect,
   } = canvasInteractionHandlers;
+  usePhotoColorSource(compositorRef, pickerLoupeRef);
   const canvasPointerBoundary = useCanvasPointerBoundary();
+  const { cursor: madeFrameCursor, clear: clearMadeFrame, take: takeMadeFrame, track: trackMadeFrame } = useMadeFrame({
+    activeTool, blocked: annotationPlacementActive || pixelProvenancePlacementActive, document, interactionRef, offered: madeFrameOffered,
+    setInteraction, showRulers, spacePressedRef: canvasInteractionState.spacePressedRef, tabOperationBusyRef, viewport,
+  });
   const handleCanvasPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     if (!canvasPointerBoundary.ownsPointerEvent(event)) return;
+    // The dab's preview must not sit over the first strokes.
+    brushAnswerRef.current.adjusting = null;
     // A lost, restoring or failed display shows no photo. A press on that
     // blank surface must not move, paint or pick what the person cannot see.
     if (canvasPressIsBlockedByDisplay(engineError !== null, contextRestorePendingRef.current)) {
@@ -11178,6 +10102,7 @@ export function CanvasView() {
       }
     }
 
+    if (takeMadeFrame(event)) return;
     onPointerDown(event);
     if (
       dirtyRef.current
@@ -11185,25 +10110,21 @@ export function CanvasView() {
     ) {
       renderNowRef.current?.(performance.now());
     }
-  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, viewport]);
-  const horizontalRulerTicks = document && showRulers
-    ? buildRulerTicks({
-        documentLength: document.width,
-        viewportLength: canvasSize.width,
-        viewportStart: viewport.panX,
-        zoom: viewport.zoom,
-      })
-    : [];
-  const verticalRulerTicks = document && showRulers
-    ? buildRulerTicks({
-        documentLength: document.height,
-        viewportLength: canvasSize.height,
-        viewportStart: viewport.panY,
-        zoom: viewport.zoom,
-      })
-    : [];
+  }, [addAnnotation, annotationPlacementActive, canvasInteractionState.cloneRef, canvasInteractionState.strokeRef, canvasPointerBoundary, document, engineError, inspectPixelProvenanceAt, onPointerDown, pixelProvenancePlacementActive, takeMadeFrame, viewport]);
+  const rulersShown = Boolean(document) && showRulers;
+  const horizontalRulerTicks = useRulerTicks(rulersShown, document?.width ?? 0, canvasSize.width, viewport.panX, viewport.zoom);
+  const verticalRulerTicks = useRulerTicks(rulersShown, document?.height ?? 0, canvasSize.height, viewport.panY, viewport.zoom);
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectionIsEmpty = Boolean(document?.selection) && selectionBounds === null;
+  // One bar per selection: where the next-steps strip stands it carries these actions, and this bar covers its absences.
+  const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
+  const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
+  const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
+  const selectionBarClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
+    ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_BAR_JOBS_CLEARANCE_CLASS}
+    ${experienceMode === 'essentials'
+      ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
+      : ''}`;
   const selectedGuide = document?.guides.find((guide) => guide.id === selectedGuideId) ?? null;
   /*
     A guide's live region carries the MOVE, never the identity.
@@ -11248,7 +10169,7 @@ export function CanvasView() {
   const comparisonMode = compareEffectsPeek ? 'peek' : compareEffectsEnabled ? 'split' : 'off';
   const lookPresetPreviewVisible = lookPresetPreviewState !== null && !compareEffectsPeek;
   const lookPresetPreviewNodeLabel = lookPresetPreviewState
-    ? lookPresetPreviewState.nodeCount.toString() + ' editable ' + (lookPresetPreviewState.nodeCount === 1 ? 'node' : 'nodes')
+    ? lookPresetPreviewState.nodeCount.toString() + (lookPresetPreviewState.nodeCount === 1 ? ' effect' : ' effects')
     : '';
   const effectSoloPreviewVisible = effectSoloPreviewState !== null
     && !compareEffectsPeek
@@ -11260,7 +10181,8 @@ export function CanvasView() {
       + ' · 1 of ' + countNoun(effectSoloPreviewState.totalNodeCount, 'effect')
     : '';
   const comparisonGeometry = comparisonActive
-    ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
+    ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit,
+        showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : undefined)
     : null;
   useCanvasFitInsets(containerRef);
 
@@ -11287,8 +10209,8 @@ export function CanvasView() {
       }
     : null;
   const inlineTextLiveBounds = useMemo(() => inlineTextEdit
-    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds)
-    : null, [inlineTextEdit]);
+    ? inlineTextDraftBounds(draftTextShown(inlineTextEdit.currentText, toolOptions.textContent), inlineTextEdit.bounds, inlineTextLayer?.text)
+    : null, [inlineTextEdit, inlineTextLayer?.text, toolOptions.textContent]);
   const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextLiveBounds
     ? (() => {
         const { x, y, w, h } = inlineTextLiveBounds;
@@ -11308,6 +10230,10 @@ export function CanvasView() {
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
+  const preciseCursor = usePreciseCursor();
+  const penCursorState = interaction?.type !== 'pen' ? null
+    : interaction.drag ? 'bending'
+      : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom) ? 'closing' : null;
   const previousInteractionRef = useRef(interaction);
   useEffect(() => {
     const prev = previousInteractionRef.current;
@@ -11328,19 +10254,6 @@ export function CanvasView() {
         const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
         if (rectHasArea(rect)) return { ...interaction, rect };
         return redrawBase ? { ...interaction, rect: redrawBase } : null;
-      })()
-    : null;
-  const inlineTextActionsPosition = inlineTextScreenBounds
-    ? (() => {
-        const actionWidth = inlineTextActionsSize.width;
-        const actionHeight = inlineTextActionsSize.height;
-        const editorTop = inlineTextScreenBounds.top;
-        const editorBottom = inlineTextScreenBounds.bottom;
-        const fitsBelow = editorBottom + 8 + actionHeight <= canvasSize.height - 6;
-        return {
-          x: clampNumber(inlineTextScreenBounds.left, 6, Math.max(6, canvasSize.width - actionWidth - 6)),
-          y: clampNumber(fitsBelow ? editorBottom + 8 : editorTop - actionHeight - 8, 6, Math.max(6, canvasSize.height - actionHeight - 6)),
-        };
       })()
     : null;
   const PixelProvenanceInspector = pixelProvenanceInspector;
@@ -11368,6 +10281,9 @@ export function CanvasView() {
           useCropSession.setState({ constrain });
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
         }}
+        onTurning={(turning) => {
+          setInteraction(current => current?.type === 'crop' && (current.turning ?? false) !== turning ? { ...current, turning } : current);
+        }}
         onDrawHorizon={() => {
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);
           containerRef.current?.focus({ preventScroll: true });
@@ -11378,9 +10294,11 @@ export function CanvasView() {
           if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
           const { proposeStraighten } = await import('@/tools/autoStraighten');
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-          const sample = compositorRef.current?.captureCompositeSample(source, 384);
-          dirtyRef.current = true;
-          const proposal = sample ? proposeStraighten(sample) : null;
+          const proposal = proposeStraightenForDocument(source, shown => {
+            const sample = compositorRef.current?.captureCompositeSample(shown, 384);
+            dirtyRef.current = true;
+            return sample ? proposeStraighten(sample) : null;
+          });
           if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
           return proposal !== null;
         }}
@@ -11410,7 +10328,7 @@ export function CanvasView() {
           <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
         </div>
       ) : null}
-      {transientDocumentPreviewState ? (
+      {transientDocumentPreviewState?.visualLabel ? (
         <div
           aria-hidden="true"
           className={EDITOR_NOTICE_CLASS + ' border-ask bg-ask-muted'}
@@ -11442,7 +10360,7 @@ export function CanvasView() {
           <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
         </div>
       ) : null}
-      <MaskViewNotice document={document} />
+      {maskViewOpen ? <Suspense fallback={null}><MaskViewNotice document={document} /></Suspense> : null}
       {pixelProvenanceResult ? (
         pixelProvenanceInspectorUnavailable ? (
           <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
@@ -11529,7 +10447,6 @@ export function CanvasView() {
           </button>
         </div>
       ) : null}
-      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
     </EditorNotice>
     <input
       accept={OPEN_FILE_INPUT_ACCEPT}
@@ -11549,7 +10466,7 @@ export function CanvasView() {
       aria-busy={busyLabel !== null}
       aria-describedby="canvas-guide-instructions canvas-zoom-region-instructions canvas-straight-paint-instructions"
       aria-label="Canvas workspace"
-      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : cursorClass}`}
+      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${hubOpen ? 'invisible' : ''} ${annotationPlacementActive || pixelProvenancePlacementActive ? 'cursor-crosshair' : shownCursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
@@ -11565,6 +10482,9 @@ export function CanvasView() {
         ? [wandPreviewSelection.bounds.x, wandPreviewSelection.bounds.y, wandPreviewSelection.bounds.w, wandPreviewSelection.bounds.h].join(',')
         : undefined}
       id="canvas-workspace"
+      style={{ cursor: annotationPlacementActive || pixelProvenancePlacementActive
+        ? canvasCursor('cursor-crosshair', { tool: null })
+        : canvasCursor(shownCursorClass, { tool: activeTool, pen: penCursorState, precise: preciseCursor }) }}
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
@@ -11592,10 +10512,12 @@ export function CanvasView() {
       }}
       onPointerDownCapture={canvasPointerBoundary.onPointerDownCapture}
       onPointerDown={handleCanvasPointerDown}
-      onPointerLeave={clearPointerCursor}
+      onPointerLeave={() => { clearPointerCursor(); clearMadeFrame(); }}
       onPointerMove={(event) => {
-        if (canvasPointerBoundary.ownsPointerEvent(event)) onPointerMove(event);
-        else {
+        if (canvasPointerBoundary.ownsPointerEvent(event)) {
+          onPointerMove(event);
+          trackMadeFrame(event);
+        } else {
           clearHealEdgeReadout();
           if (pressBlockReadoutRef.current) pressBlockReadoutRef.current.hidden = true;
           if (pickerLoupeRef.current) pickerLoupeRef.current.hidden = true;
@@ -11675,10 +10597,24 @@ export function CanvasView() {
         />
       ) : null}
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" data-testid="canvas-overlay" ref={overlayRef} />
+      <CanvasZoomReadout controllerRef={zoomReadoutControllerRef} />
       <ZoomRegionOverlay preview={zoomRegionGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
-        instructionsVisible={!hubOpen && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')} />
+        instructionsVisible={!hubOpen && drawsStraightLines(activeTool)} />
+      {document && gradientLine && !hubOpen ? (
+        <Suspense fallback={null}><GradientLineOverlayLazy
+          backgroundColor={backgroundColor}
+          controls={gradientControls}
+          foregroundColor={foregroundColor}
+          line={gradientLine}
+          onBackgroundColor={activeEditTarget?.kind === 'mask' ? undefined : (color) => setBackgroundColor(color, false)}
+          onForegroundColor={activeEditTarget?.kind === 'mask' ? undefined : (color) => setForegroundColor(color, false)}
+          onStops={(gradientStops) => useEditorStore.getState().updateToolOptions({ gradientStops })}
+          options={toolOptions}
+          viewport={viewport}
+        /></Suspense>
+      ) : null}
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}
@@ -11709,15 +10645,18 @@ export function CanvasView() {
         >
           <InlineTextInput
             ariaLabel={inlineTextEdit.newLayer ? textPlacementCopy.placeOnCanvas : textPlacementCopy.editLayerOnCanvas(inlineTextLayer.name)}
+            initialSelection={inlineTextEdit.initialSelection}
             inputRef={inlineTextAreaRef}
             key={inlineTextEdit.layerId + ':' + inlineTextEditVersion}
-            onCancel={cancelInlineTextEdit}
+            onEscape={() => { if (!inlineTextBox.dropDrag()) commitInlineTextEdit(); }}
             onCommit={commitInlineTextEdit}
             onCompositionLifecycle={handleInlineTextComposition}
-            onHistoryIntent={handleInlineTextHistoryIntent}
+            onHistoryIntent={inlineTextBox.stepHistory}
             onInputMutation={applyInlineTextMutation}
             onInputRejected={rejectInlineTextInput}
+            onToggleStyle={inlineTextBox.toggleStyle}
             origin={inlineTextScreenOrigin}
+            restoreSelection={inlineTextEdit.restoreSelection}
             value={inlineTextEdit.draft}
           >
             <Suspense fallback={null}>
@@ -11725,53 +10664,31 @@ export function CanvasView() {
                 onLoadClose={cancelInlineTextEdit}
                 containerRef={containerRef}
                 controlsHost={inlineTextBoxControlsRef}
-                fallbackHeight={inlineTextEdit.bounds.h}
                 layer={inlineTextLayer}
                 onLayoutChange={inlineTextBox.changeLayout}
+                onScale={inlineTextBox.resizeText}
+                openedAt={inlineTextEdit.openedAt}
                 text={inlineTextEdit.currentText}
                 value={inlineTextEdit.draft}
                 viewport={viewport}
               />
             </Suspense>
           </InlineTextInput>
-          <div aria-label={inlineTextStripCopy.label} className="flex w-max items-center gap-3 whitespace-nowrap rounded-floating bg-panel p-1.5 pl-3 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" role="group" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
-            <span className="text-[11px] text-muted">{inlineTextEditorKeyHint}</span>
-            {/* The box controls sit before Cancel, so Apply is always the last thing in the strip. */}
-            <span className="flex items-center gap-1.5">
-              <span className="contents" ref={inlineTextBoxControlsRef} />
-              <button
-                className={QUIET_ACTION_CLASS}
-                onClick={cancelInlineTextEdit}
-                type="button"
-              >
-                {inlineTextStripCopy.cancel}
-              </button>
-              <button
-                className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
-                onClick={commitInlineTextEdit}
-                type="button"
-              >
-                {inlineTextStripCopy.apply}
-              </button>
-            </span>
-          </div>
+          <InlineTextStrip bounds={inlineTextScreenBounds} boxControlsRef={inlineTextBoxControlsRef} canvas={canvasSize} onApply={commitInlineTextEdit} onCancel={cancelInlineTextEdit} />
         </div>
       ) : null}
-      {/*
-        Mounted unconditionally rather than behind `layerPicker`: the menu's
-        close lifecycle — Radix's own dismissal, then the focus handoff back to
-        the canvas — has to run on the render where `picker` becomes null, which
-        an unmount would skip.
-      */}
-      <LayerPickerMenu
+      {/* Not behind `layerPicker`: closing hands focus back to the canvas on the render where `picker` becomes null. */}
+      {document ? <Suspense fallback={null}><LayerPickerMenu
         getCommands={commandRegistry.getCommands}
-        layers={document?.layers ?? EMPTY_LAYER_PICKER_LAYERS}
+        layers={document.layers}
+        loadOpen={layerPicker !== null}
         onClose={layerPickerHandlers.onClose}
         onRunCommand={layerPickerHandlers.onRunCommand}
         onSelectLayer={layerPickerHandlers.onSelectLayer}
         openerRef={containerRef}
-        picker={document && !hubOpen ? layerPicker : null}
-      />
+        picker={hubOpen ? null : layerPicker}
+        subscribeCommands={commandRegistry.subscribe}
+      /></Suspense> : null}
       {transientDocumentPreviewState && document ? (() => {
         const previewDoc = transientDocumentPreviewRef.current?.previewDocument ?? document;
         const dimsChanged = previewDoc.width !== document.width || previewDoc.height !== document.height;
@@ -11784,50 +10701,15 @@ export function CanvasView() {
           className="pointer-events-none absolute z-[9] hidden border border-graph-neutral [:has(>[data-ask-draft-bar])>&]:block"
           style={{ left: outlineLeft, top: outlineTop, width: previewDoc.width * outlineZoom, height: previewDoc.height * outlineZoom }} />;
       })() : null}
-      {document && showGuides ? document.guides.map((guide) => {
-        const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
-        const documentLeft = viewport.panX;
-        const documentTop = viewport.panY;
-        const documentRight = documentLeft + document.width * viewport.zoom;
-        const documentBottom = documentTop + document.height * viewport.zoom;
-        const crossStart = guide.orientation === 'vertical'
-          ? Math.max(0, documentTop)
-          : Math.max(0, documentLeft);
-        const crossEnd = guide.orientation === 'vertical'
-          ? Math.min(canvasSize.height, documentBottom)
-          : Math.min(canvasSize.width, documentRight);
-
-        if (crossEnd <= crossStart) {
-          return null;
-        }
-
-        const screenPosition = (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + position * viewport.zoom;
-        const vertical = guide.orientation === 'vertical';
-
-        return (
-          <button
-            aria-describedby="canvas-guide-instructions"
-            aria-keyshortcuts={vertical ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Delete' : 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Delete'}
-            aria-label={guideAccessibleLabel({ ...guide, position })}
-            // `focus-ring`, not `outline-none`: the strip is transparent and sized
-            // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
-            // Delete and Escape from any tool. Suppressing the outline left the
-            // only keyboard target on the canvas with nothing to show for focus.
-            className={vertical
-              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0'
-              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0'}
-            data-canvas-guide-id={guide.id}
-            key={guide.id}
-            onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
-            onFocus={() => setSelectedGuideId(guide.id)}
-            style={vertical
-              ? { height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
-              : { height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
-            title={guideTooltip({ ...guide, position })}
-            type="button"
-          />
-        );
-      }) : null}
+      {document && showGuides ? <CanvasGuideStrips
+        canvasSize={canvasSize}
+        document={document}
+        draft={guideDraft}
+        grabbable={activeTool === 'move'}
+        selectedId={selectedGuideId}
+        select={setSelectedGuideId}
+        viewport={viewport}
+      /> : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <BeforePill
           className="z-[12] max-w-[calc(100%-24px)] truncate"
@@ -11960,11 +10842,11 @@ export function CanvasView() {
             >
               {comparisonGeometry.divider.visible ? (
                 <>
-                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 bg-black/50" />
-                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/90" />
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-1 -translate-x-1/2 bg-black/60" />
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-white" />
                 </>
               ) : null}
-              <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded border border-white/60 bg-panel text-primary shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-150 ease-pro group-focus-visible:ring-2 group-focus-visible:ring-accent-hover group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app">
+              <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded border border-strong bg-panel text-primary shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-150 ease-pro group-focus-visible:ring-2 group-focus-visible:ring-accent-hover group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app">
                 <GripVertical className="h-3.5 w-3.5" />
               </span>
             </div>
@@ -11978,24 +10860,16 @@ export function CanvasView() {
           canvasHeight={canvasSize.height}
           canvasWidth={canvasSize.width}
           dpr={canvasSize.dpr}
+          guideDraft={guideDraft}
           horizontalTicks={horizontalRulerTicks}
           verticalTicks={verticalRulerTicks}
         />
       ) : null}
+      {archiveImportProgress ? <Suspense fallback={null}><ProjectRestoreProgressDialogLazy progress={archiveImportProgress} onHide={() => setArchiveImportProgress(null)} /></Suspense> : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
-        <Suspense fallback={<DialogWait name="the import result" shape={{ widthClass: 'w-[min(32rem,calc(100vw-2rem))]', title: null }} onClose={() => setArchiveImportResult(null)} />}><ProjectArchiveResultDialogLazy
-          actionLabel="Open Local Project"
-          excluded={archiveImportResult.skipped}
-          included={archiveImportResult.addedDocuments}
-          includedCount={archiveImportResult.added}
-          onAction={() => setArchiveImportResult(null)}
-          onOpenChange={(open) => {
-            if (!open) {
-              setArchiveImportResult(null);
-            }
-          }}
-          open
-          title={archiveImportResult.stopped ? 'Import Stopped' : archiveImportResult.skipped.length > 0 ? 'Import Completed With Skips' : 'Import Complete'}
+        <Suspense fallback={<DialogWait name="the import result" shape={{ widthClass: 'w-[min(32rem,calc(100vw-2rem))]', title: null }} onClose={() => setArchiveImportResult(null)} />}><ProjectRestoreResultDialogLazy
+          onClose={() => setArchiveImportResult(null)}
+          result={{ ...archiveImportResult, stopped: archiveImportResult.stopped === true }}
         /></Suspense>
       ) : null}
       {archiveImportResult && archiveImportResult.added === 0 ? (
@@ -12052,11 +10926,11 @@ export function CanvasView() {
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
-      {geometryBusyWork ? <GeometryProgressDialog work={geometryBusyWork} /> : null}
+      {geometryBusyWork ? <Suspense fallback={null}><GeometryProgressDialog work={geometryBusyWork} /></Suspense> : null}
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
-        the contextual suggestion strip — and every seat is the one below it plus
+        the next-steps strip — and every seat is the one below it plus
         a control and its air, so a widget added without a seat lands on another
         one. That arithmetic was prose in four files and was wrong once; it is
         now `overlay/canvasCornerSeats.ts`, with a test that each seat clears the
@@ -12064,14 +10938,14 @@ export function CanvasView() {
         seat from that module. The bottom-LEFT is a separate stack (the selection
         HUD above).
       */}
-      {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
+      {notificationCenterMounted ? <NotificationCenterHost
         active={toasts}
         activeDocumentId={document?.id ?? null}
         history={notificationHistory}
         historyVisible={!hubOpen}
         onClearHistory={clearNotificationHistory}
         onDismiss={dismissNotification}
-      /></Suspense> : null}
+      /> : null}
       {/*
         CR8 Cut B — the editor coach.
 
@@ -12085,15 +10959,16 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
+      {!hubOpen && document ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
       <div
-        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
+        className="pointer-events-none absolute z-page w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
         data-heal-edge-readout
         hidden
         ref={healEdgeReadoutRef}
       />
       {/* Placed beside the pointer by `placePressBlockReadout`; the key replays the fade per reason. */}
       <div
-        className="pointer-events-none absolute left-0 top-0 z-30 animate-fade-in whitespace-nowrap will-change-transform rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
+        className="pointer-events-none absolute left-0 top-0 z-page animate-fade-in whitespace-nowrap will-change-transform rounded border border-border bg-panel px-2 py-1 text-[11px] text-primary shadow-lg"
         data-press-block={pressBlock?.kind}
         hidden
         key={pressBlock?.kind ?? 'none'}
@@ -12101,66 +10976,40 @@ export function CanvasView() {
       >
         {pressBlock?.reason}
       </div>
-      {/* The Color Picker's live swatch; `useCanvasInteraction` fills and places it outside React.
-          A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
-          the pointer composites instead of repainting the canvas area. */}
+      {/* The Color Picker's loupe: magnified pixels inside a ring, the colour a click picks above
+          the one it replaces. `useCanvasInteraction` fills and places it outside React. A fixed box
+          on its own compositor layer: a new colour relayouts only the loupe, and following the
+          pointer composites instead of repainting the canvas area. */}
       <div
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        aria-hidden="true"
+        className="numeric pointer-events-none absolute left-0 top-0 z-page [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-floating border border-hairline bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-floating will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
       >
-        <span className="h-4 w-4 rounded-sm border border-strong" data-picker-loupe-swatch="" />
-        <span data-picker-loupe-hex="" />
-      </div>
-      {document && (selectionBounds || selectionIsEmpty) ? (
-        <div
-          className={`absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border floating-material p-1 shadow-xl shadow-black/20
-            ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
-            ${experienceMode === 'essentials'
-              ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
-              : ''}`}
-          data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <div className={`flex min-h-7 ${selectionBounds ? '' : 'min-w-[min(12rem,100%)]'} flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]`}>
-            <span className="shrink-0 text-muted">Selection</span>
-            <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
-              {selectionBounds
-                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0)
-                : selectionHudEmptySummary()}
-            </span>
-          </div>
-          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
-            {selectionBounds ? (
-              <Tooltip content={selectionHudActionTooltip('fit')} side="top">
-                <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('fit')} onClick={fitSelectionFromHud} size="sm">
-                  <Scan aria-hidden="true" className="h-3.5 w-3.5" />
-                </IconButton>
-              </Tooltip>
-            ) : null}
-            <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
-                <X aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-            <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
-              <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
-                <Blend aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
-            {selectionBounds ? (
-              <button
-                className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-                onClick={() => void copyCompositeToClipboard(undefined, 'selection')}
-                type="button"
-              >
-                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-                {selectionHudActionLabel('copy')}
-              </button>
-            ) : null}
-          </div>
+        <div className="relative h-[106px] w-[106px] shrink-0 overflow-hidden rounded-full">
+          <span className="absolute inset-x-0 top-0 h-1/2" data-picker-loupe-swatch="" />
+          <span className="absolute inset-x-0 bottom-0 h-1/2" data-picker-loupe-before="" />
+          <canvas
+            className="absolute left-[9px] top-[9px] h-[88px] w-[88px] rounded-full bg-panel"
+            data-picker-loupe-grid=""
+            height={PICKER_LOUPE_CANVAS_SIZE}
+            width={PICKER_LOUPE_CANVAS_SIZE}
+          />
+          {/* A white or black half of the ring would melt into the plate without an edge of its own. */}
+          <span className="absolute inset-0 rounded-full border border-strong" />
         </div>
+        <div className="flex flex-col items-center">
+          <span className="font-medium" data-picker-loupe-hex="" />
+          <span className="text-secondary" data-picker-loupe-rgb="" />
+        </div>
+      </div>
+      {document && transformingSelection ? (
+        <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
+      ) : null}
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
+        <SelectionBar className={selectionBarClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
+          onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} registry={commandRegistry} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
       {subjectSelection.review ? (
@@ -12169,7 +11018,7 @@ export function CanvasView() {
         </Suspense>
       ) : null}
       <CanvasViewBar guideEditIsActive={guideWorkflowEditIsActive} />
-      <InstantEffectPill />
+      <Suspense fallback={null}><InstantEffectPill /></Suspense>
       {circleItRegion ? (
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}
@@ -12208,7 +11057,7 @@ export function CanvasView() {
                 if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
                   showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
                 } else {
-                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info');
+                  showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error');
                 }
                 return false;
               }
@@ -12238,7 +11087,7 @@ export function CanvasView() {
               showToast(samSelectionEntryCopy.changed, 'info'); return false;
             }
             try { state.assertDocumentTransitionIdle(); state.setSelectionDirect(createSelectionFromMask(expected.width, expected.height, coverage), label); }
-            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'info'); return false; }
+            catch { showToast(selectionApplyFailureMessage(useEditorStore.getState().document === live), 'error'); return false; }
             showDocumentEditSuccess(showToast, samSelectionEntryCopy.applied, state); return true;
           }}
         />
@@ -12291,6 +11140,7 @@ export function CanvasView() {
         </div>
       </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
+      <OversizedFileSeat />
       {backdropReview && (
         <Suspense fallback={null}>
           <BackgroundReplacementDialog existingMask={backdropReview.existingMask} keep={keepBackdrop} close={closeBackdropReview} onPreviewChange={previewBackdropColor} onLoadClose={closeBackdropReview} />

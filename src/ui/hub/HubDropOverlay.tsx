@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Images } from 'lucide-react';
 
 import { FIRST_RUN_COPY } from './firstRunCopy';
+import { Spot } from '@/ui/primitives/Spot';
+
+/** Flat photos by type. Layered files and SVG are left out: the hub does not make a project from them. */
+const PHOTO_TYPE = /^image\/(?!.*(?:photoshop|psd|openraster|svg))/iu;
+
+/**
+ * How many photos the drag holds, or 0 when it cannot be told before the drop: a folder and some
+ * formats show no type, and some browsers hide the items until then.
+ */
+function heldPhotoCount(event: DragEvent): number {
+  const items = Array.from(event.dataTransfer?.items ?? []).filter((item) => item.kind === 'file');
+  return items.every((item) => PHOTO_TYPE.test(item.type)) ? items.length : 0;
+}
 
 /**
  * Whole-window drop target for the Hub. It only shows what a drop will do: the window's own drop handler
@@ -9,27 +21,29 @@ import { FIRST_RUN_COPY } from './firstRunCopy';
  * A project card that takes the drag itself prevents the dragover first, and the overlay steps aside.
  */
 export function HubDropOverlay({ enabled }: { enabled: boolean }) {
-  const [active, setActive] = useState(false);
+  // The held photo count while files are over the window (0 when unknown), else null. A number, so a steady dragover re-renders nothing.
+  const [held, setHeld] = useState<number | null>(null);
   useEffect(() => {
     if (!enabled) {
-      setActive(false);
+      setHeld(null);
       return;
     }
     let depth = 0;
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
-    const reset = () => { depth = 0; setActive(false); };
+    const reset = () => { depth = 0; setHeld(null); };
+    const show = (event: DragEvent) => setHeld(event.defaultPrevented ? null : heldPhotoCount(event));
     const enter = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       depth += 1;
-      setActive(!event.defaultPrevented);
+      show(event);
     };
     const over = (event: DragEvent) => {
-      if (hasFiles(event)) setActive(!event.defaultPrevented);
+      if (hasFiles(event)) show(event);
     };
     const leave = (event: DragEvent) => {
       if (!hasFiles(event)) return;
       depth = Math.max(0, depth - 1);
-      if (depth === 0) setActive(false);
+      if (depth === 0) setHeld(null);
     };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') reset(); };
     window.addEventListener('dragenter', enter);
@@ -49,15 +63,16 @@ export function HubDropOverlay({ enabled }: { enabled: boolean }) {
       window.removeEventListener('keydown', key);
     };
   }, [enabled]);
-  if (!active) return null;
+  if (held === null) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_70%,transparent)] p-6 motion-safe:animate-fade-in"
+    // The page goes, not a box over it: the window itself is the target, and one line says what the drop will do.
+    <div className="pointer-events-none fixed inset-0 z-dialog grid place-items-center bg-app p-6 motion-safe:animate-fade-in"
       data-hub-drop-overlay="true" role="status">
-      <div className="pointer-events-none absolute inset-3 rounded-panel border-2 border-dashed border-accent" aria-hidden="true" />
-      <div className="flex max-w-[420px] flex-col items-center rounded-panel bg-panel-raised px-8 py-6 text-center shadow-lg">
-        <Images aria-hidden="true" className="h-6 w-6 text-accent" />
-        <p className="mt-3 text-[15px] font-semibold text-primary">{FIRST_RUN_COPY.dropTitle}</p>
-        <p className="mt-1 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>
+      <div className="absolute inset-3 rounded-panel border-2 border-accent" aria-hidden="true" />
+      <div className="relative flex max-w-[480px] animate-slide-up-fade flex-col items-center text-center">
+        <Spot className="text-primary" name={held === 1 ? 'photoDrop' : 'photoSet'} size={120} />
+        <p className="mt-5 text-[20px] font-semibold leading-tight text-primary">{held > 0 ? FIRST_RUN_COPY.dropCounted(held) : FIRST_RUN_COPY.dropHere}</p>
+        {held > 0 ? null : <p className="mt-1.5 text-[13px] text-secondary [text-wrap:balance]">{FIRST_RUN_COPY.dropDetail}</p>}
       </div>
     </div>
   );

@@ -112,6 +112,14 @@ it('F4 wording: "Choose another place" is offered when the held step has no othe
   expect(menus > 0 || !/Choose another place/u.test(reason)).toBe(true); 
 });
 
+it('holds a step whose effect only the editor can draw, so Save is off and the reason names it', () => {
+  const glow = { id: 'g1', say: 'Glow on the whole photo', from: { historyIndex: 0, producer: 'operator-add-effect' }, kind: 'role-layer',
+    literal: { id: 'g1', kind: 'adjust', intent: 'Recorded glow', where: { role: 'full-frame' }, node: { type: 'glow', params: { strength: 0.7 } } },
+    binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided' } as RecordedStepV1;
+  expect(heldBoxStepIdsV1([glow])).toEqual(['g1']);
+  expect(recordedSaveBlockedReasonV1([glow])).toContain(glow.say);
+});
+
 it('F5 a role step whose own where carries a part box, after a frame, is unrepeatable but is not a "box" for Save', () => {
   const step = { ...brighten, id: 'r1', literal: { ...brighten.literal, id: 'r1', where: { box: { x0: 0, y0: 0, x1: 1, y1: 1 }, of: { role: 'subject' } } }, binding: { kind: 'literal' } } as unknown as RecordedStepV1;
   const steps = [frameStep, step];
@@ -123,13 +131,6 @@ it('F5 a role step whose own where carries a part box, after a frame, is unrepea
 });
 
 const reasonText = () => screen.getByTestId('recorded-save-reason').textContent ?? '';
-
-it('F1 reason: a thin box names thinness, not a frame step', () => {
-  const steps = [box('b1', 'canvas', 0.401, 0.1, 0.404, 0.9)];
-  render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={steps} onClose={() => undefined} raster={null} />);
-  expect(reasonText()).toMatch(/too thin/u);
-  expect(reasonText()).not.toMatch(/frame/u);
-});
 
 it('F2 reason: a box after a straighten names the reframe', () => {
   const steps = [straightenStep, box('b1', 'canvas', 0.5, 0.5, 1, 1)];

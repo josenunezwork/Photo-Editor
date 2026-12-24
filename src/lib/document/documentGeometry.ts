@@ -1,10 +1,13 @@
 import { estimateDocumentRetainedBytes } from './documentTabs';
 import { mapLayerMaskOffset, reorientLayerMask, reorientPoint } from './documentReorientation';
 import { cropLayoutFrames, flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
+import { composeHomography, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_HALF_TURN, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { Layer, LayerQuad } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
+import { invertHomography } from '@/lib/homography';
 import { layerQuadFromCorners, quadTransform } from '@/lib/layer/layerQuad';
 import { layerDocumentCorners, layerRotationCenter, rotatePointAround } from '@/lib/layer/layerTransform';
 import { moveFloorShadow } from '@/lib/selection/floorShadowMap';
@@ -13,7 +16,9 @@ import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeom
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
-  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number }
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number;
+      /** The frame may start outside the photo and turn by any angle, which grows the canvas; what lies past the old edges is see-through. */
+      readonly pastEdges?: true }
   | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
   | { readonly kind: 'flip-horizontal' }
   | { readonly kind: 'flip-vertical' }
@@ -29,7 +34,7 @@ export interface DocumentGeometryResourceEntry {
   /** Masks owned by groups/adjustments, and canvas-bound mask changes, use document coordinates. */
   readonly mask: { readonly from: Size; readonly to: Size; readonly documentGrid: boolean } | null;
   readonly operation: 'none' | DocumentGeometryOperation['kind'];
-  /** The crop as seen from a mask that was moved or turned from its place on the frame's grid: cutting with it puts the mask back in place. */
+  /** The crop, or the canvas resize as a crop, as seen from a mask that was moved or turned from its place on the frame's grid: cutting with it puts the mask back in place. */
   readonly movedMaskCrop?: CropOperation;
 }
 
@@ -40,6 +45,8 @@ export interface DocumentGeometryPlan {
   readonly expectedRevision: number;
   readonly operation: DocumentGeometryOperation;
   readonly outputSize: Size;
+  /** Where a point of the photo is after the step. */
+  readonly mapPoint: (point: Point) => Point;
   /** Revision-neutral successor. The host owns the single history/revision publication. */
   readonly after: Document;
   readonly selectionOperation: SelectionGeometryOperation;
@@ -86,6 +93,13 @@ function isRotation(kind: DocumentGeometryKind): boolean {
   return isQuarterTurn(kind) || kind === 'rotate-180';
 }
 
+/** Where a pixel of a rewritten photo layer came from, as unit positions; null when its own grid was only resampled. */
+const PIXEL_ORIGIN = {
+  'resize-canvas': null, 'crop': null, 'scale-image': null,
+  'flip-horizontal': UNIT_FLIP_HORIZONTAL, 'flip-vertical': UNIT_FLIP_VERTICAL, 'rotate-180': UNIT_HALF_TURN,
+  'rotate-90-cw': UNIT_TURN_CLOCKWISE, 'rotate-90-ccw': UNIT_TURN_COUNTERCLOCKWISE,
+} as const satisfies Record<DocumentGeometryKind, unknown>;
+
 /** The pose angle a whole-document rotation adds to an affine layer. */
 function rotationRadians(kind: DocumentGeometryKind): number {
   return kind === 'rotate-180' ? Math.PI : kind === 'rotate-90-cw' ? Math.PI / 2 : -Math.PI / 2;
@@ -108,7 +122,8 @@ function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryO
     case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
     case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height,
       ...(input.angle === undefined ? {} : { angle: input.angle }),
-      ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }) });
+      ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }),
+      ...(input.pastEdges === true ? { pastEdges: true } : {}) });
     case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
     case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
@@ -211,9 +226,9 @@ function reorientedStyleAngle(angle: number, type: Layer['styles'][number]['type
   return normalizedStyleAngle(turned);
 }
 
-/** Pixel sizes follow the picture's scale; directions follow its turn or flip. Never mutates. */
-function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKind, scale: number): Layer['styles'] {
-  const reorients = isFlip(kind) || isRotation(kind);
+/** Pixel sizes follow the picture's scale; directions follow its turn or flip, `turn` being a free turn in degrees. Never mutates. */
+function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKind, scale: number, turn: number): Layer['styles'] {
+  const reorients = isFlip(kind) || isRotation(kind) || turn !== 0;
   if (styles.length === 0 || (scale === 1 && !reorients)) return styles;
   return styles.map((style) => {
     const params = { ...style.params };
@@ -224,7 +239,8 @@ function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKin
       }
     }
     if (reorients && typeof params.angle === 'number' && Number.isFinite(params.angle)) {
-      params.angle = reorientedStyleAngle(params.angle, style.type, kind);
+      params.angle = turn === 0 ? reorientedStyleAngle(params.angle, style.type, kind)
+        : Math.round(normalizedStyleAngle(params.angle + (style.type === 'gradient-overlay' ? -turn : turn)) * 100) / 100;
     }
     return { ...style, params };
   });
@@ -260,6 +276,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   let annotations = before.annotations;
   let isIdentity = false;
   let cropScale = 1;
+  /** The operation as a crop, when it cuts a moved mask back into place. */
+  let maskCrop = null as CropOperation | null;
   if (operation.kind === 'resize-canvas') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Object.prototype.hasOwnProperty.call(ANCHOR_FACTORS, operation.anchor)) return { kind: 'refused', reason: 'invalid-operation' };
     output = { w: operation.width, h: operation.height };
@@ -269,12 +287,14 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     map = (point) => ({ x: point.x + delta.x, y: point.y + delta.y });
     guides = shiftGuidesForCanvas(before.guides, delta, { width: output.w, height: output.h });
     layoutFrames = shiftLayoutFramesForCanvas(before.layoutFrames, delta, output);
+    maskCrop = { kind: 'crop', x: -delta.x, y: -delta.y, width: output.w, height: output.h };
     selectionOperation = { kind: 'resize', width: output.w, height: output.h, offset: delta };
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
-      || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
-      || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
+      || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || (!operation.pastEdges && Math.abs(operation.angle) > Math.PI / 4)))
+      || !operation.pastEdges && (operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height)) return { kind: 'refused', reason: 'invalid-operation' };
+    maskCrop = operation;
     const frame = { w: operation.width, h: operation.height };
     const square = operation.outputSquarePixels;
     if (square !== undefined && (!validDimension(square) || frame.w !== frame.h)) return { kind: 'refused', reason: 'invalid-operation' };
@@ -347,19 +367,30 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   const rotation = isRotation(operation.kind);
   const resourceEntries: DocumentGeometryResourceEntry[] = [];
   const styleScale = operation.kind === 'scale-image' ? Math.sqrt(scaleX * scaleY) : operation.kind === 'crop' ? cropScale : 1;
+  // Straighten levels the photo under its light; turning the whole image carries the light along, as a quarter turn does.
+  const styleTurn = operation.kind === 'crop' && operation.pastEdges ? (operation.angle ?? 0) * 180 / Math.PI : 0;
   const withStyles = (layer: Layer): Layer => {
-    const styles = transformLayerStyles(layer.styles, operation.kind, styleScale);
+    const styles = transformLayerStyles(layer.styles, operation.kind, styleScale, styleTurn);
     return styles === layer.styles ? layer : { ...layer, styles };
+  };
+  // A group's and an adjustment layer's areas lie on the canvas, so they follow the picture as it moves under it.
+  const documentAreas = (effects: AdjustmentNode[]): AdjustmentNode[] => {
+    if (operation.kind === 'scale-image') return effects;
+    const [origin, right, down] = [map({ x: 0, y: 0 }), map({ x: before.width, y: 0 }), map({ x: 0, y: before.height })];
+    const newFromOld = invertHomography([right.x - origin.x, down.x - origin.x, origin.x, right.y - origin.y, down.y - origin.y, origin.y, 0, 0, 1]);
+    return newFromOld ? remapAdjustmentAreas(effects, composeHomography(newFromOld, unitRectMap(0, 0, output.w, output.h))) : effects;
   };
   const layers: Layer[] = [];
   for (const layer of before.layers) {
     if (layer.type !== 'raster') {
       const size = { w: output.w, h: output.h };
-      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size } }
-        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(layer.effects, map, { w: before.width, h: before.height }, output) };
-      const movedCrop = operation.kind === 'crop' ? movedMaskCrop(layer, operation) : null;
+      const next = layer.type === 'group' ? { ...layer, sourceSize: { ...size }, size: { ...size }, effects: documentAreas(layer.effects) }
+        : { ...layer, sourceSize: { ...size }, size: { ...size }, offset: layer.hasMask ? layer.offset : { x: 0, y: 0 }, effects: moveFloorShadow(documentAreas(layer.effects), map, { w: before.width, h: before.height }, output) };
+      // A canvas that only grows cuts nothing off, so a mask moved apart from its look keeps the move and the part of it outside the photo.
+      const cuts = operation.kind === 'crop' || output.w < before.width || output.h < before.height || layer.rotation !== 0;
+      const movedCrop = maskCrop && cuts ? movedMaskCrop(layer, maskCrop) : null;
       // The cut mask lies in place again, so nothing is left of the move.
-      layers.push(withStyles(operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
+      layers.push(withStyles(movedCrop || operation.kind === 'crop' && layer.hasMask ? { ...next, offset: { x: 0, y: 0 }, rotation: 0,
         ...(next.maskProperties?.offset ? { maskProperties: { ...next.maskProperties, offset: undefined } } : {}) } : placeMask(layer, next)));
       // A non-raster mask lives beside ResourceManager's mandatory dummy colour
       // carrier. Dimension-changing document-grid work must replace both.
@@ -440,6 +471,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     } else {
       next = { ...layer, ...affineFromMappedCenter(layer, map, layer.rotation + (operation.kind === 'crop' ? operation.angle ?? 0 : 0)) };
     }
+    const pixelOrigin = physical ? PIXEL_ORIGIN[operation.kind] : null;
+    if (pixelOrigin) next = { ...next, effects: remapAdjustmentAreas(next.effects, pixelOrigin) };
     if (!validComputedLayerGeometry(next)) return { kind: 'refused', reason: 'invalid-document' };
     layers.push(withStyles(placeMask(layer, next)));
     resourceEntries.push(resourceEntry(layer, operation,
@@ -463,7 +496,7 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   const nextSelectionBytes = selectionPlan?.outputBytes ?? billedSourceSelectionBytes;
   const retained = estimateDocumentRetainedBytes(after) - billedSourceSelectionBytes + nextSelectionBytes;
   if (!Number.isSafeInteger(retained) || retained < 0) return { kind: 'refused', reason: 'invalid-document' };
-  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
+  return { kind: 'planned', expectedDocument: before, expectedDocumentId: before.id, expectedRevision: before.revision, operation, outputSize: output, mapPoint: map, after, selectionOperation, selectionPlan, resourceEntries, predictedRetainedBytes: retained };
 }
 
 /** Applies an already-admitted selection result only while the exact plan source is current. */

@@ -1,4 +1,8 @@
-import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, Lock, MapPin, Save, ScanSearch, Signpost, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { requestProjectRunAutomation } from '@/ui/projects/projectMethodsRequest';
+import { ListX } from '@/ui/icons/moreIcons';
+import { Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
@@ -20,6 +24,8 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { StepRailV1 } from '@/ui/projects/recorded-lazy/ProjectRunAutomationPicker';
 
 import type { RecordedRasterV1 } from '@/lib/automation/recorded/recordedAnnotatedImage';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 
 import { RecordedAskModelCard } from './RecordedAskModelCard';
 import { RecordedAskSetUpContextV1, RecordedSteerAskCard } from './RecordedSteerAskCard';
@@ -87,8 +93,8 @@ const SMALL_BUTTON = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-butto
 /** A quiet icon-only button: no frame until hovered or focused. */
 const GHOST_ICON = 'btn btn-ghost focus-ring mo-press inline-grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:bg-button-fill hover:text-primary';
 /** A quiet text-and-icon action, used to open an optional model ask. */
-const QUIET_ACTION = 'focus-ring inline-flex h-6 items-center gap-1 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary';
-const FIELD = 'control-field focus-ring w-full rounded border-0 bg-control-fill px-2.5 py-1.5 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover';
+const QUIET_ACTION = BUTTON_CHIP;
+const FIELD = TEXT_AREA_CLASS.panel;
 const CHIP = 'flex h-6 items-center gap-1 rounded-full px-2.5 text-[12px]';
 const SECTION_LABEL = 'text-[11px] font-semibold uppercase tracking-wide text-muted';
 
@@ -298,7 +304,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const [name, setName] = useState<string>(RECORDED_SHEET_COPY.defaultName);
   const [plainMessage, setPlainMessage] = useState<string | null>(null);
   // A "saved" line holds only while the draft is still the one saved; any change after it clears the line.
-  const [savedLine, setSavedLine] = useState<{ text: string; draft: unknown } | null>(null);
+  const [savedLine, setSavedLine] = useState<{ text: string; draft: unknown; where?: string } | null>(null);
   // The draft as last saved (to the app or a file); closing with anything else asks first.
   const [savedDraft, setSavedDraft] = useState<unknown>(null);
   // The draft as last saved to the app's own list (not a file): the one "Run on this project" can choose.
@@ -381,7 +387,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   );
   const automation = () => draft;
   const setMessage = (text: string) => { setSavedLine(null); setPlainMessage(text); };
-  const setSavedMessage = (text: string, saved: unknown) => { setPlainMessage(null); setSavedLine({ text, draft: saved }); };
+  const setSavedMessage = (text: string, saved: unknown, where?: string) => { setPlainMessage(null); setSavedLine({ text, draft: saved, where }); };
   const message = savedLine ? (savedLine.draft === draft ? savedLine.text : null) : plainMessage;
 
   const save = () => {
@@ -391,7 +397,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     if (result.status === 'saved') {
       setSavedDraft(current);
       setAppSavedDraft(current);
-      setSavedMessage(text + ' ' + RECORDED_SHEET_COPY.savedWhere, current);
+      setSavedMessage(text, current, RECORDED_SHEET_COPY.savedWhere);
     } else {
       setMessage(text);
     }
@@ -433,12 +439,15 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
     if (linkedProjectId === null || !appSaved) return;
     const automationId = (draft as { id: string }).id;
     onClose();
-    void Promise.all([import('@/lib/shell/projectHub'), import('@/ui/projects/projectMethodsRequest')]).then(([hub, request]) => {
-      hub.openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => request.requestProjectRunAutomation(linkedProjectId, automationId) });
+    void import('@/lib/shell/projectHub').then((hub) => {
+      hub.openProjectHub({ section: 'projects', projectId: linkedProjectId, onApplied: () => requestProjectRunAutomation(linkedProjectId, automationId) });
     });
   };
+  // The question takes focus on its safe answer, and a second Escape gives that answer too.
+  const keepEditing = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { if (confirmingClose) keepEditing.current?.focus(); }, [confirmingClose]);
   const requestClose = () => {
-    if (unsaved) setConfirmingClose(true);
+    if (unsaved) setConfirmingClose((asking) => !asking);
     else onClose();
   };
   const blockedReason = recordedSaveBlockedReasonV1(steps.filter((step) => held.has(step.id)));
@@ -447,7 +456,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
   const footer = confirmingClose ? (
     <>
       <p className="mr-auto self-center text-[12px] text-primary" role="alert">{RECORDED_SHEET_COPY.discardQuestion}</p>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setConfirmingClose(false)} type="button">{RECORDED_SHEET_COPY.keepEditing}</button>
+      <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} onClick={() => setConfirmingClose(false)} ref={keepEditing} type="button">{RECORDED_SHEET_COPY.keepEditing}</button>
       <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{RECORDED_SHEET_COPY.discard}</button>
     </>
   ) : (
@@ -459,7 +468,11 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
           <p className="sr-only" data-testid="recorded-save-reason">{blockedReason}</p>
         </div>
       ) : null}
-      {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">{message}</p> : null}
+      {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">
+        <span className="block text-primary">{message}</span>
+        {/* Where to run it later; beside "Run on this project" that would only repeat the button. */}
+        {savedLine?.where && !(linkedProjectId !== null && appSaved) ? <span className="block">{savedLine.where}</span> : null}
+      </p> : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
       {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
       {linkedProjectId !== null && appSaved ? (
@@ -570,7 +583,7 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, on
         <section className="space-y-1.5" id={sectionIds.guide}>
           <label className="relative block space-y-1">
             <span className="sr-only">{RECORDED_SHEET_COPY.guideLabel}</span>
-            <Signpost aria-hidden="true" className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted" />
+            <Signpost aria-hidden="true" className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-muted" />
             <textarea
               className={FIELD + ' resize-none pl-7 disabled:cursor-default disabled:text-muted disabled:hover:bg-control-fill'}
               disabled={sending}

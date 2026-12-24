@@ -1,28 +1,33 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
 
-import { Eye, EyeOff, Pipette, SquareDashed, SquareMinus, SquarePlus, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Eye, EyeOff, TriangleAlert } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
 
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
   COLOR_RANGE_MODE_OPTIONS,
   type ColorRangeSettings,
 } from '@/lib/color/colorRange';
+import type { PixelBuffer } from '@/lib/export/encode';
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
+import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
 import { ColorSwatch, Dialog, DraftNumberInput, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { selectionPreviewInk } from './selectionPreviewInk';
 
 const ROW_CLASS = 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-3';
 const ROW_LABEL_CLASS = 'text-[12px] text-secondary';
 
-const PREVIEW_W = 144;
-const PREVIEW_H = 108;
+/** Tall enough for a 3:2 photo over 240 px wide, and shorter where the canvas is, so the whole sheet shows at 720 px. */
+const WELL_HEIGHT = 'clamp(118px, calc(100vh - 602px), 184px)';
+/** How much of an unmatched pixel is left in the preview. */
+const UNMATCHED_LIGHT = 0.26;
 
 const CHECKER_STYLE: CSSProperties = {
   backgroundColor: 'var(--bg-inset)',
@@ -31,134 +36,72 @@ const CHECKER_STYLE: CSSProperties = {
   backgroundSize: '10px 10px',
 };
 
-// What each combine mode does, shown under the segments (a Tooltip on a ToggleGroup item overwrites its data-state, which loses the selected look). The dialog has no pointer sampling, so no Shift/Alt hints.
-const COMBINE_MODE_HINT: Record<string, { Icon: LucideIcon | null; hint: string }> = {
-  replace: { Icon: SquareDashed, hint: 'Replaces the current selection with the match' },
-  add: { Icon: SquarePlus, hint: 'Adds the match to the current selection' },
-  subtract: { Icon: SquareMinus, hint: 'Takes the match away from the current selection' },
-  intersect: { Icon: null, hint: 'Keeps only where the match and the current selection overlap' },
+// What each combine mode does, shown under the segments (a Tooltip on a ToggleGroup item overwrites its data-state, which loses the selected look).
+const COMBINE_MODE_HINT: Record<Exclude<SelectionCombineMode, 'replace'>, string> = {
+  add: 'Adds the match to the current selection',
+  subtract: 'Takes the match away from the current selection',
+  intersect: 'Keeps only where the match and the current selection overlap',
 };
 
-const WELL_CLASS = 'flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded bg-inset';
 const OVERLAY_TOGGLE_CLASS =
-  'focus-ring inline-flex h-6 w-6 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:text-primary motion-reduce:transition-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+  'btn btn-ghost focus-ring mo-press absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded bg-elevated text-secondary shadow-raised aria-pressed:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 transition-colors duration-150 ease-pro hover:bg-elevated hover:text-primary';
 
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
-/** Two overlapping squares, on the lucide grid (24 viewBox, 1.75 stroke, round caps). */
-function IntersectIcon() {
-  return (
-    <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} viewBox="0 0 24 24">
-      <rect height="12" rx="2" width="12" x="3" y="3" />
-      <rect height="12" rx="2" width="12" x="9" y="9" />
-    </svg>
-  );
-}
-
-function fitRect(sourceW: number, sourceH: number, boxW: number, boxH: number) {
-  const safeW = Math.max(1, sourceW);
-  const safeH = Math.max(1, sourceH);
-  const scale = Math.min(boxW / safeW, boxH / safeH);
-  const w = Math.max(1, Math.round(safeW * scale));
-  const h = Math.max(1, Math.round(safeH * scale));
-  const x = Math.floor((boxW - w) / 2);
-  const y = Math.floor((boxH - h) / 2);
-  return { x, y, w, h };
-}
-
 /**
- * Downsamples the in-memory Selection coverage mask into a 144×108 data URL
- * without allocating a full-size canvas or starting any worker call.
+ * Paints the photo with what does not match held back, and the match outlined. With no match, or the overlay off, it
+ * is the plain photo, so there is always a color to click. Without a photo sample the match is a tint.
  */
-function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
-  if (!selection?.bounds || selection.width <= 0 || selection.height <= 0) return null;
-  if (typeof globalThis.document === 'undefined' || typeof ImageData === 'undefined') return null;
-
-  let canvas: HTMLCanvasElement;
-  let context: CanvasRenderingContext2D | null;
-  try {
-    canvas = globalThis.document.createElement('canvas');
-    canvas.width = PREVIEW_W;
-    canvas.height = PREVIEW_H;
-    context = canvas.getContext('2d');
-  } catch {
-    return null;
-  }
-  if (!context) return null;
-
-  const { width: sourceW, height: sourceH, data: mask, bounds } = selection;
-  const rect = fitRect(sourceW, sourceH, PREVIEW_W, PREVIEW_H);
-  const image = context.createImageData(PREVIEW_W, PREVIEW_H);
+function paintMatchPreview(canvas: HTMLCanvasElement, photo: PixelBuffer | null, match: Selection | null) {
+  const context = canvas.getContext('2d');
+  if (!context || typeof ImageData === 'undefined') return;
+  const mask = match?.bounds && match.width > 0 && match.height > 0 ? match : null;
+  const w = canvas.width;
+  const h = canvas.height;
+  const image = context.createImageData(w, h);
   const out = image.data;
-  const alphaGrid = new Uint8Array(rect.w * rect.h);
-  const [red, green, blue] = selectionPreviewInk();
-  let litCount = 0;
-
-  for (let py = 0; py < rect.h; py += 1) {
-    const sy = Math.min(sourceH - 1, Math.floor(((py + 0.5) * sourceH) / rect.h));
-    const row = sy * sourceW;
-    for (let px = 0; px < rect.w; px += 1) {
-      const sx = Math.min(sourceW - 1, Math.floor(((px + 0.5) * sourceW) / rect.w));
-      const cov = mask[row + sx] ?? 0;
-      if (cov >= 0.5) alphaGrid[py * rect.w + px] = 1;
-      if (cov <= 0.01) continue;
-      litCount += 1;
-      const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      out[offset] = red;
-      out[offset + 1] = green;
-      out[offset + 2] = blue;
-      out[offset + 3] = Math.round(cov * 155);
+  if (photo) out.set(photo.data.subarray(0, out.length));
+  if (mask) {
+    // On the photo the line lies against the held-back part, which is dark in both themes; the theme's ink is not.
+    const [red, green, blue] = photo ? [255, 255, 255] : selectionPreviewInk();
+    const columns = Uint32Array.from({ length: w }, (_, x) => Math.min(mask.width - 1, Math.floor(((x + 0.5) * mask.width) / w)));
+    const lit = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      const row = Math.min(mask.height - 1, Math.floor(((y + 0.5) * mask.height) / h)) * mask.width;
+      for (let x = 0; x < w; x += 1) {
+        const coverage = mask.data[row + columns[x]!] ?? 0;
+        const at = y * w + x;
+        if (coverage >= 0.5) lit[at] = 1;
+        const offset = at * 4;
+        if (photo) {
+          const light = UNMATCHED_LIGHT + (1 - UNMATCHED_LIGHT) * coverage;
+          for (let channel = 0; channel < 3; channel += 1) out[offset + channel] = out[offset + channel]! * light;
+        } else if (coverage > 0.01) {
+          out.set([red, green, blue, Math.round(coverage * 155)], offset);
+        }
+      }
     }
-  }
-
-  for (let py = 0; py < rect.h; py += 1) {
-    for (let px = 0; px < rect.w; px += 1) {
-      const idx = py * rect.w + px;
-      if (alphaGrid[idx] !== 1) continue;
-      const onEdge =
-        px === 0
-        || py === 0
-        || px === rect.w - 1
-        || py === rect.h - 1
-        || alphaGrid[idx - 1] === 0
-        || alphaGrid[idx + 1] === 0
-        || alphaGrid[idx - rect.w] === 0
-        || alphaGrid[idx + rect.w] === 0;
-      if (!onEdge) continue;
-      const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      out[offset] = red;
-      out[offset + 1] = green;
-      out[offset + 2] = blue;
-      out[offset + 3] = 235;
+    // A match of a few pixels on a large photo can fall between the samples: mark its middle, so it is never missed.
+    if (!lit.includes(1)) {
+      const { bounds } = mask;
+      const cx = Math.floor(((bounds!.x + bounds!.w / 2) / mask.width) * w);
+      const cy = Math.floor(((bounds!.y + bounds!.h / 2) / mask.height) * h);
+      for (let y = Math.max(0, cy - 2); y <= Math.min(h - 1, cy + 2); y += 1) {
+        for (let x = Math.max(0, cx - 2); x <= Math.min(w - 1, cx + 2); x += 1) lit[y * w + x] = 1;
+      }
     }
-  }
-
-  // Tiny matches (a few pixels on a large photo) can fall between point samples:
-  // mark the matched bounds center so the preview never appears falsely blank.
-  if (litCount === 0) {
-    const cx = rect.x + Math.min(rect.w - 1, Math.max(0, Math.round(((bounds.x + bounds.w * 0.5) / sourceW) * rect.w)));
-    const cy = rect.y + Math.min(rect.h - 1, Math.max(0, Math.round(((bounds.y + bounds.h * 0.5) / sourceH) * rect.h)));
-    for (let dy = -1; dy <= 1; dy += 1) {
-      for (let dx = -1; dx <= 1; dx += 1) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x < 0 || y < 0 || x >= PREVIEW_W || y >= PREVIEW_H) continue;
-        const offset = (y * PREVIEW_W + x) * 4;
-        out[offset] = red;
-        out[offset + 1] = green;
-        out[offset + 2] = blue;
-        out[offset + 3] = 235;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const at = y * w + x;
+        if (lit[at] !== 1) continue;
+        const inside = x > 0 && x < w - 1 && y > 0 && y < h - 1
+          && lit[at - 1] === 1 && lit[at + 1] === 1 && lit[at - w] === 1 && lit[at + w] === 1;
+        if (!inside) out.set([red, green, blue, 255], at * 4);
       }
     }
   }
-
   context.putImageData(image, 0, 0);
-  try {
-    return canvas.toDataURL('image/png');
-  } catch {
-    return null;
-  }
 }
 
 function estimateSelectionCoverage(selection: Selection): number {
@@ -177,80 +120,51 @@ function estimateSelectionCoverage(selection: Selection): number {
   return sum / (sampleW * sampleH);
 }
 
-function MatchPreviewThumb({
-  bounds,
-  canvasHeight,
-  canvasWidth,
-  dataUrl,
-  overlay = true,
-}: {
-  bounds: SelectionBounds | null;
-  canvasHeight: number | null;
-  canvasWidth: number | null;
-  dataUrl: string | null;
-  /** False hides the selection tint and shows the bare checkerboard well. */
-  overlay?: boolean;
+function MatchPreview({ height, match, onPick, photo, width }: {
+  height: number;
+  match: Selection | null;
+  /** A press or drag here, in document pixels. */
+  onPick?: (x: number, y: number) => void;
+  photo: PixelBuffer | null;
+  width: number;
 }) {
-  if (dataUrl) {
-    return (
-      <div
-        className={WELL_CLASS}
-        data-color-range-preview-thumb="canvas"
-        style={CHECKER_STYLE}
-      >
-        <img alt="Preview of matched pixels" className={`block h-full w-full object-contain transition-opacity duration-150 ease-pro motion-reduce:transition-none ${overlay ? 'opacity-100' : 'opacity-0'}`} data-color-range-overlay={overlay ? 'on' : 'off'} draggable={false} src={dataUrl} />
-      </div>
-    );
-  }
-
-  if (bounds && canvasWidth && canvasHeight && canvasWidth > 0 && canvasHeight > 0) {
-    const rect = fitRect(canvasWidth, canvasHeight, 72, 54);
-    const sx = rect.x + (bounds.x / canvasWidth) * rect.w;
-    const sy = rect.y + (bounds.y / canvasHeight) * rect.h;
-    const sw = Math.max(2, (bounds.w / canvasWidth) * rect.w);
-    const sh = Math.max(2, (bounds.h / canvasHeight) * rect.h);
-
-    return (
-      <div
-        className={WELL_CLASS}
-        data-color-range-preview-thumb="svg"
-        style={CHECKER_STYLE}
-      >
-        <svg aria-label="Preview of matched region" className="block h-full w-full" role="img" viewBox="0 0 72 54">
-          <rect
-            fill="none"
-            height={Math.max(1, rect.h - 1)}
-            stroke="var(--hairline)"
-            strokeWidth={1}
-            width={Math.max(1, rect.w - 1)}
-            x={rect.x + 0.5}
-            y={rect.y + 0.5}
-          />
-          <rect
-            data-color-range-overlay={overlay ? 'on' : 'off'}
-            fill="var(--accent)"
-            fillOpacity={overlay ? 0.45 : 0}
-            height={sh}
-            stroke="var(--accent)"
-            strokeOpacity={overlay ? 1 : 0}
-            strokeWidth={1}
-            width={sw}
-            x={sx}
-            y={sy}
-          />
-        </svg>
-      </div>
-    );
-  }
-
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fallbackScale = Math.min(1, 640 / Math.max(width, height));
+  const canvasW = photo?.width ?? Math.max(1, Math.round(width * fallbackScale));
+  const canvasH = photo?.height ?? Math.max(1, Math.round(height * fallbackScale));
+  useLayoutEffect(() => {
+    if (canvasRef.current) paintMatchPreview(canvasRef.current, photo, match);
+  }, [canvasH, canvasW, match, photo]);
+  const pick = (event: PointerEvent<HTMLCanvasElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - box.left) / box.width) * width;
+    const y = ((event.clientY - box.top) / box.height) * height;
+    if (x >= 0 && y >= 0 && x < width && y < height) onPick?.(x, y);
+  };
   return (
-    <div
-      className={`${WELL_CLASS} text-muted`}
-      data-color-range-preview-thumb="empty"
-      style={CHECKER_STYLE}
-    >
-      <Pipette aria-hidden="true" className="h-4 w-4" strokeWidth={2} />
-    </div>
+    <canvas
+      aria-label={COPY.previewAria}
+      className="block"
+      data-color-range-preview-photo=""
+      height={canvasH}
+      // Keeps focus, and any number being typed, where it is.
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        pick(event);
+      }}
+      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event); }}
+      ref={canvasRef}
+      role="img"
+      style={{
+        ...CHECKER_STYLE,
+        aspectRatio: `${width} / ${height}`,
+        cursor: canvasCursor('cursor-picker-tool', { tool: 'picker' }) ?? 'crosshair',
+        width: `min(100%, calc(${WELL_HEIGHT} * ${width / height}))`,
+      }}
+      width={canvasW}
+    />
   );
 }
 
@@ -305,6 +219,7 @@ function SliderFieldRow({
             onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, unit))}
             onCommit={(next) => { setNotice(null); onChange(next); }}
             value={value}
+            flush={!unit}
             variant="inline"
           />
           {unit ? <span className="text-[11px] text-muted">{unit}</span> : null}
@@ -318,7 +233,7 @@ function SliderFieldRow({
       >
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute bottom-full z-10 -translate-x-1/2 rounded bg-elevated px-1.5 py-0.5 text-[11px] leading-4 tabular-nums text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)] transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/bubble:opacity-100 ${dragging || focused ? 'opacity-100' : 'opacity-0'}`}
+          className={`pointer-events-none absolute bottom-full z-10 -translate-x-1/2 rounded bg-elevated px-1.5 py-0.5 text-[11px] leading-4 tabular-nums text-primary shadow-raised transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/bubble:opacity-100 ${dragging || focused ? 'opacity-100' : 'opacity-0'}`}
           data-color-range-bubble={label.toLowerCase()}
           style={{ left: `calc(${(fraction * 100).toFixed(2)}% + ${((0.5 - fraction) * 14).toFixed(2)}px)` }}
         >
@@ -347,10 +262,12 @@ export function ColorRangeDialog({
   documentName = null,
   documentWidth,
   onOpenChange,
+  onPickColor,
   onSettingsChange,
   onShowOverlayChange,
   onSubmit,
   open,
+  photo = null,
   previewBounds,
   previewReady = false,
   previewSelection = null,
@@ -358,15 +275,20 @@ export function ColorRangeDialog({
   showOverlay,
   submitError = null,
   submitting = false,
+  untouched = false,
 }: {
   documentHeight: number | null;
   documentName?: string | null;
   documentWidth: number | null;
   onOpenChange: (open: boolean) => void;
+  /** Take the reference color from this point of the photo, in document pixels. */
+  onPickColor?: (x: number, y: number) => void;
   onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
   onShowOverlayChange?: (show: boolean) => void;
   onSubmit: () => void;
   open: boolean;
+  /** A small copy of the photo as shown, for the preview. */
+  photo?: PixelBuffer | null;
   previewBounds: SelectionBounds | null;
   previewReady?: boolean;
   previewSelection?: Selection | null;
@@ -375,7 +297,10 @@ export function ColorRangeDialog({
   submitError?: string | null;
   /** A submit is computing; the action refuses presses until it settles. */
   submitting?: boolean;
+  /** No result has come back for anything the person set, so an empty match is a start, not a failure. */
+  untouched?: boolean;
 }) {
+  const sheetStyle = usePhotoSheetStyle(open);
   const formId = useId();
   const reasonId = useId();
   const thresholdInputRef = useRef<HTMLInputElement>(null);
@@ -391,10 +316,6 @@ export function ColorRangeDialog({
   const noDocument = documentWidth === null;
   const effectiveBounds = previewSelection?.bounds ?? previewBounds;
 
-  const previewDataUrl = useMemo(
-    () => renderMatchPreviewDataUrl(previewSelection),
-    [previewSelection],
-  );
   const estimatedCoverage = useMemo(
     () => (previewSelection?.bounds ? estimateSelectionCoverage(previewSelection) : null),
     [previewSelection],
@@ -421,11 +342,10 @@ export function ColorRangeDialog({
   );
 
   let previewHeadline: string;
-  let previewDetail: string;
+  let previewDetail: string | null = null;
 
   if (noDocument) {
     previewHeadline = 'No photo open';
-    previewDetail = 'Open a photo to preview matched pixels.';
   } else if (effectiveBounds) {
     if (isFullCanvas) {
       previewHeadline = 'Full canvas matched';
@@ -435,13 +355,13 @@ export function ColorRangeDialog({
       previewHeadline = 'Matched area';
     }
     previewDetail = dimensionText(effectiveBounds.w, effectiveBounds.h);
-  } else if (previewReady) {
-    previewHeadline = 'No matching pixels';
-    previewDetail = 'Raise Threshold or choose another color.';
+  } else if (previewReady && !untouched) {
+    previewHeadline = COPY.noMatch;
+    previewDetail = COPY.noMatchDetail;
   } else {
-    previewHeadline = 'Match preview';
-    previewDetail = 'Updates as you adjust color or range.';
+    previewHeadline = COPY.pick;
   }
+  const asksForColor = previewHeadline === COPY.pick;
 
   const actionDisabled = noDocument || submitting;
   const disabledReason = actionDisabled ? (submitting ? COPY.selecting : COPY.noDocumentReason) : null;
@@ -482,12 +402,15 @@ export function ColorRangeDialog({
       initialFocusRef={thresholdInputRef}
       onOpenChange={onOpenChange}
       open={open}
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       subtitle={subtitle}
+      surfaceStyle={sheetStyle}
+      surfaceWidthClass="w-[min(340px,calc(100vw-24px))]"
       title={COPY.title}
       tone="tool"
     >
       <form
-        className="space-y-3.5"
+        className="-mb-1 -mt-4 space-y-2.5"
         id={formId}
         // The fields clamp on commit themselves; the browser's step check would refuse a fractional Threshold or
         // Feather (typed or Alt fine-stepped) and silently block Select Colors.
@@ -501,123 +424,106 @@ export function ColorRangeDialog({
         {/* Keeps DraftNumberInput's Enter-to-submit and out-of-range clamp interception active with a pinned footer. */}
         <button aria-hidden="true" className="hidden" data-dialog-form-submit="" tabIndex={-1} type="submit" />
 
-        <section
-          aria-label="Matched pixels preview"
-          className="flex items-center gap-3 rounded-floating bg-control-fill p-3"
-          data-color-range-preview=""
-        >
-          <MatchPreviewThumb
-            bounds={effectiveBounds}
-            canvasHeight={canvasH}
-            canvasWidth={canvasW}
-            dataUrl={previewDataUrl}
-            overlay={effectiveShowOverlay}
-          />
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="break-words text-[13px] font-medium leading-4 tabular-nums text-primary">{previewHeadline}</p>
-            <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{previewDetail}</p>
+        <section aria-label="Matched pixels preview" className="space-y-2" data-color-range-preview="">
+          <div className="relative flex items-center justify-center overflow-hidden rounded bg-inset" style={{ height: WELL_HEIGHT }}>
+            {canvasW && canvasH ? (
+              <MatchPreview
+                height={canvasH}
+                match={effectiveShowOverlay ? previewSelection : null}
+                onPick={onPickColor}
+                photo={photo}
+                width={canvasW}
+              />
+            ) : null}
+            <Tooltip content={effectiveShowOverlay ? 'Hide the match' : 'Show the match'} side="top">
+              <button
+                aria-label="Selection overlay"
+                aria-pressed={effectiveShowOverlay}
+                className={OVERLAY_TOGGLE_CLASS}
+                data-color-range-overlay-toggle=""
+                onClick={toggleShowOverlay}
+                type="button"
+              >
+                {effectiveShowOverlay ? <Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <EyeOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />}
+              </button>
+            </Tooltip>
           </div>
-          <Tooltip content={effectiveShowOverlay ? 'Hide the selection overlay' : 'Show the selection overlay'} side="top">
-            <button
-              aria-label="Selection overlay"
-              aria-pressed={effectiveShowOverlay}
-              className={OVERLAY_TOGGLE_CLASS}
-              data-color-range-overlay-toggle=""
-              onClick={toggleShowOverlay}
-              type="button"
-            >
-              {effectiveShowOverlay ? <Eye aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <EyeOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />}
-            </button>
-          </Tooltip>
+          <p className="flex min-h-4 flex-wrap items-baseline justify-between gap-x-2 text-[12px] leading-4 tabular-nums text-secondary" role="status">
+            <span className={asksForColor ? undefined : 'font-medium text-primary'}>{previewHeadline}</span>
+            {previewDetail ? <span className={effectiveBounds ? undefined : 'basis-full'}>{previewDetail}</span> : null}
+          </p>
         </section>
 
-        <div className="space-y-2.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Match</div>
-          <div className="space-y-2">
-            <div className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{COPY.reference}</span>
-              <div className="flex items-center gap-2">
-                <ColorSwatch
-                  hideLabel
-                  label={COPY.referenceAria}
-                  onChange={(color) => onSettingsChange({ color })}
-                  value={settings.color}
-                />
-                <span className="numeric text-[12px] uppercase tabular-nums text-secondary">{settings.color}</span>
-              </div>
+        <div className="space-y-1.5">
+          <div className={ROW_CLASS}>
+            <span className={ROW_LABEL_CLASS}>{COPY.reference}</span>
+            <div className="flex items-center gap-2">
+              <ColorSwatch
+                hideLabel
+                label={COPY.referenceAria}
+                onChange={(color) => onSettingsChange({ color })}
+                value={settings.color}
+              />
+              <span className="numeric text-[12px] uppercase tabular-nums text-secondary">{settings.color}</span>
             </div>
-            <div className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{COPY.selectBy}</span>
-              <Select
-                className="w-full"
-                label={COPY.selectByAria}
-                onChange={(value) => onSettingsChange({ criterion: value as SelectCriterion })}
-                options={COLOR_RANGE_CRITERION_OPTIONS.map((option) => ({ ...option }))}
-                value={settings.criterion}
+          </div>
+          <div className={ROW_CLASS}>
+            <span className={ROW_LABEL_CLASS}>{COPY.selectBy}</span>
+            <Select
+              className="w-full"
+              label={COPY.selectByAria}
+              onChange={(value) => onSettingsChange({ criterion: value as SelectCriterion })}
+              options={COLOR_RANGE_CRITERION_OPTIONS.map((option) => ({ ...option }))}
+              value={settings.criterion}
+            />
+          </div>
+          <SliderFieldRow
+            inputRef={thresholdInputRef}
+            label={COPY.threshold}
+            max={255}
+            onChange={(threshold) => onSettingsChange({ threshold })}
+            value={settings.threshold}
+          />
+          <SliderFieldRow
+            label={COPY.feather}
+            max={256}
+            onChange={(feather) => onSettingsChange({ feather })}
+            unit={COPY.pixelsUnit}
+            value={settings.feather}
+          />
+          <div className={ROW_CLASS}>
+            <span className={ROW_LABEL_CLASS}>{COPY.edge}</span>
+            <div className="justify-self-end">
+              <ToggleGroup
+                coarse="floor"
+                items={[
+                  { ariaLabel: COPY.edgeSmoothAria, label: COPY.edgeSmooth, value: 'on' },
+                  { ariaLabel: COPY.edgeHardAria, label: COPY.edgeHard, value: 'off' },
+                ]}
+                label={COPY.edgeAria}
+                onValueChange={(value) => onSettingsChange({ antialias: value === 'on' })}
+                value={settings.antialias ? 'on' : 'off'}
               />
             </div>
           </div>
-
-          <div className="space-y-2 pt-0.5">
-            <SliderFieldRow
-              inputRef={thresholdInputRef}
-              label={COPY.threshold}
-              max={255}
-              onChange={(threshold) => onSettingsChange({ threshold })}
-              value={settings.threshold}
-            />
-            <SliderFieldRow
-              label={COPY.feather}
-              max={256}
-              onChange={(feather) => onSettingsChange({ feather })}
-              unit={COPY.pixelsUnit}
-              value={settings.feather}
-            />
-          </div>
         </div>
 
-        <div className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Selection</div>
-          <div className="space-y-2">
-            <div className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{COPY.combine}</span>
-              <div className="justify-self-start">
-                <ToggleGroup
-                  coarse="floor"
-                  items={COLOR_RANGE_MODE_OPTIONS.map((option) => {
-                    const meta = COMBINE_MODE_HINT[option.value];
-                    return {
-                      ariaLabel: COPY.combineItemAria(option.label),
-                      icon: meta?.Icon ? <meta.Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <IntersectIcon />,
-                      label: option.label,
-                      value: option.value,
-                    };
-                  })}
-                  label={COPY.combineAria}
-                  onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
-                  value={settings.mode}
-                />
-                <p className="mt-1 text-[11px] leading-4 text-secondary" data-color-range-combine-hint="">
-                  {COMBINE_MODE_HINT[settings.mode]?.hint}
-                </p>
-              </div>
-            </div>
-            <div className={ROW_CLASS}>
-              <span className={ROW_LABEL_CLASS}>{COPY.edge}</span>
-              <div className="justify-self-start">
-                <ToggleGroup
-                  coarse="floor"
-                  items={[
-                    { ariaLabel: COPY.edgeSmoothAria, label: COPY.edgeSmooth, value: 'on' },
-                    { ariaLabel: COPY.edgeHardAria, label: COPY.edgeHard, value: 'off' },
-                  ]}
-                  label={COPY.edgeAria}
-                  onValueChange={(value) => onSettingsChange({ antialias: value === 'on' })}
-                  value={settings.antialias ? 'on' : 'off'}
-                />
-              </div>
-            </div>
-          </div>
+        {/* No visible label: the same four words head the options row of every selection tool. */}
+        <div className="flex flex-col">
+          <ToggleGroup
+            coarse="floor"
+            items={COLOR_RANGE_MODE_OPTIONS.map((option) => ({
+              ariaLabel: COPY.combineItemAria(option.label), label: option.label, value: option.value,
+            }))}
+            label={COPY.combineAria}
+            onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
+            value={settings.mode}
+          />
+          {settings.mode === 'replace' ? null : (
+            <p className="mt-1 text-[11px] leading-4 text-secondary" data-color-range-combine-hint="">
+              {COMBINE_MODE_HINT[settings.mode]}
+            </p>
+          )}
         </div>
 
         {submitError ? (

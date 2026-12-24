@@ -73,8 +73,11 @@ export interface LayerResourceBridge {
   ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
   restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
-  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  /** `within`, in top-left source pixels, mirrors only that part of the pixels in place; for a layer without a mask. */
+  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean, within?: { x: number; y: number; w: number; h: number }) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
+  /** Writes a group's or adjustment layer's placed mask into the mask itself; false when nothing was written. */
+  bakeMaskPlacement?: (layer: Layer) => boolean;
   clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
   /** Non-blocking checked mask installation for unpublished regional layers. */
@@ -89,6 +92,8 @@ export interface LayerResourceBridge {
     },
   ) => Promise<boolean>;
   deleteMask: (layerId: string) => void;
+  /** Changes whenever the mask's stored pixels may have changed; null when they are not on the canvas. */
+  maskPixelToken?: (layerId: string) => string | null;
   copyLayer: (sourceId: string, targetId: string) => void;
   /** GPU-only pre-gesture backup copy without synchronous readback stall. */
   stageLayerBackup?: (sourceId: string, targetId: string) => boolean;
@@ -109,6 +114,10 @@ export interface LayerResourceBridge {
   readEffectiveMaskPixelsAsync?: (layer: Layer, signal: AbortSignal) => Promise<{ width: number; height: number; data: Uint8Array } | null>;
   isDocumentEditActive?: () => boolean;
   readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  /** The box of a raster layer's pixels with any opacity, in top-left source pixels; null when empty or not resident. */
+  readLayerPixelBounds?: (layer: Layer) => { x: number; y: number; w: number; h: number } | null;
+  /** The strongest opacity, 0 to 1, of a raster layer's pixels under its mask within `reach` of a top-left source point; null when not resident. */
+  readLayerAlphaNear?: (layer: Layer, point: { readonly x: number; readonly y: number }, reach: number) => number | null;
   readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   readLayerSelectionPixelsAsync?: (layer: Layer, alpha: boolean, signal: AbortSignal) => Promise<LayerSelectionPixels | null>;
   applyMask: (layerId: string) => void;
@@ -232,6 +241,8 @@ export interface LayerResourceBridge {
   captureHistogramAsync?: (layer: Layer, signal?: AbortSignal) => Promise<HistogramData | null>;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
   captureCompositeSampleAsync?: (maxEdge?: number, signal?: AbortSignal) => Promise<ScopeSourceData | null>;
+  /** Resolves once the GPU has finished the frame drawn for the newest edit; a readback after it does not stall. */
+  whenPhotoDrawn?: (signal?: AbortSignal) => Promise<void>;
   getPerfStats: () => PerfStats | null;
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
   /** Demand-paged GPU stroke backup reusing a single recycled texture slot. */
@@ -252,6 +263,7 @@ export interface LayerResourceBridge {
       readonly radiusX: number;
       readonly radiusY: number;
       readonly flow: number;
+      readonly buildUp: number;
       readonly hardness: number;
       readonly pencil: boolean;
     }[],
@@ -277,6 +289,7 @@ export interface LayerResourceBridge {
       readonly radiusX: number;
       readonly radiusY: number;
       readonly flow: number;
+      readonly buildUp: number;
       readonly hardness: number;
       readonly pencil: boolean;
     }[],

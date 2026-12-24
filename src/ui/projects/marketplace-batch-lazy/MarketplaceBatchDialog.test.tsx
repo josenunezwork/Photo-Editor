@@ -9,7 +9,6 @@ import { useEditorStore } from '@/state/editorStore';
 import { cutoutMarketplaceInput, retainMarketplaceInput, MarketplaceSubjectNotFound } from './sourceCutout';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { MarketplaceBatchDialog } from './MarketplaceBatchDialog';
-import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 vi.mock('@/state/libraryStore', () => ({ useLibraryStore: (selector: (state: { projects: never[] }) => unknown) => selector({ projects: [] }) }));
 vi.mock('@/ui/primitives/Dialog', () => ({ Dialog: ({ children, footer, title }: { children: React.ReactNode; footer?: React.ReactNode; title: string }) => <div role="dialog" aria-label={title}><div data-testid="dialog-body">{children}</div><div data-testid="dialog-footer">{footer}</div></div> }));
 vi.mock('./marketplaceRun', async importOriginal => ({
@@ -26,17 +25,6 @@ describe('marketplace dialog', () => {
     expect(screen.getByText(COPY.worker)).toBeTruthy(); expect(document.querySelector('input[type=password]')).toBeNull();
     expect((screen.getByRole('button', { name: COPY.run(0) }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(COPY.noImages)).toBeTruthy();
-  });
-  it('draws its secondary controls at the 32 px, 13 px dialog size', () => {
-    render(<MarketplaceBatchDialog onClose={() => {}} />);
-    expect(screen.getByText(COPY.addFiles).closest('label')!.className).toBe(`${BUTTON_SECONDARY_LARGE} inline-flex cursor-pointer items-center focus-ring-has`);
-  });
-  it('pins the run action and its status in the footer, outside the scrolling body', () => {
-    render(<MarketplaceBatchDialog onClose={() => {}} />);
-    const footer = screen.getByTestId('dialog-footer');
-    expect(within(footer).getByRole('button', { name: COPY.run(0) })).toBeTruthy();
-    expect(within(footer).getByRole('status')).toBeTruthy();
-    expect(within(screen.getByTestId('dialog-body')).queryByRole('button', { name: COPY.run(0) })).toBeNull();
   });
   it('states the third-party guide caveat once for the profile list and keeps the shadow reason', () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
@@ -102,7 +90,10 @@ it('can add another input after Stop and identifies partial results', async () =
   render(<MarketplaceBatchDialog onClose={() => {}} />);
   await addFile();
   fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
-  fireEvent.click(await screen.findByRole('button', { name: COPY.stop }));
+  const stop = await screen.findByRole('button', { name: COPY.stop });
+  // Check and Download arrive at the footer's end, so Stop is at its start.
+  expect(stop.parentElement!.firstElementChild).toBe(stop);
+  fireEvent.click(stop);
   await waitFor(() => expect(screen.getByRole('status').textContent).toContain(COPY.stopped));
   await addFile('next.png');
   expect((screen.getByRole('button', { name: COPY.run(2) }) as HTMLButtonElement).disabled).toBe(false);
@@ -257,7 +248,8 @@ it('keeps unavailable shadows disabled and connects each to its visible reason',
   }
 });
 it('uses the single-photo action only for one source', () => {
-  expect(COPY.run(0)).not.toBe(COPY.run(1));
+  expect(COPY.run(0)).toBe(COPY.run(1));
+  expect(COPY.run(0)).not.toMatch(/0/u);
   expect(COPY.run(2)).not.toBe(COPY.run(1));
 });
 

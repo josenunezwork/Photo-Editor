@@ -11,6 +11,8 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -21,7 +23,7 @@ import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { PointShape, Selection } from '@/model/Selection';
 
-import { SELECTION_HUD_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
+import { SELECTION_BAR_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 
 import {
   CIRCLE_IT_ACCEPT_LABEL,
@@ -55,7 +57,7 @@ import {
 } from './circleItCandidateModel';
 import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
 import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
 const SPIN_WORKING = energyView('working');
@@ -161,7 +163,7 @@ const MASK_THUMB_MAX_SIDE = 32;
  *   `0px` when no strip is on screen), which an inline style cannot pair with a
  *   coarse-pointer media query.
  */
-const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
+const CIRCLE_IT_HOST_INSET_CLASS = SELECTION_BAR_BOTTOM_INSET_CLASS;
 
 const SECONDARY_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary ` +
@@ -485,7 +487,7 @@ export function CircleItCandidateHost({
     <section
       aria-busy={status === 'matching'}
       aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
-      className={`pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] ${CIRCLE_IT_HOST_INSET_CLASS}`}
+      className={`pointer-events-auto absolute left-1/2 z-page w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] ${CIRCLE_IT_HOST_INSET_CLASS}`}
       data-testid="circle-it-candidate-host"
       /*
        * The ONE pointer handler on this surface, and it resolves nothing.
@@ -600,10 +602,7 @@ export function CircleItCandidateHost({
               return (
                 <label
                   className={
-                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] focus-ring-has ' +
-                    (selected
-                      ? 'bg-accent-surface'
-                      : 'bg-control-fill hover:bg-control-fill-hover')
+                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 ' + choiceCardLabel(selected)
                   }
                   data-circle-it-option={row.kind}
                   key={row.kind}
@@ -634,10 +633,7 @@ export function CircleItCandidateHost({
                         className="block h-1.5 w-full overflow-hidden rounded-full bg-control-track"
                         data-circle-it-coverage-bar=""
                       >
-                        <span
-                          className={'block h-full rounded-full transition-[width,background-color] duration-150 ease-pro ' + (selected ? 'bg-accent' : 'bg-secondary')}
-                          style={{ width: `${coveragePct.toString()}%` }}
-                        />
+                        <ProgressFill percent={coveragePct} tone={selected ? 'bg-accent' : 'bg-secondary'} />
                       </span>
                     ) : null}
                   </span>

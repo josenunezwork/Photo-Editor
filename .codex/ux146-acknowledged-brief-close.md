@@ -53,7 +53,7 @@ Root owns records/commits after writer return; one writer/checkout and serial im
 
 ## Deferred acceptance
 
-`npm test -- src/ui/automation/agentRun/AgentProjectBriefEditor.test.tsx src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx`
+`npm test -- AgentProjectBriefEditor.test.tsx src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx`
 and one frozen combined `npm run gate` remain deferred until owner authorization.
 Witness held success/rejection/retry, edited invalid/empty/revision-zero invalid,
 new typing/duplicate Close, conflicting persistence/decision input, callback/keyed

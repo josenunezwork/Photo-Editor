@@ -164,7 +164,7 @@ ADR 0017 forbids claiming.
 
 Owns: `src/ui/layout/MenuBar.tsx`, `src/ui/layout/MenuBar.test.tsx`,
 `src/ui/layout/MenuBar.menuTreePin.test.tsx`,
-`src/ui/layout/MenuBar.exportBatch.test.tsx`, `src/ui/dialogs/ExportDialog.tsx`,
+`MenuBar.exportBatch.test.tsx`, `src/ui/dialogs/ExportDialog.tsx`,
 `src/ui/dialogs/ExportDialog.test.tsx` and 5 more.
 
 ### Lane R5-D — The hand the device has: pointer sessions and the Clone Stamp on touch (L)
@@ -184,8 +184,8 @@ its own name, not to the list.
 
 Owns: `src/ui/canvas/hooks/useCanvasInteraction.ts`,
 `src/ui/canvas/hooks/useCanvasInteraction.secondPointer.test.ts`,
-`src/ui/canvas/hooks/useCanvasInteraction.refusalHints.test.tsx`,
-`src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/ToolOptionsBar.test.tsx`,
+`useCanvasInteraction.refusalHints.test.tsx`,
+`src/ui/layout/ToolOptionsBar.tsx`, `ToolOptionsBar.test.tsx`,
 `src/ui/layout/toolOptionsBarCopy.ts` and 2 more.
 
 ### Lane R5-E — The Layers panel says what a layer is and where it went (L)
@@ -223,7 +223,7 @@ change is presentation or an existing store call.
 is locked.
 
 Owns: `src/ui/automation/agentRun/creative/partner/AskHeader.tsx`,
-`src/ui/automation/agentRun/creative/partner/AskHeader.test.tsx`,
+`AskHeader.test.tsx`,
 `src/ui/automation/agentRun/creative/partner/askCopy.ts`,
 `src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx`, `sr
 c/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx`,
@@ -244,7 +244,7 @@ one layer, not the image.
 
 Owns: `src/model/toolRegistry.ts`, `src/model/toolRegistry.test.ts`,
 `src/model/toolRegistry.contract.test.ts`, `src/ui/panels/ChannelsPanel.tsx`,
-`src/ui/panels/ChannelsPanel.test.tsx`, `src/ui/panels/properties/ToneWidgets.tsx` and 1
+`src/ui/panels/ChannelsPanel.test.tsx`, `src/ui/panels/adjust/LevelsAndCurves.tsx` and 1
 more.
 
 ### Lane R5-H — The 44 px floor reaches every dialog action, and keys on the pointer (M)
@@ -265,7 +265,7 @@ selection without saying so, and opens on the close button.
 
 Owns: `src/ui/primitives/dialogLayout.tsx`, `src/ui/primitives/dialogLayout.test.ts`,
 `src/ui/dialogs/dialogActionTargets.test.tsx`,
-`src/ui/dialogs/dialogNameInputs.test.tsx`, `src/ui/dialogs/CloseDocumentDialog.tsx`,
+`dialogNameInputs.test.tsx`, `src/ui/dialogs/CloseDocumentDialog.tsx`,
 `src/ui/dialogs/RecentFilesDialog.tsx` and 13 more.
 
 ### Lane R5-I — CanvasView: name the edit, announce the wait, and let a finger finish a crop (L)
@@ -696,7 +696,7 @@ spec's integration instructions are recorded last.
 > states the 40 px reason in a comment.
 
 > **DEVIATION (implementation, 2026-09-14): item 2 required repairing
-> `src/ui/canvas/hooks/spotHealBoundedWiring.test.ts`, an existing test outside my
+> `spotHealBoundedWiring.test.ts`, an existing test outside my
 > positive ownership list.** That guard reads `useCanvasInteraction.ts` as text and
 > asserted `toContain('For healing brushes above 32 px, Alt-click to set a checked
 > source.')` — it quoted the very sentence item 2 rewrites, which is also the anti-
@@ -764,7 +764,7 @@ spec's integration instructions are recorded last.
 > row tooltip, the stack summary and the search index. A post-fix sweep for `'Raster
 > layer'` in non-test source found two more ladders: `src/lib/shell/statusBar.ts:40`
 > (`layerKindLabel`, feeding the status bar's `Active layer: … · Raster layer`) and
-> `src/ui/panels/PropertiesPanel.tsx:718`. Neither file is in this lane's positive
+> `src/ui/panels/AdjustPanel.tsx:718`. Neither file is in this lane's positive
 > ownership list — `PropertiesPanel.tsx` belongs to lane R5-H — so neither was touched.
 > A third, `renameLayerSetupSummary` at `src/lib/layer/layerMeta.ts:362`, IS in this
 > lane's file but was deliberately left: its parameter is `Pick<Layer, 'name' |
@@ -857,7 +857,7 @@ spec's integration instructions are recorded last.
 > **DEVIATION (implementation, 2026-09-14): ToneWidgets.tsx did not already import
 > Tooltip.** The brief said of the Histogram strip, 'Give the strip's label a Tooltip
 > (the panel already imports one)'. Verified false: before this change
-> `src/ui/panels/properties/ToneWidgets.tsx:14` imported exactly `{ Select, ToggleGroup
+> `src/ui/panels/adjust/LevelsAndCurves.tsx:14` imported exactly `{ Select, ToggleGroup
 > } from '@/ui/primitives'`. `Tooltip` was added to that same named import — no new
 > module specifier, and `Tooltip` already resides in the panels chunk — so the
 > correction is a one-word edit, not a new dependency. Recorded because the brief also

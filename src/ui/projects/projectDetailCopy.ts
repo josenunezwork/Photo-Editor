@@ -1,9 +1,11 @@
+import { onePhotoRemovalConsequence, photoRemovalConsequence } from './projectDeleteCopy';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentSource, LibraryDocumentVersion } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
+import { shortcutDisplayLabel, shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const backUpProject = 'Back Up Project';
@@ -11,14 +13,13 @@ const backUpProject = 'Back Up Project';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
+  checkConsistency: 'Check Consistency…',
+  checkConsistencyShort: 'Check Consistency',
   duplicatesNeedsPhotos: 'Add photos before looking for duplicates',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${whenFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
   addCurrentLabel: (title: string): string => `Add “${title}”`,
-  /** While photos are selected the floating selection bar would cover the suggested look, so it waits behind one line. */
-  lookHiddenWhileSelecting: 'Suggested look is hidden while photos are selected.',
-  showLook: 'Show Look',
   /** An empty project's page: the empty box is the drop target, so it says so first. */
   emptyDropTitle: 'Drop photos or a folder here',
   emptyDropBody: 'Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.',
@@ -44,19 +45,21 @@ export const PROJECT_DETAIL_COPY = {
   exportPhotos: 'Export Photos…',
   /** The region holding the saved line after an export or backup. */
   savedRegion: 'Saved files',
+  overview: 'Project overview',
   backupProject: backUpProject + '…',
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
   runRecipe: 'Apply Recorded Steps…',
   /** Unlike Run Automation… below it, this writes versions as it runs, but only for photos its steps change. */
   runRecipeDetail: 'Saves a new version of each photo it changes, as it runs',
+  brandKits: 'Brand Kits…',
   recipeHistory: 'Project Activity…',
   recipeNeedsPhotos: 'Add photos before applying recorded steps',
   recipeIngestBusy: 'Finish adding files before applying recorded steps',
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
   /** The line above a 1- or 2-photo grid: how many more until a look is suggested. */
-  lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look (one background, size and framing for all).`,
-  methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
+  lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look.`,
+  methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${countText(ready)} ready, ${countText(kept)} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Couldn’t save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
@@ -66,6 +69,11 @@ export const PROJECT_DETAIL_COPY = {
   notesHeaderFailed: 'Save failed',
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
   instructionsStatus: { set: 'Set', decisionsOnly: 'Decisions only', none: 'None yet' },
+  instructionsMore: (count: number): string => `+${count.toString()} more`,
+  /** On the closed row, for words that could not be stored; the open editor says why. */
+  instructionsUnsaved: 'Unsaved changes',
+  /** The row that names the project's saved looks and opens them. */
+  savedLooks: (count: number): string => count === 1 ? 'Saved Look' : 'Saved Looks',
   notesRetry: 'Save Again',
   notesSaveFailedToast: 'Couldn’t save the project notes. Your draft remains in this tab. Try saving again.',
   addDocumentFailed: 'Couldn’t confirm the photo was added. Check the project before trying again.',
@@ -184,7 +192,7 @@ export function projectSavedResult(kind: 'photos' | 'backup', count: number, fil
 export function projectLedgerSavedSummary(receipt: ProjectExportReceipt, status: ProjectExportReceiptStatus, host?: PlatformHost): string | null {
   if (receipt.delivery === 'folder' || (status !== 'complete' && status !== 'partial') || !savesGoStraightToDownloads(host)) return null;
   const lead = receipt.delivery === 'zip' ? 'Saved ZIP' : 'Saved to Downloads';
-  const photos = status === 'complete' ? countNoun(receipt.total, 'photo') : `${receipt.requested.toString()} of ${countNoun(receipt.total, 'photo')}`;
+  const photos = status === 'complete' ? countNoun(receipt.total, 'photo') : `${countText(receipt.requested)} of ${countNoun(receipt.total, 'photo')}`;
   return `${lead} · ${photos}`;
 }
 
@@ -193,11 +201,17 @@ export function projectItemCount(count: number, allPhotos: boolean): string {
   return count === 0 ? 'No photos yet' : countNoun(count, allPhotos ? 'photo' : 'document');
 }
 
+/** A project's size counts what is stored on this device, so linked photos, whose files are not in it, are named beside it. */
+export function projectSizeText(bytes: string, linked = 0, count = 0): string {
+  if (linked === 0) return bytes;
+  return `${linked === count ? 'linked' : `${linked.toString()} linked`}, ${bytes} stored`;
+}
+
 export const PROJECT_FOOTER_COPY = {
   region: 'On this device',
   details: 'Project Info',
   count: projectItemCount,
-  size: (bytes: string) => bytes,
+  size: projectSizeText,
   projectStorageDetail: 'The project’s size counts its saved copies and details. Linked originals stay in their folders.',
   edited: (time: string) => `edited ${whenFragment(time)}`,
   layers: 'Layers',
@@ -210,8 +224,6 @@ export const PROJECT_FOOTER_COPY = {
   storageUsage: (used: string, quota: string) => `${used} of ${quota}`,
   storageEviction: 'Your browser may clear saved projects when space runs low.',
 } as const;
-
-const removePhotoWarning = 'This can’t be undone. Photo files on your computer are not deleted.';
 
 export const PROJECT_DOCUMENT_SELECTION_COPY = {
   actions: 'Selection Actions',
@@ -233,16 +245,19 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   consistencySelectionMinimum: 'Select at least 3 photos, or clear the selection to use the whole project',
   select: 'Select',
   selectPhotos: 'Select Photos',
-  selectTooltip: '⌘-click to add · ⇧-click for a range',
+  selectTooltip: `${shortcutGestureLabel(shortcutDisplayLabel('Cmd+click'))} to add · ${shortcutGestureLabel('Shift+click')} for a range`,
   finish: 'Done',
   /** Pressing it only hides the tick boxes; the bar's × and Clear Selection are what end the selection. */
   finishTooltip: 'Stop ticking. Your selection stays.',
-  selectShown: 'Select Shown',
+  /** Takes every photo on the page: Select All with no filter on, Select Shown while filters hide some. */
+  selectAll: 'Select All', selectShown: 'Select Shown',
+  allShownSelected: 'Every photo shown is already selected',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
-  selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
+  selectionCleared: 'Selection cleared',
+  selected: (total: number, hidden: number) => `${countText(total)} selected${hidden > 0 ? ` · ${countText(hidden)} hidden` : ''}`,
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
-  appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,
+  appliesToHidden: (total: number, hidden: number) => `Applies to all ${countText(total)} selected, including ${countText(hidden)} hidden`,
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
   export: 'Export Selected…',
@@ -253,10 +268,10 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   removeTitle: 'Remove Photos',
   removeOneTitle: 'Remove Photo',
   removeDetails: 'Details',
-  removeBody: (count: number, projectName: string) =>
-    `Remove ${countNoun(count, 'photo')} from “${projectName}”? ${removePhotoWarning}`,
-  removeOneBody: (photoTitle: string, projectName: string) =>
-    `Remove “${photoTitle}” from “${projectName}”? ${removePhotoWarning}`,
+  removeBody: (count: number, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove ${countNoun(count, 'photo')} from “${project.name}”? ${photoRemovalConsequence(project)}`,
+  removeOneBody: (photo: Pick<LibraryDocumentRef, 'title' | 'source'>, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove “${photo.title}” from “${project.name}”? ${onePhotoRemovalConsequence(photo, project)}`,
   snapshot: 'The project’s saved copy may be deleted',
   handle: 'The link to this file will be removed',
   placeholder: 'The entry for this photo on another device will be removed',
@@ -279,6 +294,12 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   productDetailsNothingToUndo: 'Nothing to undo: those photos changed since.',
   groupingUndone: 'Product grouping undone.',
   groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
+  projectNameUndone: 'Earlier project name restored.',
+  projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
+  deliveryUndone: 'Choice taken back.',
+  deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
+  redone: (action: string) => `${action} done again.`,
+  redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
   namesNothingToUndo: 'Nothing to undo: these photos were renamed again since.',
   /** The photos an undo left alone, as the end of a sentence. */
@@ -294,7 +315,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoLimit: 'Older changes can no longer be undone.',
   undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',
-  progress: (done: number, total: number) => `Processed ${done.toString()} of ${countNoun(total, 'selected photo')}…`,
+  progress: (done: number, total: number) => `Processed ${countText(done)} of ${countNoun(total, 'selected photo')}…`,
   results: 'Results',
   resultDetails: 'Details',
   targets: 'Selected Photos',
@@ -341,7 +362,6 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   },
   retryNotice: 'Retries only the photos that failed here and are still in this project.',
   retryUnavailable: 'The photos that failed are no longer in this project',
-  busy: 'Finish the current photo work before starting another action.',
   previous: 'Previous Photos',
   next: 'Next Photos',
   page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,

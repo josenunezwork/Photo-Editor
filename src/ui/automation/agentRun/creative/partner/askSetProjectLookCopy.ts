@@ -24,6 +24,7 @@ export const ASK_SET_PROJECT_LOOK_COPY = {
   nameRequired: 'Name the look first.',
   failed: 'The look could not be saved. Try again.',
   quota: 'This project has reached its saved look limit.',
+  quotaWithUnreadable: 'This project has reached its saved look limit. Saved looks that couldn’t be read still take a place. Open Looks to remove one, then save again.',
   saved: (name: string) => `Saved “${name}” as a look for this project. These photos change only when you Keep.`,
   openLooks: PROJECT_LOOKS_LAUNCH,
 };

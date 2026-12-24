@@ -13,23 +13,25 @@
  * guide ids against it while painting the draft guide.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
-import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
+import type { LiquifyRingMark } from '@/lib/shell/brushRingMetrics';
 import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import { GUIDE_SNAP_FADE_STEPS, guideSnapFadeStep, type GuideSnapMark } from '@/lib/shell/guideSnap';
-import type { RulerTick } from '@/lib/shell/rulers';
+import { buildRulerTicks, type RulerTick } from '@/lib/shell/rulers';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkAlpha, inkCasing, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import type { HoveredHandle } from '@/ui/canvas/overlay/hoveredHandle';
+import { drawHandle, strokeCased } from '@/ui/canvas/overlay/markPainters';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 
-import { RulerPointerMark } from './RulerPointerMark';
+import { RulerMarks } from './RulerPointerMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
@@ -93,6 +95,8 @@ export function strokeDocumentPolylines(
   context: CanvasRenderingContext2D,
   toScreen: (point: LocalPoint) => LocalPoint,
   polylines: readonly OverlayPolyline[],
+  canvasInk: CanvasInk,
+  style: Parameters<typeof strokeCased>[2] = {},
 ): void {
   for (const polyline of polylines) {
     if (polyline.points.length < 2) {
@@ -114,15 +118,29 @@ export function strokeDocumentPolylines(
       context.closePath();
     }
 
-    context.stroke();
+    strokeCased(context, canvasInk, style);
   }
 }
 
-/** The anchor square; the one that is selected or about to close the path is a size up, so color is not its only cue. */
-function drawAnchorSquare(context: CanvasRenderingContext2D, center: LocalPoint, active: boolean): void {
-  const half = active ? 4 : 3;
-  context.fillRect(center.x - half, center.y - half, half * 2, half * 2);
-  context.strokeRect(center.x - half, center.y - half, half * 2, half * 2);
+/** The arms from an anchor to its control points, with a round handle on each end. */
+function drawBezierArms(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  anchor: { x: number; y: number },
+  handles: readonly (LocalPoint | null | undefined)[],
+  canvasInk: CanvasInk,
+  hoveredArm = -1,
+): void {
+  const from = toScreen(anchor);
+  handles.forEach((handle, index) => {
+    if (!handle) return;
+    const to = toScreen(handle);
+    context.beginPath();
+    context.moveTo(from.x, from.y);
+    context.lineTo(to.x, to.y);
+    strokeCased(context, canvasInk, { alpha: 0.8, width: 1 });
+    drawHandle(context, 'round', to, canvasInk, index === hoveredArm ? 'hover' : 'rest');
+  });
 }
 
 /**
@@ -137,8 +155,6 @@ export function drawPenAnchors(
   cursor: LocalPoint | null,
   canvasInk: CanvasInk,
 ): void {
-  const { ink } = canvasInk;
-  const handleFill = inkHandleFill(canvasInk);
   const first = anchors[0];
   // Screen pixels per document pixel, read off the projection itself.
   const origin = first ? toScreen(first) : null;
@@ -146,35 +162,10 @@ export function drawPenAnchors(
   const zoom = origin && step ? Math.hypot(step.x - origin.x, step.y - origin.y) : 1;
   const canClose = penDraftCanClose(anchors, cursor, zoom);
 
-  for (const anchor of anchors) {
-    const screen = toScreen(anchor);
-
-    for (const handle of [anchor.hIn, anchor.hOut]) {
-      if (!handle) {
-        continue;
-      }
-
-      const handleScreen = toScreen(handle);
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = inkAlpha(ink, 0.8);
-      context.beginPath();
-      context.moveTo(screen.x, screen.y);
-      context.lineTo(handleScreen.x, handleScreen.y);
-      context.stroke();
-      context.fillStyle = ink;
-      context.beginPath();
-      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
+  for (const anchor of anchors) drawBezierArms(context, toScreen, anchor, [anchor.hIn, anchor.hOut], canvasInk);
 
   anchors.forEach((anchor, index) => {
-    const screen = toScreen(anchor);
-    const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? ink : handleFill;
-    context.strokeStyle = ink;
-    drawAnchorSquare(context, screen, isClosingTarget);
+    drawHandle(context, 'anchor', toScreen(anchor), canvasInk, index === 0 && canClose ? 'active' : 'rest');
   });
 }
 
@@ -221,38 +212,16 @@ export function drawVectorEditAnchors(
   anchors: readonly VectorEditAnchor[],
   selected: VectorAnchorRef | null,
   canvasInk: CanvasInk,
+  hovered: Extract<HoveredHandle, { kind: 'vector' }> | null = null,
 ): void {
-  const { ink } = canvasInk;
-  const handleFill = inkHandleFill(canvasInk);
+  const partUnderPointer = (ref: VectorAnchorRef) => (hovered && sameAnchorRef(ref, hovered.ref) ? hovered.part : null);
   for (const anchor of anchors) {
-    const screen = toScreen(anchor.point);
-
-    for (const handle of [anchor.hIn, anchor.hOut]) {
-      if (!handle) {
-        continue;
-      }
-
-      const handleScreen = toScreen(handle);
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = inkAlpha(ink, 0.8);
-      context.beginPath();
-      context.moveTo(screen.x, screen.y);
-      context.lineTo(handleScreen.x, handleScreen.y);
-      context.stroke();
-      context.fillStyle = ink;
-      context.beginPath();
-      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
-      context.fill();
-    }
+    drawBezierArms(context, toScreen, anchor.point, [anchor.hIn, anchor.hOut], canvasInk, ['hIn', 'hOut'].indexOf(partUnderPointer(anchor.ref) ?? ''));
   }
 
   for (const anchor of anchors) {
-    const screen = toScreen(anchor.point);
-    const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? ink : handleFill;
-    context.strokeStyle = isSelected ? '#ffffff' : ink;
-    drawAnchorSquare(context, screen, isSelected);
+    const state = sameAnchorRef(anchor.ref, selected) ? 'active' : partUnderPointer(anchor.ref) === 'anchor' ? 'hover' : 'rest';
+    drawHandle(context, 'anchor', toScreen(anchor.point), canvasInk, state);
   }
 }
 
@@ -275,17 +244,16 @@ export function guidesWithDraft(guides: readonly Guide[], draft: Pick<GuideDragS
 export interface GuideStroke {
   lineWidth: number;
   strokeStyle: string;
+  /** Drawn first, 2 px wider. Faint: a guide crosses the whole photo and must not split it. */
+  casingStyle: string;
 }
 
 /**
- * How a guide is painted. `active` means the guide is focused, being dragged,
- * or is the ruler draft under the pointer.
- *
- * The state rides on the stroke WIDTH, never on a second hue: a doubled line is
- * perceptible on a light frame, a dark frame or a busy one.
+ * How a guide is painted. `active` means the guide is focused, being dragged, or is the ruler draft under the pointer:
+ * a heavier line in the same ink. Both widths are odd, so they cover whole pixels round the line.
  */
-export function guideStrokeStyle(active: boolean, { ink }: CanvasInk): GuideStroke {
-  return { lineWidth: active ? 2 : 1, strokeStyle: ink };
+export function guideStrokeStyle(active: boolean, canvasInk: CanvasInk): GuideStroke {
+  return { lineWidth: active ? 3 : 1, strokeStyle: canvasInk.ink, casingStyle: inkCasing(canvasInk, active ? 0.6 : 0.35) };
 }
 
 const SNAP_MARK_MIN_PX = 16;
@@ -333,12 +301,6 @@ export function drawGuideSnapMarks(
   context.restore();
 }
 
-/** What a mouse can do with a guide. The keys are in its accessible name. */
-export function guideTooltip(guide: Guide): string {
-  return (guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal') + ' guide at ' + Math.round(guide.position).toString()
-    + ' px · drag to move, double-click to type a position, Delete removes';
-}
-
 export function guideAccessibleLabel(guide: Guide): string {
   const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
 
@@ -360,24 +322,35 @@ export function guidePositionAnnouncement(guide: Guide): string {
 
 export const RULER_LEFT_WIDTH = 28;
 /** Tick lengths. The 10 px labels end 10 px from the ruler's inner edge, so a longer major tick runs into its own number. */
-const RULER_MAJOR_TICK = 8;
-const RULER_MINOR_TICK = 4;
+const RULER_TICK = { major: 8, middle: 6, minor: 3 } as const;
 /** Ticks are the label ink, softened: the theme's hairline border is 6% white in Dark, which no one could see here. */
 const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────
 
-export function RulerOverlay({
+const NO_RULER_TICKS: RulerTick[] = [];
+
+/** One axis of ruler ticks, the same array until that axis moves, so an unrelated canvas render repaints no ruler. */
+export function useRulerTicks(shown: boolean, documentLength: number, viewportLength: number, viewportStart: number, zoom: number): RulerTick[] {
+  return useMemo(
+    () => shown ? buildRulerTicks({ documentLength, viewportLength, viewportStart, zoom }) : NO_RULER_TICKS,
+    [documentLength, shown, viewportLength, viewportStart, zoom],
+  );
+}
+
+export const RulerOverlay = memo(function RulerOverlay({
   canvasHeight,
   canvasWidth,
   dpr,
+  guideDraft = null,
   horizontalTicks,
   verticalTicks,
 }: {
   canvasHeight?: number;
   canvasWidth?: number;
   dpr?: number;
+  guideDraft?: GuideDragSession | null;
   horizontalTicks: RulerTick[];
   verticalTicks: RulerTick[];
 }) {
@@ -432,7 +405,7 @@ export function RulerOverlay({
         context.globalAlpha = RULER_TICK_ALPHA;
         // Whole pixels, the same rounding as the guide lines, so a tick is crisp and meets its guide.
         for (const tick of horizontalTicks) {
-          const tickHeight = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
+          const tickHeight = RULER_TICK[tick.rank];
           context.fillRect(Math.round(tick.position), RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
         }
         context.globalAlpha = 1;
@@ -441,7 +414,7 @@ export function RulerOverlay({
         context.textBaseline = 'top';
         for (const tick of horizontalTicks) {
           if (tick.label) {
-            context.fillText(tick.label, tick.position, 4);
+            context.fillText(tick.label, Math.round(tick.position) + 0.5, 4);
           }
         }
       }
@@ -465,7 +438,7 @@ export function RulerOverlay({
         context.fillStyle = palette.inkColor;
         context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of verticalTicks) {
-          const tickWidth = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
+          const tickWidth = RULER_TICK[tick.rank];
           context.fillRect(RULER_LEFT_WIDTH - tickWidth, Math.round(tick.position) - RULER_TOP_HEIGHT, tickWidth, 1);
         }
         context.globalAlpha = 1;
@@ -475,7 +448,7 @@ export function RulerOverlay({
         for (const tick of verticalTicks) {
           if (tick.label) {
             context.save();
-            context.translate(10, tick.position - RULER_TOP_HEIGHT);
+            context.translate(10, Math.round(tick.position) + 0.5 - RULER_TOP_HEIGHT);
             context.rotate(-Math.PI / 2);
             context.fillText(tick.label, 0, 0);
             context.restore();
@@ -487,20 +460,20 @@ export function RulerOverlay({
 
   return (
     <>
-      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
+      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
-        <RulerPointerMark axis="x" />
+        <RulerMarks axis="x" guideDraft={guideDraft} />
         <div
           aria-hidden="true"
-          className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[10px] leading-none text-ruler-ink"
+          className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[11px] leading-none text-ruler-ink"
         >
           px
         </div>
       </div>
-      <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
+      <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
-        <RulerPointerMark axis="y" stripOffset={RULER_TOP_HEIGHT} />
+        <RulerMarks axis="y" guideDraft={guideDraft} stripOffset={RULER_TOP_HEIGHT} />
       </div>
     </>
   );
-}
+});

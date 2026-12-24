@@ -74,7 +74,7 @@ existing clear branch. Do not claim cross-instance feedback ownership.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts src/ui/automation/jobs/AutomationJobsDialog.focus.test.tsx src/ui/automation/jobs/AutomationJobsDialog.cancel.test.tsx
+npm test -- src/ui/automation/jobs/AutomationJobsDialog.test.ts AutomationJobsDialog.focus.test.tsx AutomationJobsDialog.cancel.test.tsx
 npm run verify:quick
 npm run gate
 ```

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync,
@@ -7,7 +8,6 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PNG } from 'pngjs';
 import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
@@ -16,6 +16,8 @@ import { openMethodCapabilitySessions } from '@/lib/automation/generalImage/meth
 import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/capability/capabilityProof';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
+import type { MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import { answerSmallPhoto, CATALOGUE_RELEASE_MIN_EDGE, finishSmallReleasePhoto, type SmallPhoto, type SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
@@ -34,9 +36,11 @@ import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/en
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
+import { readPng } from '../marketplaceBatch/sourceGuard';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 import { decodeSourceSrgbOrRaw } from './rawSource';
+import { OWN_PROCESS_GROUP } from './sharedObjectModel';
 
 export function reportMethodExecutionError(error: unknown): void {
   if (process.env.NODE_ENV === 'development') console.error('Method failed unexpectedly.', methodErrorDiagnostic(error));
@@ -59,6 +63,8 @@ export interface CatalogueMethodInput {
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly allowSmaller?: boolean;
+  /** What a person answered for the whole run. An answer about small photos stands in place of `allowSmaller`. */
+  readonly answers?: MethodRunAnswers;
   /** A catalogue release run: a smaller frame must keep its shorter edge at `CATALOGUE_RELEASE_MIN_EDGE` or more. */
   readonly catalogueRelease?: boolean;
   /** Optional reusable colour decoder; otherwise the shared decoder owns its lifetime. */
@@ -82,7 +88,7 @@ type Source = { width: number; height: number; rgba: Uint8Array; markEvidence?: 
 async function suppliedMatte(directory: string, digest: string, width: number, height: number): Promise<Uint8Array | 'wrong-size' | null> {
   let bytes: Buffer;
   try { bytes = await readFile(join(directory, digest + '.png')); } catch { return null; }
-  const png = PNG.sync.read(bytes);
+  const png = readPng(bytes);
   if (png.width !== width || png.height !== height) return 'wrong-size';
   const out = new Uint8Array(width * height);
   let alphaUsed = false;
@@ -143,18 +149,10 @@ export async function resolveCatalogueSubject(
   });
 }
 
-export type CatalogueFramingFallback = 'smaller-frame' | 'keep-size';
-
-/** Marketplaces offer zoom only from 1000 px on the shorter edge, so a release never ships a smaller frame below it. */
-export const CATALOGUE_RELEASE_MIN_EDGE = 1000;
-
 type CatalogueMethodResult = LocalMethodResult & {
   readonly holdReason?: typeof LIFESTYLE_SOURCE_HOLD;
   readonly receipt: LocalMethodResult['receipt'] & { readonly subjectAdmission?: SubjectAdmissionRecord };
-  readonly framingFallback?: {
-    readonly kind: CatalogueFramingFallback;
-    readonly method: GeneralImageMethodDefinition;
-  };
+  readonly framingFallback?: { readonly kind: SmallPhotoFraming; readonly method: GeneralImageMethodDefinition };
 };
 
 /** Detached candidates only. Delivery and native project serialization belong to the explicit CLI destination path. */
@@ -210,9 +208,20 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       ...(markEvidence ? { markEvidence } : {}),
       decoder: source.colorProfile ? 'marketplace-colour-managed-srgb-v1' : 'marketplace-srgb-v1', orientation: source.orientation, profile: 'srgb' };
     // The decoded buffer is this call's alone and nothing writes it, so every run reads it in place.
-    const run = (method: unknown) => runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, { ...capabilityOptions, sourceOwned: true });
+    const run = (method: unknown, options: LocalMethodRunOptions = capabilityOptions) =>
+      runLocalMethod(method, methodSource, input.parameters, reportMethodExecutionError, { ...options, sourceOwned: true });
+    const { roleProgram } = input;
+    const smallPhoto: SmallPhoto = { source: methodSource, parameters: input.parameters,
+      run: (method, margin) => run(method, margin !== undefined && roleProgram?.reframe?.kind === 'frame'
+        ? { ...capabilityOptions, roleProgram: { ...roleProgram, reframe: { ...roleProgram.reframe, margin } } } : capabilityOptions) };
     let result: CatalogueMethodResult = await run(input.method);
-    if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
+    const answer = input.answers?.smallPhotos;
+    if (answer && parsedMethod?.schema === 'general-image-method-v6') {
+      result = await answerSmallPhoto(answer, parsedMethod, result, smallPhoto);
+      // A ground line is placed inside the Look's own margin, so a baseline release keeps the older steps below.
+    } else if (input.catalogueRelease && input.allowSmaller && input.baseline === undefined && parsedMethod?.schema === 'general-image-method-v6') {
+      result = await finishSmallReleasePhoto(parsedMethod, result, smallPhoto);
+    } else if (input.allowSmaller && parsedMethod?.schema === 'general-image-method-v6' && result.status === 'needs-check'
       && result.receipt.failures.length === 1 && result.receipt.failures[0] === 'source-enlargement-required') {
       const { artifact } = parsedMethod;
       const target = artifact.targetProfile;
@@ -278,7 +287,8 @@ export async function openCatalogueSubjectSupport(options: {
   if (!options.segmenter && parsed?.schema === 'general-image-method-v6' && methodRequiresSubject(parsed.artifact)) {
     const settings = await readEngineSettings(engineSettingsPath(process.env));
     const python = settings['sam31-python'], checkpoint = settings['sam31-checkpoint'], codeRoot = settings['sam31-code-root'];
-    if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot });
+    if (python && checkpoint && codeRoot) runner = new Sam31Runner({ python, checkpoint, codeRoot,
+      spawn: (command, args, { env }) => spawn(command, [...args], { ...OWN_PROCESS_GROUP, stdio: 'pipe', env }) });
   }
   // On by default: it loads only for a photo the classical routes refuse, and its one download carries no photograph.
   const objectModel = process.env.GIMPSHOP_LOCAL_OBJECT_MODEL === 'off' ? null : openLocalObjectModel();
@@ -339,7 +349,7 @@ let decoderIdentity = null as string | null;
 function colourDecoderIdentity(): string {
   if (decoderIdentity !== null) return decoderIdentity;
   const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
+  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', '../marketplaceBatch/sourceGuard.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
     hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
   }
   hash.update('\0').update(RAW_WASM_SHA256);

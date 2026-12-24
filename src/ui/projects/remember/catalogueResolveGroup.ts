@@ -2,6 +2,7 @@ import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLo
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
+import type { ReviewStillHeld } from '@/ui/projects/project-methods-lazy/projectMethodReviewResolve';
 import { recordPersonChoices } from './recordChoice';
 
 export type PageChoice = 'keep-size' | 'smaller-result';
@@ -35,6 +36,8 @@ export interface PageResolveOutcome {
   /** Ordinals that now hold a draft made with this choice. */
   readonly promoted: readonly number[];
   readonly stillNeedYou: number;
+  /** Why, one entry for every photo that still needs the person; left out unless the entry answered for all of them. */
+  readonly why?: readonly ReviewStillHeld[];
 }
 
 export interface PageResolvePorts {
@@ -81,8 +84,10 @@ export async function resolveGroupOnPage(input: {
   readonly project: LibraryProject; readonly jobId: string; readonly choice: PageChoice;
   readonly ordinals: readonly number[]; readonly signal?: AbortSignal;
   readonly onProgress?: (done: number, total: number) => void;
+  /** Wraps the subject evidence, so the caller hears when a photo needed the look model. */
+  readonly watchSubject?: (evidence: PageResolvePorts['subjectEvidence']) => PageResolvePorts['subjectEvidence'];
 }, ports?: PageResolvePorts): Promise<PageResolveOutcome> {
-  const { project, jobId, choice, ordinals, signal, onProgress } = input;
+  const { project, jobId, choice, ordinals, signal, onProgress, watchSubject } = input;
   const requested = ordinals.length;
   const nothing: PageResolveOutcome = { requested, promoted: [], stillNeedYou: requested };
   if (requested === 0) return nothing;
@@ -91,10 +96,13 @@ export async function resolveGroupOnPage(input: {
   const refresh = () => p.refresh().catch(() => undefined);
   let before: ItemList;
   try { before = (await p.listItems(jobId)).items; } catch { await refresh(); return nothing; }
+  const held = new Map<number, ReviewStillHeld>();
+  const subjectEvidence = watchSubject ? watchSubject(p.subjectEvidence) : p.subjectEvidence;
   try {
     await p.resolve({
       jobId, ordinals, override: choice, project, database: p.database, readSource: p.readSource,
-      ...(p.subjectEvidence ? { subjectEvidence: p.subjectEvidence } : {}),
+      onStillHeld: (ordinal, why) => { held.set(ordinal, why); },
+      ...(subjectEvidence ? { subjectEvidence } : {}),
       ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}),
     });
   } catch { /* Stopped or failed part way: what it made before that is read below. */ }
@@ -104,7 +112,11 @@ export async function resolveGroupOnPage(input: {
     promoted = ordinals.filter(ordinal => !holdsResult(before, ordinal) && holdsResult(after, ordinal));
   } catch { promoted = []; }
   await refresh();
-  return { requested, promoted, stillNeedYou: requested - promoted.length };
+  const made = new Set(promoted);
+  const left = ordinals.filter(ordinal => !made.has(ordinal));
+  const why = left.flatMap(ordinal => { const heard = held.get(ordinal); return heard === undefined ? [] : [heard]; });
+  const answered = left.length > 0 && why.length === left.length;
+  return { requested, promoted, stillNeedYou: requested - promoted.length, ...(answered ? { why } : {}) };
 }
 
 /**

@@ -4,6 +4,8 @@ import type {
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import { storedRunReason } from './storedRunReason';
+
 export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   title: 'Results',
   review: 'Review Results',
@@ -29,16 +31,24 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   evidence: 'Evidence',
   unavailable: 'Unavailable',
   noReason: '—',
-  missingEvidence: 'No durable ledger entry is available for this captured photo.',
-  corruptEvidence: 'This photo’s durable ledger entry could not be validated.',
-  mismatchedEvidence: 'The ledger identity does not match this captured photo.',
+  missingEvidence: 'No saved result was found for this photo.',
+  corruptEvidence: 'This photo’s saved result could not be read.',
+  mismatchedEvidence: 'The saved result is not for this photo.',
 });
 
+/** The reason as saved, for the CSV record. */
 export function automationJobTargetResultReason(row: AutomationJobTargetResult): string {
   const copy = AUTOMATION_JOB_TARGET_RESULTS_COPY;
   return row.evidence === 'missing' ? copy.missingEvidence
     : row.evidence === 'corrupt' ? copy.corruptEvidence
       : row.evidence === 'mismatched' ? copy.mismatchedEvidence : row.reason ?? copy.noReason;
+}
+
+/** The same reason on screen, in plain words. `stored` is the saved text when it has none, for Details. */
+export function automationJobTargetResultShownReason(row: AutomationJobTargetResult): { readonly text: string; readonly stored: string | null } {
+  if (row.evidence !== 'matched' || row.reason === null) return { text: automationJobTargetResultReason(row), stored: null };
+  const reason = storedRunReason(row.reason, row.status === 'skipped' ? 'photo' : 'uncertain-photo');
+  return { text: reason.text, stored: reason.known ? null : reason.stored };
 }
 
 export function automationJobTargetResultsUnavailable(result: AutomationJobTargetResultsReadResult): string {

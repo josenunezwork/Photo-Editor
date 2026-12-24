@@ -1,3 +1,5 @@
+import { formatTextRuns, TEXT_FORMAT_FIELDS, wholeTextStyle, type TextFormatPatch, type TextFormatRange, type TextRunFormatFailure } from './textRunFormatting';
+import { keepTextLinesInPlace } from './textLinePlace';
 import type { TextInputMutation, TextInputSelection } from './textInputSplice';
 import { applyTextSplice, type TextSplice } from './textSplice';
 
@@ -69,7 +71,7 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
   const current: TextDraftFrame = {
-    currentText: applied.text,
+    currentText: keepTextLinesInPlace(before.currentText, applied.text),
     selection: mutation.selectionAfter,
     spliceCount: splices.length,
   };
@@ -150,18 +152,43 @@ export function redoTextDraft(session: TextDraftSession): TextDraftSession {
 
 export type TextDraftLayout = Partial<Pick<
   TextContent,
-  'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
+  'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
 >>;
+
+/** The same words in another size and place, letters with a size of their own included. `coalesce` as in `updateTextDraftLayout`. */
+export function resizeTextDraft(session: TextDraftSession, text: TextContent, coalesce: boolean): TextDraftSession {
+  const { currentText } = session.current;
+  if (session.composition || text === currentText || text.content !== currentText.content) return session;
+  return {
+    ...session,
+    current: { ...session.current, currentText: text },
+    future: [],
+    past: coalesce && session.past.length > 0 ? session.past : boundedPast(session.past, session.current),
+  };
+}
+
+function styledDraftText(
+  text: TextContent, patch: TextDraftLayout, range: TextFormatRange | null,
+): { readonly ok: true; readonly text: TextContent } | { readonly ok: false; readonly reason: TextRunFormatFailure } {
+  if (!range) return { ok: true, text: keepTextLinesInPlace(text, { ...text, ...wholeTextStyle(text, patch) }) };
+  const isCharacterStyle = (key: string) => (TEXT_FORMAT_FIELDS as readonly string[]).includes(key);
+  const entries = Object.entries(patch);
+  const style = Object.fromEntries(entries.filter(([key, value]) => isCharacterStyle(key) && value !== undefined)) as TextFormatPatch;
+  const layout = Object.fromEntries(entries.filter(([key]) => !isCharacterStyle(key))) as TextDraftLayout;
+  const formatted = Object.keys(style).length ? formatTextRuns(text, range, { kind: 'patch', style }) : { ok: true as const, text };
+  return formatted.ok ? { ok: true, text: keepTextLinesInPlace(text, { ...formatted.text, ...layout }) } : formatted;
+}
 
 /**
  * Retain layout and style edits locally so one Commit publishes content, geometry, and styling together.
  * `coalesce` folds the edit into the latest Undo step instead of adding one, so a continuous handle
  * drag stays a single step and cannot push typing out of the bounded history.
+ * With a `range` the character styles land on those letters only; box, alignment and line height are always the whole text's.
  */
 export function updateTextDraftLayout(
   session: TextDraftSession,
   patch: TextDraftLayout,
-  options?: { readonly coalesce?: boolean },
+  options?: { readonly coalesce?: boolean; readonly range?: TextFormatRange | null; readonly onRefused?: (reason: TextRunFormatFailure) => void },
 ): TextDraftSession {
   if (session.composition) return session;
   const resolvedPatch: TextDraftLayout = {
@@ -170,14 +197,15 @@ export function updateTextDraftLayout(
     ...(patch.fontWeight !== undefined && patch.bold === undefined ? { bold: patch.fontWeight >= 600 } : {}),
   };
   const currentText = session.current.currentText;
-  const changed = (Object.keys(resolvedPatch) as Array<keyof TextDraftLayout>).some((key) => (
-    !Object.is(currentText[key], resolvedPatch[key])
-  ));
+  const styled = styledDraftText(currentText, resolvedPatch, options?.range ?? null);
+  if (!styled.ok) { options?.onRefused?.(styled.reason); return session; }
+  const nextText = styled.text;
+  const changed = (Object.keys(nextText) as Array<keyof TextContent>).some((key) => !Object.is(currentText[key], nextText[key]));
   if (!changed) return session;
   const coalesce = options?.coalesce === true && session.past.length > 0;
   return {
     ...session,
-    current: { ...session.current, currentText: { ...currentText, ...resolvedPatch } },
+    current: { ...session.current, currentText: nextText },
     future: [],
     past: coalesce ? session.past : boundedPast(session.past, session.current),
   };

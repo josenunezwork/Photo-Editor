@@ -5,9 +5,12 @@ import { upcomingTimeText } from '@/lib/shell/timeFormat';
 // engineProblem.ts is a small leaf and platformHost is already in the shell; nothing of the request panel is imported,
 // so Ask's Send card can read these words without pulling the panel's modules into Ask's chunk.
 
-/** How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools. */
-const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string }>>> = Object.freeze({
-  'claude-cli': { name: 'Claude Code', command: 'claude' },
+/**
+ * How each tool is named, and the command a person runs to sign in to it; the command only for the command-line tools.
+ * `update` is the tool's own update command, for the one tool the engine names as too old.
+ */
+const TOOLS: Readonly<Record<GeneralImageEngineProblemTool, Readonly<{ name: string; command?: string; update?: string }>>> = Object.freeze({
+  'claude-cli': { name: 'Claude Code', command: 'claude', update: 'claude update' },
   'codex-cli': { name: 'Codex', command: 'codex' },
   'agy-cli': { name: 'Antigravity', command: 'agy' },
   gemini: { name: 'Gemini' },
@@ -20,8 +23,29 @@ export function engineProblemToolCommand(tool: GeneralImageEngineProblemTool | u
   return tool ? TOOLS[tool].command ?? null : null;
 }
 
+/** The command that updates a tool the engine is too new for, to show and copy; null where the engine never says that. */
+export function engineProblemToolUpdate(tool: GeneralImageEngineProblemTool): string | null {
+  return TOOLS[tool].update ?? null;
+}
+
+/** A tool too old for the engine. Only Claude's provider says so, and it says nothing else with this kind (claudeCliProvider.ts). */
+export function engineProblemToolOutdated(problem: GeneralImageEngineProblem): boolean {
+  return problem.kind === 'cli-not-accepted' && problem.tool === 'claude-cli';
+}
+
+/** Settings a copied start or restart command cannot repeat (engineProblem.ts, `omits`). */
+const OMITTED = Object.freeze({ image: 'the image service settings', other: 'other settings', 'image,other': 'the image service and other settings' });
+const leftOut = ({ omits }: GeneralImageEngineProblem): string => omits === 'models'
+  ? ' It runs with a planner or settings that aren’t saved, so start it again with the command you used.' : omits
+  ? ` The copied command leaves out ${OMITTED[omits]} you typed for this start and didn’t save. Add them to it if you still want them.` : '';
+
+/** What to say beside Copy Restart Command where the engine's own reason is not shown; without one, what was typed is unknown. */
+export function engineRestartNote(problem: GeneralImageEngineProblem | null | undefined): string {
+  return problem ? leftOut(problem).trim() : 'The copied command uses your saved settings. Add again anything you only typed, such as turning images off.';
+}
+
 /** The desktop app's own labels (preferencesCopy, accountsCopy, desktopEngineStart), so the words point at real controls. */
-const ACCOUNTS = arrowText('Preferences', 'Accounts…');
+const ACCOUNTS = arrowText('Preferences', 'Power…');
 const RESTART = 'choose Restart Image Engine';
 
 /** Whether this window is the desktop app, which has its own Accounts (sign-ins, keys) and a Restart Image Engine button. */
@@ -60,10 +84,16 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
       return desktop
         ? `The ${name ?? 'engine’s'} command-line tool isn’t installed on this Mac. Install it and sign in under ${ACCOUNTS}, then send again.`
         : `The ${name ?? 'engine’s'} command-line tool isn’t installed on this computer. Install it and sign in, then send again.`;
+    case 'cli-updated':
+      return `${name ?? 'The engine’s command-line tool'} was updated. ${desktop ? 'Choose Restart Image Engine' : 'Restart the engine'}, then send again.${desktop ? '' : leftOut(problem)}`;
+    case 'cli-not-accepted':
+      if (engineProblemToolOutdated(problem)) return `${name} is too old for this engine. ${desktop ? `Update it, ${RESTART}` : `Run ${tool?.update} in Terminal, restart the engine`}, then send again.`;
+      return `This engine accepts only one version of ${name ?? 'its command-line tool'}, and a different one is installed. Restarting as before won’t help: start the engine set to accept the installed version, then send again.${desktop || !problem.pin ? '' : leftOut(problem)}`;
     case 'usage-limit': {
       const who = name ?? 'The model';
+      if (problem.until !== undefined && problem.until <= now) return `${who}’s usage limit has reset, so you can send this request now.`;
       const until = generalImageEngineProblemResetAt(problem, now);
-      const other = desktop ? `choose another under Ask plans with in ${ACCOUNTS} and ${RESTART}` : 'restart the engine with a different model';
+      const other = desktop ? `open ${ACCOUNTS} and choose another for Thinking` : 'restart the engine with a different model';
       return until !== null
         ? `${who} has reached its usage limit until ${upcomingTimeText(until, now, options.locale)}. Try again then, or ${other}.`
         : `${who} has reached its usage limit. Try again when it resets, or ${other}.`;
@@ -71,15 +101,19 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'key-missing':
       return desktop
         ? `The engine has no ${name ?? 'model service'} key. Add it in ${ACCOUNTS}, then ${RESTART}.`
-        : `The engine has no ${name ?? 'model service'} key. Add the key, then restart the engine.`;
+        : `The engine has no ${name ?? 'model service'} key. Add the key, then restart the engine.${leftOut(problem)}`;
     case 'key-refused':
       return desktop
         ? `${name ?? 'The model service'} didn’t accept the engine’s key. Check it in ${ACCOUNTS}, then ${RESTART}.`
-        : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.`;
+        : `${name ?? 'The model service'} didn’t accept the engine’s key. Check the key, then restart the engine.${leftOut(problem)}`;
     case 'sandbox-down':
       return desktop
         ? `The cut-out helper isn’t running. In ${ACCOUNTS}, choose Start Cut-out Helper, then send again.`
         : 'The engine’s sandbox isn’t running. Start Docker, then send again.';
+    case 'sandbox-recovering':
+      return desktop
+        ? 'The cut-out helper is recovering after a slow step, so no request can start. Wait a minute or two, then check the connection.'
+        : 'The engine’s sandbox is recovering after a slow step, so no request can start. Wait a minute or two, then check the connection.';
     case 'offline':
       return `The engine couldn’t reach ${name ?? 'the model service'}. Check this computer’s internet connection, then try again.`;
     case 'provider-refused':

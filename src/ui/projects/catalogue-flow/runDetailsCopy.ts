@@ -1,10 +1,10 @@
 import type { DefectClass } from '@/lib/automation/project/record';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
 
 /**
- * The words of the two Details sections about a run's results. Every sentence here has an entry in
- * `runDetailsCopy.claims.test.ts` naming what backs it; a sentence nothing backs does not belong here.
+ * The words of the two Details sections about a run's results. A sentence nothing in the run
+ * backs does not belong here.
  */
 export const RUN_DETAILS_COPY = {
   /** The headings are the band's own names for the two sections, so a section that fails to load is named the same. */
@@ -12,7 +12,7 @@ export const RUN_DETAILS_COPY = {
   notLookedAfter: CATALOGUE_BAND_COPY.notLookedAfterSection,
   /** The parts of the counts line, in the order the line shows them. */
   photos: (count: number) => countNoun(count, 'photo'),
-  ready: (count: number) => `${count.toString()} ready`,
+  ready: (count: number) => `${countText(count)} ready`,
   drafts: (count: number) => countNoun(count, 'draft'),
   measured: (count: number) => `${count.toString()} measured at full size`,
   needYou: RESULT_GRID_COPY.needYou,
@@ -33,8 +33,8 @@ export const RUN_DETAILS_COPY = {
 export const NOT_LOOKED_AFTER_COPY: Readonly<Record<DefectClass, string>> = {
   'frame-size': 'the picture’s size',
   'frame-margin': 'the space around the product',
-  'frame-centre': 'whether the product is centred',
-  'background-colour': 'the background’s colour',
+  'frame-centre': 'whether the product is centered',
+  'background-colour': 'the background’s color',
   'background-leftover': 'bits of the old background',
   'edge-halo': 'a pale fringe around the product',
   'product-part-missing': 'whether the whole product is still there',
@@ -44,7 +44,7 @@ export const NOT_LOOKED_AFTER_COPY: Readonly<Record<DefectClass, string>> = {
   'text-left': 'text that should have gone',
   'text-damaged': 'small text on the product',
   'tone-clipped': 'lost detail in the lightest and darkest parts',
-  'tone-shifted': 'true colour',
+  'tone-shifted': 'true color',
   'shadow-wrong': 'the shadow',
   'detached-debris': 'stray specks',
   'wrong-subject': 'whether it found the right thing',

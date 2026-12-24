@@ -1,6 +1,7 @@
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
@@ -36,6 +37,7 @@ export const ASK_COPY = Object.freeze({
   starterUsesPaid: 'Uses paid images',
   photoEditsOnly: 'I only edit photos. Try “brighter” or “white background”.',
   requestNotApplied: (reason: string) => `Not applied: ${reason} Your draft is unchanged.`,
+  photoNotEditable: 'I can’t edit this photo on this device yet. Try another photo.',
   previousDraftStillReady: 'Couldn’t show that change. Your earlier draft is still on the photo.',
   discarded: 'Discarded',
   engineDisconnected: 'Turn on the image engine to try this change.',
@@ -76,6 +78,8 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  /** Under a request to add a logo that Ask did not draft, when a kit on this device has one. */
+  brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',
@@ -97,6 +101,7 @@ export const ASK_COPY = Object.freeze({
   followUpHint: 'Try: more · less · undo that · with grain',
   quickEditsCan: 'Pick one of these, or describe another change.',
   // UX14 A: the photo, not the request, is what the quick edits refused, and the answer is what to do to the photo.
+  nothingVisible: 'Nothing in this photo can be seen. In Layers, show a layer or set its blend mode to Normal, then ask again.',
   quickEditsNeedOpaque: 'This photo has transparent areas. Add a filled background, choose Flatten Image, then ask again.',
   sendToEngine: 'Send to Image Engine', engineCanMeaning: 'The image engine edits the photo as you see it.',
   engineReply: 'The image engine can try this change from your words.',
@@ -140,16 +145,28 @@ export const ASK_COPY = Object.freeze({
   clearUnsentWords: 'Clear Unsent Words', latestRequest: 'Latest Request',
   tryRevision: 'Try This Revision',
   revisionDetail: 'Try the unfinished part again. This result stays here.',
+  /** Read by screen readers, so the key is spelled out; the Send tooltip shows the glyph. */
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
-  /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
+  /** Shown on Ask's bottom box only while the engine panel's start card (or form) is there to point at. */
   engineIdleComposer: 'Start this request in the card above.',
-  noSource: 'Open or create a document to preview an edit', openPhoto: 'Open File…', createDocument: 'New Canvas',
+  /** The same box holding words with no such card and no live run: the engine's result keeps the thread until it is left. */
+  engineOpenComposer: 'Choose Back to Ask to send this.',
+  /** The box's reasons while a discarded result still offers Undo, for words that would start nothing. */
+  discardedResult: 'That result was discarded. Choose Undo to bring it back.',
+  discardedEngineLost: 'The image engine is not connected, so this can’t be sent. Undo still brings the result back.',
+  discardedOtherUndo: 'To undo another edit, use Edit → Undo. To bring the discarded result back, choose Undo above.',
+  discardedEnginePaused: 'The image engine has failed three times, so Ask paused it. Undo still brings the result back.',
+  discardedExtension: 'Ask can’t add new photo content past the edges. Undo still brings the result back.',
+  discardedWait: 'Choose Undo to bring the result back, or ask this in a few seconds.',
+  noSource: 'Open a photo first', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',
+  findingProduct: 'Finding the product',
   /** The quiet key line over the draft bar while the keyboard is on it; `hold` goes before the Before key. */
   draftKeysHold: 'hold', draftKeysEscape: 'Esc',
   readyToAdmit: 'Send your request to start on this photo.',
+  readyToAdmitSet: 'Send your request to start on these photos.',
   interpretation: 'What I Understood', assistant: 'Ask',
   remaining: 'Still to Address', partial: 'Partial Draft', keepPartial: 'Keep Supported Changes',
   withdraw: 'Remove',
@@ -201,7 +218,7 @@ export const ASK_COPY = Object.freeze({
   // MAGIC1 A1: the bar over the photo, and Ask's own line in the conversation.
   draftSteps: 'Draft Steps',
   protectBeforeDraft: (request: string) => `I need to know how to protect this part before drafting: “${request}”.`,
-  compoundEngineReason: 'These edits need the image engine. Review what to send before starting.',
+  compoundEngineReason: (edits: number) => `${edits === 1 ? 'This edit needs' : 'These edits need'} the image engine. Review what to send before starting.`,
   compoundKeepFirst: 'Keep the draft to include these changes in the photo you send.',
   compoundUpscale: 'Open On-Device Upscale…',
   compoundUpscaleReason: 'Upscale runs separately on the photo you have kept.',
@@ -294,7 +311,7 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
   capacity: 'This draft already holds as many separate adjustments as one preview can carry. Keep this draft first, then ask for the next change.',
   // The clause budget is a per-request limit on simultaneous changes, distinct from the draft adjustment ceiling.
   'clause-budget': 'This asks for more changes than one request can carry. Send the rest in a follow-up.',
-  cancelled: 'Cancelled. Your request is saved.',
+  cancelled: 'Canceled. Your request is saved.',
   busy: 'Still working. You can go on when this step finishes.',
   'permission-required': 'Review what will be shared before using a model.',
   'allowance-exhausted': 'This sharing agreement’s limits have been used. Review the retained result before continuing.',
@@ -306,8 +323,10 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
 };
 
 /** A request refused on an open draft names a reason a person can act on after saying the earlier draft is still there. */
-export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined): string => reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop'
-  ? `${ASK_COPY.previousDraftStillReady} ${ASK_REFUSAL_COPY[reason]}` : ASK_COPY.previousDraftStillReady;
+export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined, cause: string | null = null): string => {
+  const why = cause ?? (reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop' ? ASK_REFUSAL_COPY[reason] : null);
+  return why ? `${ASK_COPY.previousDraftStillReady} ${why}` : ASK_COPY.previousDraftStillReady;
+};
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {
   'revision-choice': 'Try Another Revision',
@@ -423,7 +442,7 @@ export function askCharacterCount(length: number, limit: number): string {
 
 /** The send button's tooltip carries the keyboard hint, so the composer needs no hint line of its own. */
 export function askSendTooltip(keyTitle: string): string {
-  return `${keyTitle}. ${ASK_COPY.shortcut}`;
+  return `${keyTitle}. ${shortcutGlyphLabel('Shift+Enter')} for a new line`;
 }
 
 /**
@@ -554,10 +573,14 @@ const ASK_LAYER_REASON_COPY = {
   'effect-parameters': 'effect settings I can’t edit on this device',
 } as const;
 
+/** Past the size this device can read: nothing about the photo's content is known. */
+export const ASK_PHOTO_TOO_LARGE = 'This photo is too large to edit on this device. Make it smaller with Image Size, then ask again.';
+
 /** Admission names the unsupported part; layer count alone never refuses a request. */
 export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusalV1 } & Partial<CreativePartnerSourceRefusalDetailV1>): string {
   if (result.source === 'translucent') return ASK_COPY.quickEditsNeedOpaque;
-  if (result.reason === 'capacity' && !result.source) return 'This photo is too large to edit on this device.';
+  if (result.source === 'nothing-visible') return ASK_COPY.nothingVisible;
+  if (result.reason === 'capacity' && !result.source) return ASK_PHOTO_TOO_LARGE;
   if (result.source !== 'layered') return ASK_REFUSAL_COPY[result.reason];
   const reason = result.layerReason ? ASK_LAYER_REASON_COPY[result.layerReason] : 'a layer structure I can’t edit on this device';
   const count = result.layers === undefined ? '' : ` with ${countNoun(result.layers, 'layer')}`;

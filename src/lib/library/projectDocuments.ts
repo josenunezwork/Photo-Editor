@@ -1,3 +1,5 @@
+import { restoreStoredAdjustmentAreas, storedAdjustmentAreas, type StoredAdjustmentAreas } from '@/model/AdjustmentArea';
+import { adjustmentAreaBytesTotal, documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import { assertEmbeddedSourceBindings, cloneEmbeddedSources, embeddedSourceBytes } from '@/model/EmbeddedSource';
 /**
  * Durable project document snapshots (IMP6 Home & Library). Every snapshot
@@ -23,6 +25,7 @@ import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 import {
   PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
@@ -149,7 +152,8 @@ type SnapshotDefaultedDocumentField = 'annotations' | 'layoutFrames' | 'lutAsset
 
 type StoredProjectSnapshotDocument =
   Omit<Document, SnapshotDefaultedDocumentField>
-  & Partial<Pick<Document, SnapshotDefaultedDocumentField>>;
+  & Partial<Pick<Document, SnapshotDefaultedDocumentField>>
+  & StoredAdjustmentAreas;
 
 export interface ProjectDocumentSnapshotResourceRef {
   readonly contentHash: string;
@@ -246,13 +250,14 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
  * (`embeddedColorProfile`, selection data) are represented by their byte length
  * rather than serialized, mirroring `sessionRecovery.ts`'s estimate.
  */
-function metadataBytes(document: Document): number {
+function metadataBytes(document: Document & StoredAdjustmentAreas): number {
   const json = JSON.stringify(document, (_key, value) => (
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
   const typedArrayBytes = (document.embeddedColorProfile?.byteLength ?? 0)
     + (document.selection ? document.selection.data.byteLength : 0)
-    + documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources);
+    + documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources)
+    + adjustmentAreaBytesTotal(document.adjustmentAreas ?? documentAdjustmentAreaRecords(document));
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
@@ -306,14 +311,15 @@ function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
 }
 
 /** Restores fields added after snapshot v1 before any document reaches a caller. */
-function migrateStoredProjectSnapshotDocument(document: StoredProjectSnapshotDocument): Document {
-  return {
+function migrateStoredProjectSnapshotDocument({ bitDepth: _bitDepth, ...document }: StoredProjectSnapshotDocument): Document {
+  // A project version stores its pixels in 8 bits, so what comes back is an 8-bit document.
+  return restoreStoredAdjustmentAreas({
     ...document,
     annotations: document.annotations ?? [],
     layoutFrames: document.layoutFrames ?? [],
     lutAssets: document.lutAssets ?? cloneLutAssets(null),
     originalEmbeddedSources: cloneEmbeddedSources(document.originalEmbeddedSources),
-  };
+  });
 }
 
 function normalizedFlattenedDocument(document: Document): Document {
@@ -343,7 +349,7 @@ function normalizedFlattenedDocument(document: Document): Document {
 
 export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
   if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES) {
-    return 'Project document snapshot exceeds the per-record storage budget.';
+    return PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE;
   }
 
   if (aggregateBytes + estimatedBytes > MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES) {
@@ -577,7 +583,7 @@ export async function assessProjectSnapshotCapacity(
   }
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
-    ? 'This photo is too large to save as a version on this device. Use Save Project As to keep it as a file.'
+    ? PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE
     : formatSnapshotSpaceExhaustedMessage(
       requested.estimatedBytes,
       availableBytes,
@@ -709,7 +715,8 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
 }
 
 export interface PreparedProjectDocumentSnapshot {
-  readonly document: Document;
+  /** Carries its adjustment areas, which a worker's document cannot look up once it reaches the editor thread. */
+  readonly document: Document & StoredAdjustmentAreas;
   readonly fidelity: SnapshotFidelity;
   readonly casWrites: readonly StoredRecoveryResourceRecord[];
   readonly resourceRefs: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
@@ -871,7 +878,7 @@ function createProjectSnapshotAccumulator(
       throw new Error(recordError);
     }
 
-    return { document, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+    return { document: { ...document, ...storedAdjustmentAreas(document) }, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
   };
 
   return { knownHashes, commitEncoded, commitAliasComposite, finalize };

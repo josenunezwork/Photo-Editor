@@ -49,7 +49,7 @@ describe('the object selector model download', () => {
     const byUrl = new Map(Object.entries(files).map(([name, file]) => [file.url, bytes[name as keyof typeof bytes]]));
     const fetch = vi.fn(async (url: string, _init: RequestInit) => streamed(byUrl.get(url)!, 700));
     const progress: PromptDownloadProgress[] = [];
-    const loaded = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress: p => progress.push(p) });
+    const loaded = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true, onProgress: p => progress.push(p) });
 
     expect(caches.open).toHaveBeenCalledWith(LOCAL_MODEL_CACHE);
     expect(fetch).toHaveBeenCalledTimes(3);
@@ -71,16 +71,28 @@ describe('the object selector model download', () => {
 
     // Intact cached copies cost no request, and progress reports them as already loaded.
     const again: PromptDownloadProgress[] = [];
-    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress: p => again.push(p) });
+    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true, onProgress: p => again.push(p) });
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(again).toEqual([{ loaded: total, total }]);
+  });
+
+  it('requests nothing and reports nothing without the person’s yes, also when a cached file is damaged', async () => {
+    const { files, bytes } = await smallFiles();
+    const fetch = vi.fn(), onProgress = vi.fn();
+    const damaged = fakeCaches([[files.encoder.url, new Uint8Array(5000)], [files.decoder.url, bytes.decoder as Uint8Array<ArrayBuffer>], [files.promptConst.url, bytes.promptConst as Uint8Array<ArrayBuffer>]]);
+    for (const caches of [null, fakeCaches().caches, damaged.caches]) {
+      const error = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, onProgress }).catch(e => e);
+      expect(promptUnavailableReason(error)).toBe('not-allowed');
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(onProgress).not.toHaveBeenCalled();
   });
 
   it('never caches bytes that fail the hash', async () => {
     const { files, bytes } = await smallFiles();
     const { caches, stored } = fakeCaches();
     const fetch = vi.fn(async (url: string) => streamed(url === files.decoder.url ? new Uint8Array(3000) : (url === files.encoder.url ? bytes.encoder : bytes.promptConst)));
-    const error = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch }).catch(e => e);
+    const error = await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e);
     expect(promptUnavailableReason(error)).toBe('download-failed');
     expect(stored.has(files.decoder.url)).toBe(false);
   });
@@ -88,7 +100,7 @@ describe('the object selector model download', () => {
   it('refuses a body longer than its pinned length without reading the rest', async () => {
     const { files, bytes } = await smallFiles();
     const fetch = vi.fn(async (url: string) => streamed(url === files.promptConst.url ? new Uint8Array(10_000) : (url === files.encoder.url ? bytes.encoder : bytes.decoder)));
-    const error = await loadPromptModelFiles({ files, caches: null, fetch: fetch as unknown as typeof globalThis.fetch }).catch(e => e);
+    const error = await loadPromptModelFiles({ files, caches: null, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e);
     expect(promptUnavailableReason(error)).toBe('download-failed');
   });
 
@@ -96,7 +108,7 @@ describe('the object selector model download', () => {
     const { files, bytes } = await smallFiles();
     const { caches, cache, stored } = fakeCaches([[files.encoder.url, new Uint8Array(5000)], [files.decoder.url, bytes.decoder as Uint8Array<ArrayBuffer>], [files.promptConst.url, bytes.promptConst as Uint8Array<ArrayBuffer>]]);
     const fetch = vi.fn(async () => streamed(bytes.encoder));
-    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch });
+    await loadPromptModelFiles({ files, caches, fetch: fetch as unknown as typeof globalThis.fetch, mayDownload: true });
     expect(cache.delete).toHaveBeenCalledWith(files.encoder.url);
     expect(fetch).toHaveBeenCalledOnce();
     expect([...stored.get(files.encoder.url)!]).toEqual([...bytes.encoder]);
@@ -105,9 +117,9 @@ describe('the object selector model download', () => {
   it('reads an unreachable network as offline and a refused one as a failed download', async () => {
     const { files } = await smallFiles();
     const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
-    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: offline as unknown as typeof globalThis.fetch }).catch(e => e))).toBe('offline');
+    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: offline as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e))).toBe('offline');
     const refused = vi.fn(async () => new Response('no', { status: 404 }));
-    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: refused as unknown as typeof globalThis.fetch }).catch(e => e))).toBe('download-failed');
+    expect(promptUnavailableReason(await loadPromptModelFiles({ files, caches: null, fetch: refused as unknown as typeof globalThis.fetch, mayDownload: true }).catch(e => e))).toBe('download-failed');
   });
 
   it('reports cached only when all three files are present, without any request', async () => {
@@ -210,6 +222,51 @@ describe('the object selector runtime', () => {
     await runtime.decode('photo-a', [{ x: 1, y: 1 }], 'stroke', output);
     expect(math.prompts).toEqual([[{ x: 1, y: 1 }]]);
     expect(math.resolved).toEqual([4, 1]);
+  });
+
+  it('asks about points beside a click nothing answered, and only then', async () => {
+    const lite = fakeLiteRt(); const none = fakeMath('none');
+    const beside = [{ x: 9, y: 5 }, { x: 11, y: 5 }];
+    const resolveNudges = vi.fn((_click: { x: number; y: number }, decodes: readonly unknown[], width: number, height: number) => (decodes.length === 2 ? new Uint8Array(width * height).fill(255) : null));
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: { ...none, clickNudges: () => beside, resolveNudges }, wasmUrl: 'litert-wasm/' });
+    await runtime.encode('photo-a', photo);
+    const mask = await runtime.decode('photo-a', [{ x: 10, y: 5 }], 'click', output);
+    expect([mask.decodes, mask.alpha[0]]).toEqual([3, 255]);
+    await expect(runtime.decode('photo-a', [{ x: 10, y: 5 }], 'stroke', output)).rejects.toMatchObject({ reason: 'no-object' });
+    expect(resolveNudges).toHaveBeenCalledOnce();
+    const found = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: { ...fakeMath('mask'), clickNudges: () => beside, resolveNudges }, wasmUrl: 'litert-wasm/' });
+    await found.encode('photo-a', photo);
+    expect((await found.decode('photo-a', [{ x: 10, y: 5 }], 'click', output)).decodes).toBe(1);
+  });
+
+  it('refines a mark on the resident photo from its larger copy, frees every tensor, and stops at the next tile when aborted', async () => {
+    const S = 600;
+    // Up close the model fills the left half of whatever it is shown.
+    const planes = new Float32Array(3 * PLANE);
+    for (let i = 0; i < planes.length; i++) planes[i] = i % 256 < 128 ? 8 : -8;
+    const lite = fakeLiteRt({ planes });
+    const runtime = new PromptSegmentationRuntime({ loadModule: async () => lite.module, loadModelFiles: modelFiles, math: fakeMath(), wasmUrl: 'litert-wasm/' });
+    const small = { width: 300, height: 300, rgba: new Uint8Array(300 * 300 * 4).fill(128) };
+    const large = { width: S, height: S, rgba: new Uint8Array(S * S * 4).fill(128) };
+    const mark = { width: 300, height: 300, alpha: Uint8Array.from({ length: 90_000 }, (_, i) => (i % 300 < 150 ? 255 : 0)) };
+    await expect(runtime.refine('photo-a', mark, [{ x: 50, y: 50 }])).rejects.toMatchObject({ reason: 'not-encoded' });
+    await runtime.encode('photo-a', small);
+    const resident = lite.live.size;
+    const readSource = vi.fn(async () => large);
+    const refined = await runtime.refine('photo-a', mark, [{ x: 50, y: 50 }], undefined, readSource);
+    expect(readSource).toHaveBeenCalledOnce();
+    expect([refined.width, refined.height, refined.alpha.length]).toEqual([S, S, S * S]);
+    expect(refined.tiles).toBeGreaterThan(0);
+    expect([refined.alpha[300 * S + 20], refined.alpha[300 * S + 580]]).toEqual([255, 0]);
+    expect(runtime.stats.refineEncodes).toBe(refined.tiles + 1);
+    expect(lite.live.size).toBe(resident);
+
+    const abort = new AbortController();
+    const before = lite.encoder.run.mock.calls.length;
+    lite.encoder.run.mockImplementationOnce(async () => { abort.abort(); return []; });
+    await expect(runtime.refine('photo-a', mark, [{ x: 50, y: 50 }], abort.signal)).rejects.toBeDefined();
+    expect(lite.encoder.run.mock.calls.length).toBe(before + 1);
+    expect((await runtime.decode('photo-a', [{ x: 50, y: 50 }], 'click', output)).decodes).toBe(1);
   });
 
   it('re-encodes a window of the photo only when the zoom plan asks, maps prompts into it, and keeps two windows', async () => {

@@ -140,7 +140,10 @@ describe('toolPressBlock', () => {
   it('names a locked or non-pixel layer for Transform', () => {
     expect(toolPressBlock(input(raster({ locked: true }), { activeTool: 'transform' }))?.kind).toBe('transform-locked');
     const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
-    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: docWith(group) })?.kind).toBe('transform-not-pixels');
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: docWith(group) })?.kind).toBe('transform-set-empty');
+    const inside = (more: Parameters<typeof raster>[0]) => ({ ...docWith(group), layers: [{ ...raster(more), parentId: 'g' }, group] });
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: inside({}) })).toBeNull();
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: inside({ locked: true }) })?.kind).toBe('transform-set-fixed');
     expect(toolPressBlock(input(raster(), { activeTool: 'transform' }))).toBeNull();
   });
 
@@ -154,6 +157,12 @@ describe('toolPressBlock', () => {
     expect(toolPressBlock(input(raster(), { activeTool: 'clone' }))).toBeNull();
     // Healing samples automatically by default; it is not blocked here.
     expect(toolPressBlock(input(raster(), { activeTool: 'heal', cloneSourceSet: false }))).toBeNull();
+    // Sampled healing needs one, except when the press marks Ask's spot or sets the source.
+    const sampled = { activeTool: 'heal', healSampled: true, cloneSourceSet: false } as const;
+    expect(toolPressBlock(input(raster(), sampled))?.kind).toBe('clone-source');
+    expect(toolPressBlock(input(raster(), { ...sampled, spotPointArmed: true }))).toBeNull();
+    expect(toolPressBlock(input(raster(), { ...sampled, settingSource: true }))).toBeNull();
+    expect(toolPressBlock(input(raster(), { ...sampled, cloneSourceSet: true }))).toBeNull();
   });
 
   it('says nothing without a document or an active layer', () => {

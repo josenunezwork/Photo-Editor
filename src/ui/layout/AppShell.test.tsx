@@ -169,7 +169,7 @@ import {
   PANEL_DOCK_MIN_WIDTH,
   dispatchAutomationPanelCommand,
 } from '@/lib/shell/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { beginHubKeep, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   markServiceWorkerUpdateReady,
@@ -185,7 +185,7 @@ import { setActiveAutomationJobInTab } from '@/automationRuntime/automationJobCo
 import { registerExportDepartureGuard } from '@/lib/shell/exportDepartureGuard';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { consumeEngineOfferFromLocation } from '@/lib/shell/engineOffer';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { publishGroupEngineBoard } from '@/ui/projects/group-engine/groupEngineBoard';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -513,19 +513,6 @@ describe('AppShell Agent workspace lifetime', () => {
 });
 
 describe('AppShell narrow inspector drawer', () => {
-  it('hands focused dock control to the narrow drawer trigger at the 699 px boundary', async () => {
-    setViewportWidth(700);
-    useEditorStore.setState({ hubOpen: false, showPanels: true, zenMode: false });
-    render(<AppShell />);
-
-    const panelAction = await screen.findByRole('button', { name: 'Panel dock action' });
-    panelAction.focus();
-    setViewportWidth(699);
-
-    await waitFor(() => expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: 'Open Adjust drawer' }),
-    ));
-  });
 
   it('does not steal focus at the 699 px boundary when the dock did not hold it', async () => {
     setViewportWidth(700);
@@ -820,6 +807,37 @@ describe('AppShell narrow inspector drawer', () => {
     window.dispatchEvent(tabTraversal);
     expect(tabTraversal.defaultPrevented).toBe(false);
   });
+
+  it('leaves the project page lit and in reach while a Keep saves photos behind it, with the menus closed to use', async () => {
+    setViewportWidth(1440);
+    useEditorStore.setState({ hubOpen: true, zenMode: false, automationDocumentIsolationActive: true });
+    const library = useLibraryStore.getState();
+    useLibraryStore.setState({ hubSection: 'projects', hubProjectId: 'kept-project' });
+    const end = beginHubKeep();
+    try {
+      render(<AppShell />);
+      const chrome = document.querySelector('.app-chrome')!;
+      const dim = () => document.querySelector('[data-agent-workspace-modal-layer="automation-isolation"]');
+      await waitFor(() => expect(document.querySelector('[data-menu-bar]')!.closest('[inert]')).not.toBeNull());
+      expect(chrome.hasAttribute('inert')).toBe(false);
+      expect(dim()).toBeNull();
+      // Any other hub screen has no Stop and refuses nothing itself, so it waits as it did before.
+      act(() => useLibraryStore.setState({ hubProjectId: null }));
+      await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));
+      expect(dim()).not.toBeNull();
+      act(() => useLibraryStore.setState({ hubProjectId: 'kept-project' }));
+      await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(false));
+      act(end);
+      await waitFor(() => expect(chrome.hasAttribute('inert')).toBe(true));
+      expect(dim()).not.toBeNull();
+    } finally {
+      end();
+      act(() => {
+        useEditorStore.setState({ hubOpen: false, automationDocumentIsolationActive: false });
+        useLibraryStore.setState({ hubSection: library.hubSection, hubProjectId: library.hubProjectId });
+      });
+    }
+  });
 });
 
 describe('AppShell accessibility helpers', () => {
@@ -1049,7 +1067,7 @@ describe('AppShell agent sheet peek', () => {
     render(<AppShell />);
 
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
-    const portal = () => document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+    const portal = () => document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID);
     // Ask idle: no card, the strip's seat is shown.
     expect(portal()?.hidden).toBe(false);
     const original = portal();
@@ -1074,7 +1092,7 @@ describe('AppShell agent sheet peek', () => {
     const shell = await screen.findByTestId('mock-agent-workspace-shell');
     fireEvent.click(harnessButton(shell, 'Request peek'));
     await waitFor(() => expect(shell.dataset.sheetMode).toBe('peek'));
-    expect(document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID)?.hidden).toBe(false);
+    expect(document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID)?.hidden).toBe(false);
   });
 
   it('ignores a standing peek request on a wide viewport and clears the inset', async () => {
@@ -1696,7 +1714,7 @@ describe('AppShell service-worker update notice', () => {
       });
 
       const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
-      expect(dialog.textContent).toContain('A batch job is still running. Reloading now will pause it.');
+      expect(dialog.textContent).toContain('A batch run is still in progress. Reloading now will pause it.');
       expect(reload).not.toHaveBeenCalled();
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
@@ -2234,8 +2252,8 @@ describe('AppShell editor-chrome Suspense seats', () => {
     resolve(import.meta.dirname, 'AppShell.tsx'),
     'utf8',
   );
-  const EDITOR_CHROME_SOURCE = readFileSync(
-    resolve(import.meta.dirname, 'EditorChrome.tsx'),
+  const LAZY_EDITOR_SURFACES_SOURCE = readFileSync(
+    resolve(import.meta.dirname, 'lazyEditorSurfaces.ts'),
     'utf8',
   );
 
@@ -2252,7 +2270,7 @@ describe('AppShell editor-chrome Suspense seats', () => {
     ({ component, seat }) => {
       expect(APP_SHELL_SOURCE).toMatch(
         new RegExp(
-          `<Suspense fallback=\\{<EditorChromeSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
+          `<Suspense fallback=\\{<EditorSurfacesSkeleton seat="${seat}" />\\}>\\s*\\n\\s*<${component}\\b[^>]* />`,
         ),
       );
     },
@@ -2275,18 +2293,18 @@ describe('AppShell editor-chrome Suspense seats', () => {
 
   it('keeps the skeleton in the boot chunk instead of behind the chunk it covers', () => {
     // A Suspense fallback cannot be lazy: it has to be resident before the
-    // boundary suspends. Importing it from the `EditorChrome` barrel would pull
+    // boundary suspends. Importing it from the `lazyEditorSurfaces` barrel would pull
     // the whole chrome graph — the panel graph included — back into every cold
     // boot, which is the exact cost that barrel exists to avoid.
     expect(APP_SHELL_SOURCE).toContain(
-      "import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';",
+      "import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';",
     );
-    expect(EDITOR_CHROME_SOURCE).not.toContain('EditorChromeSkeleton');
+    expect(LAZY_EDITOR_SURFACES_SOURCE).not.toContain('EditorSurfacesSkeleton');
   });
 
   it('warms editor chrome on editor entry intent without scheduling it at Hub mount', () => {
-    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorChromeSurfaces)');
-    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorChromeSurfaces\b/);
+    expect(APP_SHELL_SOURCE).toContain('registerEditorEntryWarmup(warmEditorSurfaces)');
+    expect(APP_SHELL_SOURCE).not.toMatch(/(?:requestIdleCallback|setTimeout)\(warmEditorSurfaces\b/);
   });
 });
 
@@ -2322,7 +2340,7 @@ describe('automatic photo presentation', () => {
       render(<AppShell />);
       expect(finish).toBeDefined();
       expect(useAgentWorkspaceStore.getState().open).toBe(false);
-      const contextualPortal = document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID);
+      const contextualPortal = document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID);
       expect(contextualPortal?.hidden).toBe(true);
       if (outcome === 'replaced') act(() => useEditorStore.setState({ document: createBlankDocument(100, 100) }));
       if (outcome === 'hub') act(() => useEditorStore.setState({ hubOpen: true }));

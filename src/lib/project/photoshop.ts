@@ -1,6 +1,7 @@
 import { photoshopEmbeddedSourceProofs, type PhotoshopEmbeddedSourceProof } from './photoshopEmbeddedSourceEnvelope';
 import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
+import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy } from './photoshopCopy';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
@@ -69,6 +70,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { byteSizeAndLimit, byteSizeText } from '@/lib/shell/byteFormat';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { assertGroupNestingReadable, MAX_FILE_GROUP_NESTING } from './documentFileRefusalCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Format Contracts and Capability  — Limits, warnings, assets, contexts, and blend mappings define one PSD interchange surface.
@@ -113,7 +115,7 @@ const PSD_VERSION = 1;
 /** Large Document Format: same layout with 64-bit section lengths; ag-psd reads it, so it is admitted under the PSD guards. */
 const PSB_VERSION = 2;
 const MAX_LAYER_COORDINATE = 1_000_000;
-const MAX_GROUP_NESTING_DEPTH = 64;
+const MAX_GROUP_NESTING_DEPTH = MAX_FILE_GROUP_NESTING;
 const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
 const SUPPORTED_COLOR_MODES = new Set([0, 1, 3, 4]);
 
@@ -245,6 +247,8 @@ interface ImportContext {
   nextLayerId: number;
   outputBytes: number;
   warnings: PhotoshopWarning[];
+  /** Group and one-colour masks, built by `importPendingMasks` once every pixel buffer is admitted. */
+  pendingMasks: Array<{ layer: Layer; source: PsdLayerMask }>;
   pendingSources: Array<{ layer: Layer; id: string | undefined }>;
 }
 
@@ -676,6 +680,7 @@ export async function readPhotoshopHandleSummary(
 ): Promise<PhotoshopHandleSummary> {
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
+  beginPsdInflate();
 
   if (file.size > maxFileBytes) {
     throw new PhotoshopLimitError(psdFileTooLarge(file.size, maxFileBytes), 'file-size');
@@ -719,6 +724,7 @@ export async function readPhotoshopHandleSummary(
     nextLayerId: 1,
     outputBytes: 0,
     warnings: [],
+    pendingMasks: [],
     pendingSources: [],
   };
   const composite = psd.imageData
@@ -802,6 +808,7 @@ export function parsePhotoshopBuffer(
 ): ParsedPhotoshopDocument {
   const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
   const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
+  beginPsdInflate();
 
   if (bytes.byteLength > maxFileBytes) {
     throw new PhotoshopLimitError(psdFileTooLarge(bytes.byteLength, maxFileBytes), 'file-size');
@@ -845,6 +852,7 @@ export function parsePhotoshopBuffer(
     nextLayerId: 1,
     outputBytes: 0,
     warnings,
+    pendingMasks: [],
     pendingSources: [],
   };
   const layers: Layer[] = [];
@@ -857,6 +865,7 @@ export function parsePhotoshopBuffer(
   const compositeAsset = psd.imageData
     ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
     : null;
+  importPendingMasks(context);
 
   if (psd.artboards?.count) {
     addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
@@ -1038,8 +1047,10 @@ export function createPhotoshopDocument({
   );
   const warnings: PhotoshopWarning[] = [];
   const numericIdByLayerId = new Map(document.layers.map((layer, index) => [layer.id, index + 1]));
+  const childrenByParent = buildExportHierarchy(document.layers, warnings);
+  assertGroupNestingReadable(childrenByParent, 'PSD');
   const context: ExportContext = {
-    childrenByParent: buildExportHierarchy(document.layers, warnings),
+    childrenByParent,
     document,
     exportedLayerIds: new Set(),
     numericIdByLayerId,
@@ -1124,7 +1135,7 @@ export function createPhotoshopDocument({
 
   if (data.byteLength > outputLimit) {
     const [size, sizeLimit] = byteSizeAndLimit(data.byteLength, outputLimit);
-    throw new Error(`PSD export is ${size}, above the ${sizeLimit} output limit.`);
+    throw exportSizeRefusal(`The finished PSD would be ${size}, above the ${sizeLimit} output limit.`);
   }
 
   return { data, fidelity: fidelityFromWarnings(warnings), warnings };
@@ -1223,10 +1234,7 @@ function assertPhotoshopExportWorkingSet(
 
   if (estimatedBytes > limit) {
     const [size, sizeLimit] = byteSizeAndLimit(estimatedBytes, limit);
-    throw new Error(
-      `PSD export requires an estimated ${size} browser working set, above the ${sizeLimit} limit. `
-      + 'Reduce the canvas dimensions, layer count, or masks before exporting.',
-    );
+    throw exportSizeRefusal(`This document is too large to export as PSD. It needs about ${size} of memory, above the ${sizeLimit} limit.`);
   }
 }
 
@@ -1288,9 +1296,13 @@ function appendImportedSiblings(
         width: documentWidth,
       });
 
-      if (source.mask || source.realMask || source.vectorMask) {
-        addWarning(context.warnings, 'group-mask-not-imported', 'Group masks are not currently uploadable by the editor resource bridge and were omitted.', 'lossy', group);
+      // Group masks composite on the document grid (`maskCompositeGeometry`), so they import at canvas size.
+      const groupMask = source.mask ?? source.realMask;
+      group.maskEnabled = groupMask?.disabled !== true;
+      if (groupMask?.imageData || isUniformMask(groupMask)) {
+        context.pendingMasks.push({ layer: group, source: groupMask });
       }
+      noteMaskLosses(source, context.warnings, group);
 
       noteUnsupportedLayerMetadata(source, context.warnings, group, true);
       output.push(group);
@@ -1402,17 +1414,10 @@ function appendImportedSiblings(
       }
     }
 
-    if (source.realMask && source.mask) {
-      addWarning(context.warnings, 'secondary-mask-omitted', 'The PSD contains both user and real masks; only the user mask was imported.', 'lossy', raster);
+    if (isUniformMask(maskSource)) {
+      context.pendingMasks.push({ layer: raster, source: maskSource });
     }
-
-    if (source.vectorMask) {
-      addWarning(context.warnings, 'vector-mask-not-editable', 'Vector mask geometry was not imported as editable paths; an available raster user mask was preserved.', 'lossy', raster);
-    }
-
-    if (maskSource && !maskSource.imageData) {
-      addWarning(context.warnings, 'mask-without-pixels-omitted', 'The layer mask has no decoded bitmap and was omitted.', 'lossy', raster);
-    }
+    noteMaskLosses(source, context.warnings, raster);
 
     noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
     output.push(raster);
@@ -1621,6 +1626,50 @@ function transparentPixelAsset(width: number, height: number, label: string, con
   return { data: new Uint8Array(bytes), height: checkedHeight, width: checkedWidth };
 }
 
+/**
+ * A mask painted one colour throughout ("Hide All", "Reveal All"): Photoshop stores empty bounds and only the
+ * colour. An empty record rendered from a vector mask is not one; reading it as black would hide the shape.
+ */
+function isUniformMask(source: PsdLayerMask | undefined): source is PsdLayerMask {
+  return source !== undefined && !source.imageData && source.fromVectorData !== true
+    && source.left !== undefined && source.right !== undefined && source.top !== undefined && source.bottom !== undefined
+    && (source.right <= source.left || source.bottom <= source.top);
+}
+
+function noteMaskLosses(source: PsdLayer, warnings: PhotoshopWarning[], layer: Pick<Layer, 'id' | 'name'>): void {
+  const mask = source.mask ?? source.realMask;
+
+  if (source.realMask && source.mask) {
+    addWarning(warnings, 'secondary-mask-omitted', 'The PSD contains both user and real masks; only the user mask was imported.', 'lossy', layer);
+  }
+
+  if (source.vectorMask) {
+    addWarning(warnings, 'vector-mask-not-editable', 'Vector mask geometry was not imported as editable paths; an available raster user mask was preserved.', 'lossy', layer);
+  }
+
+  if (mask && !mask.imageData && !isUniformMask(mask)) {
+    addWarning(warnings, 'mask-without-pixels-omitted', 'The layer mask has no decoded bitmap and was omitted.', 'lossy', layer);
+  }
+}
+
+/**
+ * Builds the group and one-colour masks. Call it only after every layer and the composite are admitted: these
+ * masks can each be canvas-sized, and one that does not fit is left out rather than refusing the file.
+ */
+function importPendingMasks(context: ImportContext): void {
+  for (const { layer, source } of context.pendingMasks) {
+    const { w, h } = layer.sourceSize;
+
+    if (context.outputBytes + w * h * Float32Array.BYTES_PER_ELEMENT > context.maxDecodedBytes) {
+      addWarning(context.warnings, 'mask-memory-limit-omitted', 'The mask was left out because this file is too large to hold it in memory.', 'lossy', layer);
+      continue;
+    }
+
+    context.maskAssets[layer.id] = importMask(source, w, h, layer.offset.x, layer.offset.y, context, layer);
+    layer.hasMask = true;
+  }
+}
+
 function importMask(
   source: PsdLayerMask,
   layerWidth: number,
@@ -1632,15 +1681,15 @@ function importMask(
 ): PhotoshopMaskAsset {
   const imageData = source.imageData;
 
-  if (!imageData) {
+  if (!imageData && !isUniformMask(source)) {
     throw new Error('Internal PSD mask import invariant failed.');
   }
 
-  const maskWidth = validateProjectDimension(imageData.width, `PSD mask "${layer.name}" width`);
-  const maskHeight = validateProjectDimension(imageData.height, `PSD mask "${layer.name}" height`);
-  const expectedValues = checkedRgba8BufferByteLength(maskWidth, maskHeight, `PSD mask "${layer.name}"`);
+  // A one-colour mask has no bitmap: the default colour below is all of it.
+  const maskWidth = imageData ? validateProjectDimension(imageData.width, `PSD mask "${layer.name}" width`) : 0;
+  const maskHeight = imageData ? validateProjectDimension(imageData.height, `PSD mask "${layer.name}" height`) : 0;
 
-  if (imageData.data.length !== expectedValues) {
+  if (imageData && imageData.data.length !== checkedRgba8BufferByteLength(maskWidth, maskHeight, `PSD mask "${layer.name}"`)) {
     throw new Error(`PSD mask "${layer.name}" pixel buffer size does not match its dimensions.`);
   }
 
@@ -1669,7 +1718,7 @@ function importMask(
       }
 
       const sourceOffset = (y * maskWidth + x) * 4;
-      coverage[targetY * layerWidth + targetX] = maskChannelValue(imageData.data, sourceOffset);
+      coverage[targetY * layerWidth + targetX] = maskChannelValue(imageData!.data, sourceOffset);
     }
   }
 
@@ -3450,6 +3499,17 @@ function addWarning(
     severity,
   });
 }
+
+const exportSizeRefusals = new WeakSet<object>();
+
+function exportSizeRefusal(what: string): Error {
+  const refusal = new Error(`${what} No download was requested. Use a smaller canvas or fewer layers, then try again.`);
+  exportSizeRefusals.add(refusal);
+  return refusal;
+}
+
+/** True when `createPhotoshopDocument` refused a document for its size, with a message written for the person. */
+export const isPhotoshopExportSizeRefusal = (error: unknown): error is Error => error instanceof Error && exportSizeRefusals.has(error);
 
 function fidelityFromWarnings(warnings: readonly PhotoshopWarning[]): PhotoshopFidelity {
   return warnings.some((warning) => warning.severity === 'lossy') ? 'lossy' : 'full';

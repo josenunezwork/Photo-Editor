@@ -1,6 +1,6 @@
 import { normalizeMaskProperties } from '@/lib/layer/maskProperties';
 import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, parseEmbeddedSourceManifests, validateEmbeddedSourceBindings, type EmbeddedSourceManifest } from './embeddedSourceArchive';
-import { EMBEDDED_SOURCE_MAX_BYTES, isEmbeddedSourceId } from '@/model/EmbeddedSource';
+import { isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 // The file-kind predicate and the name helpers live outside this module so a
 // shell that only needs to *recognise* a `.gimpshop` file never pulls the
@@ -21,25 +21,26 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
+import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
-import type { SelectionBounds } from '@/model/Selection';
+import type { Selection, SelectionBounds } from '@/model/Selection';
 import {
   isSavedSelectionEncoding,
   validateSavedSelection,
-  MAX_SAVED_SELECTION_BYTES,
   MAX_SAVED_SELECTIONS_PER_DOCUMENT,
   type SavedSelection,
   type SavedSelectionEncoding,
 } from '@/model/SavedSelection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
-import type { Viewport } from '@/model/EditorValueTypes';
+import type { SavedViewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { assertArchiveCompressedSize, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync } from '@/lib/platform/archiveLimits';
-import { MAX_PROJECT_DIMENSION, validateProjectDimension } from '@/lib/dimensions';
+import { ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync, plannedEntries, zippableBytes } from '@/lib/platform/archiveLimits';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';
 import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import {
@@ -50,9 +51,13 @@ import {
 import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { normalizeLayerQuad } from '@/lib/layer/layerQuad';
 import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
-import { parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
+import { createDeepRasterCollector, parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
+import { DocumentFileRefusal } from './documentFileRefusal';
+import { documentFileRefusalCopy } from './documentFileRefusalCopy';
+import { booleanValue, expectRecord, nullableString, numberValue, positiveInteger, positiveNumber, projectDimension, requiredString, stringValue } from './manifestValues';
+import { ADJUSTMENT_AREA_ASSET_PREFIX, ARCHIVE_LABEL, LUT_ASSET_PREFIX, MANIFEST_PATH, MAX_LUT_ARCHIVE_ENTRY_BYTES, MAX_PROJECT_MANIFEST_BYTES, projectEntryLimit, SAVED_SELECTION_ASSET_PREFIX, UNEXPECTED_EMBEDDED_SOURCE_MESSAGE } from './projectArchiveLayout';
 import { reissueRepeatedEntryIds } from './projectEntryIds';
 const PROJECT_FORMAT = 'gimpshop-web';
 
@@ -116,18 +121,20 @@ const BLEND_IF_PROJECT_VERSION = 5;
 const ADJUSTMENT_SELECTION_PROJECT_VERSION = 6;
 const EMBEDDED_SOURCE_PROJECT_VERSION = 7;
 const DEEP_RASTER_PROJECT_VERSION = 8;
+/**
+ * V9 says each adjustment covers its own area, or its whole layer when it names none. An older reader would clip it by
+ * the file's selection instead, and an older file means exactly that ({@link documentWithProjectSelection}). So it is
+ * claimed by a file with an area, and by one saved with a selection beside a whole-layer adjustment.
+ */
+export const ADJUSTMENT_AREA_PROJECT_VERSION = 9;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION, PROJECT_VERSION, RICH_TEXT_PROJECT_VERSION, PARAGRAPH_TEXT_PROJECT_VERSION,
   BLEND_IF_PROJECT_VERSION, ADJUSTMENT_SELECTION_PROJECT_VERSION, EMBEDDED_SOURCE_PROJECT_VERSION, DEEP_RASTER_PROJECT_VERSION,
+  ADJUSTMENT_AREA_PROJECT_VERSION,
 ]);
-const MANIFEST_PATH = 'manifest.json';
-const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 /** Save-time refusal for a document whose non-pixel description cannot fit a readable project file. */
 export const PROJECT_MANIFEST_TOO_LARGE_MESSAGE = 'This document has too much text, path and note data to save as a project it could open again. Shorten or remove some notes, text or paths, then save again.';
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
-const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
-const LUT_ASSET_PREFIX = 'luts/';
-const MAX_LUT_ARCHIVE_ENTRY_BYTES = DOCUMENT_LUT_MAX_SIZE ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
 
 export interface GimpshopLayerManifest extends Layer {
   rasterAsset: string | null;
@@ -174,7 +181,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION | typeof DEEP_RASTER_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION | typeof ADJUSTMENT_SELECTION_PROJECT_VERSION | typeof EMBEDDED_SOURCE_PROJECT_VERSION | typeof DEEP_RASTER_PROJECT_VERSION | typeof ADJUSTMENT_AREA_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -200,6 +207,8 @@ export interface GimpshopManifest {
      * selections existed load byte-identically with no version bump.
      */
     savedSelections: GimpshopSavedSelectionManifest[];
+    /** Coverage of the areas adjustments name, in the stored-selection row format. Omitted when none does. */
+    adjustmentAreas?: GimpshopSavedSelectionManifest[];
     lutAssets?: GimpshopLutAssetManifest[];
     originalEmbeddedSources?: EmbeddedSourceManifest[];
     colorSettings: DocumentColorSettings;
@@ -212,13 +221,13 @@ export interface GimpshopManifest {
      */
     compositeAsset: string | null;
   };
-  viewport: Viewport;
+  viewport: SavedViewport;
   layers: GimpshopLayerManifest[];
 }
 
 export interface CreateProjectArchiveOptions {
   document: Document;
-  viewport: Viewport;
+  viewport: SavedViewport;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   /** Opt-in V8 deep pixels, additive to `readLayerPixels`; omitted or null keeps V2–V7 archives byte-identical. */
   readLayerDeepPixels?: (layer: Layer) => DeepProjectRasterPixels | null;
@@ -245,7 +254,7 @@ export interface CreateProjectArchiveOptions {
 export interface ParsedGimpshopProject {
   manifest: GimpshopManifest;
   document: Document;
-  viewport: Viewport;
+  viewport: SavedViewport;
   files: Record<string, Uint8Array>;
   /**
    * Flattened-composite asset path, mirrored from `manifest.document.compositeAsset`
@@ -284,7 +293,7 @@ export async function createGimpshopArchive({
   Object.assign(files, encodedSources.files);
   const layerManifests: GimpshopLayerManifest[] = [];
   const pixelAssets: Array<{ asset: string; pixels: ReadbackPixels }> = [];
-  const deepCandidates: DeepRasterCandidate[] = [];
+  const deep = createDeepRasterCollector(readLayerDeepPixels, DEFAULT_ARCHIVE_LIMITS, onDeepRasterSkipped);
 
   for (const layer of document.layers) {
     if (layer.adjustmentSelection !== undefined && (layer.type !== 'adjustment' || layer.adjustmentSelection !== 'ignore')) {
@@ -296,8 +305,7 @@ export async function createGimpshopArchive({
       const pixels = readLayerPixels(layer);
       if (!pixels) throw new Error(`Unable to read pixels for layer "${layer.name}".`);
       pixelAssets.push({ asset: rasterAsset, pixels });
-      const deepPixels = readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
-      if (deepPixels) deepCandidates.push({ manifestIndex: layerManifests.length, asset: `layers/${layer.id}.deep.bin`, pixels: deepPixels });
+      deep.add(layer, layerManifests.length);
     }
     if (maskAsset) {
       const maskPixels = readMaskPixels(layer);
@@ -324,12 +332,10 @@ export async function createGimpshopArchive({
     });
   }
 
-  const savedSelectionManifests: GimpshopSavedSelectionManifest[] = [];
-
-  for (const record of savedSelections.slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT)) {
-    const asset = SAVED_SELECTION_ASSET_PREFIX + record.id + '.bin';
+  const storeCoverage = (prefix: string) => (record: SavedSelection): GimpshopSavedSelectionManifest => {
+    const asset = prefix + record.id + '.bin';
     files[asset] = record.data.slice();
-    savedSelectionManifests.push({
+    return {
       id: record.id,
       name: record.name,
       width: record.width,
@@ -338,8 +344,10 @@ export async function createGimpshopArchive({
       bounds: record.bounds,
       encoding: record.encoding,
       asset,
-    });
-  }
+    };
+  };
+  const savedSelectionManifests = savedSelections.slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT).map(storeCoverage(SAVED_SELECTION_ASSET_PREFIX));
+  const adjustmentAreas = documentAdjustmentAreaRecords(document).map(storeCoverage(ADJUSTMENT_AREA_ASSET_PREFIX));
 
   const lutAssets: GimpshopLutAssetManifest[] = [];
   const lutDigests = new Set<string>();
@@ -420,13 +428,16 @@ export async function createGimpshopArchive({
   // A node kept for the whole layer is the same compositing claim as a selection-independent adjustment.
   const carriesAdjustmentSelection = document.layers.some(layer => layer.adjustmentSelection === 'ignore'
     || layer.effects.some(effect => effect.selection === 'ignore'));
+  const carriesAreas = documentHasAdjustmentAreas(document) || hasWholeLayerNodesUnderSelection(document);
   const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   // Built on demand: the deep-asset step below re-encodes the final manifest each time it shrinks the save.
   const encodeManifest = (): Uint8Array => {
     const carriesDeepRaster = layerManifests.some((layer) => layer.deepRasterAsset !== undefined);
     const manifest: GimpshopManifest = {
       format: PROJECT_FORMAT,
-      version: carriesDeepRaster
+      version: carriesAreas
+        ? ADJUSTMENT_AREA_PROJECT_VERSION
+        : carriesDeepRaster
         ? DEEP_RASTER_PROJECT_VERSION
         : encodedSources.manifests.length > 0
         ? EMBEDDED_SOURCE_PROJECT_VERSION
@@ -451,6 +462,7 @@ export async function createGimpshopArchive({
         revision: document.revision,
         selection,
         savedSelections: savedSelectionManifests,
+        ...(adjustmentAreas.length > 0 ? { adjustmentAreas } : {}),
         ...(lutAssets.length > 0 ? { lutAssets } : {}),
         ...(encodedSources.manifests.length > 0 ? { originalEmbeddedSources: encodedSources.manifests } : {}),
         colorSettings,
@@ -471,19 +483,39 @@ export async function createGimpshopArchive({
       manifestBytes = strToU8(JSON.stringify(manifest));
     }
     if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
-      throw new Error(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+      throw new DocumentFileRefusal('content', PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
     }
     return manifestBytes;
   };
 
   const zip = (entries: Zippable): Uint8Array => zipSync(entries, { level: 6 });
-  // Deep assets must fit the reader's archive limits, or the save would write a file that cannot reopen.
-  if (deepCandidates.length > 0) {
-    return zipWithDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped });
+  // The reader's own limits and manifest admission decide what may be saved: a file it would refuse is refused here,
+  // while the document is still open and nothing has been written.
+  const manifestBytes = encodeManifest();
+  assertManifestReopens(manifestBytes, files);
+  const entryLimits = { maxEntryExpandedBytes: projectEntryLimit(embeddedColorProfileAsset, new Map(encodedSources.manifests.map((source) => [source.asset, source.size]))) };
+  try {
+    assertPlannedArchiveReadable(plannedEntries({ ...files, [MANIFEST_PATH]: manifestBytes }), ARCHIVE_LABEL, DEFAULT_ARCHIVE_LIMITS, entryLimits);
+    // Deep assets are extra: `zipWithDeepRasterAssets` drops the ones that would take the file over the same limits.
+    const archive = deep.candidates.length > 0
+      ? zipWithDeepRasterAssets({ candidates: deep.candidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: deep.skip })
+      : zip({ ...files, [MANIFEST_PATH]: manifestBytes });
+    assertArchiveReadable(archive, ARCHIVE_LABEL, DEFAULT_ARCHIVE_LIMITS, entryLimits);
+    deep.report();
+    return archive;
+  } catch (error) {
+    if (error instanceof ArchiveLimitError) throw new DocumentFileRefusal('size', documentFileRefusalCopy.projectTooLarge(error));
+    throw error;
   }
+}
 
-  files[MANIFEST_PATH] = encodeManifest();
-  return zip(files);
+/** Runs the reader's manifest admission on the manifest about to be written. */
+function assertManifestReopens(manifestBytes: Uint8Array, files: Zippable): void {
+  try {
+    validateManifestAssets(parseManifest(JSON.parse(strFromU8(manifestBytes))), zippableBytes(files));
+  } catch (error) {
+    throw Object.assign(new DocumentFileRefusal('content', documentFileRefusalCopy.projectUnreadable), { cause: error });
+  }
 }
 
 /**
@@ -502,17 +534,33 @@ async function encodeProjectPixels(pixels: ReadbackPixels): Promise<Uint8Array> 
 
 export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopProject> {
   if (Number.isFinite(file.size) && file.size > 0) {
-    assertArchiveCompressedSize(file.size, '.gimpshop ZIP archive');
+    assertArchiveCompressedSize(file.size, ARCHIVE_LABEL);
   }
 
   const archive = new Uint8Array(await file.arrayBuffer());
-  const archiveLabel = '.gimpshop ZIP archive';
-  const manifestFiles = limitedUnzipSync(archive, archiveLabel, {}, {
+  const manifestFiles = limitedUnzipSync(archive, ARCHIVE_LABEL, {}, {
     include: (entryName) => entryName === MANIFEST_PATH,
     maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH ? MAX_PROJECT_MANIFEST_BYTES : undefined,
   });
-  const manifestBytes = manifestFiles[MANIFEST_PATH];
+  const manifest = readGimpshopManifest(manifestFiles[MANIFEST_PATH]);
+  const profileAsset = manifest.document.embeddedColorProfileAsset;
+  const sourceSizes = new Map((manifest.document.originalEmbeddedSources ?? []).map(source => [source.asset, source.size]));
+  const seenSourceEntries = new Set<string>();
+  const files = limitedUnzipSync(archive, ARCHIVE_LABEL, {}, {
+    include: (entryName) => {
+      if (entryName.startsWith(EMBEDDED_SOURCE_PREFIX)) {
+        if (!sourceSizes.has(entryName) || seenSourceEntries.has(entryName)) throw new Error(UNEXPECTED_EMBEDDED_SOURCE_MESSAGE);
+        seenSourceEntries.add(entryName);
+      }
+      return true;
+    },
+    maxEntryExpandedBytes: projectEntryLimit(profileAsset, sourceSizes),
+  });
+  return assembleGimpshopProject(manifest, files);
+}
 
+/** Parses and admits `manifest.json`. */
+export function readGimpshopManifest(manifestBytes: Uint8Array | null | undefined): GimpshopManifest {
   if (!manifestBytes) {
     throw new Error('This .gimpshop file is missing manifest.json.');
   }
@@ -528,34 +576,20 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     throw new Error('This .gimpshop file has a damaged manifest.json.');
   }
 
-  const manifest = parseManifest(parsed);
+  return parseManifest(parsed);
+}
+
+/**
+ * The reader after unzipping: checks every asset the manifest names, then builds the document. The oversized reader
+ * passes only the first bytes of each picture, and `entrySize` with each entry's whole size.
+ */
+export async function assembleGimpshopProject(
+  manifest: GimpshopManifest,
+  files: Record<string, Uint8Array>,
+  entrySize?: (entryName: string) => number,
+): Promise<ParsedGimpshopProject> {
+  validateManifestAssets(manifest, files, entrySize);
   const profileAsset = manifest.document.embeddedColorProfileAsset;
-  const sourceSizes = new Map((manifest.document.originalEmbeddedSources ?? []).map(source => [source.asset, source.size]));
-  const seenSourceEntries = new Set<string>();
-  const files = limitedUnzipSync(archive, archiveLabel, {}, {
-    include: (entryName) => {
-      if (entryName.startsWith(EMBEDDED_SOURCE_PREFIX)) {
-        if (!sourceSizes.has(entryName) || seenSourceEntries.has(entryName)) throw new Error('This .gimpshop file contains an unexpected embedded source entry.');
-        seenSourceEntries.add(entryName);
-      }
-      return true;
-    },
-    maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH
-      ? MAX_PROJECT_MANIFEST_BYTES
-      : entryName === profileAsset
-        ? MAX_EMBEDDED_ICC_PROFILE_BYTES
-        // A stored selection is bounds-cropped 8-bit by construction, so its
-        // entry gets the codec's own ceiling rather than the generic 512 MB
-        // archive-entry limit.
-        : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
-          ? MAX_SAVED_SELECTION_BYTES
-          : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
-            ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES
-          : entryName.startsWith(LUT_ASSET_PREFIX)
-            ? MAX_LUT_ARCHIVE_ENTRY_BYTES
-          : undefined,
-  });
-  validateManifestAssets(manifest, files);
   const embeddedColorProfile = profileAsset ? files[profileAsset] ?? null : null;
   const colorSettings = embeddedColorProfile
     ? colorSettingsWithEmbeddedByteLength(manifest.document.colorSettings, embeddedColorProfile.byteLength)
@@ -570,14 +604,16 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
       ? { ...effect, enabled: false, disabledReason: 'missing-lut-asset' as const }
       : effect),
   }));
+  layers = adoptStoredAdjustmentAreas({ layers }, (manifest.document.adjustmentAreas ?? [])
+    .map((entry) => readStoredAdjustmentArea({ ...entry, data: files[entry.asset] }))).layers;
   const document = createDocument({
     id: manifest.document.id,
     name: manifest.document.name,
     width: manifest.document.width,
     height: manifest.document.height,
     dpi: manifest.document.dpi,
-    colorSettings,
-    embeddedColorProfile,
+    colorSettings, embeddedColorProfile,
+    ...(manifest.layers.some((layer) => layer.deepRasterAsset !== undefined) ? { bitDepth: 16 as const } : {}),
     guides: manifest.document.guides,
     layoutFrames: manifest.document.layoutFrames ?? [],
     annotations: manifest.document.annotations ?? [],
@@ -599,6 +635,18 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     compositeAsset: manifest.document.compositeAsset,
     savedSelections: decodeSavedSelections(manifest.document.savedSelections, files),
   };
+}
+
+/** Puts the file's own selection back, once its picture is decoded, reading an older file's clip as areas. */
+export function documentWithProjectSelection(
+  document: Document,
+  manifest: { readonly version: number },
+  selection: Selection | null,
+  selectionLost = false,
+): Document {
+  const selected = { ...document, selection };
+  if (manifest.version >= ADJUSTMENT_AREA_PROJECT_VERSION) return selected;
+  return selectionLost ? switchOffLegacySelectionNodes(selected) : adoptLegacySelectionAreas(selected);
 }
 
 /** Invalid binary entries are intentionally dropped. Referencing nodes become
@@ -688,7 +736,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     // reload sends them to fix the wrong thing.
     const forward = manifest.format === PROJECT_FORMAT
       && typeof manifest.version === 'number'
-      && manifest.version > DEEP_RASTER_PROJECT_VERSION;
+      && manifest.version > ADJUSTMENT_AREA_PROJECT_VERSION;
 
     throw new Error(forward
       ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
@@ -723,7 +771,9 @@ function parseManifest(value: unknown): GimpshopManifest {
     // Report the version actually read, not a constant: a V3 archive must not
     // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
     // parse-time default the reader has already applied.
-    version: manifest.version === DEEP_RASTER_PROJECT_VERSION
+    version: manifest.version === ADJUSTMENT_AREA_PROJECT_VERSION
+      ? ADJUSTMENT_AREA_PROJECT_VERSION
+      : manifest.version === DEEP_RASTER_PROJECT_VERSION
       ? DEEP_RASTER_PROJECT_VERSION
       : manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
       ? EMBEDDED_SOURCE_PROJECT_VERSION
@@ -747,7 +797,9 @@ function parseManifest(value: unknown): GimpshopManifest {
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
-      savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections),
+      savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections, SAVED_SELECTION_ASSET_PREFIX),
+      ...(documentRecord.adjustmentAreas === undefined ? {}
+        : { adjustmentAreas: parseSavedSelectionManifests(documentRecord.adjustmentAreas, ADJUSTMENT_AREA_ASSET_PREFIX) }),
       lutAssets: parseLutAssetManifests(documentRecord.lutAssets),
       ...(documentRecord.originalEmbeddedSources !== undefined || manifest.version === EMBEDDED_SOURCE_PROJECT_VERSION
         ? { originalEmbeddedSources: parseEmbeddedSourceManifests(documentRecord.originalEmbeddedSources) } : {}),
@@ -1028,7 +1080,7 @@ function parseSelectionManifest(value: unknown): GimpshopSelectionManifest | nul
  * validated later against these rows by `validateSavedSelection`, so anything
  * that survives here still has to agree with its asset.
  */
-function parseSavedSelectionManifests(value: unknown): GimpshopSavedSelectionManifest[] {
+function parseSavedSelectionManifests(value: unknown, assetPrefix: string): GimpshopSavedSelectionManifest[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -1045,7 +1097,7 @@ function parseSavedSelectionManifests(value: unknown): GimpshopSavedSelectionMan
 
     if (
       typeof asset !== 'string'
-      || !asset.startsWith(SAVED_SELECTION_ASSET_PREFIX)
+      || !asset.startsWith(assetPrefix)
       || typeof entry.name !== 'string'
       || typeof entry.width !== 'number'
       || typeof entry.height !== 'number'
@@ -1091,12 +1143,13 @@ function parseSavedSelectionBounds(value: unknown): SelectionBounds | null {
   return { x, y, w, h };
 }
 
-function parseViewport(value: unknown): Viewport {
+function parseViewport(value: unknown): SavedViewport {
   const record = value === null || value === undefined ? {} : expectRecord(value, 'viewport');
   return {
     zoom: positiveNumber(record.zoom, 'viewport.zoom', 1),
     panX: numberValue(record.panX, 0),
     panY: numberValue(record.panY, 0),
+    ...(record.fit === true ? { fit: true } : {}),
   };
 }
 
@@ -1141,12 +1194,12 @@ function parseBounds(value: unknown): SelectionBounds | null {
   };
 }
 
-function validateManifestAssets(manifest: GimpshopManifest, files: Record<string, Uint8Array>): void {
+function validateManifestAssets(manifest: GimpshopManifest, files: Record<string, Uint8Array>, entrySize?: (entryName: string) => number): void {
   for (const layer of manifest.layers) {
     if (layer.rasterAsset && !files[layer.rasterAsset]) {
       throw new Error('Project asset "' + layer.rasterAsset + '" is missing.');
     }
-    validateDeepLayerAsset(layer, files, manifest.version, DEEP_RASTER_PROJECT_VERSION);
+    validateDeepLayerAsset(layer, files, manifest.version, DEEP_RASTER_PROJECT_VERSION, entrySize);
     if (layer.type === 'raster' && !layer.rasterAsset) {
       throw new Error('Project layer "' + layer.name + '" is missing its raster asset.');
     }
@@ -1382,7 +1435,7 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
     }
     const legacyMix = entry.type === 'gradient-map' && typeof rawParams.mix === 'number' && Number.isFinite(rawParams.mix)
       ? Math.min(1, Math.max(0, rawParams.mix)) : 1;
-
+    const area = parseAdjustmentArea(entry.area);
     effects.push({
       id: entry.id,
       type: entry.type,
@@ -1390,6 +1443,9 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       enabled: booleanValue(entry.enabled, true),
       opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))) * legacyMix,
       ...(entry.selection === 'ignore' ? { selection: 'ignore' as const } : {}),
+      ...(area ? { area } : {}),
+      // Additive with no version bump: a reader that drops it draws the same photo, and Ask takes the look for the person's.
+      ...(typeof entry.asLeft === 'string' && /^[0-9a-f]{16}$/u.test(entry.asLeft) ? { asLeft: entry.asLeft } : {}),
     });
   }
 
@@ -1440,60 +1496,4 @@ function parseLayerType(value: unknown): LayerType {
   }
 
   throw new Error('Unsupported layer type in project.');
-}
-
-function expectRecord(value: unknown, label: string): Record<string, unknown> {
-  if (!isRecord(value)) {
-    throw new Error(`Expected ${label} to be an object.`);
-  }
-
-  return value;
-}
-
-function requiredString(value: unknown, label: string): string {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`Expected ${label} to be a string.`);
-  }
-
-  return value;
-}
-
-function stringValue(value: unknown, fallback: string): string {
-  return typeof value === 'string' ? value : fallback;
-}
-
-function nullableString(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
-}
-
-function booleanValue(value: unknown, fallback: boolean): boolean {
-  return typeof value === 'boolean' ? value : fallback;
-}
-
-function numberValue(value: unknown, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
-function positiveNumber(value: unknown, label: string, fallback?: number): number {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-
-  if (fallback !== undefined) {
-    return fallback;
-  }
-
-  throw new Error(`Expected ${label} to be a positive number.`);
-}
-
-function positiveInteger(value: unknown, label: string): number {
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
-    return value;
-  }
-
-  throw new Error(`Expected ${label} to be a positive integer.`);
-}
-
-function projectDimension(value: unknown, label: string): number {
-  return validateProjectDimension(positiveInteger(value, label), label);
 }

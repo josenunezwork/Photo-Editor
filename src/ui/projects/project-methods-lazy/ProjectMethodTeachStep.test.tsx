@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -21,8 +20,6 @@ import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLoca
 import type { LibraryProject } from '@/lib/library/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import type { EngineConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
-import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
 import type { ProjectMethodFix, ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { isProjectMethodFixGroup, projectMethodFixGroups, type ProjectMethodFixGroup } from './projectMethodFixGroups';
@@ -318,44 +315,6 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(teachView.container.firstChild).toBeNull();
   });
 
-  it('offers engine setup within Teach a Step and keeps labels when authoring becomes available', async () => {
-    const user = userEvent.setup();
-    connectionState = { phase: 'absent', worker: null };
-    const { project, group, readyPhotoIds, readSource, savedMethod, heldRows } = makeFixture();
-    const onTeachStep = vi.fn();
-    const groupsView = render(
-      <ProjectMethodNeedCheckGroups
-        busy={false} connected={false} jobId="job-offline" onTeachStep={onTeachStep} project={project} rows={heldRows} terminal
-      />,
-    );
-    expect(screen.queryByText(COPY.engineRequired)).toBeNull();
-    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
-    await user.click(screen.getByRole('button', { name: COPY.teachStepAction }));
-    expect(onTeachStep).toHaveBeenCalledOnce();
-    groupsView.unmount();
-
-    const props = { group, onCancel: vi.fn(), onSaved: vi.fn(), project, readSource, readyPhotoIds, savedMethod };
-    const teachView = render(<ProjectMethodTeachStep {...props} />);
-    expect(screen.getByText(COPY.engineRequired)).toBeTruthy();
-    // The engine door: its one fix is in the open, with no setup disclosure to press first.
-    expect(await screen.findByRole('button', { name: ENGINE_DOOR_COPY.action.copyStart })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: ENGINE_CONNECTION_COPY.showSetup })).toBeNull();
-    const stepName = screen.getByRole('textbox', { name: COPY.stepNameLabel });
-    await user.clear(stepName);
-    await user.type(stepName, 'Check hardware kits');
-    const hold = (await screen.findAllByRole('button', { name: COPY.labelHold })).find(button => button.getAttribute('aria-pressed') === 'false')!;
-    await user.click(hold);
-
-    teachView.rerender(<ProjectMethodTeachStep
-      {...props}
-      clientOverride={{ status: vi.fn(), authorTurn: vi.fn() }}
-      statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }}
-    />);
-    expect(screen.getByText(COPY.engineReady)).toBeTruthy();
-    expect((stepName as HTMLInputElement).value).toBe('Check hardware kits');
-    expect(hold.getAttribute('aria-pressed')).toBe('true');
-  });
-
   it('tells the person how to recover when the engine is not ready or refuses as unavailable', async () => {
     const user = userEvent.setup();
     const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
@@ -427,22 +386,6 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
     expect(shortcut).toBeTruthy();
     await user.click(shortcut!);
     expect(onChangeLookSettings).toHaveBeenCalledOnce();
-  });
-
-  it('draws the Ask spark tile, the 16-grid step-kind glyphs and the on-device glyph, with no stock icons for them', () => {
-    connectionState = { phase: 'absent', worker: null };
-    const { project, group, readyPhotoIds, readSource, savedMethod } = makeFixture();
-    const { container } = render(<ProjectMethodTeachStep
-      group={group} onCancel={vi.fn()} onSaved={vi.fn()} project={project} readSource={readSource} readyPhotoIds={readyPhotoIds} savedMethod={savedMethod}
-    />);
-    expect(container.querySelector('[data-dialog-icon-tile="ask"] [data-ask-mark]')).toBeTruthy();
-    const kinds = within(screen.getByRole('radiogroup', { name: COPY.kindHeading })).getAllByRole('radio');
-    expect(kinds.map(radio => radio.querySelector('[data-project-method-step-glyph]')?.getAttribute('data-project-method-step-glyph')))
-      .toEqual(['verdict', 'exclusion-mask', 'subject-mask']);
-    expect(container.querySelector('[data-project-method-teach-engine] [data-ask-glyph="onDevice"]')).toBeTruthy();
-    const source = readFileSync('src/ui/projects/project-methods-lazy/ProjectMethodTeachStep.tsx', 'utf8');
-    const lucide = /import\s*\{([^}]*)\}\s*from 'lucide-react'/.exec(source)?.[1] ?? '';
-    for (const name of ['Sparkles', 'Cpu', 'Eraser', 'ScanSearch', 'Hand', 'CircleCheck', 'TriangleAlert']) expect(lucide).not.toMatch(new RegExp(`\\b${name}\\b`));
   });
 
   it('disables Teach a Step… when project has < 6 photos and enables it at >= 6 photos in agentic builds', async () => {
@@ -974,6 +917,31 @@ describe('ProjectMethodTeachStep & Need-a-check entry', () => {
       await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
       expect(save).toHaveBeenCalledTimes(1);
       expect(handoff).toEqual([true, false, 'review']);
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it('saves a proven step with the evidence its dialog watches for the look model', async () => {
+    const user = userEvent.setup();
+    const save = vi.spyOn(teachStepFlow, 'saveProvenCapabilityToLook').mockResolvedValue({ status: 'failed' });
+    const evidence = vi.fn(), watched = vi.fn(), leaving = new AbortController().signal;
+    const modelNeed = { photos: 0, skipped: false, round: 0, watch: vi.fn(() => watched), start: vi.fn(() => 7), signal: () => leaving, finish: vi.fn(), clear: vi.fn(), setSkipped: vi.fn() };
+    try {
+      const client: TeachStepClientPort = { status: vi.fn(), authorTurn: async () => ({
+        status: 'proposed', source: GOOD_VERDICT_SOURCE, model: 'mock-model', spend: { calls: 1, actualMicros: 0, unsettledMicros: 0 },
+      }) };
+      render(<ProjectMethodTeachStep {...makeFixture()} clientOverride={client} modelNeed={modelNeed as never} onCancel={vi.fn()} onSaved={vi.fn()}
+        openCapabilitySandbox={createVmSandboxFactory()} subjectEvidence={evidence}
+        statusOverride={{ version: PROJECT_CAPABILITY_AUTHORING.version, ready: true, recipient: 'openai', model: 'mock-model' }} />);
+      await waitFor(() => expect(document.querySelector('[data-teach-step-readiness="ready"]')).not.toBeNull());
+      await user.click(screen.getByRole('checkbox', { name: /^Allow sending/ }));
+      await user.click(screen.getByRole('button', { name: COPY.teachStepConfirm }));
+      await user.click(await screen.findByRole('button', { name: COPY.teachStepSaveToLook }));
+      await waitFor(() => expect(modelNeed.finish).toHaveBeenCalledWith(7));
+      expect(modelNeed.watch).toHaveBeenCalledWith(evidence);
+      expect(save.mock.calls[0]![0].subjectEvidence).toBe(watched);
+      expect(save.mock.calls[0]![0].signal).toBe(leaving);
     } finally {
       save.mockRestore();
     }

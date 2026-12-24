@@ -23,9 +23,12 @@
 import type { ResourceManager } from '@/engine/ResourceManager';
 import { decodeBlobToImageData, imageDataToMask, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
+import type { DeepDecodedPixels } from '@/lib/image/decodeWorkerClient';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
+import type { SavedSelection } from '@/model/SavedSelection';
+import { createSelectionFromMask } from '@/model/Selection';
 
 export type ContextReopenSource =
   | { readonly kind: 'image'; readonly file: File; readonly allowTextureLimitResize?: boolean }
@@ -74,10 +77,20 @@ export function clearContextReopenSources(): void {
 
 /** A source decoded off the GPU, ready to upload. Nothing is on the context yet. */
 export type PreparedContextReopen =
-  | { readonly kind: 'image'; readonly bitmap: TexImageSource; readonly width: number; readonly height: number; readonly close: () => void }
+  | { readonly kind: 'image'; readonly bitmap: TexImageSource; readonly deepPixels?: DeepDecodedPixels; readonly width: number; readonly height: number; readonly close: () => void }
   | { readonly kind: 'sample'; readonly model: import('@/lib/image/sample').SampleDocumentModel; readonly sample: typeof import('@/lib/image/sample') }
   | { readonly kind: 'blank'; readonly width: number; readonly height: number; readonly fill: readonly [number, number, number, number] }
-  | { readonly kind: 'layers'; readonly layers: readonly PreparedReopenLayer[]; readonly close: () => void };
+  | PreparedReopenLayers;
+
+export interface PreparedReopenLayers {
+  readonly kind: 'layers';
+  readonly layers: readonly PreparedReopenLayer[];
+  /** The parsed file, for Revert to Saved. A context restore keeps the tab's own document and never reads it. */
+  readonly document: EditorDocument;
+  /** What only a `.gimpshop` stores beside its layers; decoded on request, because a context restore needs none of it. */
+  readonly readSelections?: () => Promise<{ readonly saved: readonly SavedSelection[]; readonly select: (document: EditorDocument) => EditorDocument }>;
+  readonly close: () => void;
+}
 
 /**
  * One layer of a re-decoded layered file, in the file's own layer order.
@@ -89,7 +102,8 @@ export type PreparedContextReopen =
 export interface PreparedReopenLayer {
   readonly model: Layer;
   readonly pixels:
-    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap }
+    /** `readDeep` gives the file's 16-bit values for the same pixels, decoded and checked after the bitmap is uploaded; null when it holds none to use. */
+    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap; readonly readDeep?: (readEightBit: () => { readonly data: Uint8Array } | null) => DeepDecodedPixels | null }
     | { readonly kind: 'rgba'; readonly width: number; readonly height: number; readonly data: Uint8Array }
     | { readonly kind: 'clear' }
     | null;
@@ -108,7 +122,7 @@ function closeReopenLayers(layers: readonly PreparedReopenLayer[]): void {
  * open paths do, so an oversized file refuses (and closes its bitmaps) instead
  * of uploading.
  */
-function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[], maxTextureSize: number): PreparedContextReopen {
+function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[], maxTextureSize: number): PreparedReopenLayers {
   try {
     assertDocumentFitsTextureLimit(document, maxTextureSize);
     for (const { model, pixels, mask } of layers) {
@@ -120,12 +134,13 @@ function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[],
     closeReopenLayers(layers);
     throw error;
   }
-  return { kind: 'layers', layers, close: () => closeReopenLayers(layers) };
+  return { kind: 'layers', layers, document, close: () => closeReopenLayers(layers) };
 }
 
 /** A `.gimpshop` project, decoded the way `openProject` decodes it. */
 async function prepareProject(file: File, maxTextureSize: number): Promise<PreparedContextReopen> {
-  const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+  const { documentWithProjectSelection, parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+  const { readProjectLayerDepth } = await import('./documentDepth');
   const project = await parseGimpshopProject(file);
   const assets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
   const layers: PreparedReopenLayer[] = [];
@@ -140,7 +155,7 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
       const bitmap = asset
         ? await createImageBitmap(projectAssetBlob(project, asset), { colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none' })
         : null;
-      const entry: PreparedReopenLayer = { model, pixels: bitmap ? { kind: 'bitmap', bitmap } : { kind: 'clear' }, mask: null };
+      const entry: PreparedReopenLayer = { model, pixels: bitmap ? { kind: 'bitmap', bitmap, readDeep: (readEightBit) => readProjectLayerDepth(project, manifestLayer, readEightBit) } : { kind: 'clear' }, mask: null };
       layers.push(entry);
       const maskAsset = model.hasMask ? manifestLayer?.maskAsset : undefined;
       if (maskAsset) {
@@ -152,7 +167,16 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
     closeReopenLayers(layers);
     throw error;
   }
-  return preparedLayers(project.document, layers, maxTextureSize);
+  return {
+    ...preparedLayers(project.document, layers, maxTextureSize),
+    readSelections: async () => {
+      const stored = project.manifest.document.selection;
+      const selection = stored
+        ? createSelectionFromMask(stored.width, stored.height, imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, stored.asset))), stored.feather)
+        : null;
+      return { saved: project.savedSelections, select: (document) => documentWithProjectSelection(document, project.manifest, selection) };
+    },
+  };
 }
 
 /** An OpenRaster file, decoded the way `openOpenRaster` decodes it. */
@@ -194,10 +218,12 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
   }
   return preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
     const asset = model.type === 'raster' ? project.layerAssets[model.id] : undefined;
-    const mask = asset ? project.maskAssets[model.id] : undefined;
+    const mask = project.maskAssets[model.id];
     return {
       model,
-      pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, data: asset.data } : null,
+      pixels: asset ? { kind: 'rgba', width: asset.width, height: asset.height, data: asset.data }
+        // A masked group has no pixels, but its mask needs a layer texture to sit on.
+        : mask ? { kind: 'clear' } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
     };
   }), maxTextureSize);
@@ -209,7 +235,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
  */
 export async function prepareContextReopen(
   source: ContextReopenSource,
-  options: { readonly maxTextureSize: number },
+  options: { readonly maxTextureSize: number; /** The document being restored opened in 16 bits. */ readonly deepSource?: boolean },
 ): Promise<PreparedContextReopen> {
   if (source.kind === 'blank') return { kind: 'blank', width: source.width, height: source.height, fill: source.fill };
   if (source.kind === 'sample') {
@@ -222,12 +248,13 @@ export async function prepareContextReopen(
   const { openImageFile } = await import('@/lib/image/open');
   const opened = await openImageFile(
     source.file,
-    { maxTextureSize: options.maxTextureSize, allowTextureLimitResize: source.allowTextureLimitResize },
+    { maxTextureSize: options.maxTextureSize, allowTextureLimitResize: source.allowTextureLimitResize, deepSource: options.deepSource },
     'open',
   );
   return {
     kind: 'image',
     bitmap: opened.bitmap,
+    ...(opened.deepPixels && options.deepSource ? { deepPixels: opened.deepPixels } : {}),
     width: opened.width,
     height: opened.height,
     close: () => {
@@ -245,6 +272,8 @@ export interface ContextReopenGpu {
   uploadImageToLayer(layerId: string, source: TexImageSource): void;
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void;
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void;
+  uploadDeepPixelsToLayer(layerId: string, pixels: DeepDecodedPixels): void;
+  readLayerPixelsSrgb(layer: Layer): { readonly data: Uint8Array } | null;
 }
 
 function sameSourceSize(live: Layer, width: number, height: number): boolean {
@@ -269,7 +298,8 @@ export function installPreparedReopen(prepared: PreparedContextReopen, document:
   if (prepared.kind === 'image') {
     const layer = singleRaster(document, prepared.width, prepared.height);
     gpu.resources.createLayerSourceTexture(layer);
-    gpu.uploadImageToLayer(layer.id, prepared.bitmap);
+    if (prepared.deepPixels) gpu.uploadDeepPixelsToLayer(layer.id, prepared.deepPixels);
+    else gpu.uploadImageToLayer(layer.id, prepared.bitmap);
     return;
   }
   if (prepared.kind === 'blank') {
@@ -341,8 +371,11 @@ function installLayers(layers: readonly PreparedReopenLayer[], document: EditorD
       gpu.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
     } else if (pixels) {
       gpu.resources.createLayerSourceTexture(layer);
-      if (pixels.kind === 'bitmap') gpu.uploadImageToLayer(layer.id, pixels.bitmap);
-      else gpu.clearLayer(layer.id, [0, 0, 0, 0]);
+      if (pixels.kind === 'bitmap') {
+        gpu.uploadImageToLayer(layer.id, pixels.bitmap);
+        const deep = pixels.readDeep?.(() => gpu.readLayerPixelsSrgb(layer));
+        if (deep) gpu.uploadDeepPixelsToLayer(layer.id, deep);
+      } else gpu.clearLayer(layer.id, [0, 0, 0, 0]);
     }
     if (mask) gpu.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
   });

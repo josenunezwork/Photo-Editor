@@ -7,15 +7,24 @@
  * now, and a guide radius, a hit-test order or a group's offset capture is a
  * total function of its arguments. These are the arguments.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { passThroughGroupEligibility } from '@/engine/groupCompositing';
+import { setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
+import { measureTextInkBounds, renderTextToPixels } from '@/lib/text/text';
 import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type TextContent } from '@/model/Layer';
+import { canvasThingAt } from '@/ui/canvas/canvasThing';
 
-import { layersAtDocumentPoint, moveHistoryLabel, moveTargetLayer, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+import { layersAtDocumentPoint, lockedTextLayerAtDocumentPoint, moveHistoryLabel, movePressAt, moveTargetOffsets, moveTargetVisibleBounds, nearestGuideAtPoint, updateMovedLayerOffsets, normalizeWheelDeltaPx, snapAngleEndpoint, textLayerAtDocumentPoint, wheelLooksLikeMouseNotch } from './gestureGeometry';
+
+vi.mock('@/lib/text/text', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/text/text')>(),
+  measureTextInkBounds: vi.fn(() => null),
+  renderTextToPixels: vi.fn((_text: unknown, width: number, height: number) => new Uint8Array(width * height * 4)),
+}));
 
 function guide(id: string, orientation: Guide['orientation'], position: number): Guide {
   return { id, orientation, position };
@@ -99,7 +108,7 @@ describe('layersAtDocumentPoint', () => {
   });
 
   it('keeps a locked layer, because the refusal belongs to the caller', () => {
-    // moveTargetLayer filters the locked ones; the text lookups want them, so
+    // movePressAt filters the locked ones; the text lookups want them, so
     // a locked headline over an editable caption can still be reported.
     const locked = createRasterLayer({ id: 'locked', name: 'Locked', width: 32, height: 32, locked: true });
 
@@ -236,9 +245,9 @@ describe('Move and a locked group', () => {
 
   it('auto-select skips the layers inside a locked group', () => {
     const document = lockDocument({ groupLocked: true });
-    expect(moveTargetLayer(document, { x: 5, y: 5 }, 'layer')).toBeNull();
-    expect(moveTargetLayer(document, { x: 5, y: 5 }, 'group')).toBeNull();
-    expect(moveTargetLayer(document, { x: 22, y: 22 }, 'layer')?.id).toBe('loose');
+    expect(movePressAt(document, { x: 5, y: 5 }, 'layer', []).target).toBeNull();
+    expect(movePressAt(document, { x: 5, y: 5 }, 'group', []).target).toBeNull();
+    expect(movePressAt(document, { x: 22, y: 22 }, 'layer', []).target?.id).toBe('loose');
   });
 
   it('carries nothing for a child of a locked group or a group holding a locked layer, so nothing moves', () => {
@@ -348,5 +357,110 @@ describe('wheelLooksLikeMouseNotch', () => {
     expect(wheelLooksLikeMouseNotch({ deltaY: 1, deltaMode: 2 })).toBe(true);
     expect(wheelLooksLikeMouseNotch({ deltaY: -17.33, deltaMode: 0 })).toBe(false);
     expect(wheelLooksLikeMouseNotch({ deltaY: 2.5 })).toBe(false);
+  });
+});
+
+describe('text layers under a press', () => {
+  const caption: TextContent = {
+    content: 'Caption', x: 100, y: 100, align: 'left', bold: false, color: '#000000', fontFamily: 'Inter',
+    fontSize: 20, italic: false, letterSpacing: 0, lineHeight: 1.2,
+  };
+  const documentWith = (text: TextContent, size = { width: 4000, height: 3000 }) => {
+    const layer = { ...createRasterLayer({ id: 'caption', name: 'Caption', ...size }), text };
+    return { ...createDocument({ name: 'Photo', ...size }), layers: [layer] };
+  };
+  const hit = (document: ReturnType<typeof documentWith>, x: number, y: number) => textLayerAtDocumentPoint(document, { x, y })?.id ?? null;
+
+  afterEach(() => {
+    vi.mocked(measureTextInkBounds).mockReset().mockReturnValue(null);
+    vi.mocked(renderTextToPixels).mockClear();
+  });
+
+  it('hits the padded ink of point text without painting a photo-sized buffer', () => {
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: 100, top: 100, right: 180, bottom: 120 });
+    const document = documentWith(caption);
+
+    expect(hit(document, 140, 110)).toBe('caption');
+    expect(hit(document, 183, 110)).toBe('caption');
+    expect(hit(document, 190, 110)).toBeNull();
+    expect(hit(document, 3000, 2000)).toBeNull();
+    expect(measureTextInkBounds).toHaveBeenCalledTimes(4);
+    expect(renderTextToPixels).not.toHaveBeenCalled();
+  });
+
+  it('hits the whole declared box, and clipped ink past the box is not a target', () => {
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: 100, top: 100, right: 180, bottom: 900 });
+    const box = { ...caption, boxWidth: 300, boxHeight: 200 };
+
+    expect(hit(documentWith({ ...box, overflow: 'clip' }), 390, 290)).toBe('caption');
+    expect(hit(documentWith({ ...box, overflow: 'clip' }), 140, 600)).toBeNull();
+    expect(hit(documentWith({ ...box, overflow: 'visible' }), 140, 600)).toBe('caption');
+    expect(renderTextToPixels).not.toHaveBeenCalled();
+  });
+
+  it('gives blank text and text painted off the layer no target', () => {
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: 0, top: 0, right: 0, bottom: 0 });
+    expect(hit(documentWith({ ...caption, content: ' ' }), 1, 1)).toBeNull();
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: -90, top: 10, right: -2, bottom: 30 });
+    expect(hit(documentWith(caption), 1, 20)).toBeNull();
+  });
+
+  it('treats text inside a locked group as locked, at any depth', () => {
+    vi.mocked(measureTextInkBounds).mockReturnValue({ left: 100, top: 100, right: 180, bottom: 120 });
+    const document = documentWith(caption);
+    const outer = { ...createGroupLayer({ id: 'outer', name: 'Lockup', width: 4000, height: 3000 }), locked: true };
+    const inner = { ...createGroupLayer({ id: 'inner', name: 'Words', width: 4000, height: 3000 }), parentId: 'outer' };
+    const child = { ...document.layers[0]!, parentId: 'inner' };
+    const grouped = { ...document, layers: [child, inner, outer] };
+    const point = { x: 140, y: 110 };
+
+    expect(textLayerAtDocumentPoint(grouped, point)).toBeNull();
+    expect(lockedTextLayerAtDocumentPoint(grouped, point)?.id).toBe('caption');
+    const unlocked = { ...grouped, layers: [child, inner, { ...outer, locked: false }] };
+    expect(textLayerAtDocumentPoint(unlocked, point)?.id).toBe('caption');
+    expect(lockedTextLayerAtDocumentPoint(unlocked, point)).toBeNull();
+  });
+
+  it('reads painted pixels only when the browser has no ink metrics', () => {
+    vi.mocked(renderTextToPixels).mockImplementationOnce((_text, width, height) => {
+      const pixels = new Uint8Array(width * height * 4);
+      pixels[(20 * width + 20) * 4 + 3] = 255;
+      return pixels;
+    });
+    expect(hit(documentWith(caption, { width: 64, height: 64 }), 22, 22)).toBe('caption');
+    expect(renderTextToPixels).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('picking a painted layer', () => {
+  it('takes a press on the painted box and lets one beside it reach the photo below', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'photo', width: 400, height: 300 });
+    const paint = createRasterLayer({ id: 'paint', name: 'paint', width: 400, height: 300, offset: { x: 10, y: 0 } });
+    const document = createDocument({ name: 'd', width: 400, height: 300, layers: [photo, paint], activeLayerId: 'paint' });
+    setLayerPixelBoundsReader((layer) => (layer.id === 'paint' ? { x: 50, y: 60, w: 40, h: 30 } : null));
+    try {
+      expect(movePressAt(document, { x: 80, y: 75 }, 'layer', []).target?.id).toBe('paint');
+      expect(movePressAt(document, { x: 57, y: 57 }, 'layer', []).target?.id).toBe('paint');
+      expect(movePressAt(document, { x: 300, y: 200 }, 'layer', []).target?.id).toBe('photo');
+      expect(layersAtDocumentPoint(document, { x: 80, y: 75 }).map(({ id }) => id)).toEqual(['paint', 'photo']);
+    } finally {
+      setLayerPixelBoundsReader(null);
+    }
+  });
+});
+
+describe('canvasThingAt', () => {
+  const below = createRasterLayer({ id: 'below', name: 'Below', width: 32, height: 32 });
+  const above = createRasterLayer({ id: 'above', name: 'Above', width: 32, height: 32 });
+  const document = { ...createDocument({ name: 'Doc', width: 32, height: 32 }), layers: [below, above], activeLayerId: 'below' };
+  const ask = { document, point: { x: 5, y: 5 }, autoSelect: 'layer', selectedLayerIds: ['below'], keepLayer: false, guidesLive: false, zoom: 1 } as const;
+
+  it('makes the layer under the pointer current for Move, so Delete Layer deletes the one the menu names', () => {
+    expect(canvasThingAt({ ...ask, tool: 'move' })).toMatchObject({ thing: { kind: 'layer', layerId: 'above' }, activate: 'above' });
+  });
+
+  it('leaves the current layer alone with a brush in hand or a mask being edited', () => {
+    expect(canvasThingAt({ ...ask, tool: 'brush' })).toMatchObject({ thing: { kind: 'layer', layerId: 'below' }, activate: null });
+    expect(canvasThingAt({ ...ask, tool: 'move', keepLayer: true })).toMatchObject({ thing: { layerId: 'below' }, activate: null });
   });
 });

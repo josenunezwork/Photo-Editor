@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { extname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from '@playwright/test';
-import { createServer } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ContactShadowPolicy } from '@/lib/selection/subjectBackgroundFill';
 import type {
   AnalyzeSourceResponse,
@@ -24,8 +24,12 @@ export interface RenderedCandidatePayload extends Omit<RenderCandidateResponse, 
   readonly sizes: readonly RenderedSizePayload[];
 }
 
-import { PersistentPhotoWorker } from './batchSupervisor';
+import { PersistentPhotoWorker, type WorkerLosses } from './batchSupervisor';
 import { headlessLaunchOptions } from '../headlessBrowser/launchOptions.mjs';
+import { builtEditorPage } from '../batchBuild/built';
+import { EDITOR_PAGE_MODULE, editorPageSettings } from '../batchBuild/editorPage.mjs';
+import { SOURCE_INSTEAD } from '../batchBuild/manifest.mjs';
+import { serveBuiltPage, type PageServer } from '../batchBuild/pageServer';
 import { loopbackOnlyProxy, startEgressSink, type EgressSink } from '../cli/loopbackEgress';
 
 export interface CatalogueEditorSession {
@@ -50,6 +54,10 @@ export interface CatalogueEditorSession {
     readonly approvedCropAnchor?: RenderCandidateRequest['approvedCropAnchor'];
     readonly markSize?: RenderCandidateRequest['markSize'];
   }): Promise<RenderedCandidatePayload>;
+  /** Names the photo the next calls are for, in worker-loss messages. */
+  beginPhoto?(name: string): void;
+  /** How many times this session sent a photo again after losing its worker. */
+  workerRetries?(): number;
   close(): Promise<void>;
 }
 
@@ -58,23 +66,27 @@ export type EditorWork =
   | { kind: 'analyze'; input: Parameters<CatalogueEditorSession['analyzeSource']>[0] }
   | { kind: 'render'; input: Parameters<CatalogueEditorSession['renderCandidate']>[0] };
 
-export async function startSupervisedCatalogueEditorSession(): Promise<CatalogueEditorSession> {
-  const worker = new PersistentPhotoWorker<EditorWork, { startupMs: number } | AnalyzeSourceResponse | RenderedCandidatePayload>('editor');
+export async function startSupervisedCatalogueEditorSession(losses?: WorkerLosses): Promise<CatalogueEditorSession> {
+  const worker = new PersistentPhotoWorker<EditorWork, { startupMs: number } | AnalyzeSourceResponse | RenderedCandidatePayload>(
+    'editor', undefined, undefined, losses);
+  let photo = 'Editor start-up';
   try {
-    const startup = await worker.request({ kind: 'start' });
+    const startup = await worker.request({ kind: 'start' }, photo);
     if (!('startupMs' in startup)) throw new Error('Editor worker did not start');
     return {
       startupMs: startup.startupMs,
       async analyzeSource(input) {
-        const response = await worker.request({ kind: 'analyze', input });
+        const response = await worker.request({ kind: 'analyze', input }, photo);
         if (!('toneSample' in response)) throw new Error('Invalid editor analysis response');
         return response;
       },
       async renderCandidate(input) {
-        const response = await worker.request({ kind: 'render', input });
+        const response = await worker.request({ kind: 'render', input }, photo);
         if (!('sizes' in response)) throw new Error('Invalid editor render response');
         return response;
       },
+      beginPhoto: name => { photo = name; },
+      workerRetries: () => worker.retryCount,
       close: () => worker.close(),
     };
   } catch (error) {
@@ -115,6 +127,32 @@ export async function verifyHeadlessEditorAvailable(): Promise<void> {
   await stat(executable);
 }
 
+/** The editor page straight from the source, translated by Vite as the browser asks for it. */
+async function serveSourcePage(cacheDir: string, handle: (req: IncomingMessage, res: ServerResponse) => boolean): Promise<PageServer> {
+  const { createServer } = await import('vite');
+  const server = await createServer({
+    ...editorPageSettings(process.cwd()),
+    cacheDir,
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0 },
+    plugins: [{
+      name: 'catalogue-editor-loopback',
+      configureServer(vite) {
+        vite.middlewares.use((req, res, next) => { if (!handle(req, res)) next(); });
+      },
+    }],
+  });
+  try {
+    await server.listen();
+    const origin = server.resolvedUrls?.local[0];
+    if (!origin) throw new Error('Local Vite loopback server unavailable.');
+    return { origin, close: () => server.close() };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
 export async function startCatalogueEditorSession(): Promise<CatalogueEditorSession> {
   const tStart = performance.now();
   const cacheRoot = resolve('node_modules/.cache/catalogue-editor');
@@ -124,65 +162,59 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   const sourceBlobs = new Map<string, { bytes: Uint8Array; mimeType: string }>();
   const outputBlobs = new Map<string, readonly [Uint8Array, Uint8Array, Uint8Array]>();
 
-  const server = await createServer({
-    configFile: false,
-    root: process.cwd(),
-    cacheDir,
-    logLevel: 'silent',
-    resolve: { alias: { '@': resolve('src') } },
-    server: { host: '127.0.0.1', port: 0 },
-    plugins: [{
-      name: 'catalogue-editor-loopback',
-      configureServer(vite) {
-        vite.middlewares.use((req, res, next) => {
-          const url = req.url ?? '';
-          if (url === '/catalogue-editor.html') {
-            res.setHeader('Content-Type', 'text/html');
-            res.end('<!doctype html><title>Catalogue editor</title>');
+  /** The empty page and the photo and pixel transfers; false for anything else. */
+  const handle = (req: IncomingMessage, res: ServerResponse): boolean => {
+    const url = req.url ?? '';
+    if (url === '/catalogue-editor.html') {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<!doctype html><title>Catalogue editor</title>');
+      return true;
+    }
+    if (url.startsWith('/__catalogue/blob/')) {
+      const key = url.slice('/__catalogue/blob/'.length);
+      if (req.method === 'GET') {
+        const entry = sourceBlobs.get(key);
+        if (!entry) {
+          res.statusCode = 404;
+          res.end('missing');
+          return true;
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', entry.mimeType);
+        res.setHeader('Content-Length', String(entry.bytes.byteLength));
+        res.end(Buffer.from(entry.bytes.buffer, entry.bytes.byteOffset, entry.bytes.byteLength));
+        return true;
+      }
+      if (req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const parts = splitRenderedOutput(Buffer.concat(chunks), req.headers[OUTPUT_PART_LENGTHS_HEADER]);
+          if (!parts) {
+            res.statusCode = 400;
+            res.end('bad parts');
             return;
           }
-          if (url.startsWith('/__catalogue/blob/')) {
-            const key = url.slice('/__catalogue/blob/'.length);
-            if (req.method === 'GET') {
-              const entry = sourceBlobs.get(key);
-              if (!entry) {
-                res.statusCode = 404;
-                res.end('missing');
-                return;
-              }
-              res.statusCode = 200;
-              res.setHeader('Content-Type', entry.mimeType);
-              res.setHeader('Content-Length', String(entry.bytes.byteLength));
-              res.end(Buffer.from(entry.bytes.buffer, entry.bytes.byteOffset, entry.bytes.byteLength));
-              return;
-            }
-            if (req.method === 'POST') {
-              const chunks: Buffer[] = [];
-              req.on('data', (chunk: Buffer) => chunks.push(chunk));
-              req.on('end', () => {
-                const parts = splitRenderedOutput(Buffer.concat(chunks), req.headers[OUTPUT_PART_LENGTHS_HEADER]);
-                if (!parts) {
-                  res.statusCode = 400;
-                  res.end('bad parts');
-                  return;
-                }
-                transferStats.renderedSizePosts += 1;
-                outputBlobs.set(key, parts);
-                res.statusCode = 200;
-                res.end('ok');
-              });
-              req.on('error', () => {
-                res.statusCode = 500;
-                res.end('err');
-              });
-              return;
-            }
-          }
-          next();
+          transferStats.renderedSizePosts += 1;
+          outputBlobs.set(key, parts);
+          res.statusCode = 200;
+          res.end('ok');
         });
-      },
-    }],
-  });
+        req.on('error', () => {
+          res.statusCode = 500;
+          res.end('err');
+        });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const built = builtEditorPage();
+  const server = (built && await serveBuiltPage({ page: built, publicFolder: resolve('public'), moduleAddress: `/${EDITOR_PAGE_MODULE}`, handle }).catch((error: unknown) => {
+    console.error(`The built editor page could not be served (${error instanceof Error ? error.message : String(error)}). ${SOURCE_INSTEAD}`);
+    return null;
+  })) || await serveSourcePage(cacheDir, handle);
 
   let browser: Browser | undefined;
   let egressSink: EgressSink | undefined;
@@ -190,12 +222,9 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
   let origin = '';
 
   try {
-    await server.listen();
-    const resolvedOrigin = server.resolvedUrls?.local[0];
-    if (!resolvedOrigin) throw new Error('Local Vite loopback server unavailable.');
-    origin = resolvedOrigin;
+    origin = server.origin;
 
-    // Only the Vite origin is reachable: everything else goes to a proxy that drops it. No request
+    // Only this origin is reachable: everything else goes to a proxy that drops it. No request
     // interception, so the rendered-pixel POSTs are not copied through CDP as base64 (scripts/cli/loopbackEgress.ts).
     egressSink = await startEgressSink();
     browser = await chromium.launch({

@@ -11,14 +11,14 @@ import { useEditorStore } from '@/state/editorStore';
 import { documentTabHasUnsavedWork } from './projectCollectionSaveState';
 import { getProjectDocumentLink } from './projectDocumentLinkState';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { inProjectTurn, newestProjectChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectChangeOrder';
+import { inProjectTurn, newestProjectChange, newestTakenBackChange, projectChangeUndone, takeUndoLimitNotice, useProjectChanges } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { undoProjectGridChange } from './projectGridUndo';
+import { redoProjectGridChange, undoProjectGridChange } from './projectGridUndo';
 import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
-import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
+import { captureProjectDocumentTargets, isCleanMarkResult, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
@@ -51,7 +51,15 @@ export function sampleProjectPhotoIds(
 }
 
 interface BatchOwner { projectId: string; active: boolean; }
-interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; families?: RefObject<ProductFamilyUndoPort>; }
+interface SelectionWorkPorts {
+  /** `quick` work is a single mark or Undo: the page takes it without showing itself busy unless it runs long. */
+  claim: (quick?: boolean) => boolean;
+  release: () => void;
+  busy: () => boolean;
+  families?: RefObject<ProductFamilyUndoPort>;
+  /** With nothing on the page to undo: where the change just made is undone, if somewhere else. */
+  undoElsewhere?: () => string | null;
+}
 
 function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   return library.hubSection === 'projects'
@@ -120,11 +128,15 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     if (targetProjectId !== projectId) return;
     const available = new Set(documents.map(ref => ref.id));
     const selected = ids.filter(id => available.has(id));
-    setSelection({ projectId, enabled: true, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
+    // Ask's scope line hands over an empty list for the whole project: that is browsing, not selecting nothing.
+    setSelection({ projectId, enabled: selected.length > 0, ids: new Set(selected), anchorId: selected.at(-1) ?? null,
       rangeIds: new Set<string>() });
   }), [projectId, documents]);
   const [result, setResult] = useState<ProjectDocumentBatchResult | null>(null);
   const [progress, setProgress] = useState<{ projectId: string; done: number; total: number } | null>(null);
+  // This page's own removal is running, as opposed to other work holding the reservation.
+  const removingRef = useRef(false);
+  const [removing, setRemoving] = useState(false);
   const [removal, setRemoval] = useState<{ projectId: string; targets: ProjectDocumentTarget[] } | null>(null);
   // What the shown result changed. Its Undo is offered only while that is the newest change: taking an older one back
   // first would make a later Cmd+Z restore a value from before the result.
@@ -137,6 +149,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }, []);
   const newestChange = useProjectChanges(projectId)[0];
   const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
+  // A clean result is there for its Undo. Once a later change takes that away the photos already show the rest, so the
+  // line goes instead of standing over the grid as old news; taking the later change back brings it back.
+  const outdated = resultChange !== null && undoable === null && result !== null && isCleanMarkResult(result);
   const markNoticeSeq = useRef(0);
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
   const [markNotice, setMarkNotice] = useState<{ id: number; projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
@@ -241,8 +256,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     attempt.active = false;
     return false;
   };
-  const reserveWork = () => {
-    if (!mounted.current || owner.current || !isProjectDetail(projectId) || !ports.current.claim()) return null;
+  const claimWork = (quick: boolean) => {
+    if (!mounted.current || owner.current || !isProjectDetail(projectId) || !ports.current.claim(quick)) return null;
     const attempt: BatchOwner = { projectId, active: true };
     owner.current = attempt;
     return {
@@ -255,6 +270,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       },
     };
   };
+  const reserveWork = () => claimWork(false);
   /**
    * The page's one reservation for writes that take the project's turn: ratings, flags and Undo. They share it, because
    * the turns already order them; one reservation each would refuse a press made while another is being saved.
@@ -262,7 +278,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const reserveTurn = () => {
     let shared = turnWork.current;
     if (!shared?.request.current()) {
-      const request = reserveWork();
+      const request = claimWork(true);
       if (!request) return null;
       shared = turnWork.current = { request, users: 0 };
     }
@@ -279,11 +295,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     };
   };
   const stopRemovalRef = useRef(false);
+  const setRemovingNow = (value: boolean) => { removingRef.current = value; setRemoving(value); };
   const execute = async (operation: ProjectDocumentBatchOperation, targets: readonly ProjectDocumentTarget[], exportRefs?: readonly LibraryDocumentRef[], exportRun?: ProjectSelectionExport): Promise<boolean> => {
     if (targets.length === 0) return false;
     const request = reserveWork();
     if (!request) return false;
     stopRemovalRef.current = false;
+    if (operation.kind === 'remove') setRemovingNow(true);
     setResult(null); setResultChange(null); setMarkNotice(null); setProgress({ projectId, done: 0, total: targets.length });
     try {
       let completed: ProjectDocumentBatchResult;
@@ -358,6 +376,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         return true;
       }
     } finally {
+      if (operation.kind === 'remove') setRemovingNow(false);
       request.finish();
     }
     return false;
@@ -386,7 +405,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         const change = newestProjectChange(projectId, createdAt);
         if (asked && change !== asked) { say(PROJECT_DOCUMENT_SELECTION_COPY.undoNewerFirst); return false; }
         if (!change) {
-          if (takeUndoLimitNotice(projectId, createdAt)) say(PROJECT_DOCUMENT_SELECTION_COPY.undoLimit);
+          const elsewhere = ports.current.undoElsewhere?.();
+          if (elsewhere) say(elsewhere);
+          else if (takeUndoLimitNotice(projectId, createdAt)) say(PROJECT_DOCUMENT_SELECTION_COPY.undoLimit);
           return false;
         }
         const families = change.field === 'productFamily' ? ports.current.families?.current : null;
@@ -401,6 +422,32 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
           if (request.current()) say(projectDocumentFailureMessage(error));
           return false;
         }
+      } finally {
+        request.finish();
+      }
+    });
+  };
+  /** Shift+Cmd+Z: makes the last taken-back change again, under the same turn and reservation as Undo. */
+  const redoMarks = (): Promise<boolean> => {
+    const createdAt = useLibraryStore.getState().projects.find(project => project.id === projectId)?.createdAt;
+    if (createdAt === undefined || projectTriageFlagging(projectId)) return Promise.resolve(false);
+    const pressed = visitRef.current;
+    const held = reserveTurn();
+    return inProjectTurn(projectId, async () => {
+      if (!held) await new Promise(resolve => setTimeout(resolve));
+      const request = held ?? (pressed === visitRef.current ? reserveTurn() : null);
+      if (!request) return false;
+      const say = (message: string) => {
+        if (request.current()) setMarkNotice({ id: ++markNoticeSeq.current, projectId, message, createdAt, newest: newestProjectChange(projectId, createdAt) });
+      };
+      try {
+        const change = request.current() ? newestTakenBackChange(projectId, createdAt) : null;
+        if (!change) return false;
+        say(await redoProjectGridChange(change));
+        return true;
+      } catch (error) {
+        say(projectDocumentFailureMessage(error));
+        return false;
       } finally {
         request.finish();
       }
@@ -473,11 +520,13 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       anchorId: id,
       rangeIds: new Set([id]),
     })),
-    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false) =>
+    /** `origin` is the photo a keyboard range starts on: with no anchor yet, it is the range's first photo. */
+    selectRange: (id: string, shown: readonly LibraryDocumentRef[], additive = false, origin?: string) =>
       setSelection(value => {
         const targetIndex = shown.findIndex(ref => ref.id === id);
         if (targetIndex < 0) return value;
         let anchorIndex = value.anchorId ? shown.findIndex(ref => ref.id === value.anchorId) : -1;
+        if (anchorIndex < 0 && origin !== undefined) anchorIndex = shown.findIndex(ref => ref.id === origin);
         if (anchorIndex < 0) {
           anchorIndex = shown.findIndex(ref => value.ids.has(ref.id));
         }
@@ -517,6 +566,10 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
         rangeIds: adding ? new Set([id]) : new Set<string>(),
       };
     }),
+    /** The whole selection at once, as a dragged box sets it; leaves Select mode as it is. */
+    replace: (next: ReadonlySet<string>, anchorId: string | null) => setSelection(value => ({
+      ...value, ids: new Set(next), anchorId, rangeIds: new Set<string>(),
+    })),
     selectShown: (shown: readonly LibraryDocumentRef[]) => setSelection(value => {
       if (shown.length === 0) return value;
       return {
@@ -589,17 +642,18 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     isCurrentView, focusPhotos,
     confirmRemoval: () => removal?.projectId === projectId ? execute({ kind: 'remove' }, removal.targets) : Promise.resolve(false),
     stopRemoval: () => { stopRemovalRef.current = true; },
-    closeRemoval: () => { if (!owner.current) setRemoval(null); },
+    closeRemoval: () => { if (!removingRef.current) setRemoval(null); },
     dismiss: () => { if (!owner.current) { setResult(null); setMarkNotice(null); } },
     /** The shown result's change while it can be undone. */
     undoable,
-    undoMarks,
+    undoMarks, redoMarks,
     markNotice: activeMarkNotice?.message ?? null,
     markNoticeId: activeMarkNotice?.id ?? 0,
     /** Clears the current notice (or only the notice matching `id`, so an expired timer never wipes a newer one). */
     clearMarkNotice: (id?: number) => setMarkNotice(current => (id === undefined || current?.id === id) ? null : current),
     removal: removal?.projectId === projectId ? removal : null,
-    result: result?.projectId === projectId ? result : null,
+    removing,
+    result: result?.projectId === projectId && !outdated ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
   };
 }

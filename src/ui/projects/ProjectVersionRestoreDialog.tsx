@@ -3,10 +3,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { BUTTON_DANGER_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { DialogPreviewStrip, DialogStatRow } from '@/ui/primitives/dialogParts';
+import { DialogStatRow } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip } from '@/ui/primitives/dialogChoiceParts';
 import { PROJECT_DETAIL_COPY as COPY } from './projectDetailCopy';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 type OtherTabRefusal = keyof typeof PROJECT_PHOTO_TAB_COPY;
 
@@ -110,7 +112,7 @@ export function ProjectVersionRestoreDialog({ target, restore, close, viewVersio
               if (mounted.current && outcome !== 'shown') setPresentation(current => ({ ...current, view: outcome }));
             });
           }
-        }} type="button">{pending ? COPY.restoreVersionWorking : review ? COPY.restoreVersionTitle : COPY.restoreVersionView}</button>
+        }} type="button"><SteadyLabel busy={pending} rest={review ? COPY.restoreVersionTitle : COPY.restoreVersionView} working={COPY.restoreVersionWorking} /></button>
     </div>
   </Dialog>;
 }

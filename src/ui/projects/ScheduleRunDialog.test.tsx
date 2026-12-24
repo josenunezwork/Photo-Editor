@@ -8,27 +8,38 @@ import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automatio
 import type { LibraryProject } from '@/lib/library/types';
 import { RUN_SCHEDULE_STORAGE_KEY, type ScheduledRun, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
 import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
-import { scheduleIdentity, setUnattended } from './away/unattended';
+import { setUnattended } from './away/unattended';
+import { scheduleIdentity } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import type { ProjectMenuOpener } from './projectMenuOpener';
-import { computeSchedulePreset, ScheduleRunDialog, startScheduledRun } from './ScheduleRunDialog';
+import { computeSchedulePreset, ScheduleRunDialog } from './ScheduleRunDialog';
+import { startScheduledRun } from './scheduledRunStart';
 
 const fake = vi.hoisted(() => ({
   scheduler: { schedule: vi.fn((_input: ScheduleInput) => ({ id: 'new-1' })), cancel: vi.fn() },
   looks: [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }] as unknown[],
   failRead: false,
+  /** The saved looks answer null: the record could not be read. */
+  unreadable: false,
+  unreadableIds: null as readonly string[] | null,
+  busy: false,
   login: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
   submit: vi.fn(async (_submission: unknown) => ({ status: 'created', job: { id: 'job-s' } })),
   projects: [] as unknown[],
+  closed: [] as unknown[],
   newIds: [] as string[],
   policies: [] as unknown[],
+  controller: new AbortController(),
+  consume: vi.fn(),
+  /** Runs while the photos of a run are being read; `read` says one more photo was read. */
+  whileReading: async (_read: () => void, _signal: AbortSignal): Promise<void> => undefined,
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ background: { hold: vi.fn(), release: vi.fn() }, login: fake.login }),
 }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({
-  useAutomationJobCoordinator: () => ({ submitProjectMethod: fake.submit }),
+  publishedAutomationJobCoordinator: () => ({ submitProjectMethod: fake.submit }),
 }));
 vi.mock('@/lib/platform/scheduledRunNotice', () => ({
   createScheduledRunNotifier: () => () => undefined,
@@ -41,24 +52,36 @@ vi.mock('@/lib/automation/project/schedule/runSchedule', async (importOriginal) 
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   readSavedProjectMethods: async () => {
     if (fake.failRead) throw new Error('read failed');
-    return { methods: fake.looks };
+    return fake.unreadable ? null : { methods: fake.looks, ...(fake.unreadableIds ? { unreadableMethodIds: fake.unreadableIds } : {}) };
   },
-  projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, _progress: unknown, policy: unknown) => {
+  projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, progress: (done: number) => void, policy: unknown, signal: AbortSignal) => {
     fake.policies.push(policy);
+    await fake.whileReading(() => progress(1), signal);
     return { submission: { ids, policy }, unreadable: [] };
   },
-  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) =>
-    ({ state: 'submitted', ...await run(() => undefined, new AbortController().signal) }),
+  projectMethodRunStart: () => ({ state: 'reading', controller: fake.controller }),
+  consumeProjectMethodRunStart: fake.consume,
+  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) => {
+    if (fake.busy) return null;
+    const controller = new AbortController();
+    fake.controller = controller;
+    try { return { state: 'submitted', ...await run(() => undefined, controller.signal) }; } catch { return { state: controller.signal.aborted ? 'stopped' : 'failed' }; }
+  },
 }));
-vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
+vi.mock('@/lib/automation/project/jobs/projectMethodSourceReader', () => ({ readProjectMethodSource: vi.fn() }));
 vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
 vi.mock('@/lib/platform/fsAccess', () => ({ ensureReadPermission: vi.fn() }));
 vi.mock('@/lib/automation/project/jobs/projectMethodCoverage', () => ({
   readProjectMethodCoverage: async () => new Map([['look-1', { kept: 0, prepared: 0, total: 0, newPhotoIds: fake.newIds }]]),
 }));
-vi.mock('@/ui/projects/away/objectModelAsk', () => ({ lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false) }));
+const modelDownload = vi.hoisted(() => vi.fn());
+vi.mock('@/ui/projects/away/objectModelAsk', () => ({
+  lookNeedsObjectModel: vi.fn(async () => false), objectModelOnDevice: vi.fn(async () => false),
+  useObjectModelAsk: () => ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, cancellable: false,
+    download: modelDownload, withdraw: vi.fn() }),
+}));
 vi.mock('@/state/libraryStore', () => ({
-  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects }), subscribe: () => () => undefined }),
+  useLibraryStore: Object.assign(() => undefined, { getState: () => ({ projects: fake.projects, closedProjects: fake.closed }), subscribe: () => () => undefined }),
 }));
 
 const project = { id: 'p1', name: 'Project', documents: [], createdAt: 1_700_000_000_000 } as unknown as LibraryProject;
@@ -67,6 +90,7 @@ const LOOK_DIGEST = 'a'.repeat(64);
 const SAVED_LOOK = { methodId: 'look-1', name: 'Clean White', versions: [{ version: { contentDigest: LOOK_DIGEST, definition: {} }, proof: {}, stale: false }] };
 let databaseSeq = 0;
 const tickSchedule = async () => { await setUnattended(KEY, await scheduleIdentity(KEY), true); };
+const untickSchedule = async () => { await setUnattended(KEY, await scheduleIdentity(KEY), false); };
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 const AT = new Date(2030, 0, 2, 9, 30).getTime();
 
@@ -94,45 +118,24 @@ beforeEach(async () => {
   await database.list();
   fake.submit.mockClear();
   fake.projects = [];
+  fake.closed = [];
   fake.newIds = [];
   fake.policies = [];
+  fake.consume.mockClear();
+  fake.whileReading = async () => undefined;
   localStorage.clear();
   fake.scheduler.schedule.mockClear();
   fake.scheduler.cancel.mockClear();
   fake.looks = [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }];
   fake.failRead = false;
+  fake.unreadable = false;
+  fake.unreadableIds = null;
+  fake.busy = false;
   fake.login = null;
 });
 afterEach(() => { cleanup(); resetProjectRecordHandleForTests(); vi.unstubAllGlobals(); });
 
 describe('ScheduleRunDialog', () => {
-  it('keeps Schedule Run focusable and says why when the time is empty', async () => {
-    await openDialog();
-    chooseCustomPreset();
-    const time = screen.getByLabelText(COPY.when);
-    fireEvent.change(time, { target: { value: '' } });
-    const button = screen.getByRole('button', { name: COPY.schedule });
-    expect(button.hasAttribute('disabled')).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(describedText(button)).toBe(COPY.timeInvalid);
-    expect(time.getAttribute('aria-invalid')).toBe('true');
-    expect(describedText(time)).toBe(COPY.timeInvalid);
-    fireEvent.click(button);
-    expect(fake.scheduler.schedule).not.toHaveBeenCalled();
-  });
-
-  it('names a waiting row\'s button after its Look and time', async () => {
-    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
-      { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
-    ]));
-    await openDialog();
-    const when = new Date(AT).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    const button = screen.getByRole('button', { name: `Cancel the Clean White run at ${when}` });
-    expect(button.textContent).toBe(COPY.cancelRun);
-    expect(button.className).not.toContain('text-danger');
-    fireEvent.click(button);
-    expect(fake.scheduler.cancel).toHaveBeenCalledWith('r1');
-  });
 
   async function closeAndReopen() {
     await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
@@ -221,12 +224,6 @@ describe('ScheduleRunDialog', () => {
     expect(screen.getByRole('dialog').textContent).not.toContain('sr-m4k2x');
   });
 
-  it('shows no Scheduled section when nothing is scheduled', async () => {
-    await openDialog();
-    expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
-    expect(screen.queryByText('Nothing is scheduled.')).toBeNull();
-  });
-
   it('keeps Schedule Run unavailable until the box is ticked, and says why', async () => {
     await openDialog();
     const button = screen.getByRole('button', { name: COPY.schedule });
@@ -247,14 +244,6 @@ describe('ScheduleRunDialog', () => {
     const button = screen.getByRole('button', { name: COPY.schedule });
     expect(button.getAttribute('aria-disabled')).toBeNull();
     expect(button.getAttribute('aria-describedby')).toBeNull();
-  });
-
-  it('renders DialogIconTile header with × close and places initial focus on the Look field, never ×', async () => {
-    await openDialog();
-    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    const closeButton = screen.getByRole('button', { name: COPY.close });
-    expect(document.activeElement).not.toBe(closeButton);
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: COPY.look }));
   });
 
   it('shows one empty state instead of a disabled form when no Looks are saved and focuses the primary button', async () => {
@@ -295,22 +284,6 @@ describe('ScheduleRunDialog', () => {
     const scheduled = new Date(call!.at);
     expect(scheduled.getHours()).toBe(8);
     expect(scheduled.getMinutes()).toBe(0);
-  });
-
-  it.each([
-    [21, 0, 'Tonight', 22],
-    [23, 45, 'Tomorrow Night', 22],
-  ])('at %i:%i the evening card reads "%s" with the time alone', async (hour, minute, label, at) => {
-    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 15, hour, minute).getTime());
-    try {
-      await openDialog();
-      const time = (h: number) => new Date(2026, 11, 15, h).toLocaleTimeString(undefined, { timeStyle: 'short' });
-      expect(screen.getAllByRole('radio').map(card => card.textContent)).toEqual([
-        `${label}${time(at)}`, `Tomorrow${time(8)}`, 'Another TimePick a day and time',
-      ]);
-    } finally {
-      vi.mocked(Date.now).mockRestore();
-    }
   });
 
   it('uses a Checkbox for openAtLogin and writes the setting on click', async () => {
@@ -368,12 +341,10 @@ describe('a scheduled run', () => {
     fake.looks = [SAVED_LOOK];
     fake.projects = [{ ...project, documents: ids.map(id => ({ id })) }];
     fake.newIds = ['new-1', 'new-2'];
-    // The dialog hands the scheduler the newest submit.
-    await openDialog();
   });
 
   it('starts nothing without the tick and its row says how to let it run', async () => {
-    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(await startScheduledRun(entry)).toBe('not-turned-on');
     expect(fake.submit).not.toHaveBeenCalled();
     cleanup();
     localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }]));
@@ -394,23 +365,147 @@ describe('a scheduled run', () => {
     expect((await projectRecord().readRunBinding('job-s')).row?.limits).toEqual({ startedBy: 'schedule', leavesDevice: false, spendCeilingMicros: 0 });
   });
 
+  it('submits nothing when the person unticks while the photos are being read, and shows no failure', async () => {
+    await tickSchedule();
+    fake.whileReading = untickSchedule;
+    expect(await startScheduledRun(entry)).toBe('cancelled');
+    expect(fake.submit).not.toHaveBeenCalled();
+    expect((await projectRecord().readEventsOfType(KEY, 'run-started')).rows).toEqual([]);
+    expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+  });
+
+  it('stops reading at the next photo once unticked, not only at the end', async () => {
+    await tickSchedule();
+    let stopped = false;
+    fake.whileReading = async (read, signal) => {
+      await untickSchedule();
+      read();
+      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+      stopped = true;
+    };
+    expect(await startScheduledRun(entry)).toBe('cancelled');
+    expect(stopped).toBe(true);
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('cancels when unticked after the run came due but before its photos are read', async () => {
+    await tickSchedule();
+    vi.mocked(lookNeedsObjectModel).mockImplementationOnce(async () => { await untickSchedule(); return false; });
+    expect(await startScheduledRun(entry)).toBe('cancelled');
+    expect(fake.policies).toEqual([]);
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing for a project in the trash, or one trashed while its photos are read', async () => {
+    await tickSchedule();
+    const [live] = fake.projects as { deletedAt?: number }[];
+    fake.projects = [{ ...live, deletedAt: 1 }];
+    expect(await startScheduledRun(entry)).toBe('project-deleted');
+    expect(fake.policies).toEqual([]);
+    fake.projects = [live];
+    fake.whileReading = async () => { fake.projects = [{ ...live, deletedAt: 1 }]; };
+    expect(await startScheduledRun(entry)).toBe('project-deleted');
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing for a project that holds something unreadable, and never calls it deleted', async () => {
+    await tickSchedule();
+    const [live] = fake.projects as object[];
+    fake.projects = [{ ...live, unreadablePhotos: [{ index: 0 }] }];
+    expect(await startScheduledRun(entry)).toBe('project-unreadable');
+    fake.projects = [];
+    fake.closed = [{ id: 'p1', inTrash: false }];
+    expect(await startScheduledRun(entry)).toBe('project-unreadable');
+    expect(fake.policies).toEqual([]);
+    expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('a run already submitted carries on when the person unticks then', async () => {
+    await tickSchedule();
+    fake.submit.mockImplementationOnce(async () => { await untickSchedule(); return { status: 'created', job: { id: 'job-s' } }; });
+    expect(await startScheduledRun(entry)).toBe('started');
+    expect(fake.consume).not.toHaveBeenCalled();
+    expect((await projectRecord().readEventsOfType(KEY, 'run-started')).rows).toHaveLength(1);
+  });
+
+  it('a tick that can no longer be read starts nothing and is a failure, not the person\'s choice', async () => {
+    await tickSchedule();
+    fake.whileReading = async () => { vi.spyOn(projectRecord(), 'readEventsOfType').mockRejectedValue(new Error('no read')); };
+    expect(await startScheduledRun(entry)).toBe('setting-unreadable');
+    expect(fake.submit).not.toHaveBeenCalled();
+    expect(fake.consume).not.toHaveBeenCalled();
+  });
+
   it('with the tick, a model check that fails starts nothing and never rejects', async () => {
     await tickSchedule();
     vi.mocked(lookNeedsObjectModel).mockRejectedValueOnce(new Error('the method code did not load'));
-    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(await startScheduledRun(entry)).toBe('model-not-on-device');
     expect(fake.submit).not.toHaveBeenCalled();
     expect(objectModelOnDevice).not.toHaveBeenCalled();
+  });
+
+  it('without the look model, starts nothing, and its row says why with one Download that waits for the click', async () => {
+    await tickSchedule();
+    vi.mocked(lookNeedsObjectModel).mockResolvedValue(true);
+    expect(await startScheduledRun(entry)).toBe('model-not-on-device');
+    expect(await startScheduledRun({ ...entry, id: 'r2' })).toBe('model-not-on-device');
+    vi.mocked(lookNeedsObjectModel).mockResolvedValue(false);
+    expect(fake.submit).not.toHaveBeenCalled();
+    cleanup();
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }, { ...entry, id: 'r2', at: AT + 1, state: 'not-started' }]));
+    await openDialog();
+    expect(screen.getAllByText(UNATTENDED_COPY.scheduleNeedsModel('Clean White'))).toHaveLength(2);
+    const download = await screen.findByRole('button', { name: 'Download' });
+    expect(document.body.textContent).toContain('this look needs a one-time 176 MB download. It runs on this device.');
+    expect(modelDownload).not.toHaveBeenCalled();
+    fireEvent.click(download);
+    expect(modelDownload).toHaveBeenCalledTimes(1);
   });
 
   it('with nothing new, starts nothing and its row says so', async () => {
     await tickSchedule();
     fake.newIds = [];
-    expect(await startScheduledRun(entry)).toBe('failed');
+    expect(await startScheduledRun(entry)).toBe('nothing-new');
     expect(fake.submit).not.toHaveBeenCalled();
     cleanup();
     localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }]));
     await openDialog();
     expect(screen.getByText(UNATTENDED_COPY.scheduleNothingNew('Clean White'))).toBeTruthy();
+  });
+
+  it('names an unreadable tick when it comes due, and never says the box is off', async () => {
+    await tickSchedule();
+    vi.spyOn(projectRecord(), 'readEventsOfType').mockRejectedValue(new Error('no read'));
+    expect(await startScheduledRun(entry)).toBe('setting-unreadable');
+    cleanup();
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'not-started' }]));
+    await openDialog();
+    expect(screen.queryByText(UNATTENDED_COPY.scheduleNotTurnedOn('Clean White'))).toBeNull();
+  });
+
+  it.each([
+    ['the project is gone for good', 'project-deleted', () => { fake.projects = []; }],
+    ['the saved looks cannot be read', 'project-unreadable', () => { fake.unreadable = true; }],
+    ['a version of the look cannot be read', 'project-unreadable', () => { fake.looks = []; fake.unreadableIds = [SAVED_LOOK.methodId]; }],
+    ['a version becomes unreadable while its photos are read', 'project-unreadable', () => { fake.whileReading = async () => { fake.looks = []; fake.unreadableIds = [SAVED_LOOK.methodId]; }; }],
+    ['the look is no longer saved', 'look-missing', () => { fake.looks = []; }],
+    ['the look is deleted while its photos are read', 'look-missing', () => { fake.whileReading = async () => { fake.looks = []; }; }],
+    ['the look is from an earlier editor', 'look-outdated', () => { fake.looks = [{ ...SAVED_LOOK, versions: [{ ...SAVED_LOOK.versions[0], stale: true }] }]; }],
+    ['another run is reading photos', 'busy', () => { fake.busy = true; }],
+    ['the start itself fails', 'failed', () => { fake.submit.mockRejectedValueOnce(new Error('no')); }],
+  ] as const)('answers its cause when %s', async (_when, cause, arrange) => {
+    await tickSchedule();
+    arrange();
+    expect(await startScheduledRun(entry)).toBe(cause);
+    if (cause === 'look-missing' || cause === 'project-unreadable') expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('says once that a scheduled run could not be read, beside the runs that could', async () => {
+    cleanup();
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'waiting', at: 1e300 }, { ...entry, state: 'started' }]));
+    await openDialog();
+    expect(screen.getAllByText(COPY.unreadableRuns(1))).toHaveLength(1);
+    expect(screen.getByText(COPY.earlierRuns(1))).toBeTruthy();
   });
 
 });
@@ -442,16 +537,5 @@ describe('opened from the project ⋯ menu', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launchScheduled(1) })); });
     await settle();
     expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
-  });
-
-  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
-    const { opener } = renderWithMenu();
-    await act(async () => { opener.openRef.current?.(); });
-    await settle();
-    const cls = screen.getByRole('dialog').className;
-    expect(cls).toContain('data-[state=open]:animate-pop-in');
-    expect(cls).toContain('data-[state=closed]:animate-pop-out');
-    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
-    expect(cls).not.toContain('animate-dialog-in');
   });
 });

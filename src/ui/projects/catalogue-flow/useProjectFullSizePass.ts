@@ -3,6 +3,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectMethodReviewIsLive } from '@/ui/projects/projectMethodReviewModel';
+import { quickLookReadsFullSize, subscribeQuickLookFullSize } from '@/ui/projects/page-frame/quickLookFullSize';
 import type { FullSizePassPorts } from '@/ui/projects/project-methods-lazy/projectMethodFullSizePass';
 
 type PassModule = typeof import('@/ui/projects/project-methods-lazy/projectMethodFullSizePass');
@@ -12,7 +13,7 @@ export interface ProjectFullSizePass {
   readonly total: number;
   /** Ready drafts that passed at full size. */
   readonly passedOrdinals: ReadonlySet<number>;
-  /** Photos of ready drafts not yet measured; their tiles read as still working. */
+  /** Photos of ready drafts not yet measured; their tiles read as measuring. */
   readonly pendingPhotoIds: ReadonlySet<string>;
   /**
    * Photos of ready drafts the ended pass could not measure (see `FullSizePassState.unmeasured`). Not ready and not
@@ -102,11 +103,12 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
     });
     const handle = pass.startFullSizePass(current, walk.ordinals, {
       ...real,
-      mayWork: () => !pausedRef.current && real.mayWork(),
+      mayWork: () => !pausedRef.current && !quickLookReadsFullSize() && real.mayWork(),
       subscribeMayWork(listener) {
         const off = real.subscribeMayWork?.(listener);
+        const offQuickLook = subscribeQuickLookFullSize(listener);
         pauseListeners.add(listener);
-        return () => { off?.(); pauseListeners.delete(listener); };
+        return () => { off?.(); offQuickLook(); pauseListeners.delete(listener); };
       },
     });
     return () => {
@@ -128,7 +130,7 @@ export function useProjectFullSizePass(project: LibraryProject, job: AutomationJ
 
   return useMemo(() => {
     const passedOrdinals = new Set(readyOrdinals.filter(ordinal => state?.passed.has(ordinal)));
-    // Only an ended walk gives up on a draft; while it walks, a draft it has not answered still reads as working.
+    // Only an ended walk gives up on a draft; while it walks, a draft it has not answered still reads as measuring.
     const unmeasured = new Set(state && !state.working ? readyOrdinals.filter(ordinal => state.unmeasured.has(ordinal) && !passedOrdinals.has(ordinal)) : []);
     // Moved to "need you" by the pass, still listed ready until the jobs refresh lands: neither working nor keepable.
     const failed = state?.failedOrdinals ?? NO_ORDINALS;

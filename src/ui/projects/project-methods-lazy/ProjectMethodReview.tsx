@@ -1,11 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CircleMinus } from 'lucide-react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
   type ProjectMethodKeepRefusal, type ProjectMethodKeepSelection, type ProjectMethodStaleLookReason, type ProjectMethodUndoOutcome } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { methodCapabilityBindingsSuperseded, requireCurrentProjectLook } from '@/lib/automation/project/jobs/projectMethodPlan';
+import { answerRunEnded, answerRunOf, sameAnswerRun } from '@/lib/automation/project/decide';
 import { markProjectMethodTiming, measureProjectMethodTiming } from '@/lib/automation/project/jobs/projectMethodTiming';
 import { projectMethodRunRestIds } from './projectMethodRunRest';
 import { ProjectMethodInspector, type ProjectMethodInspectorPrefetch } from './ProjectMethodInspector';
@@ -36,6 +38,7 @@ import {
   type ProjectMethodReviewOverride,
 } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { useDecide } from '@/ui/projects/decide/useDecide';
 import type { ProjectMethodReviewSection } from '@/ui/projects/projectMethodsRequest';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -47,13 +50,16 @@ import { beginCatalogueKeepAll, catalogueKeepAllProgress, endCatalogueKeepAll, r
 import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { useExportHeldUnderPointer } from '@/ui/projects/catalogue-flow/exportHeldUnderPointer';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { projectMethodKeepPorts, projectMethodRekeepCardState, withBulkProjectMethodKeepPorts, type ProjectMethodKeepEstimate, type ProjectMethodRekeepRefusal } from './projectMethodKeepHost';
 import { warmProjectMethodKeepWorker } from './projectMethodKeepPool';
 import {
   resolveNeedCheckGroupInReview,
   saveApprovedMarginMarksToLook,
   scanMarginTextGroupMarks,
+  type ReviewStillHeld,
 } from './projectMethodReviewResolve';
+import { noDraftLine } from './projectMethodStillHeldCopy';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -68,8 +74,8 @@ import { useProjectMethodStorageRelease } from './projectMethodStorageRelease';
 import { ProjectMethodStorageReportDetails } from './ProjectMethodStorageReportDetails';
 import { undoProjectMethodResults } from '@/lib/automation/project/jobs/projectMethodUndoAll';
 import { focusProjectMethodResultCard, ProjectMethodNeedCheckGroups } from './ProjectMethodNeedCheckGroups';
-import { decideOnePhoto, useProjectMethodGroupDecisions, type ExportReviewedSelection } from './projectMethodGroupDecisions';
-import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, useProjectMethodFixes } from './ProjectMethodFixMenu';
+import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
+import { openProjectMethodFixMenu, ProjectMethodRowFixMenu, type ProjectMethodFixes } from './ProjectMethodFixMenu';
 import { ProjectMethodFixLearn } from './ProjectMethodFixLearn';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_DECISION_COPY } from './projectMethodGroupDecisionCopy';
 import { groupNeedCheckRows, ledgerDeliveryOriginalIds, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
@@ -77,12 +83,14 @@ import { ProjectMethodRunningView, runningHoldReasons } from './ProjectMethodRun
 import { RUN_NOW_DONE_SLOTS } from './ProjectMethodRunningNow';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECT_COPY } from './projectMethodInspectorCopy';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';
-import { loadHoldsWithAsides, pruneHolds, setHold } from '@/ui/projects/projectMethodReviewHolds';
+import { loadHoldsWithAsides, pruneHolds } from '@/ui/projects/projectMethodReviewHolds';
+import { changeReviewHold } from '@/ui/projects/first-row/setAside';
 import { useKeepJoin } from '@/ui/projects/keep-join/useKeepJoin';
 import { PROJECT_METHOD_RUN_CONTROL_COPY as CONTROL_COPY } from './projectMethodRunControlCopy';
 import { useProjectMethodRunWorkerStatus } from './projectMethodSlowPhoto';
@@ -104,6 +112,9 @@ import {
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { ObjectModelRunLine } from '@/ui/projects/away/ObjectModelRunLine';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -127,6 +138,8 @@ const engineConnected = () => __AGENTIC_PROVIDERS__ && generalImageConnection.ge
 interface ProjectMethodReviewProps {
   readonly jobId: string;
   readonly initialSection?: ProjectMethodReviewSection;
+  /** Open the ready results in Storefront Grid, Most Different First. */
+  readonly together?: boolean;
   readonly focusAfterRefId?: string;
   /** Need a check opens on this photo's own card (its click-the-product control when offered); `focusAfterRefId` wins. */
   readonly focusRefId?: string;
@@ -298,8 +311,6 @@ const ResultCardShell = memo(function ResultCardShell({ ordinal, title, pending 
   </li>;
 });
 
-type ReviewFixesHandle = ReturnType<typeof useProjectMethodFixes>;
-
 interface PreparedResultCardProps {
   readonly row: ProjectMethodResultRow;
   readonly title: string;
@@ -330,9 +341,9 @@ interface PreparedResultCardProps {
   readonly lookBackdrop: ReturnType<typeof projectMethodBackdropOf>;
   readonly lookGuides: ReturnType<typeof projectMethodGuidesOf>;
   readonly connected: boolean;
-  readonly fixes: ReviewFixesHandle;
+  readonly fixes: ProjectMethodFixes;
   // Primitive fix states ensure memo re-renders this card whenever its own fix ledger state changes.
-  readonly fixRecorded: ReturnType<ReviewFixesHandle['recorded']>;
+  readonly fixRecorded: ReturnType<ProjectMethodFixes['recorded']>;
   readonly fixFailed: boolean;
   readonly fixRecordable: boolean;
   readonly fixUnreadable: boolean;
@@ -352,7 +363,7 @@ interface PreparedResultCardProps {
   readonly onApplyAgainCard: (documentRefId: string, undoneOperationId: string) => void;
   readonly onOpenInEditorCard: (documentRefId: string, opener: HTMLButtonElement) => void;
   readonly onOpenInAskCard?: (documentRefId: string) => void;
-  readonly onSetAsideFix: (row: ProjectMethodResultRow, kind: 'original' | 'left-out') => void;
+  readonly onSetAsideFix: (row: ProjectMethodResultRow) => void;
 }
 
 const PreparedResultCard = memo(function PreparedResultCard({
@@ -477,7 +488,7 @@ const PreparedResultCard = memo(function PreparedResultCard({
       {editorConflict ? <p className="text-[12px] text-secondary">{COPY.editorConflictNext}</p> : null}
     </>;
   };
-  return <ResultCardShell className={storefront ? 'focus-ring scroll-mt-24 min-w-0 rounded p-1' : `${CARD} ${FOCUS_CARD} focus-ring scroll-mt-24`}
+  return <ResultCardShell className={storefront ? 'focus-ring scroll-mb-2 scroll-mt-24 min-w-0 rounded p-1' : `${CARD} ${FOCUS_CARD} focus-ring scroll-mb-2 scroll-mt-24`}
     data-project-method-result={row.documentRefId} data-project-method-result-state={row.state}
     ordinal={row.ordinal} onVisible={onVisible} observeSeen={observeSeen}
     onSeen={onSeen} onHeightMeasured={onHeightMeasured} pinned={pinned} tabIndex={tabIndex} bodyReady={bodyReady} title={title}
@@ -739,7 +750,16 @@ const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspe
 });
 
 /** The pinned header fades into the results beneath it, so a card scrolled up to it never meets its border edge-on. */
-const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-panel after:to-transparent';
+const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-elevated after:to-transparent';
+
+/** The strip puts focus on a section's heading; J from there goes to its first photo, as J goes on from any photo. */
+function enterFirstCard(event: KeyboardEvent<HTMLElement>, enter: () => void) {
+  if (event.target !== event.currentTarget || event.key.toLowerCase() !== 'j'
+    || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  enter();
+}
 
 function stepReadyCard(
   event: KeyboardEvent<HTMLUListElement>,
@@ -802,15 +822,15 @@ function stepReadyCard(
 }
 
 // ── 3. ReviewJob State and Subscriptions ─────────────────────────────────────
-function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
+function ReviewJob({ jobId, project, actions, footerHost, initialSection, together = false, focusAfterRefId, focusRefId, onDone, onOpenInAsk, onOpenInEditor, onChangeSettings, onApplyAgain, onRetryChangedPhoto, onRetryGroupSameLook, onRetryStaleLook, onApplyUpdatedLook, onTurnOffStep, turningOffCapabilityId, onExportKept, onExportReviewed, onTryGroupAgain, onRunRest, onSelectInProject, savedMethod, onLookSaved, staleLookUnavailable, onTeachStep }: ProjectMethodReviewProps) {
   const connected = useSyncExternalStore(generalImageConnection.subscribe, engineConnected);
   // A Keep All Ready the band started: a second one is refused, so Review shows that one's progress instead.
   const bandKeeping = useSyncExternalStore(subscribeCatalogueKeepAll, () => catalogueKeepAllProgress(project.id));
   const job = useAutomationJobsStore(state => state.jobs.find(item => item.id === jobId) ?? null);
   const scope = job?.plan.projectMethod;
   const targets = scope?.targets;
-  const groupDecisions = useProjectMethodGroupDecisions(project, jobId);
-  const fixes = useProjectMethodFixes(project, jobId);
+  const answers = useDecide(project, jobId, job);
+  const { read: decisions, fixes } = answers;
   const [activeInspectorOrdinal, setActiveInspectorOrdinal] = useState<number | null>(null);
   const inspectorOpener = useRef<HTMLElement | null>(null);
   const lastInspectorRefId = useRef<string | null>(null);
@@ -832,7 +852,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const [sectionComparisonViews, setSectionComparisonViews] = useState<Partial<Record<ProjectMethodResultRow['state'], ProjectMethodSectionComparisonView>>>({});
   // A section in storefront mode shows After-only tiles; guides draw the Look's margin over each one.
   // Most Different First is view state: it orders tiles and never changes History, row state or Keep All Ready.
-  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean; readonly mostDifferent?: boolean }>>>({});
+  const [storefrontSections, setStorefrontSections] = useState<Partial<Record<ProjectMethodResultRow['state'], { readonly guides: boolean; readonly mostDifferent?: boolean }>>>(() => together ? { changed: { guides: false, mostDifferent: true } } : {});
   // Pin as Reference is view state too: one per review, gone when Review closes or the pinned result changes.
   const [referencePin, setReferencePin] = useState<{ readonly ordinal: number; readonly digest: string } | null>(null);
   const [referenceCleared, setReferenceCleared] = useState(false);
@@ -900,10 +920,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     readonly override: ProjectMethodReviewOverride;
     readonly promoted: number;
     readonly total: number;
+    /** Why the photos without a draft have none, from the press itself; absent when it did not answer for all of them. */
+    readonly why?: readonly ReviewStillHeld[];
     readonly saveState: 'idle' | 'saving' | 'saved' | 'failed';
     readonly savedName?: string;
     readonly savedVersion?: number;
   } | null>(null);
+  const modelNeed = useObjectModelNeed();
   const groupResolveAbort = useRef<AbortController | null>(null);
   const smallerResultsNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1068,12 +1091,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     && targets?.[row.ordinal]?.documentRefId === row.documentRefId
     && holds.documents.get(row.ordinal) === row.documentRefId ? [row.ordinal] : [])), [rows, targets, holds.documents]);
   const changeHold = (ordinal: number, documentRefId: string, on: boolean) => {
-    const failed = !setHold(project, jobId, ordinal, documentRefId, on);
+    const failed = !changeReviewHold({ project, jobId, ordinal, documentRefId }, on, held.has(ordinal));
     setUnsavedHolds(current => {
       if (current.has(ordinal) === failed) return current;
       const next = new Set(current);
-      if (failed) next.add(ordinal);
-      else next.delete(ordinal);
+      next[failed ? 'add' : 'delete'](ordinal);
       return next;
     });
     if (on || !failed) setHolds(current => {
@@ -1547,6 +1569,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     if (ordinals.length > 1 && !shared) return;
     keepOutlivesReview.current = shared !== null;
     setOperationPins(new Set(ordinals));
+    // "Review their sizes before keeping them" is over once a Keep starts; a margin-text line still offers its save.
+    setGroupResolveNotice(current => current && !isMarginTextReviewOverride(current.override) ? null : current);
     const ownerCard = owner?.closest<HTMLElement>('[data-project-method-result][data-project-method-result-state="changed"]') ?? null;
     const ownedFocus = owner ? focusReviewStatus(owner) : false;
     focusKeepStop.current = ownedFocus && ordinals.length > 1;
@@ -1752,6 +1776,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const controller = new AbortController();
     groupResolveAbort.current = controller;
     setGroupResolveNotice(null);
+    modelNeed.clear();
+    const needToken = modelNeed.start();
+    const subjectEvidence = modelNeed.watch(browserProjectMethodSubjectEvidence);
     setActivity({ kind: 'group-resolve', override, done: 0, total: ordinals.length });
     const readSource = (proj: LibraryProject, id: string) => readProjectMethodSource(proj, id, { ensureReadPermission });
     const onProgress = (done: number, total: number) => setActivity({ kind: 'group-resolve', override, done, total });
@@ -1759,27 +1786,30 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (override === 'keep-size' || override === 'smaller-result') {
         // A plain choice is the person's: it reaches the project record for the photos it made a draft for.
         const outcome = await resolveAndRecordChoice({ project, jobId, choice: override, ordinals, rows, signal: controller.signal, onProgress }, {
-          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence: browserProjectMethodSubjectEvidence,
+          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence,
           listItems: id => automationJobsDatabase.listItems(id), refresh: () => Promise.resolve(),
         });
         if (!controller.signal.aborted) {
-          setGroupResolveNotice({ override, promoted: outcome.promoted.length, total: outcome.requested, saveState: 'idle' });
+          setGroupResolveNotice({ override, promoted: outcome.promoted.length, total: outcome.requested, why: outcome.why, saveState: 'idle' });
         }
         return;
       }
+      const held = new Map<number, ReviewStillHeld>();
       const outcome = await resolveNeedCheckGroupInReview({
+        onStillHeld: (ordinal, why) => { held.set(ordinal, why); },
         jobId,
         ordinals,
         override,
         project,
         database: automationJobsDatabase,
         readSource,
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence,
         signal: controller.signal,
         onProgress,
       });
       if (!controller.signal.aborted) {
-        setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total, saveState: 'idle' });
+        setGroupResolveNotice({ override, promoted: outcome.promoted, total: outcome.total,
+          ...(held.size === outcome.total - outcome.promoted ? { why: [...held.values()] } : {}), saveState: 'idle' });
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -1787,6 +1817,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       }
     } finally {
       if (groupResolveAbort.current === controller) groupResolveAbort.current = null;
+      if (!controller.signal.aborted) modelNeed.finish(needToken);
       await refresh(true);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       setActivity(null);
@@ -1826,6 +1857,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const saveMarginTextToLook = async () => {
     if (busy || !savedMethod || !isMarginTextReviewOverride(groupResolveNotice?.override)) return;
     setActivity({ kind: 'save-look' });
+    modelNeed.clear();
+    const needToken = modelNeed.start();
     setGroupResolveNotice(current => current ? { ...current, saveState: 'saving' } : current);
     try {
       const persistedMarkSet = await automationJobsDatabase.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
@@ -1835,7 +1868,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         savedMethod,
         approvedMarks: groupResolveNotice.override.marginText.marks,
         readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence: modelNeed.watch(browserProjectMethodSubjectEvidence),
+        signal: modelNeed.signal(),
         markSet: markSet ?? undefined,
       });
       if (outcome.status === 'saved') {
@@ -1854,6 +1888,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     } catch {
       setGroupResolveNotice(current => current ? { ...current, saveState: 'failed' } : current);
     } finally {
+      modelNeed.finish(needToken);
       setActivity(null);
     }
   };
@@ -2048,8 +2083,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const unfinished = remaining.filter(row => projectMethodReviewItemUnfinished(row.state));
   const allChecks = terminal && !paused && !stopped && !blockedByStaleLook ? remaining
     : remaining.filter(row => !projectMethodReviewItemUnfinished(row.state));
-  const deliveryTerminal = job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled';
-  const partition = splitNeedCheckDecisions(allChecks, groupDecisions.read, { project, scope, terminal: deliveryTerminal && terminal });
+  const deliveryTerminal = job ? answerRunEnded(job) : false;
+  const partition = splitNeedCheckDecisions(allChecks, decisions, { project, scope, terminal: deliveryTerminal && terminal });
   const checks = partition.unresolved;
   // Free… shows wherever the screen says prepared results filled the room: a storage-full group or a run paused for it.
   const storageHeld = job?.methodHold?.kind === 'storage-full' && (paused || resumeStopped);
@@ -2060,7 +2095,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const resolvedCount = partition.original.length + partition.omit.length;
   // Ready cards resolved through Fix this photo (Use the original) count too, by the export's own ledger checks.
   const ledgerOriginals = scope && fixes.ledger
-    ? ledgerDeliveryOriginalIds(project, scope, [...partition.original, ...partition.omit], fixes.ledger) : [];
+    ? ledgerDeliveryOriginalIds(project, scope, rows, decisions, partition, fixes.ledger) : [];
   const originalIds = [...new Set([...partition.original.map(({ row }) => row.documentRefId), ...ledgerOriginals])];
   const readCurrentChecks = async () => {
     if (!job || !scope) return () => null;
@@ -2070,10 +2105,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     return () => {
       const freshJob = useAutomationJobsStore.getState().jobs.find(item => item.id === jobId);
       const freshProject = useLibraryStore.getState().projects.find(item => item.id === project.id);
-      if (!freshJob || freshJob.plan !== job.plan || freshJob.fencingEpoch !== job.fencingEpoch
-        || freshJob.status !== job.status || projectMethodReviewIsLive(freshJob)
+      if (!freshJob || !sameAnswerRun(answerRunOf(job), answerRunOf(freshJob)) || projectMethodReviewIsLive(freshJob)
         || !freshProject || freshProject.createdAt !== project.createdAt) return null;
-      return { rows: freshRows, project: freshProject, scope };
+      return { rows: freshRows, project: freshProject };
     };
   };
   const leftToProcess = stopped ? unfinished.filter(row => refs.has(row.documentRefId)).length : 0;
@@ -2099,13 +2133,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     : showBulkKeepSummary ? COPY.bulkKeepSummary(keepSummary.requested, keepSummary.kept, keepSummary.notKept.length, movedToChecks)
       : COPY.keptCount(kept, preparedCount);
   const keptIds = rows.filter(row => row.state === 'kept' && refs.has(row.documentRefId)).map(row => row.documentRefId);
+  // A Ready card the person answered another way leaves Keep All Ready.
+  const leaveReady = ({ state, ordinal }: ProjectMethodResultRow) => { if (state === 'changed' && !held.has(ordinal)) toggleHold(ordinal); };
   const fixMenu = (row: ProjectMethodResultRow, tabIndex?: number) => <ProjectMethodRowFixMenu connected={connected} disabled={busy} fixes={fixes}
     onOpenInAsk={onOpenInAsk} onOpenInEditor={onOpenInEditor} photo={refs.get(row.documentRefId)} row={row} tabIndex={tabIndex}
-    onSetAside={(fixed, kind) => {
-      // A Ready card leaves Keep All Ready; an eligible check also gets the one-photo delivery decision it stands for.
-      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
-    }} />;
+    onSetAside={leaveReady} />;
 
   const awaitingBulkCapacity = changed.some(ordinal => !held.has(ordinal) && awaitingCapacity(ordinal));
   const keepAllReady = (owner: HTMLButtonElement) => {
@@ -2137,10 +2169,13 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     && (passing.length > 0 || awaitingBulkCapacity);
   const showKeepAgain = terminal && Boolean(actions) && !staleLook && repeatOperations.size > 0;
   // The footer's right group is More, Proof Sheet, Close and the one forward action; the rest of what a state adds lives in More.
-  const exportKeptPrimary = terminal && !showKeepAllReady && !showKeepAgain && keptIds.length > 0 && Boolean(onExportKept);
+  // One undone photo does not take Export's seat: Keep Again leads only once nothing kept is left to export.
+  const exportKeptPrimary = terminal && !showKeepAllReady && keptIds.length > 0 && Boolean(onExportKept);
   const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
   // Export Kept Photos… arrives in Keep All Ready's seat when a Keep ends: held under the pointer that pressed Keep, as the band's Export is.
-  const exportKeptHeld = useExportHeldUnderPointer(showKeepAllReady || showKeepAgain ? 'keep-ready' : exportKeptPrimary ? 'export' : undefined);
+  const exportKeptHeld = useExportHeldUnderPointer(exportKeptPrimary ? 'export' : showKeepAllReady || showKeepAgain ? 'keep-ready' : undefined);
+  // Run in Background gives its seat to Keep All Ready when the run ends; a late press on it must not keep or export.
+  const footerHeld = useHeldAfterSwap(!terminal ? 'background' : showKeepAllReady ? 'keep-ready' : exportKeptPrimary ? 'export' : showKeepAgain ? 'keep-again' : null);
   const readyCount = prepared.filter(row => row.state === 'changed').length;
   const undoneCount = prepared.length - readyCount - kept;
   // Held drafts stay in this section, but its tab counts only the photos Keep All Ready would keep.
@@ -2181,12 +2216,15 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     let frame = 0;
     const track = () => {
       frame = 0;
-      const edge = (reviewHeader.current?.getBoundingClientRect().bottom ?? 0) + 8;
+      const edge = (reviewHeader.current?.getBoundingClientRect().bottom ?? 0) + 32;
       let current = ids[0]!;
       for (const id of ids) {
         const top = document.getElementById(id)?.getBoundingClientRect().top;
         if (top !== undefined && top <= edge) current = id;
       }
+      // A short last section never reaches the header; at the end of the scroll it is the one being read.
+      const view = isDocumentScrollHost(scrollHost) ? document.documentElement : scrollHost;
+      if (view.scrollTop > 0 && view.scrollTop + view.clientHeight >= view.scrollHeight - 2) current = ids.at(-1)!;
       setCurrentSection(current);
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(track); };
@@ -2312,11 +2350,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     onApplyAgain,
     onOpenInEditor,
     onOpenInAsk,
-    setAsideFix: (fixed: ProjectMethodResultRow, kind: 'original' | 'left-out') => {
-      // A Ready card leaves Keep All Ready; an eligible check also gets the one-photo delivery decision it stands for.
-      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
-    },
+    leaveReady,
   });
   cardActionsRef.current = {
     toggleHold,
@@ -2328,24 +2362,19 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     onApplyAgain,
     onOpenInEditor,
     onOpenInAsk,
-    setAsideFix: (fixed, kind) => {
-      if (fixed.state === 'changed') { if (!held.has(fixed.ordinal)) toggleHold(fixed.ordinal); return; }
-      if (scope && fixed.recordedHead && partition.eligible.has(fixed)) decideOnePhoto(groupDecisions.store, jobId, { ...fixed, recordedHead: fixed.recordedHead }, kind);
-    },
+    leaveReady,
   };
   const fixesRef = useRef(fixes);
   fixesRef.current = fixes;
-  const stableFixes = useMemo<ReviewFixesHandle>(() => ({
+  const stableFixes = useMemo<ProjectMethodFixes>(() => ({
     get unreadable() { return fixesRef.current.unreadable; },
     get ledger() { return fixesRef.current.ledger; },
     failed: row => fixesRef.current.failed(row),
     recorded: row => fixesRef.current.recorded(row),
     recordable: row => fixesRef.current.recordable(row),
     begin: (row, kind) => fixesRef.current.begin(row, kind),
-    record: (row, kind) => fixesRef.current.record(row, kind),
+    answer: (row, kind) => fixesRef.current.answer(row, kind),
     clear: row => fixesRef.current.clear(row),
-    recordMany: (list, kind) => fixesRef.current.recordMany(list, kind),
-    clearMany: (list, written) => fixesRef.current.clearMany(list, written),
   }), []);
   const handleToggleHoldCard = useCallback((ordinal: number) => cardActionsRef.current.toggleHold(ordinal), []);
   const handleTogglePinCard = useCallback((row: ProjectMethodResultRow) => cardActionsRef.current.togglePin(row), []);
@@ -2364,9 +2393,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const handleOpenInAskCard = useCallback((documentRefId: string) => {
     cardActionsRef.current.onOpenInAsk?.(documentRefId);
   }, []);
-  const handleSetAsideFixCard = useCallback((fixed: ProjectMethodResultRow, kind: 'original' | 'left-out') => {
-    cardActionsRef.current.setAsideFix(fixed, kind);
-  }, []);
+  const handleSetAsideFixCard = useCallback((fixed: ProjectMethodResultRow) => cardActionsRef.current.leaveReady(fixed), []);
   const differenceStatus = (state: ProjectMethodResultRow['state'], total: number) => {
     const ranking = differenceRankings.get(state);
     if (!ranking) return null;
@@ -2414,6 +2441,21 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const readyInHeader = navigationShown && !runBanner && shownPrepared.some(row => row.state === 'changed');
   // `split` is the sticky header: Logo Detail and Storefront Grid stay on its first row, and the controls that only
   // exist while Storefront Grid is pressed go to a second row. A section's own toolbar keeps them in one row.
+  // Tiles are far shorter than cards, so the same scroll offset is another photo: stay with the one being looked at.
+  const gridAnchor = useRef<string | null>(null);
+  const firstCardInView = (state: ProjectMethodResultRow['state']): string | null => {
+    const edge = reviewHeader.current?.getBoundingClientRect().bottom ?? 0;
+    const cards = [...reviewBody.current?.querySelectorAll<HTMLElement>(`[data-project-method-result-state="${state}"]`) ?? []];
+    if (!cards[0] || cards[0].getBoundingClientRect().top >= edge) return null;
+    return cards.find(card => card.getBoundingClientRect().bottom > edge + 32)?.dataset.projectMethodResult ?? null;
+  };
+  useLayoutEffect(() => {
+    const anchor = gridAnchor.current;
+    gridAnchor.current = null;
+    if (!anchor) return;
+    const frame = requestAnimationFrame(() => { revealPreparedCard(anchor, false); });
+    return () => cancelAnimationFrame(frame);
+  }, [revealPreparedCard, storefrontSections]);
   const sectionViewControls = (state: ProjectMethodResultRow['state'], sectionRows: readonly ProjectMethodResultRow[], split = false) => {
     const sectionView = sectionComparisonViews[state];
     const storefront = state === 'undone' ? undefined : storefrontSections[state];
@@ -2421,7 +2463,10 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const differingKept = storefront?.mostDifferent ? differingToUndo(state, sectionRows) : [];
     const showLogoChoice = sectionRows.some(row => row.markAction === 'replaced' || (previews.get(row.ordinal)?.key === comparisonKey(row) && previews.get(row.ordinal)?.pixels?.logo));
     const storefrontToggle = <button aria-pressed={Boolean(storefront)} className={GHOST_TOGGLE} type="button" data-testid="drive-review-storefront-toggle"
-      onClick={() => setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }))}>
+      onClick={() => {
+        gridAnchor.current = firstCardInView(state);
+        setStorefrontSections(current => ({ ...current, [state]: current[state] ? undefined : { guides: false } }));
+      }}>
       {REVIEW_COPY.storefrontGrid}
     </button>;
     const logoButton = showLogoChoice ? <button aria-pressed={sectionView?.view === 'logo'} className={GHOST_TOGGLE}
@@ -2464,9 +2509,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     // Ready's own heading row folds into the review header: the strip already names it, and its view toggles sit at the right.
     const inHeader = section.state === 'changed' && readyInHeader;
     // The shortcut hint stays the section's description; on screen it lives in the Storefront Grid tooltip.
-    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
+    // `relative` keeps Ready's visually hidden heading inside the scroller, so the strip can scroll back to it.
+    return <section aria-labelledby={section.id} aria-describedby={section.state === 'changed' ? 'method-review-ready-keys' : undefined} className="relative grid gap-2 [&>#method-review-ready-keys]:sr-only" key={section.state}>
       <div className={inHeader ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
-        <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
+        <h4 className={`${inHeader ? 'sr-only ' : ''}scroll-mt-16 text-[13px] font-semibold text-primary`} id={section.id} onKeyDown={event => enterFirstCard(event, () => revealPreparedCard(sectionRows[0]!.documentRefId, true))}
+          ref={initialSection === 'ready' && section === firstResultSection ? setSectionTarget : undefined} tabIndex={-1}>
           {REVIEW_COPY.withHeld(section.heading(sectionRows.length - heldReady(sectionRows)), heldReady(sectionRows))}
         </h4>
         {inHeader ? null : sectionViewControls(section.state, sectionRows) as ReactNode}
@@ -2606,8 +2653,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {/* Header: title and size, the section strip, and Ready's view toggles on one row; Storefront Grid's own controls on a second. A paused or stopped run pins its status
         and Resume above the results instead, so opening at Ready never scrolls them away. The same elements stay mounted
         across Pause and Resume, which keeps the status element's focus. */}
-    <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2'
-      : 'sticky -top-4 z-10 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-panel py-2'}`}
+    <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-elevated py-2'
+      : 'sticky -top-4 z-10 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-elevated py-2'}`}
       data-project-method-review-header="true" data-project-method-run-banner={runBanner ?? undefined} ref={reviewHeader}>
     <div className={runBanner ? 'flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2' : 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1'}>
       <h3 className="focus-ring rounded text-[15px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{REVIEW_COPY.title}</h3>
@@ -2620,7 +2667,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {runBanner ? <div className="ml-auto flex flex-wrap items-center gap-2">
         {storageHeld && storageRelease.offer ? <button className={BUTTON} data-project-method-free-stopped-runs="true"
           disabled={busy || storageRelease.offer.pending} onClick={storageRelease.offer.onFree} title={RELEASE_COPY.freeHelp} type="button">
-          {storageRelease.offer.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)}
+          <SteadyLabel busy={storageRelease.offer.pending} rest={RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)} working={RELEASE_COPY.freeing} />
         </button> : null}
         {runControlMode ? <button className={PRIMARY} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
@@ -2637,7 +2684,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {showingHeld ? sectionLink(heldSegmentId, REVIEW_COPY.heldSegment(held.size))
           : otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
       </div> : null}
-      {held.size > 0 && !showingHeld ? <a aria-disabled={busy || undefined} className={`${GHOST}${busy ? ' pointer-events-none opacity-50' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
+      {held.size > 0 && !showingHeld ? <a aria-disabled={busy || undefined} className={`${GHOST}${busy ? ' pointer-events-none opacity-dim' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
         event.preventDefault();
         if (busy) return;
         setShowOnly({ kind: 'held' });
@@ -2656,6 +2703,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </p>
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
+    <ObjectModelNeedLine need={modelNeed} />
+    {terminal && modelNeed.photos === 0 ? <ObjectModelRunLine projectId={project.id} jobId={jobId} held={checks} /> : null}
     {groupResolveNotice ? (
       <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
         ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>
@@ -2665,6 +2714,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
             : groupResolveNotice.override === 'smaller-result'
               ? COPY.smallerResultsSummary(groupResolveNotice.promoted, groupResolveNotice.total)
               : COPY.keepOwnSizeSummary(groupResolveNotice.promoted, groupResolveNotice.total)}
+          {noDraftLine(groupResolveNotice.override, groupResolveNotice.promoted, groupResolveNotice.total, groupResolveNotice.why)}
         </span>
         {showSmallerToggleInBanner ? smallerResultsToggle : null}
         {canSaveMarginTextToLook && groupResolveNotice.saveState === 'idle' ? (
@@ -2727,13 +2777,18 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {__AGENTIC_PROVIDERS__ && onTeachStep && terminal && !activeShowOnly ? <ProjectMethodFixLearn busy={busy} jobId={jobId} project={project}
       readyPhotoIds={prepared.map(row => row.documentRefId)} rows={rows} onTeach={(group, readyPhotoIds, opener) => onTeachStep({ group, opener, readyPhotoIds })} /> : null}
     {allChecks.length && !activeShowOnly && !live ? <section aria-labelledby="method-review-checks" className="grid gap-2">
-      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks" ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
+      <h4 className="scroll-mt-16 text-[13px] font-semibold text-primary" id="method-review-checks"
+        onKeyDown={event => enterFirstCard(event, () => {
+          const first = reviewBody.current?.querySelector<HTMLElement>('[data-project-method-check-groups] [data-project-method-result]');
+          if (first) focusProjectMethodResultCard(first);
+        })}
+        ref={initialSection === 'checks' ? setSectionTarget : undefined} tabIndex={-1}>
         {checks.length > 0 ? COPY.checksSection(checks.length) : GROUP_DECISION_COPY.decisionsSection}
       </h4>
       <ProjectMethodNeedCheckGroups
         busy={busy}
         connected={connected}
-        delivery={{ ...groupDecisions, scope, partition, readCurrent: readCurrentChecks }}
+        delivery={{ ...answers, scope, partition, readCurrent: readCurrentChecks }}
         enabledCapabilityIds={enabledLatestCapabilityIds}
         jobId={jobId}
         lookDefinition={lookDefinition}
@@ -2780,7 +2835,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <div className="flex w-full min-w-0 items-center gap-3">
       {/* Stop Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
       {job && (live || paused) ? <button className={DANGER_GHOST} data-project-method-run-cancel="true" disabled={cancelling}
-        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
+        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button"><SteadyLabel busy={cancelling} rest={CONTROL_COPY.cancelRun} working={CONTROL_COPY.cancelling} /></button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
           <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
@@ -2801,15 +2856,11 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               aria-valuemax={activity.total}
               aria-valuemin={0}
               aria-valuenow={activity.done}
-              className="h-1.5 w-32 overflow-hidden rounded-full bg-inset"
+              className="h-1.5 w-32 overflow-hidden rounded-full bg-control-track"
               data-project-method-keep-progress="true"
               role="progressbar"
             >
-              <div
-                className="h-full rounded-full bg-ask transition-[width] duration-150"
-                data-energy-progress="known"
-                style={{ width: `${Math.min(100, Math.round((activity.done / Math.max(1, activity.total)) * 100))}%` }}
-              />
+              <ProgressFill data-energy-progress="known" percent={(activity.done / Math.max(1, activity.total)) * 100} tone="bg-ask" />
             </div>
             <button
               className={BUTTON}
@@ -2862,15 +2913,16 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {showKeepAllReady ? (() => {
           const keepAll = <button aria-describedby={unseenPassing.length > 0 ? 'method-review-unseen-status' : undefined} className={PRIMARY}
             disabled={busy || bandKeeping !== null || checkingLookVersion || keepPassingCount === 0 || awaitingBulkCapacity}
-            onClick={event => keepAllReady(event.currentTarget)} type="button">
+            {...busyRefusal(footerHeld, event => keepAllReady(event.currentTarget))} type="button">
             {bandKeeping && !busy ? CATALOGUE_BAND_COPY.keeping(bandKeeping.done, bandKeeping.total) : COPY.keepPassing(keepPassingCount)}
           </button>;
           return unseenPassing.length > 0 ? <Tooltip content={REVIEW_COPY.notYetSeen(unseenPassing.length)} side="top">{keepAll}</Tooltip> : keepAll;
-        })() : showKeepAgain ? <button className={PRIMARY} disabled={busy || checkingLookVersion}
-          onClick={event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget)} type="button">
+        })() : showKeepAgain ? <button className={exportKeptPrimary ? BUTTON : PRIMARY} disabled={busy || checkingLookVersion}
+          {...busyRefusal(footerHeld, event => void keep([...repeatOperations.keys()], { undoneOperations: repeatOperations }, event.currentTarget))} type="button">
           {COPY.keepAgain(repeatOperations.size)}
-        </button> : exportKeptPrimary && onExportKept ? <button className={PRIMARY} data-project-method-export-kept-primary="true" disabled={busy}
-          {...busyRefusal(exportKeptHeld.held, () => onExportKept(keptIds, lookName, hasTransparency))} type="button">{COPY.exportKept}</button> : null}
+        </button> : null}
+        {exportKeptPrimary && onExportKept ? <button className={PRIMARY} data-project-method-export-kept-primary="true" disabled={busy}
+          {...busyRefusal(exportKeptHeld.held || footerHeld, () => onExportKept(keptIds, lookName, hasTransparency))} type="button">{COPY.exportKept}</button> : null}
       </div>
       </div>
     </div>, footerHost) : null}

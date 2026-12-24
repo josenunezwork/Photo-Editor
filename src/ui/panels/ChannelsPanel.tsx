@@ -1,110 +1,76 @@
-import { memo } from 'react';
+import { memo, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { Blend, Eye, EyeOff, Info } from 'lucide-react';
+import { Blend, Brush, Eye, EyeOff } from 'lucide-react';
 
 import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import type { ScopeSource } from '@/lib/shell/scopes';
+import { altKeyName } from '@/lib/shell/shortcutLabels';
+import type { ChannelRowId } from '@/state/slices/channelsSlice';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
+import { useCompositeSample } from './compositeSample';
 import { DockPanelEmpty } from './DockPanelEmpty';
+import { useRovingRows, type RovingStopProps } from './useRovingRows';
+
+const CHANNEL_ROW_STOPS = ['eye', 'row'] as const;
+const PICTURE_PX = 28;
+const COLOR_CHANNELS = ['red', 'green', 'blue'] as const;
 
 /**
- * Photoshop's Channels panel, reduced to the two things this renderer can honestly do: look at a
- * channel, and restrict a stroke to one.
- *
- * The two are deliberately separate controls. Clicking a row targets that channel AND shows it, the
- * way selecting a row does in Photoshop; the eyeball toggles visibility on its own, so you can turn
- * the composite back on and keep painting into a single channel while watching the full-colour
- * result. Spot channels and stored alpha channels are out of scope — Save/Load Selection already
- * covers stored selections.
+ * Two separate things: look at a channel, and restrict a stroke to one. Clicking a row does both; the eye changes
+ * visibility alone, so the photo can be back in full colour while the brush still paints into one channel. Neither
+ * writes History.
  */
 function ChannelsPanelBody() {
-  const channelView = useEditorStore((state) => state.channelView);
-  const channelTarget = useEditorStore((state) => state.channelTarget);
-  const selectChannelRow = useEditorStore((state) => state.selectChannelRow);
-  const setChannelVisible = useEditorStore((state) => state.setChannelVisible);
-  const showAllChannelsVisible = useEditorStore((state) => state.showAllChannelsVisible);
   const hasDocument = useEditorStore((state) => state.document !== null);
 
   if (!hasDocument) {
     return <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.channelsPhotoBody} icon={Blend} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />;
   }
 
+  return <PhotoChannels />;
+}
+
+function PhotoChannels() {
+  const channelView = useEditorStore((state) => state.channelView);
+  const channelTarget = useEditorStore((state) => state.channelTarget);
+  const selectChannelRow = useEditorStore((state) => state.selectChannelRow);
+  const sample = useCompositeSample(PICTURE_PX * 4);
   const rows = channelRows(channelView, channelTarget);
+  const roving = useRovingRows(rows.map((row) => row.id), CHANNEL_ROW_STOPS, { id: rows.find((row) => row.targeted)?.id, part: 'row' });
+  const swipe = useEyeSwipe();
   const restricted = !(channelTarget.red && channelTarget.green && channelTarget.blue);
 
   return (
-    <div className="flex flex-col gap-2 p-2">
-      <ul className="flex flex-col gap-0.5" role="list">
+    <>
+      <ul
+        aria-description="Arrow keys move between channels"
+        aria-label="Channels"
+        className="flex flex-col py-1"
+        onKeyDownCapture={roving.onKeyDownCapture}
+        role="list"
+      >
         {rows.map((row) => (
           <ChannelRowItem
+            eyeStop={roving.stop(row.id, 'eye')}
             key={row.id}
+            onEyeDown={(event) => swipe.start(row, event)}
+            onEyeEnter={() => swipe.enter(row)}
             onSelect={() => selectChannelRow(row.id)}
-            onToggleVisible={(solo) => {
-              if (solo && row.id !== 'composite') {
-                // Shift-click: show this channel alone. Doing it again on the channel that is already
-                // alone puts every channel back. Visibility only, like the plain click: no history
-                // entry, and the paint target is left where it was.
-                const alone = channelRows(channelView, channelTarget)
-                  .filter((other) => other.id !== 'composite')
-                  .every((other) => other.visible === (other.id === row.id));
-                if (alone) {
-                  showAllChannelsVisible();
-                  return;
-                }
-                // Showing the channel first clears alpha inspection, so the rest then just switch off.
-                setChannelVisible(row.id, true);
-                // Alpha inspection already supersedes the colour view, so it needs no switching off.
-                if (row.id === 'alpha') return;
-                for (const other of ['red', 'green', 'blue'] as const) {
-                  if (other !== row.id) setChannelVisible(other, false);
-                }
-                setChannelVisible('alpha', false);
-                return;
-              }
-              if (row.id === 'composite') {
-                // Visibility only. The eyeball says 'Show every channel' and must do exactly that:
-                // resetting the paint target here would cancel the restriction the row click set,
-                // which is the one workflow the two separate fields exist for.
-                showAllChannelsVisible();
-                return;
-              }
-
-              setChannelVisible(row.id, !row.visible);
-            }}
+            onToggleVisible={(solo) => { if (!swipe.tookPress()) toggleChannel(row, solo); }}
+            restricted={restricted}
             row={row}
+            rowStop={roving.stop(row.id, 'row')}
+            source={sample?.source ?? null}
           />
         ))}
       </ul>
-
-      {/*
-        Both halves of the restriction, not just the flattering one. The panel used to say only
-        that a mask stroke is exempt, which reads as "everything else obeys the target" — and six
-        raster tools do not, because the channel write mask lives on the paint-coverage shader
-        alone. The names come from the registry so the sentence cannot drift away from the code.
-        Shown only while a restriction is on: unrestricted painting needs no sentence.
-      */}
-      {restricted ? <div className="flex items-start gap-1 px-1 text-[11px] text-secondary">
-        <p className="flex-1 leading-5">{channelTargetSummary(channelTarget)}</p>
-        <Tooltip
-          content={(
-            <p className="max-w-[260px]">{CHANNEL_RESTRICTION_INFO}</p>
-          )}
-          side="top"
-        >
-          <button
-            aria-label="Which tools follow these channels"
-            className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover"
-            type="button"
-          >
-            <Info aria-hidden="true" className="h-3.5 w-3.5" />
-          </button>
-        </Tooltip>
-      </div> : null}
-    </div>
+      {restricted ? <p className="sr-only" role="status">{channelTargetSummary(channelTarget)}</p> : null}
+    </>
   );
 }
 
@@ -115,63 +81,179 @@ function ChannelsPanelBody() {
 // fails on every parent render and memo is pure overhead.
 export const ChannelsPanel = memo(ChannelsPanelBody);
 
+/** Visibility only: the paint target stays where the row click put it. */
+function toggleChannel(row: ChannelRow, solo: boolean): void {
+  const { channelTarget, channelView, setChannelVisible, showAllChannelsVisible } = useEditorStore.getState();
+  if (row.id === 'composite') {
+    showAllChannelsVisible();
+    return;
+  }
+  if (!solo) {
+    setChannelVisible(row.id, !row.visible);
+    return;
+  }
+  // Doing it again on the channel that is already alone puts every channel back.
+  const alone = channelRows(channelView, channelTarget)
+    .filter((other) => other.id !== 'composite')
+    .every((other) => other.visible === (other.id === row.id));
+  if (alone) {
+    showAllChannelsVisible();
+    return;
+  }
+  // Showing the channel first clears alpha inspection, so the rest then just switch off.
+  setChannelVisible(row.id, true);
+  // Alpha inspection already supersedes the colour view, so it needs no switching off.
+  if (row.id === 'alpha') return;
+  for (const other of COLOR_CHANNELS) if (other !== row.id) setChannelVisible(other, false);
+  setChannelVisible('alpha', false);
+}
+
+/** Press a colour's eye and drag along the column: every colour passed takes the same visibility, as layer eyes do. */
+function useEyeSwipe() {
+  const held = useRef<{ id: ChannelRowId; visible: boolean; moved: boolean } | null>(null);
+  const end = useCallback(() => {
+    // The press's own click comes after this event and still has to know whether the press became a swipe.
+    window.setTimeout(() => { held.current = null; }, 0);
+  }, []);
+  useEffect(() => {
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+  }, [end]);
+  const isColor = (id: ChannelRowId): id is 'red' | 'green' | 'blue' => id !== 'composite' && id !== 'alpha';
+  return {
+    start: (row: ChannelRow, event: ReactPointerEvent) => {
+      if (event.button !== 0 || event.pointerType === 'touch' || event.altKey || event.shiftKey || !isColor(row.id)) return;
+      held.current = { id: row.id, visible: !row.visible, moved: false };
+    },
+    enter: (row: ChannelRow) => {
+      const press = held.current;
+      if (!press || !isColor(row.id) || !isColor(press.id) || (row.id === press.id && !press.moved)) return;
+      const { setChannelVisible } = useEditorStore.getState();
+      if (!press.moved) setChannelVisible(press.id, press.visible);
+      press.moved = true;
+      setChannelVisible(row.id, press.visible);
+    },
+    tookPress: () => held.current?.moved === true,
+  };
+}
+
 // The row list only renders with a document open, so no row here is ever disabled.
-function ChannelRowItem({
-  onSelect,
-  onToggleVisible,
-  row,
-}: {
+function ChannelRowItem({ eyeStop, onEyeDown, onEyeEnter, onSelect, onToggleVisible, restricted, row, rowStop, source }: {
+  eyeStop: RovingStopProps;
+  onEyeDown: (event: ReactPointerEvent) => void;
+  onEyeEnter: () => void;
   onSelect: () => void;
   onToggleVisible: (solo: boolean) => void;
+  restricted: boolean;
   row: ChannelRow;
+  rowStop: RovingStopProps;
+  source: ScopeSource | null;
 }) {
   const VisibilityIcon = row.visible ? Eye : EyeOff;
 
   return (
     <li
       className={clsx(
-        'flex items-center rounded transition-colors duration-150 ease-pro motion-reduce:transition-none',
-        row.targeted ? 'bg-accent-surface' : 'hover:bg-hover',
+        'mx-2 flex h-8 items-center gap-2 rounded pl-2 pr-1 transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:h-11',
+        row.targeted ? 'bg-accent-surface-strong' : 'hover:bg-hover',
       )}
+      onPointerEnter={onEyeEnter}
     >
       <Tooltip
-        content={row.id === 'composite' ? row.visibilityTooltip : `${row.visibilityTooltip}. Shift-click to show only this channel.`}
-        side="right"
+        content={row.id === 'composite' ? row.visibilityTooltip : `${row.visibilityTooltip} (${altKeyName()}-click: show only this channel)`}
+        side="left"
       >
         <button
           aria-label={row.visibilityLabel}
           aria-pressed={row.visible}
-          className={clsx(
-            'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro motion-reduce:transition-none hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
-            row.visible ? 'text-secondary' : 'text-muted',
-          )}
+          className="btn btn-ghost focus-ring mo-press -mx-px grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
           data-channel-eye={row.id}
-          onClick={(event) => onToggleVisible(event.shiftKey)}
+          onClick={(event) => onToggleVisible(event.altKey || event.shiftKey)}
+          onPointerDown={onEyeDown}
           type="button"
+          {...eyeStop}
         >
-          <VisibilityIcon aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+          <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       </Tooltip>
       <button
         aria-current={row.targeted ? 'true' : undefined}
         aria-label={row.selectLabel}
         className={clsx(
-          'focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded px-1 text-left text-[12px] transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
+          'focus-ring flex h-full min-w-0 flex-1 items-center gap-2.5 rounded text-left text-[12px] transition-colors duration-150 ease-pro motion-reduce:transition-none',
           row.targeted ? 'font-medium text-primary' : 'text-secondary hover:text-primary',
         )}
         onClick={onSelect}
         type="button"
+        {...rowStop}
       >
-        <span
-          aria-hidden="true"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded bg-canvas"
-          data-channel-thumb={row.id}
-        >
-          <span className="h-4 w-4 rounded-[4px]" style={{ backgroundImage: row.swatch }} />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{row.label}</span>
-        {row.shortcut ? <span className="numeric text-[11px] text-secondary">{row.shortcut}</span> : null}
+        <ChannelPicture channel={row.id} dimmed={!row.visible} source={source} />
+        <span className={clsx('min-w-0 flex-1 truncate', !row.visible && 'opacity-50')}>{row.label}</span>
       </button>
+      {restricted && row.targeted ? (
+        <Tooltip content={<p className="max-w-[260px]">{CHANNEL_RESTRICTION_INFO}</p>} side="left">
+          <button
+            aria-label="Which tools follow these channels"
+            className="focus-ring flex h-6 shrink-0 items-center gap-1 rounded px-1 text-[11px] text-secondary hover:text-primary"
+            type="button"
+          >
+            <Brush aria-hidden="true" className="h-3 w-3" />
+            Paints here only
+          </button>
+        </Tooltip>
+      ) : null}
     </li>
   );
+}
+
+/** The photo as this channel holds it: gray for a colour or the transparency, whole for RGB. */
+function ChannelPicture({ channel, dimmed, source }: { channel: ChannelRowId; dimmed: boolean; source: ScopeSource | null }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    if (!source) return;
+    const buffer = document.createElement('canvas');
+    buffer.width = source.width;
+    buffer.height = source.height;
+    const target = buffer.getContext('2d');
+    if (!target) return;
+    const image = target.createImageData(source.width, source.height);
+    image.data.set(channelPixels(source, channel));
+    target.putImageData(image, 0, 0);
+    const side = Math.min(source.width, source.height);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(buffer, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  }, [channel, source]);
+
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx(
+        'relative block h-7 w-7 shrink-0 overflow-hidden rounded-inner after:pointer-events-none after:absolute after:inset-0 after:rounded-inner after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-[\'\']',
+        channel === 'composite' && source ? 'checkerboard' : 'bg-control-fill',
+        dimmed && 'opacity-50',
+      )}
+      data-channel-thumb={channel}
+    >
+      <canvas className="h-full w-full" height={PICTURE_PX * 2} ref={canvasRef} width={PICTURE_PX * 2} />
+    </span>
+  );
+}
+
+function channelPixels({ data }: ScopeSource, channel: ChannelRowId): Uint8Array | Uint8ClampedArray {
+  if (channel === 'composite') return data;
+  const from = { red: 0, green: 1, blue: 2, alpha: 3 }[channel];
+  const out = new Uint8ClampedArray(data.length);
+  for (let offset = 0; offset < data.length; offset += 4) {
+    out.fill(data[offset + from]!, offset, offset + 3);
+    out[offset + 3] = channel === 'alpha' ? 255 : data[offset + 3]!;
+  }
+  return out;
 }

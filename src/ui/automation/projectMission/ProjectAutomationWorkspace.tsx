@@ -8,7 +8,7 @@ import {
 } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -29,6 +29,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
 import { AutomationCurrentRun } from '@/ui/automation/jobs/AutomationCurrentRun';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   projectAutomationDefaultVariables,
   projectAutomationInvocationId,
@@ -40,8 +41,10 @@ import {
   type ProjectAutomationSourceSummary,
   type ProjectAutomationSubmission,
 } from './projectAutomationModel';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 
 const SPIN_WORKING = energyView('working');
 
@@ -60,7 +63,7 @@ export interface ProjectAutomationWorkspaceProps {
   ) => Promise<ProjectAutomationJobReceipt>;
 }
 
-const QUIET_ACTION_CLASS = 'focus-ring inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-45';
+const QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 interface ProjectAutomationQueuedReceiptPresentation {
   readonly body: string;
@@ -93,7 +96,7 @@ function queuedReceiptToneClass(
   tone: ProjectAutomationQueuedReceiptPresentation['tone'],
 ): string {
   if (tone === 'neutral') return 'bg-elevated';
-  return 'bg-success-surface';
+  return 'bg-control-fill';
 }
 
 /**
@@ -184,6 +187,7 @@ export function ProjectAutomationWorkspace({
     const scope = new Set(projectAutomationSelection(storeProject, scopeIds));
     return summarizeProjectAutomationSources(storeProject.documents.filter(ref => scope.has(ref.id)));
   }, [storeProject, scopeIds]);
+  const thumbnailById = useMemo(() => new Map(storeProject?.documents.map(ref => [ref.id, ref.thumbnail])), [storeProject]);
   const usableIds = useMemo(() => sources.filter(source => source.status !== 'skipped').map(source => source.refId), [sources]);
   const [recordedOnId] = useState(() => recordedStepsSource(projectId));
   useEffect(() => clearRecordedStepsSource(), []);
@@ -210,6 +214,7 @@ export function ProjectAutomationWorkspace({
   const reviewedSteps = plan?.reviewedSteps ?? (selectedRecipe ? projectAutomationReviewedSteps(selectedRecipe) : []);
   const downloads = selectedRecipe?.steps.filter(step => step.type === 'export').length ?? 0;
   const queuedHeadingRef = useRef<HTMLHeadingElement>(null);
+  const stepsRef = useRef<HTMLElement>(null);
   const photosHeadingRef = useRef<HTMLHeadingElement>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null);
@@ -379,12 +384,19 @@ export function ProjectAutomationWorkspace({
           data-gimpshop-focus-layer="true"
           aria-busy={running}
           aria-describedby="project-automation-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-dialog flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-workspace-host="true"
           onEscapeKeyDown={(event) => {
             if (enqueueInFlight.current) event.preventDefault();
           }}
           onCloseAutoFocus={onCloseAutoFocus}
+          onOpenAutoFocus={(event) => {
+            // Start on the first decision, not on the header's Close.
+            const steps = stepsRef.current?.querySelector<HTMLElement>('button');
+            if (!steps) return;
+            event.preventDefault();
+            steps.focus({ preventScroll: true });
+          }}
           onInteractOutside={(event) => {
             if (enqueueInFlight.current) event.preventDefault();
           }}
@@ -401,7 +413,7 @@ export function ProjectAutomationWorkspace({
           <header className="sticky top-0 z-10 flex min-h-[56px] shrink-0 items-center justify-between border-b border-hairline bg-elevated px-4 sm:px-5">
             <DialogIconTile icon={ListChecks} tone="tool" />
             <div className="ml-3 min-w-0 flex-1">
-              <Dialog.Title className="truncate text-sm font-semibold">
+              <Dialog.Title className="truncate text-[15px] font-semibold leading-5">
                 {PROJECT_AUTOMATION_LOCAL_COPY.title}
               </Dialog.Title>
               <Dialog.Description
@@ -420,7 +432,7 @@ export function ProjectAutomationWorkspace({
                   ? 'project-automation-close-blocked-status'
                   : undefined
               }
-              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
               aria-disabled={running || undefined}
               onClick={handleClose}
               type="button"
@@ -458,7 +470,7 @@ export function ProjectAutomationWorkspace({
                     )}
                     <div>
                       <h2
-                        className="text-sm font-semibold outline-none"
+                        className="text-[13px] font-semibold leading-5 outline-none"
                         id="project-automation-queued-title"
                         ref={queuedHeadingRef}
                         tabIndex={-1}
@@ -477,8 +489,8 @@ export function ProjectAutomationWorkspace({
           ) : (
             <main className="min-h-0 flex-auto overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl space-y-6">
-                <section aria-labelledby="project-automation-recipe-title">
-                  <h2 className="text-sm font-semibold" id="project-automation-recipe-title">
+                <section aria-labelledby="project-automation-recipe-title" ref={stepsRef}>
+                  <h2 className="text-[13px] font-semibold leading-5" id="project-automation-recipe-title">
                     {PROJECT_AUTOMATION_LOCAL_COPY.steps}
                   </h2>
                   <Select
@@ -504,15 +516,12 @@ export function ProjectAutomationWorkspace({
                       </li>
                     ))}
                   </ol>
-                  {choices.own.length === 0 ? (
-                    <p className="mt-2 text-[11px] leading-4 text-muted">{PROJECT_AUTOMATION_LOCAL_COPY.noOwnSteps}</p>
-                  ) : null}
                 </section>
 
                 {selectedRecipe?.parameters?.length ? (
                   <section aria-labelledby="project-automation-variables-title">
                     <h2
-                      className="text-sm font-semibold"
+                      className="text-[13px] font-semibold leading-5"
                       id="project-automation-variables-title"
                     >
                       {PROJECT_AUTOMATION_LOCAL_COPY.values}
@@ -544,7 +553,7 @@ export function ProjectAutomationWorkspace({
                               (variables[parameter.id] ?? '').trim().length ===
                                 0
                             }
-                            className={`focus-ring mt-1 ${DIALOG_ACTION_HEIGHT_CLASS} w-full rounded bg-control-fill px-3 text-[13px] text-primary outline-none transition-colors placeholder:text-muted hover:bg-control-fill-hover`}
+                            className={TEXT_FIELD_CLASS.dialog + ' mt-1'}
                             id={'project-automation-variable-' + parameter.id}
                             onChange={(event) =>
                               updateVariable(parameter.id, event.target.value)
@@ -574,7 +583,7 @@ export function ProjectAutomationWorkspace({
 
                 <section aria-labelledby="project-automation-sources-title">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold outline-none" id="project-automation-sources-title" ref={photosHeadingRef} tabIndex={-1}>
+                    <h2 className="text-[13px] font-semibold leading-5 outline-none" id="project-automation-sources-title" ref={photosHeadingRef} tabIndex={-1}>
                       {PROJECT_AUTOMATION_LOCAL_COPY.photos}
                       <span className="ml-2 text-[12px] font-normal tabular-nums text-secondary" role="status">
                         {PROJECT_AUTOMATION_APPLY_COPY.chosen(chosen.size, sources.length)}
@@ -598,7 +607,7 @@ export function ProjectAutomationWorkspace({
                     <p className="text-[12px] leading-5 text-secondary">{PROJECT_AUTOMATION_APPLY_COPY.downloads(downloads)}</p>
                   ) : null}
                   {sources.length > 0 ? (
-                    <ul className="mt-3 max-h-60 divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill px-3">
+                    <ul className="mt-3 grid max-h-60 gap-x-4 overflow-y-auto rounded-floating bg-control-fill px-3 py-1 sm:grid-cols-2">
                       {sources.map((source) => (
                         <li className="py-1" key={source.refId}>
                           <Checkbox
@@ -606,7 +615,14 @@ export function ProjectAutomationWorkspace({
                             checked={chosen.has(source.refId)}
                             className="w-full"
                             disabled={source.status === 'skipped'}
-                            label={<span className="block truncate">{source.title}</span>}
+                            label={(
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span className="h-10 w-10 shrink-0 overflow-hidden rounded-[4px] bg-control-fill">
+                                  <LibraryThumbnailImage alt="" className="h-full w-full object-contain" decoding="async" fallback={null} value={thumbnailById.get(source.refId)} />
+                                </span>
+                                <span className="min-w-0 truncate" title={source.title}>{source.title}</span>
+                              </span>
+                            )}
                             onChange={(event) => pickPhotos(event.target.checked
                               ? usableIds.filter((id) => id === source.refId || chosen.has(id))
                               : usableIds.filter((id) => id !== source.refId && chosen.has(id)))}
@@ -622,6 +638,10 @@ export function ProjectAutomationWorkspace({
                     </ul>
                   ) : null}
                 </section>
+                {/* How to add steps of your own is help, so it follows the work instead of parting the steps from their words. */}
+                {choices.own.length === 0 ? (
+                  <p className="text-[11px] leading-4 text-muted">{PROJECT_AUTOMATION_LOCAL_COPY.noOwnSteps}</p>
+                ) : null}
                 {error ? (
                   <p
                     className="rounded-floating bg-danger-surface-strong p-3 text-[12px] text-primary"
@@ -643,7 +663,7 @@ export function ProjectAutomationWorkspace({
                 ? PROJECT_AUTOMATION_LOCAL_COPY.queueingStatus
                 : receipt
                   ? null
-                  : planValidation.errors[0]}
+                  : planValidation.errors[0] ?? PROJECT_AUTOMATION_LOCAL_COPY.nothingYet}
             </span>
             <div className="flex flex-wrap justify-end gap-2">
               <button
@@ -652,7 +672,7 @@ export function ProjectAutomationWorkspace({
                     ? 'project-automation-close-blocked-status'
                     : undefined
                 }
-                className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center rounded bg-control-fill px-4 text-[12px] font-medium text-primary transition-colors hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS}
                 aria-disabled={running || undefined}
                 onClick={handleClose}
                 type="button"
@@ -666,7 +686,7 @@ export function ProjectAutomationWorkspace({
                       ? 'project-automation-disabled-reason'
                       : undefined
                   }
-                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
                   disabled={!plan || !execution.available}
                   aria-disabled={running || undefined}
                   onClick={() => void startRun()}
@@ -677,7 +697,7 @@ export function ProjectAutomationWorkspace({
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}
-                  {running ? PROJECT_AUTOMATION_LOCAL_COPY.queueing : PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)}
+                  <SteadyLabel busy={running} rest={PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)} working={PROJECT_AUTOMATION_LOCAL_COPY.queueing} />
                 </button>
               ) : (
                 <>

@@ -8,7 +8,8 @@ import { openImageFile } from '@/lib/image/open';
 import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
 import { applyCutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
-import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { findFrameCuts, FRAME_CUT_LIMIT, type FrameCut } from '@/lib/marketplace/frameCut';
+import { estimateStudioSweepField, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import { productBackground } from '@/lib/marketplace/productSeparation';
 import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
 import { measureMaxSourceEdgeContact, measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
@@ -45,9 +46,15 @@ import {
 } from './toneMatch';
 import { planPresentationCropVariants, runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 import type { ApprovedCropAnchor } from '@/lib/automation/generalImage/framing';
-import type { BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import { overlapsMarkClearance, type BaselineEvidence } from '@/lib/automation/generalImage/methodLocalFraming';
+import { placeProductBesideShadow, productBesideNativeShadow } from '@/lib/automation/generalImage/methodLocalCastShadow';
+import { outlineHoldsBackdrop } from '@/lib/automation/generalImage/methodLocalLeakedBackdrop';
+import { localMethodWorkingSource, resampleAlphaArea } from '@/lib/automation/generalImage/methodLocalSubject';
+import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
+import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
 /**
  * Options every Prepare render passes to `frameSubjectOnBackground`, as the Method's renders do: a product's body is
@@ -57,9 +64,37 @@ import type { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
  */
 export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
 
-/** A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body. */
-export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean }): string[] {
-  return evidence.bodyAltered ? [...outlineHolds, 'product-body-altered'] : outlineHolds;
+/**
+ * A Prepare size's render holds: the outline's, then `product-body-altered` when the render changed the product's body, then
+ * `background-residual` when it left old backdrop in openings it could not tell from printed faces.
+ */
+export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number }): string[] {
+  return [...outlineHolds, ...(evidence.bodyAltered ? ['product-body-altered'] : []), ...(evidence.backdropInOpenings ? ['background-residual'] : [])];
+}
+
+/**
+ * The sides of the photo that cut its product off, by Prepare's own outline. None when that outline took in a lit piece of
+ * the backdrop: the piece runs out of the photo, not the product, and the Look that finishes such a photo refuses the outline.
+ */
+export function findProductCuts(source: Size & { readonly rgba: Uint8Array }, outline: Uint8Array, sweep: StudioSweepField | null): FrameCut[] | null {
+  const cuts = findFrameCuts(source, outline, sweep);
+  if (!cuts?.length) return cuts;
+  const working = localMethodWorkingSource(source);
+  return outlineHoldsBackdrop(resampleAlphaArea(outline, source.width, source.height, working.width, working.height), working, estimateStudioSweepField(working)) ? [] : cuts;
+}
+
+/** What a person should look at before using a Prepare render. A note never holds the photo and changes no pixel. */
+export function prepareRenderNotes(frameCuts: readonly FrameCut[] | null): string[] {
+  return frameCuts?.length
+    ? [`product-touches-photo-edge(${frameCuts.map(({ side, share }) => `${side}=${share.toFixed(3)}`).join(',')},limit=${FRAME_CUT_LIMIT})`] : [];
+}
+
+/** The placement of a product with a long shadow to one side, as the Method frames it; undefined leaves the frame as it was. */
+export function prepareShadowPlacement(source: Size, box: Rect, product: Rect, target: RenderSizeSpec, margin: number): LayoutTransform | undefined {
+  const canvas = { width: target.width, height: target.height };
+  const base = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * margin }, exportCanvas: canvas });
+  const placed = placeProductBesideShadow(base, box, product, margin);
+  return target.markBox && overlapsMarkClearance(placed.placedBox, target.markBox, canvas) ? undefined : placed;
 }
 
 export interface AnalyzeSourceRequest {
@@ -120,8 +155,12 @@ export interface RenderCandidateSizeResult {
   readonly continuation: PresentationFrameContinuation;
   readonly baseline?: BaselineEvidence;
   readonly expectedSubjectCenterY?: number;
+  /** Where the outline belongs when the product alone is centred and its shadow is not. */
+  readonly expectedFramingBox?: LayoutTransform['placedBox'];
   /** Reasons the render itself must not be released, whatever produced them. */
   readonly renderHolds?: readonly string[];
+  /** Reasons a person should look at the render, which can still be released (`prepareRenderNotes`). */
+  readonly renderNotes?: readonly string[];
 }
 
 export interface RenderCandidateResponse {
@@ -200,27 +239,10 @@ function closeTexSource(bitmap: TexImageSource): void {
   }
 }
 
-function detectAlphaInput(rgba: Uint8Array): boolean {
-  let hasOpaque = false, hasTransparent = false;
-  for (let p = 3; p < rgba.length; p += 4) {
-    const a = rgba[p]!;
-    if (a > 0) hasOpaque = true;
-    if (a < 255) hasTransparent = true;
-    if (hasOpaque && hasTransparent) return true;
-  }
-  return false;
-}
-
-function flattenStraightAlphaOverColor(rgba: Uint8Array, bg: readonly [number, number, number]): Uint8Array {
-  const out = new Uint8Array(rgba.length);
-  for (let p = 0; p < rgba.length; p += 4) {
-    const a = rgba[p + 3]! / 255;
-    out[p] = Math.round(rgba[p]! * a + bg[0] * (1 - a));
-    out[p + 1] = Math.round(rgba[p + 1]! * a + bg[1] * (1 - a));
-    out[p + 2] = Math.round(rgba[p + 2]! * a + bg[2] * (1 - a));
-    out[p + 3] = 255;
-  }
-  return out;
+/** JPEG has no alpha channel, so the common photo skips the transparency readback. */
+async function isJpegBlob(blob: Blob): Promise<boolean> {
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  return head[0] === 0xff && head[1] === 0xd8;
 }
 
 async function fetchSourceDocument(
@@ -230,7 +252,7 @@ async function fetchSourceDocument(
 ): Promise<{
   readonly document: Document;
   readonly layerId: string;
-  readonly openedPixels: { width: number; height: number; data: Uint8Array } | null;
+  readonly openedPixels: PreparePixels | null;
   readonly resized: boolean;
   readonly originalWidth: number;
   readonly originalHeight: number;
@@ -250,9 +272,13 @@ async function fetchSourceDocument(
     height: opened.height,
     layers: [layer],
   });
+  let openedPixels: PreparePixels | null = opened.pixels && !opened.resized ? opened.pixels : null;
   try {
-    if (opened.pixels && !opened.resized) {
-      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, opened.pixels.data);
+    // A bitmap alone says nothing about transparency: read on, its hidden colours would be cut as if they were the photo.
+    if (!openedPixels && !await isJpegBlob(blob)) openedPixels = readTransparentBitmap(opened.bitmap, opened.width, opened.height);
+    if (openedPixels) {
+      openedPixels = preparePixels(openedPixels);
+      compositor.uploadPixelsToLayer(layer.id, opened.width, opened.height, openedPixels.data);
     } else {
       compositor.uploadImageToLayer(layer.id, opened.bitmap);
     }
@@ -262,7 +288,7 @@ async function fetchSourceDocument(
   return {
     document: doc,
     layerId: layer.id,
-    openedPixels: opened.pixels && !opened.resized ? opened.pixels : null,
+    openedPixels,
     resized: opened.resized,
     originalWidth: opened.originalWidth,
     originalHeight: opened.originalHeight,
@@ -285,7 +311,7 @@ export function measureWorkingSweepAndEnvelope(working: { width: number; height:
 async function computeWorkingAnalysisForDocument(
   compositor: Compositor,
   doc: Document,
-  openedPixels: { width: number; height: number; data: Uint8Array } | null,
+  openedPixels: PreparePixels | null,
   originalWidth: number,
   originalHeight: number,
   colorProfile: ColorProfileSummary,
@@ -295,7 +321,7 @@ async function computeWorkingAnalysisForDocument(
 ): Promise<{ analysis: WorkingAnalysis; cutoutMs: number }> {
   const tCutout0 = performance.now();
 
-  if (openedPixels && detectAlphaInput(openedPixels.data)) {
+  if (openedPixels && isCutoutPhoto(openedPixels.data)) {
     const sample = compositor.captureCompositeSample(doc, 1500);
     const w = sample.width, h = sample.height;
     const workingAlpha = new Uint8Array(w * h);
@@ -306,7 +332,7 @@ async function computeWorkingAnalysisForDocument(
         workingAlpha[y * w + x] = openedPixels.data[(sy * doc.width + sx) * 4 + 3]!;
       }
     }
-    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]);
+    const flatWorking = flattenStraightAlphaOverColor(sample.data, [255, 255, 255]), doubt = cutoutDoubt(openedPixels);
     const toneSample = measureProductToneSample({
       id: cacheKey,
       width: w,
@@ -314,7 +340,7 @@ async function computeWorkingAnalysisForDocument(
       rgba: flatWorking,
       subjectAlpha: workingAlpha,
       sweep: null,
-      includeInSetMedian: true,
+      includeInSetMedian: doubt === null,
     });
     const floatWorking = new Float32Array(workingAlpha.length);
     for (let i = 0; i < workingAlpha.length; i += 1) floatWorking[i] = workingAlpha[i]! / 255;
@@ -337,12 +363,12 @@ async function computeWorkingAnalysisForDocument(
       details: null,
       sweep: null,
       sourceEnvelope: null,
-      segmentationStatus: 'ok',
-      segmentationReason: null,
+      segmentationStatus: doubt === null ? 'ok' : 'uncertain',
+      segmentationReason: doubt,
       sourceBorderContact: 0,
       subjectContrast: subjectEv.contrast ?? null,
       toneSample,
-      ...(hardwareTone ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
+      ...(hardwareTone && doubt === null ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
     };
     return { analysis, cutoutMs: performance.now() - tCutout0 };
   }
@@ -451,7 +477,7 @@ async function computeWorkingAnalysisForDocument(
 
   const review = reviewCatalogueSegmentation({
     method: cutoutMethod,
-    matteConfidence: assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
+    matteConfidence: openedPixels?.unsureOutline ? 'low' : assessSubjectMatteConfidenceV1({ width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha, method: cutoutMethod, hasFace }),
     sanity,
     sourceBorderContact,
     featureless,
@@ -609,7 +635,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
     if (cached.cutoutMethod === 'alpha-input' && loaded.openedPixels) {
       fullAlpha = new Uint8Array(width * height);
       for (let i = 0; i < fullAlpha.length; i += 1) {
-        fullAlpha[i] = loaded.openedPixels.data[i * 4 + 3]!;
+        fullAlpha[i] = solidSourceAlpha(loaded.openedPixels.data[i * 4 + 3]!);
       }
     } else if (cached.seed && cached.seedGrid) {
       let refined = await compositor.refineSubjectCutoutGpu(loaded.document, cached.seed, cached.seedGrid);
@@ -640,6 +666,9 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       fullRgba = compositor.readCompositePixelsSrgb(loaded.document).data;
     }
     compositor.resources.disposeAll();
+    // On the photo as it came, before any tone change. A photo with its own transparency is trimmed to its product on purpose.
+    const renderNotes = cached.cutoutMethod === 'none' || cached.cutoutMethod === 'alpha-input' ? []
+      : prepareRenderNotes(findProductCuts({ width, height, rgba: fullRgba }, fullAlpha, cached.sweep));
 
     const tTone0 = performance.now();
     const backdrop = request.toneAdjustment?.backdrop;
@@ -700,12 +729,22 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       mark: request.markBinding, markSize: request.markSize ?? null,
     });
 
+    let productBox: Rect | null = null;
+    if (productBounds && cached.segmentationStatus === 'ok' && cached.cutoutMethod !== 'alpha-input' && request.baseline === undefined) {
+      const working = localMethodWorkingSource({ width, height, rgba: fullRgba });
+      productBox = productBesideNativeShadow({ width, height }, productBounds, working,
+        resampleAlphaArea(fullAlpha, width, height, working.width, working.height), estimateStudioSweepField(working));
+    }
+
     // The speck check reads only the source outline: computed once, on the first size that needs it.
     let sourceSpeck: boolean | undefined;
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
       const shadow = cached.segmentationStatus === 'ok' ? request.shadow : 'none';
       const cropAnchor = cropVariants ? cropVariants.get(target.name) : undefined;
+      const linked = cropAnchor?.mode === 'linked';
+      const shadowPlacement = !linked && productBounds && productBox
+        ? prepareShadowPlacement({ width, height }, productBounds, productBox, target, request.margin) : undefined;
       const renderedProgram = await runPresentationFrame({
         source: { width, height, data: fullRgba },
         sourceSha256: request.cacheKey,
@@ -720,6 +759,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         ...(request.baseline !== undefined ? { baseline: { fraction: request.baseline, admitted: cached.cutoutMethod !== 'none' && cached.segmentationStatus === 'ok',
           clipped: sourceBorderContact > 0.025, markBox: target.markBox } } : {}),
         cropAnchor,
+        ...(shadowPlacement ? { placement: shadowPlacement } : {}),
         render(source, frame, policies, transform) {
           const padding = frame.padding;
           if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
@@ -741,7 +781,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         },
       });
       const framed = { ...renderedProgram.evidence, rgba: renderedProgram.raster.data };
-      const expectedBox = cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined;
+      const expectedBox = linked ? cropAnchor.transform.placedBox : shadowPlacement?.placedBox;
       const expectedFill = expectedBox
         ? Math.max((expectedBox.right - expectedBox.left) / target.width, (expectedBox.bottom - expectedBox.top) / target.height)
         : targetFill;
@@ -789,12 +829,14 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
       await postRenderedOutput(target.outputPutUrl, [framed.rgba, framed.alpha, framed.shadowFootprint]);
       transferMs += performance.now() - tTransfer0;
 
-      const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !expectedBox,
+      const renderHolds = prepareRenderHolds(outlineRenderHolds({ cutoutMethod: cached.cutoutMethod, framedBySourceBounds: !linked,
         speck: () => (sourceSpeck ??= speckSetsFraming(fullAlpha, { width, height })),
         output: { width: framed.width, height: framed.height }, outputAlpha: framed.alpha }), framed);
       renderedSizes.push({
         name: target.name,
         ...(renderHolds.length ? { renderHolds } : {}),
+        ...(shadowPlacement ? { expectedFramingBox: shadowPlacement.placedBox } : {}),
+        ...(renderNotes.length ? { renderNotes } : {}),
         width: target.width,
         height: target.height,
         continuation: renderedProgram.continuation,

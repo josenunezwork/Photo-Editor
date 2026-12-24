@@ -2,15 +2,19 @@ import { buildLocalMethodMarkEvidence, type BrandMarkSet } from '@/lib/automatio
 import { runLocalMethod, type LocalMethodRunOptions, type LocalMethodResult, type LocalMethodReviewDraft, type LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { methodSampleWitness, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import type { LibraryDocumentFolderSource } from '@/lib/library/types';
 import type { PhotoContextInput } from '@/lib/automation/project/context/photoContext';
 import { photoSceneClass } from '@/lib/automation/project/context/photoSceneClass';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import { methodJobJson } from './projectMethodPlan';
+import { sameProjectMethodFolderWitness } from './projectMethodSourceReader';
 import { measureProjectMethodTiming } from './projectMethodTiming';
 
 export type ProjectMethodSkip = { readonly kind: 'skip'; readonly reason: string; readonly failureJson?: string };
+/** `picture` is what the Look drew before it held the photo, when it got that far. */
+export type HeldProjectMethodItem = ProjectMethodSkip & { readonly picture?: LocalMethodReviewDraft['candidate']['preview'] };
 export type ProjectMethodMarkError = { readonly kind: 'mark-error'; readonly error: string };
-export type PreparedProjectMethodItem = ProjectMethodSkip | ProjectMethodMarkError
+export type PreparedProjectMethodItem = HeldProjectMethodItem | ProjectMethodMarkError
   | { readonly kind: 'passed'; readonly result: Extract<LocalMethodResult, { status: 'checks-passed' }> | LocalMethodReviewDraft };
 
 export function formatMarkCheckError(error: unknown): string {
@@ -28,6 +32,8 @@ export function formatMarkCheckError(error: unknown): string {
 export async function prepareProjectMethodItem(input: {
   readonly source: LocalMethodSource;
   readonly expected: MethodSampleWitness;
+  /** The desktop folder link `source` was read through: its lastModified is the read time, so size, bytes and pixels decide. */
+  readonly folder?: LibraryDocumentFolderSource;
   readonly definition: GeneralImageMethodDefinition;
   readonly parameters: Readonly<Record<string, number | boolean | string>>;
   readonly markSet: BrandMarkSet | null;
@@ -43,7 +49,10 @@ export async function prepareProjectMethodItem(input: {
    */
   readonly onPhotoContext?: (context: PhotoContextInput) => void;
 }): Promise<PreparedProjectMethodItem> {
-  const { source, expected, definition, parameters, markSet, subjectEvidence, assertActive, runOptions } = input;
+  const { expected, folder, definition, parameters, markSet, subjectEvidence, assertActive, runOptions } = input;
+  // The result must carry the run's frozen revision: candidate validation compares the whole witness. The check below
+  // still reads `input.source`, so a changed file is held before this copy is used.
+  const source = folder ? { ...input.source, revision: expected.revision } : input.source;
   // After the result is settled: the scene class is measured here and passed to the callback alone.
   const report = (context: PhotoContextInput) => {
     if (!input.onPhotoContext) return;
@@ -53,8 +62,9 @@ export async function prepareProjectMethodItem(input: {
     } catch { /* Shadow only: the result never depends on it. */ }
   };
   assertActive();
-  const witness = await measureProjectMethodTiming('prepare.source-witness', () => methodSampleWitness(expected.id, source));
-  if (!witness || methodJobJson(witness) !== methodJobJson(expected)) {
+  const witness = await measureProjectMethodTiming('prepare.source-witness', () => methodSampleWitness(expected.id, input.source));
+  if (!witness || !(folder ? sameProjectMethodFolderWitness(expected, witness, folder, folder)
+    : methodJobJson(witness) === methodJobJson(expected))) {
     report({ nativeWidth: source.width, nativeHeight: source.height, holdReason: COPY.staleSource });
     return { kind: 'skip', reason: COPY.staleSource };
   }
@@ -103,7 +113,7 @@ export async function prepareProjectMethodItem(input: {
       holdReason: receipt.failures[0] ?? receipt.failedCapability?.code ?? reason,
     });
   }
-  return { kind: 'skip', reason, failureJson: methodJobJson(result.receipt) };
+  return { kind: 'skip', reason, failureJson: methodJobJson(result.receipt), ...(result.draft ? { picture: result.draft.preview } : {}) };
 }
 
 /** `prepareProjectMethodItem`, and with `captureContext` the context it reported for the photo (null if none). */

@@ -61,6 +61,8 @@ export type AskNextWordsProps = Readonly<{
   exportQuiet?: boolean;
   /** What the project's save line and next step handed to this row (`askKeptStep`); after Keep the row draws them. */
   offers?: AskKeptOffers;
+  /** Where the kept turn ran ("On this device · nothing sent"): it leads the row's one quiet line, and is said even with no row. */
+  routeLine?: string | null;
 }>;
 
 /**
@@ -84,6 +86,7 @@ export function AskNextWords({
   exportsPng = false,
   exportQuiet = false,
   offers = NO_OFFERS,
+  routeLine = null,
 }: AskNextWordsProps) {
   const kept = moment === 'kept';
   const discarded = moment === 'discarded';
@@ -137,7 +140,11 @@ export function AskNextWords({
     });
   }, [hasContent, playKey]);
 
-  if (!hasContent) return null;
+  // After Keep one quiet line stands above the row: where the turn ran, then what became of the kept edit.
+  const quietNote = (note: string | null, kind: 'data-ask-kept-in-tab' | 'data-ask-kept-step-note', inset: string) => note === null && routeLine === null ? null
+    : <p {...(note === null ? {} : { [kind]: 'true' })} className={`${inset}min-w-0 break-words text-[11px] leading-4 text-muted`}>
+      {routeLine === null ? note : <><span data-ask-turn-route="true" className="text-secondary">{routeLine}</span>{note === null ? null : ` · ${note}`}</>}</p>;
+  if (!hasContent) return quietNote(null, 'data-ask-kept-step-note', 'px-1 ');
   const offerButton = (control: AskKeptControl | null, filled: boolean) => control && 'offer' in control ? <button type="button" key={control.kind}
     className={`${filled ? ASK_PRIMARY_CLASS : ASK_QUIET_ACTION_CLASS} w-fit`} data-ask-next-action={control.kind} data-ask-kept-step={filled ? 'primary' : 'secondary'}
     aria-disabled={control.offer.busy || undefined} aria-label={control.offer.ariaLabel} title={control.offer.title} {...control.offer.data}
@@ -159,7 +166,7 @@ export function AskNextWords({
   if (step) {
     const back = offers.run?.back;
     return <div ref={row} data-ask-kept-step-row="true" className="grid min-w-0 gap-1 px-1">
-      {step.note ? <p data-ask-kept-step-note="true" className="text-[11px] leading-4 text-muted">{step.note}</p> : null}
+      {quietNote(step.note, 'data-ask-kept-step-note', '')}
       <div role="group" aria-label={ASK_NEXT_WORDS_COPY.group} data-ask-next-words={moment} className="flex flex-wrap items-center gap-2">
         {step.primary?.kind === 'export' ? exportButton : offerButton(step.primary, true)}
         {step.secondary?.kind === 'export' ? exportButton : offerButton(step.secondary, false)}
@@ -177,18 +184,17 @@ export function AskNextWords({
     {chips.map(chip => <button type="button" key={chip.id} className={`${ASK_CHIP_CLASS} gap-1.5`} data-ask-next-word={chip.id}
       disabled={chip.id === 'edit-words' ? false : disabled} aria-describedby={chip.id === 'edit-words' ? undefined : describedBy}
       onClick={() => (chip.id === 'edit-words' ? onEdit : onSend)(chip.text)}>
-      <span aria-hidden="true" data-ask-next-glyph={chip.glyph ?? undefined} className="inline-flex size-3 shrink-0 items-center justify-center">
-        {chip.glyph ? <AskGlyph name={chip.glyph} size={12} /> : <span className="size-1 rounded-full bg-[var(--ask)]" />}
-      </span>
+      {/* No drawing, no seat: a dot is Ask's mark for a question, never a bullet. */}
+      {chip.glyph ? <span aria-hidden="true" data-ask-next-glyph={chip.glyph} className="inline-flex size-3 shrink-0 items-center justify-center"><AskGlyph name={chip.glyph} size={12} /></span> : null}
       {chip.label}
     </button>)}
   </div>;
-  if (!runOnly) return keptInTabNote ? <div className="grid min-w-0 gap-1">
-    <p data-ask-kept-in-tab="true" className="px-1 text-[11px] leading-4 text-muted">{ASK_COPY.keptInThisTab}</p>
+  if (!runOnly) return keptInTabNote || routeLine !== null ? <div className="grid min-w-0 gap-1">
+    {quietNote(keptInTabNote ? routeLine === null ? ASK_COPY.keptInThisTab : ASK_NEXT_WORDS_COPY.keptInThisTabShort : null, 'data-ask-kept-in-tab', 'px-1 ')}
     {nextRow}
   </div> : nextRow;
   return <div ref={row} data-ask-kept-step-row="true" className="grid min-w-0 gap-1">
-    <p data-ask-kept-step-note="true" className="px-1 text-[11px] leading-4 text-muted">{runOnly.sentence}</p>
+    {quietNote(runOnly.sentence, 'data-ask-kept-step-note', 'px-1 ')}
     {chips.length > 0 || showSameOnOtherPhotos || showExport ? nextRow : null}
     <div className="px-1">{backLine(runOnly.back)}</div>
   </div>;

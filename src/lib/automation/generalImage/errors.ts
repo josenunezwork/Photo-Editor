@@ -1,13 +1,14 @@
 import { proposalDiagnosticFromDetail, type GeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import type { GeneralImageEngineProblem } from './engineProblem';
-import { parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
+import { AGY_NO_ROOM_COPY, AGY_USED_UP_COPY, parseGeneralImageProviderRefusal, type GeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY } from './deliveryGateCopy';
 import { formatGeneralImageMoney } from './money';
 import type { GeneralImageImageReceipt, GeneralImageModelReceipt, GeneralImageSpendCallEntry, GeneralImageSpendLedgerSnapshot } from './types';
 import type { GeneralImageRegionRefusalReason } from './regionTypes';
-export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
+import type { GeneralImageWorkerSpendCapsRaise } from './spendLedgerProtocol';
+export type GeneralImageModelTurnFailureReason = 'output-incomplete' | 'invalid-json' | 'invalid-proposal' | 'wrong-role' | 'provider-refused' | 'model-budget-exhausted' | 'model-allowance-unconfirmed' | 'model-repair-limit-reached' | 'routing-policy-changed' | 'model-provider-unavailable' | 'invalid-model-receipt';
 export type GeneralImageModelTurnErrorReason = GeneralImageModelTurnFailureReason;
 
 export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.';
@@ -27,6 +28,14 @@ export class GeneralImageWorkerHttpError extends Error {
   constructor(readonly status: number, readonly code: string | null) {
     super(`The local image worker refused the request (${status}${code ? ` ${code}` : ''}).`);
     this.name = 'GeneralImageWorkerHttpError';
+  }
+}
+
+/** The engine answered a limits change without making it; `raise` is present when a person has to confirm it first. */
+export class GeneralImageSpendCapsError extends Error {
+  constructor(readonly code: string | null, readonly raise: GeneralImageWorkerSpendCapsRaise | null) {
+    super(`The local image worker did not change its spending limits${code ? ` (${code})` : ''}.`);
+    this.name = 'GeneralImageSpendCapsError';
   }
 }
 
@@ -187,16 +196,23 @@ export function parseGeneralImageImageResponseDiagnostic(value: unknown): Genera
   return Object.freeze({ revision: GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, reason: 'image-geometry', expectedWidth: geometry.expectedWidth as number, expectedHeight: geometry.expectedHeight as number, observedWidth: geometry.observedWidth as number, observedHeight: geometry.observedHeight as number });
 }
 
-/** Closed provider failure information never contains raw provider messages. */
+/** Closed provider failure information never contains raw provider messages. No spread here: it would put the whole table into every bundle that imports this file. */
 export const GENERAL_IMAGE_SERVICE_FAILURE_COPY = Object.freeze({
   'invalid-request': GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE,
   'invalid-input': 'The image service could not read this photo or mask. Choose New Request and try another photo or selection.',
+  'names-local-file': 'This request names a file on this Mac, so it was not sent through Antigravity.',
+  'agy-used-up': AGY_USED_UP_COPY,
+  'agy-no-room': AGY_NO_ROOM_COPY,
+  'agy-no-picture': 'Google sent back no picture after several tries. Try again in a few minutes.',
+  'agy-too-soft': 'This edit is too large for Antigravity: the new part would come back softer than your photo, so nothing was sent. Choose a smaller area or another image service.',
+  'unchecked-send': 'A picture may have been sent without the usual check, so the result was thrown away.',
   'token-count-unavailable': 'The image request could not be priced because token counting is unavailable. Check the engine’s provider connection before starting another request.',
   'token-count-rejected': 'The provider refused the image pricing preflight. Update the engine’s image-provider setup before starting another request.',
   'price-unavailable': 'This image model has no verified price bound. Update the engine’s image-provider setup before starting another request.',
   'model-replaced': 'The image provider answered with a different model from the one the engine has a price for, so the engine stopped calling it. Restart the engine with a different image model, or update GIMPshop Web.',
   'upstream-temporary': 'The image service is temporarily unavailable. Continue with another method or try again later.',
   'allowance-insufficient': 'The image request exceeds its per-image allowance. Choose New Request and review the image spending limit.',
+  'repeated-request': 'A second try would send the same request again, so nothing was sent.',
   'overlay-structure-changed': 'The image service changed original details such as seams, hardware, or labels.',
   'overlay-strokes-unavailable': 'I couldn’t isolate the remaining lettering for the image service. Nothing was sent.',
   'local-mask-required': 'Show me the area to edit before sending this local request to the image service.',

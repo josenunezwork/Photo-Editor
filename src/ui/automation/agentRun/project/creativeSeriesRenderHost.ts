@@ -1,3 +1,4 @@
+import { keepAdjustmentAreas } from '@/model/AdjustmentArea';
 import { Compositor } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -10,6 +11,7 @@ import { proveProjectSeriesOutputV1 } from '@/lib/automation/agent/project/proje
 import { buildCreativeSeriesDocumentV1 } from '@/lib/automation/agent/creative/candidateDerivationSeriesV1';
 import type { CreativeDocumentBuildResultV1, CreativeSeriesDocumentInputV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { createCreativeSeriesArtifactRegistryV1, type CreativeSeriesArtifactRegistryV1, type CreativeSeriesRenderPortV1, type CreativeSeriesRenderRequestV1, type CreativeSeriesRenderResultV1 } from '@/lib/automation/project/jobs/creativeSeriesJobPort';
+import { isCreativeSeriesOwnedTransientV1, registerCreativeSeriesExecutionV1, type CreativeSeriesSourceBindingV1 } from '@/automationRuntime/agentProjectLookRolloutController';
 import { projectSeriesRehearsalSampleV1 } from './projectSeriesRehearsalAdapter';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
 
@@ -73,7 +75,7 @@ export function createCreativeSeriesRenderHostV1(overrides: Partial<CreativeSeri
         if (!await current(request)) { registry.clear(); return { status: 'refused', reason: 'source-drift' }; }
         const header = await deps.readHeader(request.head.headTileId);
         if (!active() || !header || header.fidelity !== 'editable') return { status: 'refused', reason: 'unsupported-source' };
-        const sourceDocument = structuredClone(header.document);
+        const sourceDocument = keepAdjustmentAreas(structuredClone(header.document));
         const { width, height } = sourceDocument; const layer = sourceDocument.layers[0];
         if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width * height > MAX_PIXELS || !layer) return { status: 'refused', reason: 'unsupported-source' };
         const inert = request.purpose === 'reference' || request.purpose === 'probe' && request.exposureMilliEv === 0 && request.temperatureOffsetPermille === 0;
@@ -136,19 +138,19 @@ export function createCreativeSeriesRenderHostV1(overrides: Partial<CreativeSeri
 }
 
 /** First-use production adapter. The UI receives only this closure, never a durable grant. */
-export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArtifactRegistryV1, origin?: import('@/automationRuntime/agentProjectLookRolloutController').CreativeSeriesSourceBindingV1) {
+export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArtifactRegistryV1, origin?: CreativeSeriesSourceBindingV1) {
   let disposed = false;
   let ownsTransient = () => false;
   type Core = ReturnType<typeof import('@/lib/automation/project/jobs/creativeSeriesJobPort').createCreativeSeriesSubmissionCoreV1>;
   let core: Core | null = null;
   let starting: Promise<Core> | null = null;
   const getCore = () => starting ??= (async () => {
-    const [jobs, controller, assignments, tabs, links, editor, snapshots, store] = await Promise.all([
-      import('@/lib/automation/project/jobs/creativeSeriesJobPort'), import('@/automationRuntime/agentProjectLookRolloutController'),
+    const [jobs, assignments, tabs, links, editor, snapshots, store] = await Promise.all([
+      import('@/lib/automation/project/jobs/creativeSeriesJobPort'),
       import('@/lib/automation/agent/delegation/agentAssignmentStore'), import('@/state/documentTabsStore'), import('@/ui/projects/projectDocumentLinkage'),
       import('@/state/editorStore'), import('@/lib/library/projectDocuments'), import('@/state/automationJobsStore'),
     ]);
-    ownsTransient = () => !!origin && controller.isCreativeSeriesOwnedTransientV1({ runId: origin.runId, sourceDocument: origin.sourceDocument, currentDocument: editor.useEditorStore.getState().document });
+    ownsTransient = () => !!origin && isCreativeSeriesOwnedTransientV1({ runId: origin.runId, sourceDocument: origin.sourceDocument, currentDocument: editor.useEditorStore.getState().document });
     core = jobs.createCreativeSeriesSubmissionCoreV1(registry, {
       readProject: loadProjectStrict,
       isAccountBoundBackup: (projectId) => (
@@ -168,7 +170,7 @@ export function createCreativeSeriesSubmissionHostV1(registry: CreativeSeriesArt
         if (result.status === 'updated') await store.useAutomationJobsStore.getState().refresh();
         return result;
       },
-      submit: value => store.useAutomationJobsStore.getState().submit(value), register: (jobId, execution) => controller.registerCreativeSeriesExecutionV1(jobId, execution, origin),
+      submit: value => store.useAutomationJobsStore.getState().submit(value), register: (jobId, execution) => registerCreativeSeriesExecutionV1(jobId, execution, origin),
       readComposite: snapshots.loadProjectDocumentComposite, deleteSnapshot: snapshots.deleteProjectDocumentSnapshotStrict, now: () => Date.now(),
     });
     if (disposed) core.dispose();

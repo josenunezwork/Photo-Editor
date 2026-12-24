@@ -97,9 +97,11 @@ and are hashed again from disk. Independent per-file failures continue.
 `receipt.json` records the method digest, resolved parameters, original-byte hashes, source
 preservation checks, local execution and verified output hashes. `rows.ndjson` records durable
 progress for `--resume`. Exit 0 means all rows were written, 2 means one or more rows need a check,
-and 1 means invalid invocation or fatal delivery failure.
+and 1 means invalid invocation or fatal delivery failure. `run-v1/` has the same answers in the form
+every batch command shares ([reading a run](run-contract.md)), and `--exit-codes run-v1` uses the shared exit codes.
 
-`--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
+`--small-photos finish|larger|keep-size` answers once for every photo held only because its product is too small for the Look
+([what each answer does](manual/saved-look-cli.md)). `--allow-smaller` lets an enlargement-only hold try one smaller frame at the same aspect ratio.
 The output must pass the look's checks at the smaller size. Use the same setting on resume.
 `exceptions.json` groups holds by reason and lists suggested actions. `needs-check.html` shows
 each held photo. Escalation proposes requests for possible or confirmed on-product text overlays.
@@ -132,7 +134,7 @@ Its outputs are unapproved candidates; it makes zero provider requests and chang
 
 The built-in recipes target the repetitive work graphic designers run all day:
 
-- Social Pack Starter: campaign grade, headline layer, sticker styling, square and retina exports.
+- Social Pack Starter: centered square crop, campaign grade, headline layer, sticker styling, square and retina exports.
 - Product Cleanup White BG: catalog correction, white-matte export, transparent-source export.
 - Thumbnail Cover System: high-contrast grade, editable title layer, pop styling, JPEG export.
 - Brand Watermark Export: placeholder brand mark, shadow styling, client proof export.
@@ -150,7 +152,7 @@ Every successful single run, batch run, or variant queue creates a Run Report in
 
 The live editor command registry extends that compact recipe surface to menus, tools, tool options, look presets, layer-style presets, and text-style presets. An agent should call `listEditorCommands({ query?, group?, includeDisabled?, limit? })`, inspect one semantic id with `previewEditorCommand({ id })`, and then call `runEditorCommand({ id, confirmed?, allowUi? })`. Those semantic ids also back command-palette recents and favorites, so inserting a new menu item cannot silently retarget a saved command. Destructive and external commands require explicit confirmation; commands that open a dialog require `allowUi` and still leave the human in control of the dialog. Execution awaits promise-returning editor work and rejects explicit no-op receipts, so a following export cannot race ahead of a deferred photo action. Results distinguish witnessed `completed`, observed synchronous workspace `invoked`, `opened-ui`, and `unverified`; generic receipts and before/after status participate in OpenAI mutation proof, while read-only tool loops remain unverified instead of receiving a false success badge. The view-only `editor.view.toggle-before-after-compare` command can show the on-canvas Before-effects split without confirmation and reports its state under `effectComparison`; it never counts as document mutation proof. Save, export, compositor snapshots, and status document facts remain canonical After while that inspection view is open.
 
-Recipes can also declare parameters and use `{{parameterId}}` placeholders in string fields such as text content, text layer names, colors, export suffixes, and operator notes. The Automation panel shows a Job Parameters JSON editor for templated recipes, and the runtime records the resolved values in the Run Report. For social, thumbnail, product, and client-proof loops, the Variant Queue editor can run the same templated recipe across multiple parameter sets and produce one multi-variant report.
+Recipes can also declare parameters and use `{{parameterId}}` placeholders in string fields such as text content, text layer names, colors, export suffixes, and operator notes. The Automation panel shows a Run Parameters JSON editor for templated recipes, and the runtime records the resolved values in the Run Report. For social, thumbnail, product, and client-proof loops, the Variant Queue editor can run the same templated recipe across multiple parameter sets and produce one multi-variant report.
 
 ### Structured Command Parameters
 
@@ -305,7 +307,7 @@ Variant queue entries can be compact variable objects or named jobs:
 
 ### Recording Hand Edits From History
 
-In the History panel, choose **Save These Steps…** and select an exact contiguous range. Hand-created adjustment layers, effects added or tuned on one layer, and single-layer visibility, opacity, or blend-mode changes retain exact local recipe steps. Consecutive parameter or effect-opacity changes to the same node collapse to one step with the final full node values; History labels are never parsed and intermediate values are not emitted.
+In the History panel, choose **Save These Steps…** and select an exact contiguous range. Hand-created adjustment layers, effects added or tuned on one layer, and single-layer opacity or blend-mode changes retain exact local recipe steps. Consecutive parameter or effect-opacity changes to the same node collapse to one step with the final full node values; History labels are never parsed and intermediate values are not emitted.
 
 The recorder remains all-or-nothing. Paint, brush, crop, transform, selection, mask, multi-layer property changes, local 3D LUT assets, and every other command without an exact portable step stay visible as named blockers, and any blocker prevents saving the range. Minted values are frozen literals with no parameter slots. A layer-scoped step replays on the active layer of each batch target, while a document-scoped adjustment adds a new adjustment layer. Saving writes only to the existing device-local custom recipe library; project review, the test-photo canary, and the explicit queue action remain required. This recipe does not create a Procedure or arm milestone mode.
 
@@ -1855,6 +1857,21 @@ the moment it happens.
 npm run marketplace:batch -- --in /shop/sources --out /shop/candidates --profile shopify --sam none --format png --subject-policy auto --hole-policy background
 ```
 
+A file built to exhaust memory or time (`photo-unsafe:`), and colour that cannot be converted to sRGB
+(`colour-space-unsupported:`, `colour-profile-conflicting:`, `colour-profile-mismatch:`), fail that one photo
+with the reason in its `error`; the run continues.
+
+To use masks you already have, pass `--mask-dir DIR` with gray PNGs (white is product) at each photo's size, named
+`<photo name>.png` or `<SHA-256>.png`. The mask is used as it is: fully white pixels keep the photo's own color, and
+only soft edge pixels have the old backdrop taken out. `--mask-feather 1` to `10` softens the edge by that many source
+pixels. A color picture is refused as a mask. Nothing is enlarged unless you ask: the canvas shrinks to the product.
+`--size 800` or `--size 1200x1500` sets the output size, `--no-upscale` makes that size a maximum, and `--upscale`
+enlarges to the profile's own size. The checks judge each photo at the size it was made. With `--mask-dir`, a failed check
+makes the photo `held`; its picture stays in `images/`, so go by the `verdict` in `report.json`, not by the folder. A
+photo without a mask is cut out by the tool itself and is never better than `look`. A mask name that fits two photos,
+such as `cup.png` for `cup.jpg` and `cup.png`, holds both: name that mask by SHA-256. `--keep-tone` records that light and
+color must not change; this command never changes them.
+
 The supplied `--mask-dir` matte or source alpha takes precedence. For opaque photographs, a near-uniform
 border admits the full-resolution TypeScript flood route on white, grey or coloured studio backgrounds.
 It removes small compact disconnected islands, preserves long thin pieces, and refines the soft edge
@@ -1892,12 +1909,21 @@ The additive files are `preflight.json` (actual local/model availability and zer
 `masks/<source-sha256>.matte.png` (final source-grid alpha), `masks/<source-sha256>.foreground.png`
 (straight foreground RGB in an opaque carrier), and `exceptions.jsonl`. The report's per-image
 `segmentation` records the actual route, status, reason, matte/foreground paths and local evidence.
-Existing report/CSV/image paths and flags remain available. The JSON report schema identifier stays
+`run-v1/` has each photo's answer in the form every batch command shares ([reading a run](run-contract.md)), and
+`--exit-codes run-v1` uses the shared exit codes. Existing report/CSV/image paths and flags remain available. The JSON report schema identifier stays
 `marketplace-batch-report-v1` with additive fields and route values; consumers must accept unknown
 additive fields and recognize `plain-background` and `source-retained`. A completed run still exits 0
 even with failed images; usage or runtime failure exits 2. Inspect the report and exception ledger before
 using candidates downstream. Bad images retain error rows while eligible siblings continue. An unreadable
 source has an empty digest and zero dimensions because no bytes could be inspected; it receives no candidate.
+
+Running the same command again continues the run in `--out`, with no flag and also when the first run stopped
+before `report.json` was written. A photo is kept when its source digest, its settings and its output digests
+match `rows.ndjson`; every other photo is made again. `batch-settings.json` records the settings. If they
+differ (`--concurrency`, `--json`, `--on-error`, `--limit` and `--include-webp` do not count), the command exits 2 and names the
+difference: `--resume` continues with the new settings, `--fresh` makes every photo again. A picture that a
+different one takes the place of is kept in `.replaced-outputs` inside `--out`.
+A folder that another run is writing to, or that holds other files, also exits 2.
 
 Geometry and white-background QC do not recognize attached clutter, over-product badges, lettering,
 identity or transparent materials. Local evidence says `semanticChecks: unchecked`; existing verdicts
@@ -1955,4 +1981,6 @@ The Automation panel batch runner is browser-native (offline command-line pipeli
 Use `catalogue:consistency` to measure grouped local source photographs, then `catalogue:fix`
 to write source-hash-bound PNG candidates with per-image operation manifests. Both commands
 use only installed local code; no provider requests or editor document changes occur. See
-[measurements, commands and limits](manual/catalogue-consistency.md).
+[measurements, commands and limits](manual/catalogue-consistency.md). `--keep-tone` turns off every
+light and color change. `catalogue:one-shape` gives a folder one shape and size and keeps each photo's
+own backdrop; see [one shape](manual/catalogue-consistency.md#one-shape-with-the-photos-own-backdrop).

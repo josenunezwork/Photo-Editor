@@ -11,7 +11,11 @@ import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { decodeSourceSrgbOrRaw } from './rawSource';
+import { flattenStraightAlphaOverColor, hasTransparency, isCutoutPhoto } from './sourceAlpha';
 import { batchRead } from './batchJournal';
+import type { LocalModelRun } from '../marketplaceBatch/localObjectModel';
+import type { KeptMethodWorkers } from './keptMethodWorkers';
+import type { CatalogueSubjectSupport } from './localMethod';
 import type { SharedMethodSamPort } from './methodWorker';
 import { samWorkerPlan, SAM_PERSON_WORKERS_PER_CHILD } from './samWorkerPlan';
 import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
@@ -29,10 +33,13 @@ export interface ReleasePersonReading {
   readonly verdict: 'clear' | 'set-aside' | 'person' | 'unavailable';
   /** Share of the working frame the person mask covers. */
   readonly personShare?: number;
-  /** SAM 3.1's answer: true sees a person or animal, null could not say. Absent when not asked (no mask, or no SAM). */
+  /** SAM 3.1's answer: true sees a person or live animal, null could not say. Absent when not asked (no mask, or no SAM). */
   readonly samSeesPerson?: boolean | null;
   readonly error?: string;
 }
+
+/** A reading worth keeping: the check answered, and SAM 3.1 did not fail to. */
+export const decisiveReading = (reading: ReleasePersonReading): boolean => reading.verdict !== 'unavailable' && reading.samSeesPerson !== null;
 
 /** The held reason a person reading gives a row, or null when the row may be released. */
 export function releasePersonHoldReason(reading: ReleasePersonReading | undefined): string | null {
@@ -45,7 +52,7 @@ export interface ReleasePersonPorts {
   readonly segmentPeople: LocalObjectModelPorts['segmentPeople'];
   /** The object model's product plane; absent, a person mask cannot be measured against the product and is kept. */
   readonly segmentObject?: LocalObjectModelPorts['segmentObject'];
-  /** Whether SAM 3.1 confidently sees a person or animal in the frame; null when it cannot say. */
+  /** Whether SAM 3.1 confidently sees a person or live animal in the frame; null when it cannot say. */
   readonly samSeesPerson?: (source: Frame) => Promise<boolean | null>;
 }
 
@@ -58,15 +65,21 @@ export const RELEASE_PERSON_SPECK_SHARE = 0.01;
 /**
  * One original: the person model on the source, then Method's own corroboration (`withCorroboratedPeople`): a mask lying
  * almost wholly on the product is set aside only when SAM 3.1 confidently finds no person or animal. Without SAM or the
- * object model the mask keeps the hold.
+ * object model the mask keeps the hold. The models take no alpha channel, so a transparent photo is shown to them on
+ * white: given its raw colours they saw the product on whatever is hidden under the clear pixels.
  */
-export async function readReleasePerson(source: Frame, ports: ReleasePersonPorts): Promise<ReleasePersonReading> {
+export async function readReleasePerson(original: Frame, ports: ReleasePersonPorts): Promise<ReleasePersonReading> {
+  const source = hasTransparency(original.rgba)
+    ? { width: original.width, height: original.height, rgba: flattenStraightAlphaOverColor(original.rgba, [255, 255, 255]) } : original;
   const working = localMethodWorkingSource(source);
   const frame = { width: working.width, height: working.height, rgba: working.data };
   const people = await ports.segmentPeople(frame);
   const area = people ? people.reduce((sum, value) => sum + Number(value >= 128), 0) : 0;
   if (!people || !area) return { verdict: 'clear' };
   const personShare = area / people.length;
+  // A shop's own cutout has no room behind it, so a speck there is print on the product, not somebody in a scene. SAM is
+  // not asked: it also answers yes to a printed animal (fish drawn on a box held a kit with nobody in it).
+  if (personShare < RELEASE_PERSON_SPECK_SHARE && isCutoutPhoto(original.rgba)) return { verdict: 'set-aside', personShare };
   if (!ports.segmentObject || !ports.samSeesPerson) return { verdict: 'person', personShare };
   // SAM first: it answers in about 0.2 s where the object model takes about 5 s, and any answer but a confident "no"
   // keeps the mask whatever the product measures, so the object model runs only when its measure can still matter.
@@ -81,9 +94,19 @@ export async function readReleasePerson(source: Frame, ports: ReleasePersonPorts
   return { verdict: kept ? 'person' : 'set-aside', personShare, samSeesPerson };
 }
 
-const EXCLUDED_NOUNS = ['person', 'animal'] as const;
+/**
+ * Things made in an animal's shape. Six live animals got no answer to either; a clay bull, a jackal statue and a plush
+ * lion each got one at 0.84 or more.
+ */
+const MADE_ANIMAL_NOUNS = ['toy', 'sculpture'] as const;
 
-/** SAM 3.1 asked for a person and an animal, read with Method's own confidence floor (`confidentExclusions`). */
+/** Share of every animal's mask that toys and sculptures must cover. A live pet beside its toy leaves its own mask bare. */
+export const MADE_ANIMAL_COVER = 0.9;
+
+/**
+ * SAM 3.1 asked for a person and an animal, read with Method's own confidence floor (`confidentExclusions`). It calls a
+ * figurine an animal too, so an animal that is wholly a toy or sculpture is the product and does not count.
+ */
 export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame): Promise<boolean | null> {
   try {
     const { raster } = downscaleForSam(source);
@@ -96,10 +119,20 @@ export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame):
       if (!mask) throw new Error('invalid-local-sam-mask');
       return { mask, score: entry.score };
     });
-    for (const noun of EXCLUDED_NOUNS) {
-      if (confidentExclusions(decode(await port.segment({ ...base, mode: 'text', text: noun }, signal))).length) return true;
+    const ask = async (noun: string) => confidentExclusions(decode(await port.segment({ ...base, mode: 'text', text: noun }, signal))).map(entry => entry.mask);
+    if ((await ask('person')).length) return true;
+    const animals = await ask('animal');
+    if (!animals.length) return false;
+    const made: Uint8Array[] = [];
+    for (const noun of MADE_ANIMAL_NOUNS) {
+      made.push(...await ask(noun));
+      if (animals.every(animal => {
+        let area = 0, covered = 0;
+        animal.forEach((value, i) => { if (value >= 128) { area += 1; if (made.some(mask => mask[i]! >= 128)) covered += 1; } });
+        return covered >= area * MADE_ANIMAL_COVER;
+      })) return false;
     }
-    return false;
+    return true;
   } catch {
     return null;
   }
@@ -142,15 +175,21 @@ export async function runReleasePersonPool(sources: readonly string[], workers: 
 /**
  * The person check in this process. Models load on first need: the object model only for a photo with a person mask,
  * SAM 3.1 only for a mask lying on the product. With `sharedSegmenter` (a worker's line to the parent's shared SAM 3.1 child)
- * no child of its own is started.
+ * no child of its own is started. With `lent` the models and the decoder are the caller's, already loaded, and stay open.
  */
-export function openReleasePersonReader(input: string, method: unknown, sharedSegmenter?: MethodSamPort): ReleasePersonReader {
+export function openReleasePersonReader(input: string, method: unknown, sharedSegmenter?: MethodSamPort, lent?: {
+  readonly support: () => Promise<Pick<CatalogueSubjectSupport, 'segmenter' | 'objectModel'>>;
+  /** Runs the person model where it is loaded; absent, this process loads the bundled one. */
+  readonly runModel?: LocalModelRun;
+  readonly decoder: () => Promise<BrowserColorDecoder>;
+}): ReleasePersonReader {
   let opened: Promise<{ ports: ReleasePersonPorts; close(): Promise<void> }> | undefined;
   let decoder: Promise<BrowserColorDecoder> | undefined;
   const open = async () => {
     const [{ openLocalPersonModel }, { openCatalogueSubjectSupport }] = await Promise.all([import('./localPersonEvidence'), import('./localMethod')]);
-    const person = openLocalPersonModel();
-    const { support, close } = await openCatalogueSubjectSupport({ method, ...(sharedSegmenter ? { segmenter: sharedSegmenter } : {}) });
+    const person = openLocalPersonModel('subject', undefined, lent?.runModel);
+    const { support, close } = lent ? { support: await lent.support(), close: async () => {} }
+      : await openCatalogueSubjectSupport({ method, ...(sharedSegmenter ? { segmenter: sharedSegmenter } : {}) });
     const segmenter = support.segmenter;
     const ports: ReleasePersonPorts = {
       segmentPeople: frame => person.segmentPeople(frame),
@@ -165,7 +204,7 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
         // The file first: a photo that cannot be read fails on its own account, before any model is loaded.
         const bytes = new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2));
         const { ports } = await (opened ??= open());
-        const decoded = await decodeSourceSrgbOrRaw(bytes, () => decoder ??= startBrowserColorDecoder());
+        const decoded = await decodeSourceSrgbOrRaw(bytes, lent?.decoder ?? (() => decoder ??= startBrowserColorDecoder()));
         if (!decoded.ok) throw new Error(decoded.reason);
         return await readReleasePerson(decoded.source, ports);
       } catch (error) {
@@ -300,6 +339,8 @@ export interface ReleasePersonCheckOptions {
   readonly workers?: number;
   /** Workers per shared SAM 3.1 child (`shareMethodSegmenters`); the bench varies it, the release uses the default. */
   readonly perChild?: number;
+  /** Method's workers with their models still loaded, when a Method run came just before. */
+  readonly kept?: KeptMethodWorkers;
 }
 
 /**
@@ -307,9 +348,25 @@ export interface ReleasePersonCheckOptions {
  * One worker, or one photo, reads in this process. On several workers this process keeps the one SAM 3.1 child they
  * all ask (`shareMethodSegmenters`, as Method's workers share theirs), started on the first request; without an
  * installed SAM 3.1 each worker reads as it always has.
+ *
+ * After a Method run its own open workers read instead (`kept`), so no model is loaded twice. A photo they give no
+ * answer for, or that their SAM 3.1 could not judge, is then read as above on fresh models.
  */
 export async function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1,
-  options: ReleasePersonCheckOptions = {}) {
+  options: ReleasePersonCheckOptions = {}): Promise<Map<string, ReleasePersonReading>> {
+  const { kept, ...fresh } = options;
+  const readers = kept?.readers.slice(0, RELEASE_PERSON_MAX_WORKERS) ?? [];
+  if (kept && readers.length) {
+    const free = readers.values();
+    const readings = await runReleasePersonPool(sources, readers.length, () => {
+      const read = free.next().value!;
+      return { read: source => read(input, method, source), close: async () => {} };
+    });
+    await kept.close();
+    const unread = sources.filter(source => !decisiveReading(readings.get(source)!));
+    if (unread.length) for (const [source, reading] of await runReleasePersonCheck(input, method, unread, jobs, fresh)) readings.set(source, reading);
+    return readings;
+  }
   const workers = options.workers ?? releasePersonWorkerCount(jobs, sources.length);
   if (workers === 1) return runReleasePersonPool(sources, workers, () => openReleasePersonReader(input, method));
   const openSupport = options.openSupport ?? (async (method: unknown) => (await import('./localMethod')).openCatalogueSubjectSupport({ method }));

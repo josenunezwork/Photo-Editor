@@ -4,7 +4,11 @@ import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, open, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { generalImageEngineProblemResetAt, type GeneralImageEngineProblem, type GeneralImageEngineProblemTool } from '@/lib/automation/generalImage/engineProblem';
+import { currentGeneralImageProviderState, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { isRecord } from '@/lib/guards';
+// These two modules import each other: use nothing from this one while either is still loading.
+import { codexCliEnvironment } from './codexCliProcess';
 import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
 
 export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
@@ -14,18 +18,48 @@ export const CLAUDE_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as con
 export type ClaudeCliEffort = typeof CLAUDE_CLI_EFFORTS[number];
 const MAX_STDOUT = 1_048_576;
 const MAX_STDERR = 65_536;
+/** An option parser's refusal is the first thing the CLI writes; the rest of its stderr is only counted. */
+const STDERR_HEAD = 2048;
 /** argv carries the system prompt and schema; macOS ARG_MAX is 1 MiB including the environment. */
 const MAX_ARGUMENT_BYTES = 262_144;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
-function identity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
-export interface VerifiedClaudeExecutable { readonly path: string; readonly requestedPath: string; readonly identity: string }
+export function executableIdentity(value: Awaited<ReturnType<typeof stat>>): string { if (value === undefined) throw new Error('The planner executable identity is unavailable.'); return [value.dev, value.ino, value.size, value.mtimeMs, value.ctimeMs, value.mode].join(':'); }
+export interface VerifiedClaudeExecutable {
+  readonly path: string;
+  readonly requestedPath: string;
+  readonly identity: string;
+  /** The approved build these bytes were verified as (size, sha256, version line); set only by a check that proved all three. */
+  readonly build?: string;
+}
 /** A build other than the approved one. The message carries what was found and how to approve it at launch, so a routine CLI update is not a silent "provider unavailable". */
 export class PlannerExecutableProfileError extends Error {
   constructor(what: string, readonly target: string, readonly observedBytes: number, readonly observedSha256: string | null, extra = '') {
     super(`${what} Found ${observedBytes} bytes at ${target}${observedSha256 ? `, sha256 ${observedSha256}` : ` (hash it with: shasum -a 256 '${target}')`}.${extra} To approve this build for one worker run, pass --planner-executable-profile <bytes>:<sha256>${extra ? ':<version line>' : ''}.`);
     this.name = 'PlannerExecutableProfileError';
   }
+}
+
+/** The verified file is no longer the one at its path (updated, reinstalled or removed); nothing was sent. Only a full verification may accept it again. */
+export class PlannerExecutableChangedError extends Error {
+  constructor() {
+    super('The planner executable changed before dispatch.');
+    this.name = 'PlannerExecutableChangedError';
+  }
+}
+
+/**
+ * A subscription tool's used-up plan, for the refused turn and for the status after it. `resetsAtMs` is the tool's own
+ * time; one that is past, beyond the horizon or in another unit is left out, because it would hold the next send for nothing.
+ */
+export function plannerUsageLimit(tool: GeneralImageEngineProblemTool, resetsAtMs: number | null | undefined, now: number): Readonly<{ problem: GeneralImageEngineProblem; state: GeneralImageProviderState }> {
+  const until = typeof resetsAtMs === 'number' ? generalImageEngineProblemResetAt({ kind: 'usage-limit', until: Math.round(resetsAtMs) }, now) : null;
+  const known = until === null ? {} : { until };
+  return Object.freeze({ problem: Object.freeze({ kind: 'usage-limit', tool, ...known }), state: Object.freeze({ kind: 'quota', since: now, ...known }) });
+}
+/** The remembered state worth reporting now: a used-up plan lapses at the time its tool gave, and without one stays until a clean turn. */
+export function currentPlannerState(state: GeneralImageProviderState | null, now: number): GeneralImageProviderState | null {
+  return state?.kind === 'quota' && state.until !== undefined && state.until <= now ? null : currentGeneralImageProviderState(state, now);
 }
 
 /** Pathname revalidation detects ordinary replacement; it cannot defeat a malicious same-account race. */
@@ -50,14 +84,17 @@ export async function verifyClaudeExecutable(path: string, signal: AbortSignal, 
       digest.update(buffer.subarray(0, next.bytesRead));
     }
     const after = await file.stat(), observed = digest.digest('hex');
-    if (bytes !== profile.bytes || identity(before) !== identity(after)) throw new Error('The planner executable differs from its approved profile.');
+    if (bytes !== profile.bytes || executableIdentity(before) !== executableIdentity(after)) throw new Error('The planner executable differs from its approved profile.');
     if (observed !== profile.sha256) throw new PlannerExecutableProfileError('The planner executable differs from its approved profile.', target, bytes, observed);
-    return Object.freeze({ path: target, requestedPath: path, identity: identity(after) });
+    return Object.freeze({ path: target, requestedPath: path, identity: executableIdentity(after) });
   } finally { await file.close(); }
 }
 export async function recheckClaudeExecutable(value: VerifiedClaudeExecutable, signal: AbortSignal, deadline: number): Promise<void> {
   active(signal, deadline);
-  if (await realpath(value.requestedPath) !== value.path || identity(await stat(value.path)) !== value.identity) throw new Error('The planner executable changed before dispatch.');
+  let same = false;
+  try { same = await realpath(value.requestedPath) === value.path && executableIdentity(await stat(value.path)) === value.identity; }
+  catch (error) { if (!isRecord(error) || error.code !== 'ENOENT') throw error; }
+  if (!same) throw new PlannerExecutableChangedError();
   active(signal, deadline);
 }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
@@ -67,10 +104,13 @@ function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.ki
  * MAX_STRUCTURED_OUTPUT_RETRIES is the CLI's cap on failed StructuredOutput calls, so it equals the attempt cap: the pinned
  * 2.1.314 ends error_max_structured_output_retries once failures reach it (at '1', after the first malformed answer). Wave 36
  * lost 9 of 14 expert reviews to that first failure; with three attempts every replay was admitted in two or three.
+ * `executable` is the path the CLI was asked for by, whose folder goes first on PATH under codex's rule.
  */
-function environment(maxOutputTokens: number): NodeJS.ProcessEnv {
+function environment(maxOutputTokens: number, executable: string): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS']) if (process.env[key] !== undefined) value[key] = process.env[key];
+  const { PATH } = codexCliEnvironment(process.env, executable);
+  if (PATH !== undefined) value.PATH = PATH;
   return { ...value, CLAUDE_CODE_MAX_RETRIES: '0', MAX_STRUCTURED_OUTPUT_RETRIES: String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens), CLAUDE_CODE_DISABLE_FAST_MODE: '1', DISABLE_AUTOUPDATER: '1' };
 }
 export interface ClaudeProcessReceipt {
@@ -114,6 +154,12 @@ export function claudeCliArguments(input: Pick<ClaudeProcessInput, 'model' | 'ef
   return ['--safe-mode', '--print', '--system-prompt', input.system, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false', '--permission-mode', 'dontAsk', '--model', input.model, '--max-turns', String(CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS), '--max-budget-usd', String(input.maxBudgetUsd), '--effort', input.effort, '--json-schema', input.schemaText, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 }
 
+/** The CLI's option parser refused one of the options above, so this build is older than the arguments. */
+function refusedOwnOption(stderr: string, args: readonly string[]): boolean {
+  const option = /^error: unknown option '(--[a-z][a-z0-9-]{0,63})'/m.exec(stderr)?.[1];
+  return option !== undefined && args.includes(option);
+}
+
 /** Internal transport accepts only the fixed serialization flags; executable admission is caller-owned. */
 export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: AbortSignal): Promise<ClaudeProcessResult> {
   active(signal, input.deadline);
@@ -124,9 +170,10 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
   let child: ReturnType<typeof spawn> | null = null;
   let pid: number | null = null, exitCode: number | null = null;
   let closed = false, absent = true, removed = false, stdoutBytes = 0, stderrBytes = 0, signalFailures = 0;
-  let failure: ClaudeProcessReceipt['failure'] = null;
+  let failure = null as ClaudeProcessReceipt['failure'];
   let timer: ReturnType<typeof setTimeout> | null = null;
   const chunks: Buffer[] = [];
+  let stderrHead = Buffer.alloc(0);
   const stop = (reason: NonNullable<ClaudeProcessReceipt['failure']>) => {
     failure ??= reason;
     if (pid !== null) try { killGroup(pid, 'SIGTERM'); } catch { signalFailures += 1; }
@@ -138,14 +185,17 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
     await recheckClaudeExecutable(input.executable, signal, workEnd);
     input.beforeDispatch?.();
     active(signal, workEnd);
-    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(input.maxOutputTokens), detached: true, stdio: 'pipe' });
+    child = spawn(input.executable.path, args, { cwd: workspace, env: environment(input.maxOutputTokens, input.executable.requestedPath), detached: true, stdio: 'pipe' });
     pid = child.pid ?? null; absent = false;
     if (pid !== null) try { void Promise.resolve(input.onStart?.(pid)).catch(() => undefined); } catch { /* Observers do not control the child. */ }
     child.once('close', code => { exitCode = code; closed = true; });
     child.once('error', () => stop('spawn-error'));
     child.stdin!.on('error', () => stop('stdin-error'));
     child.stdout!.on('data', (chunk: Buffer) => { stdoutBytes += chunk.length; if (stdoutBytes > MAX_STDOUT) stop('output-limit'); else chunks.push(Buffer.from(chunk)); });
-    child.stderr!.on('data', (chunk: Buffer) => { stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit'); });
+    child.stderr!.on('data', (chunk: Buffer) => {
+      if (stderrHead.length < STDERR_HEAD) stderrHead = Buffer.concat([stderrHead, chunk.subarray(0, STDERR_HEAD - stderrHead.length)]);
+      stderrBytes += chunk.length; if (stderrBytes > MAX_STDERR) stop('output-limit');
+    });
     signal.addEventListener('abort', abort, { once: true });
     timer = setTimeout(() => stop('deadline'), Math.max(0, workEnd - performance.now()));
     if (signal.aborted) abort(); else child.stdin!.end(input.input);
@@ -177,8 +227,11 @@ export async function runClaudeCliProcess(input: ClaudeProcessInput, signal: Abo
     else if (performance.now() >= input.deadline) failure ??= 'deadline';
   }
   const receipt: ClaudeProcessReceipt = Object.freeze({ pid, exitCode, seconds: (performance.now() - start) / 1000, stdoutBytes, stderrBytes, signalFailures, groupAbsent: absent, workspaceRemoved: removed, retainedWorkspace: removed ? null : workspace, failure });
-  const failureDiagnostic = input.captureFailureDiagnostic === true && failure === null && exitCode !== null && exitCode !== 0
+  // An old CLI leaves without reading its request, so the write to it can fail before the exit is seen.
+  const tooOld = (failure === null || failure === 'stdin-error') && exitCode !== 0 && stdoutBytes === 0 && refusedOwnOption(stderrHead.toString('utf8'), args);
+  const failed = input.captureFailureDiagnostic === true && (tooOld || failure === null && exitCode !== null && exitCode !== 0)
     ? diagnoseClaudeFailureStream(Buffer.concat(chunks), input.model) : undefined;
+  const failureDiagnostic = failed && tooOld ? Object.freeze({ ...failed, cliCause: 'too-old' as const }) : failed;
   return Object.freeze({ stdout: failure === null && exitCode === 0 ? Buffer.concat(chunks) : new Uint8Array(), receipt,
     ...(failureDiagnostic === undefined ? {} : { failureDiagnostic }) });
 }

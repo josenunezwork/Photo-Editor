@@ -3,8 +3,8 @@ import { activeLayerOf } from '@/model/Layer';
 import { setDocumentActiveLayer, type Document } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 
-export const DEFAULT_FOREGROUND_COLOR = '#f2f2f4';
-export const DEFAULT_BACKGROUND_COLOR = '#17171a';
+export const DEFAULT_FOREGROUND_COLOR = '#000000';
+export const DEFAULT_BACKGROUND_COLOR = '#ffffff';
 
 export function documentWithActiveLayerInvariant(document: Document | null): Document | null {
   if (!document || activeLayerOf(document)) {
@@ -38,9 +38,10 @@ export function stringListsEqual(left: readonly string[], right: readonly string
   return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
+/** The first free number: counting every layer instead named the first group of a two-layer photo "Group 3". */
 export function layerName(document: Document, base: string): string {
   const names = new Set(document.layers.map((layer) => layer.name));
-  let index = document.layers.length + 1;
+  let index = 1;
   let name = `${base} ${index}`;
 
   while (names.has(name)) {

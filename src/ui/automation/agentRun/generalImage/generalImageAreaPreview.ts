@@ -7,15 +7,16 @@ import {
   type AreaEditCropPlan,
   type AreaEditRect,
 } from '@/lib/automation/generalImage/areaEdit';
-import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import type { WholePhotoScalePlan } from '@/lib/automation/generalImage/wholePhotoScale';
+import type { GeneralImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
-  renderGeneralImageNativePreviewPngAsync,
   renderGeneralImageScaledPreviewPngAsync,
   subscribeGeneralImageKeepProgress,
-} from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+} from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
 
 /**
  * Screen-stage PNG preview cap per ADR 0106: Keep composites directly at full native document resolution,
@@ -295,13 +296,43 @@ export function useGeneralImageKeepProgress(enabled: boolean): number | null {
   return progress;
 }
 
+/**
+ * The capture Keep will publish to. A request sent after Keep, or a strength change on a kept result, reads the document
+ * again inside the controller; the capture the panel sent first then belongs to a photo that is gone, so its full-size
+ * pixels can no longer be read and a result over it is measured against the photo before that Keep.
+ */
+export function generalImageLiveCapture(
+  followups: GeneralImageFollowups | null,
+  source: GeneralImageAsset | null,
+  sent: GeneralImageCapture,
+): GeneralImageCapture {
+  const live = followups?.capture() ?? (source ? generalImageInspectionCapture(source) : null);
+  // Only whether the two are the same reading: which is newer is the session's to say. After Undo the revision can be the
+  // same while the first capture can no longer be read, and a marked area is read at the same revision and source.
+  return live && live.binding.documentId === sent.binding.documentId
+    && (live.sourceKey !== sent.sourceKey || live.areaEdit !== sent.areaEdit
+      || live.binding.revision !== sent.binding.revision || live.binding.generation !== sent.binding.generation) ? live : sent;
+}
+
+/**
+ * What the photo shows for a finished result: the session's own pixels, never a copy reduced for the screen. Up to
+ * 4.2 MP they are what Keep writes. Over that they are smaller than the photo, and fine detail still differs from Keep.
+ */
+export function generalImageShownPixels(
+  candidate: Pick<GeneralImageCandidate, 'pixels' | 'upscale' | 'frame'>,
+  followups: GeneralImageFollowups | null,
+): GeneralImagePixels {
+  if (candidate.upscale || candidate.frame) return candidate.pixels;
+  return followups?.pixels() ?? candidate.pixels;
+}
+
 /** At actual size, only the visible native pixels need a detailed draft; the rest stays a bounded preview. */
 export function useGeneralImageNativePreview(
   capture: GeneralImageCapture | null | undefined,
   pixels: GeneralImagePixels | null,
   viewport: Readonly<{ zoom: number; panX: number; panY: number }>,
   bounds: Readonly<{ width: number; height: number }>,
-): Readonly<{ url: string | null; rect: AreaEditRect | null }> {
+): Readonly<{ url: string | null; png: Uint8Array | null; rect: AreaEditRect | null }> {
   const plan = capture?.scaledPhoto;
   const binding = capture?.binding;
   const { zoom, panX, panY } = viewport;
@@ -313,19 +344,22 @@ export function useGeneralImageNativePreview(
     const bottom = Math.min(plan.documentHeight, Math.ceil((height - panY) / zoom), y + MAX_AREA_PREVIEW_EDGE);
     return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
   }, [plan, zoom, panX, panY, width, height]);
-  const [loaded, setLoaded] = useState<Readonly<{ binding: typeof binding; pixels: GeneralImagePixels; rect: AreaEditRect; url: string }> | null>(null);
+  // The PNG's own bytes go with its address: a reader of the pixels takes them directly, never by fetching the address.
+  const [loaded, setLoaded] = useState<Readonly<{ binding: typeof binding; pixels: GeneralImagePixels; rect: AreaEditRect; url: string; png: Uint8Array }> | null>(null);
   useEffect(() => {
     if (!binding || !pixels || !rect) return undefined;
     let current = true;
     let url: string | null = null;
     const timer = setTimeout(() => {
-      void renderGeneralImageNativePreviewPngAsync(binding, pixels, rect).then(png => {
+      // The canvas host has already loaded by now: it took the capture this binding belongs to.
+      void import('@/ui/canvas/agent/generalImage/generalImageCanvasHost').then(host => host.renderGeneralImageNativePreviewPngAsync(binding, pixels, rect)).then(png => {
         if (!png || !current) return;
         url = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
-        setLoaded({ binding, pixels, rect, url });
+        setLoaded({ binding, pixels, rect, url, png });
       }, () => {});
     }, 100);
     return () => { current = false; clearTimeout(timer); if (url) URL.revokeObjectURL(url); };
   }, [binding, pixels, rect]);
-  return { url: loaded !== null && loaded.binding === binding && loaded.pixels === pixels && loaded.rect === rect ? loaded.url : null, rect };
+  const ready = loaded !== null && loaded.binding === binding && loaded.pixels === pixels && loaded.rect === rect ? loaded : null;
+  return { url: ready?.url ?? null, png: ready?.png ?? null, rect };
 }

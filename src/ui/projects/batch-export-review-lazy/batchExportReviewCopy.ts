@@ -6,7 +6,7 @@ import type {
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
 import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
   readonly width: number;
@@ -29,6 +29,8 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   lookDescription: 'Naming and the list and audit CSV choices are remembered on this device when you export. Size and format follow this export only.',
   groups: { photos: 'Photos', format: 'File type and size', names: 'Names', alsoWrite: 'Also write', moreOptions: 'More options' },
   presets: {
+    unreadable: (count: number) => (count === 1 ? 'A saved preset couldn’t be read, so it isn’t listed. It’s still on this device, unchanged.'
+      : `${count.toLocaleString('en-US')} saved presets couldn’t be read, so they aren’t listed. They’re still on this device, unchanged.`),
     label: 'Preset',
     none: 'No Preset',
     changed: (name: string) => `${name} (changed)`,
@@ -88,6 +90,22 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
+  /** A dimmed choice says why. Kept photos are not known to be none until the look states have been read. */
+  scopeOptionEmpty: (label: string, id: string, lookStatus: 'loading' | 'unavailable' | 'ready') => {
+    if (id !== 'edited-kept' && id !== 'kept') return `${label} · ${id === 'changed' ? 'nothing changed' : 'none to export'}`;
+    return `${label} · ${lookStatus === 'loading' ? 'checking…' : lookStatus === 'unavailable' ? 'couldn’t check' : 'none yet'}`;
+  },
+  /** Why the sheet did not open on the usual choice, and how many photos go out instead. */
+  scopeOpenedElsewhere: (usual: string, count: number, all: boolean) => {
+    const photos = `${all && count > 1 ? 'all ' : ''}${countNoun(count, 'photo')}`;
+    return usual === 'edited-kept' ? `No photos are edited or kept yet. This exports ${photos} as ${count === 1 ? 'it is' : 'they are'}.`
+      : `${usual === 'changed' ? 'Nothing has changed since the last export.' : 'No shown photos to export.'} This exports ${photos}.`;
+  },
+  /** Why every choice is empty: the photos the person left out, the ones no export here can read, or both. */
+  nothingToExport: (leftOut: number, elsewhere: number) => leftOut === 0
+    ? 'This project’s photos are on another device, so there is nothing to export here.'
+    : `You chose Leave Out for ${elsewhere === 0 ? 'every photo in this project' : countNoun(leftOut, 'photo')}${
+      elsewhere === 0 ? '' : ` and ${elsewhere === 1 ? 'the other is' : 'the others are'} on another device`}, so there is nothing to export.`,
   // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
   // whole project being checked while photos outside the scope still were not.
   scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a kept look`
@@ -123,7 +141,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   longEdgePresets: {
     full: 'Full size',
     '4096': '4096 px long edge',
-    '2048': '2048 px long edge (web & catalogue)',
+    '2048': '2048 px long edge (web & catalog)',
     '1600': '1600 px long edge',
     '1080': '1080 px long edge',
     custom: 'Custom long edge…',
@@ -242,7 +260,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     : `${matched} matched · ${unmatched} will use photo names`,
   csvSkuCoverage: (matched: number, unmatched: number) => matched === 0
     ? noSkuMatches(unmatched)
-    : `${matched} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
+    : `${countText(matched)} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
   includeExportListLabel: 'Also write a list (CSV) of what was exported',
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   includeExportAuditLabel: 'Also write an export audit (CSV)',
@@ -254,6 +272,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
+  close: 'Close',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   whereLabel: 'Save to',
   /** Always shown under Save to: every export file is encoded again and carries only the typed fields. */

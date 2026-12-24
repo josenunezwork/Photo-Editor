@@ -5,18 +5,24 @@ import { revealSavedFileAction } from './projectSaveCopy';
 import { sha256Blob } from '@/lib/automation/core/digest';
 import {
   checkedClipboardImageTargetDimensions,
+  CLIPBOARD_COPY_IMAGE_COPY,
   CLIPBOARD_SELECTION_COPY,
+  clipboardCopyFailureMessage,
   clipboardImageSuccessMessage,
+  hasVisiblePixels,
+  type ClipboardCopyScope,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
+import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { blobMatchesExportFormat, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
+import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { assertExportByteLimit, EXPORT_DELIVERY_COPY, exportDeliveryReason, ExportRefusal, isWebpSizeRefusal, validateExportMaxBytes, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { quietNotificationPolicy, type NotificationAction } from '@/lib/platform/notifications';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
-import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { resolveExportOptions } from '@/lib/export/exportOptions';
@@ -24,10 +30,11 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createId, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { awaitPendingFullResolutionUpgrade } from '@/lib/shell/hubOpenTransition';
+import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
 import { createExactCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
-import { scopedExportPixels, scopedExportPixelsAsync, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions';
+import { scopedExportPixels, scopedExportPixelsAsync } from '@/ui/canvas/snapshot/exportRegions';
+import { clipboardCopyPixels, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions16';
 
 /** Keep final export review tied to the byte-identical encoded artifact. */
 function reviewedPreviewSnapshot(blob: Blob, sourceWidth: number, sourceHeight: number, width: number, height: number): CompositeSnapshot | null {
@@ -117,7 +124,12 @@ function nativeScopeSize(document: { width: number; height: number; selection: {
   return { width: right - x, height: bottom - y };
 }
 
-export function createCompositeExportActions(ports: CompositeExportPorts): Omit<CompositeExportActions, 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> {
+type LoadedCompositeExportActions = Omit<CompositeExportActions, 'copyCompositeToClipboard' | 'deepColorExportAvailable' | 'discardPreparedExport' | 'readExportPreviewPixels' | 'exportComposite' | 'quickExportPng'> & {
+  readonly prepareClipboardCopy: (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope) => Promise<PreparedImageCopy & { readonly message: string }>;
+  readonly clipboardCopyFailure: (openedId: string, error: unknown) => string;
+};
+
+export function createCompositeExportActions(ports: CompositeExportPorts): LoadedCompositeExportActions {
   const {
     compositeSnapshotIdentityMatches,
     compositorRef,
@@ -133,7 +145,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     if (hasInlineTextDraft(documentId)) throw new ExportRefusal(EXPORT_DELIVERY_COPY.activeTextEdit);
   };
 
-  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
+  const runCompositeExport = async ({ fileName: requestedFileName, format, metadata, metadataPolicy, preset, resize, squareSize, signal, quality, scale, background, scope = 'document', beforeDownload, bitDepth, sourceExpectation, maxBytes, reduceToFit, outcomeShown }: InteractiveExportRequest, delivery?: { current: ExportDeliveryOutcome }) => {
       const compositor = compositorRef.current;
       const { document: currentDocument, documentReplacementEpoch } = useEditorStore.getState();
 
@@ -149,6 +161,11 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
 
       await awaitPendingFullResolutionUpgrade(currentDocument.id);
 
+      const finishNotice = (message: string, action?: NotificationAction) => {
+        if (outcomeShown) showToast(message, 'success', action, undefined, quietNotificationPolicy(currentDocument.id));
+        else if (action) showToast(message, 'success', action);
+        else showToast(message, 'success');
+      };
       let captureStarted = false;
       let encodedBytes: number | undefined;
       let handoffCompleted = false;
@@ -219,8 +236,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           if (delivery) delivery.current = { status: 'download-requested', fileName: deepFileName, byteSize: deepBlob.size };
           rememberRecentFile(deepFileName, 'export');
           const revealAction = revealSavedFileAction(deepFileName);
-          if (revealAction) showToast(imageExportedCopy(deepFileName), 'success', revealAction);
-          else showToast(imageExportedCopy(deepFileName), 'success');
+          finishNotice(imageExportedCopy(deepFileName), revealAction);
           return;
         }
 
@@ -262,12 +278,12 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
           ? EXPORT_DELIVERY_COPY.reducedToFit(imageExportedCopy(fileName), dimensionText(size.reducedTo.width, size.reducedTo.height))
           : imageExportedCopy(fileName);
         const revealAction = revealSavedFileAction(fileName);
-        if (revealAction) showToast(finished, 'success', revealAction);
+        if (revealAction) finishNotice(finished, revealAction);
         else if (typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
-          showToast(finished, 'success', { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
-        } else showToast(finished, 'success');
+          finishNotice(finished, { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
+        } else finishNotice(finished);
       } catch (error) {
         const quota = !signal?.aborted && !handoffCompleted && isQuotaExceededError(error);
         const refusal = quota ? new StorageFullError(STORAGE_FULL_OPERATION.exportFile, encodedBytes) : error;
@@ -419,45 +435,37 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Omit<
     }
   };
 
-  const copyCompositeToClipboard = async (requestedScale?: ClipboardImageScale, scope: 'document' | 'selection' = 'document') => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    try {
-      const selectionBounds = currentDocument.selection?.bounds;
-      if (scope === 'selection' && !selectionBounds) {
-        showToast(CLIPBOARD_SELECTION_COPY.empty, 'info');
-        return;
+  /** The PNG for a copy whose clipboard write has already begun; `message` announces it once the clipboard has it. */
+  const prepareClipboardCopy = async (openedId: string, requestedScale?: ClipboardImageScale, requestedScope?: ClipboardCopyScope): Promise<PreparedImageCopy & { readonly message: string }> => {
+      // Until the full photo has loaded, the canvas holds a smaller stand-in for it.
+      await awaitPendingFullResolutionUpgrade(openedId);
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      if (currentDocument?.id !== openedId) throw new ImageCopyRefusal(CLIPBOARD_COPY_IMAGE_COPY.changed);
+      if (!compositor) throw new Error('No renderer.');
+      const selected = Boolean(currentDocument.selection?.bounds);
+      const scope = requestedScope ?? (selected ? 'selection' : 'document');
+      if (scope === 'selection' && !selected) throw new ImageCopyRefusal(CLIPBOARD_SELECTION_COPY.empty);
+      const copied = await clipboardCopyPixels(compositor, currentDocument, scope);
+      if (!copied || (scope !== 'document' && !hasVisiblePixels(copied.pixels.data))) {
+        throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
       }
-      const selected = scope === 'selection' ? selectionBounds : null;
-      const { scale } = checkedClipboardImageTargetDimensions(
-        selected?.w ?? currentDocument.width,
-        selected?.h ?? currentDocument.height,
-        selected ? undefined : requestedScale,
-      );
-      const pixels = selected
-        ? scopedExportPixels(compositor, currentDocument, 'selection')
-        : readPixelOnlyDocumentOutput(
-          'clipboard-copy',
-          currentDocument,
-          (target) => compositor.readCompositePixelsSrgb(target),
-        );
-      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale });
-      await copyImageBlobToClipboard(blob);
-      showToast(selected ? CLIPBOARD_SELECTION_COPY.copied : clipboardImageSuccessMessage('copy-image', scale), 'success');
-    } catch {
-      showToast(EXPORT_DELIVERY_COPY.copyFailed, 'error');
-    }
+      const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
+      return {
+        blob: await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true),
+        region: scale === 1 ? copiedRegionOf(currentDocument, copied.region) : null,
+        message: scope === 'active-layer' ? CLIPBOARD_COPY_IMAGE_COPY.layerCopied
+          : clipboardImageSuccessMessage(scope === 'selection' ? 'copy-selection' : 'copy-image', scale),
+      };
   };
 
+  const clipboardCopyFailure = (openedId: string, error: unknown): string => fullResolutionBlockReason(openedId) ?? clipboardCopyFailureMessage(error);
+
   return {
-    copyCompositeToClipboard,
+    clipboardCopyFailure,
     downloadPreparedExport,
     exportCompositeWithMetadata,
+    prepareClipboardCopy,
     prepareReviewedExport,
     runCompositeExport,
   };

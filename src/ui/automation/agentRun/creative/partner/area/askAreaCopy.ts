@@ -25,14 +25,23 @@ export const ASK_AREA_COPY = Object.freeze({
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc cancels`,
   cancelPendingDrag: 'Cancel',
   findingObject: 'Finding object…',
-  /** The object selector's one-time download (about 97 MB); the canvas draws the same percentage round the click. */
-  selectorDownload: (percent: number) => `Finding what you clicked (first time only) · ${percent}%`,
+  /** The one question before the object finder's download; the size is the pinned files' own. */
+  finderAsk: (megabytes: number) => `To outline the object you mark, Ask needs a one-time ${megabytes} MB download. It runs on this device.`,
+  /** Beside that question when Send was pressed while a clicked object waits on it; the next press sends. */
+  finderSendHeld: 'Your mark is not included until you answer this question; press Send again to send without it.',
+  /** Said when a send was pressed while a clicked object is still being found; the next press sends. */
+  pickSendHeld: 'Your mark is still being found, so it is not included yet. Wait a moment, or press Send again to send without it.',
+  /** After Not Now or Cancel: what is missing, with the way back to the question beside it. */
+  finderWithout: 'Without the download, Ask outlines objects less exactly. You can still brush over the part to change.',
+  finderAskAgain: 'Download…',
+  /** That download running; the canvas draws the same percentage round the click. */
+  selectorDownload: (percent: number) => `Downloading the object finder · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
   /** Brush's sentence, said on the marking surface while it has keyboard focus, and as its accessible name. */
   keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc finishes',
   /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
-  keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
+  keyboardPoint: 'Arrow keys place a box · Enter finds the object at its center · Esc cancels',
   /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
   pickBackground: 'That picked up the background. Click the object again or use Brush.',
   /** Said before Send when the marked area (any Ask mark) covers more than half of the photo. */

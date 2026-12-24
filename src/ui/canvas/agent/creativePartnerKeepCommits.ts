@@ -23,7 +23,9 @@ import {
   wholeLayerPixelOpPublicationIsExact,
 } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 import {
+  fullSizeSubjectAlphaV1,
   denoiseFilterStrengthHV1,
+  areasInSubjectFrameV1,
   renderSubjectFrameOrShadowPixels,
   resolveBackdropRgbForSubjectFrame,
   SUBJECT_FRAME_PREVIEW_MAX_EDGE,
@@ -255,6 +257,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
+  transparentBackdrop: boolean;
   context: SubjectFrameRenderContextV1;
   hasModelAdjustments: boolean;
   signal: AbortSignal;
@@ -265,7 +268,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
 > {
   const {
     beforeDocument, afterModelDocument, graph, guard, renderer, bridge,
-    frameSubject, floorShadow, backdropRgb, context, hasModelAdjustments, signal,
+    frameSubject, floorShadow, backdropRgb, transparentBackdrop, context, hasModelAdjustments, signal,
   } = input;
   if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
   const baseLayer = beforeDocument.layers[0];
@@ -285,16 +288,8 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   if (!working) return { code: 'refused', reason: 'publication-refused' };
   const sourceAlphaCutout = working.sourceAlphaCutout === true;
 
-  let fullAlpha: Uint8Array | null = null;
-  if (sourceAlphaCutout) {
-    fullAlpha = Uint8Array.from({ length: sourcePixels.width * sourcePixels.height }, (_, i) => sourcePixels.data[i * 4 + 3]!);
-  } else {
-    fullAlpha = await context.getFullAlpha(signal);
-    if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
-    if (!fullAlpha || fullAlpha.length !== sourcePixels.width * sourcePixels.height) {
-      fullAlpha = upsampleAlpha8Bilinear(working.alpha, working.width, working.height, sourcePixels.width, sourcePixels.height);
-    }
-  }
+  const fullAlpha = await fullSizeSubjectAlphaV1(context, working, sourcePixels, signal);
+  if (signal.aborted) return { code: 'refused', reason: 'cancelled' };
 
   let sweep: ReturnType<typeof estimateStudioSweepField> | null = null;
   if (!sourceAlphaCutout) {
@@ -318,7 +313,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     sourcePixels.width,
     sourcePixels.height,
     sourceAlphaCutout,
-    backdropRgb,
+    backdropRgb ?? (transparentBackdrop ? [0, 0, 0] : null),
     sweep,
   );
   if (!background) return { code: 'refused', reason: 'publication-refused' };
@@ -335,6 +330,7 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
     background,
     sourceAlphaCutout,
     replaceBackdrop: backdropRgb !== null,
+    transparentBackdrop,
     frameSubject,
     floorShadow,
     targetWidth,
@@ -348,6 +344,9 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   }
 
   const label = creativeAssignmentHistoryLabelV1(graph);
+  // The product moved inside the frame, and every adjustment's area moves with it.
+  const placedLayers = afterModelDocument.layers.map(layer => areasInSubjectFrameV1(layer, rendered.moved, sourcePixels, rendered));
+  const areasMoved = placedLayers.some((layer, index) => layer !== afterModelDocument.layers[index]);
 
   // Dimension-changing Keep (e.g. 543x1000 -> 1000x1000 Extend to 1:1): install a fresh raster layer
   // and commit as one History command so Undo restores original dimensions and untouched source pixels.
@@ -359,10 +358,10 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
         height: targetHeight,
         sourceSize: { w: rendered.width, h: rendered.height },
       }),
-      effects: hasModelAdjustments ? structuredClone(afterModelDocument.layers[0]?.effects ?? []) : [],
+      effects: hasModelAdjustments ? structuredClone(placedLayers[0]?.effects ?? []) : [],
     };
     const extraLayers = hasModelAdjustments
-      ? afterModelDocument.layers.slice(beforeDocument.layers.length).map(layer => ({
+      ? placedLayers.slice(1).map(layer => ({
           ...structuredClone(layer),
           size: { w: targetWidth, h: targetHeight },
         }))
@@ -423,6 +422,8 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
   const backupId = createId('op-backup');
   const finalId = createId('op-final');
   const historyBytes = fullLayerHistoryBytes(sourcePixels.width, sourcePixels.height);
+  // A background kept earlier is drawn into these pixels, so its own layer goes: its mask lies where the product was.
+  const layersChange = hasModelAdjustments || areasMoved || afterModelDocument.layers.length !== beforeDocument.layers.length;
   let witness;
   try {
     witness = commitWholeLayerPixelOpTransaction({
@@ -439,11 +440,11 @@ export async function commitFullSizeSubjectFrameOrShadowKeepV1(input: Readonly<{
       restoreLayer: restoreLayerChecked,
       disposeBackup: bridge.disposeBackup,
       commit: () => guard.publish(state => (
-        hasModelAdjustments
+        layersChange
           ? state.commitCompletedDocumentResourceCommand(
               label,
               beforeDocument,
-              { ...afterModelDocument, revision: beforeDocument.revision },
+              { ...afterModelDocument, layers: placedLayers, revision: beforeDocument.revision },
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(finalId, baseLayer.id); },
               () => { useEditorStore.getState().resourceBridge?.restoreLayer(backupId, baseLayer.id); },
               [finalId, backupId],
@@ -601,6 +602,7 @@ export async function commitDestructiveKeepV1(input: Readonly<{
         frameSubject: split.frameSubject,
         floorShadow: split.floorShadow,
         backdropRgb: split.backdropRgb,
+        transparentBackdrop: split.transparentBackdrop,
         context: input.subjectFrameContext,
         hasModelAdjustments,
         signal: input.signal,

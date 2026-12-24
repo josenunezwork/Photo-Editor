@@ -1,3 +1,4 @@
+import { pathFillPaints } from '@/lib/vector/vector';
 import type { Point } from '@/model/types';
 import type { VectorAnchor, VectorPath } from '@/model/VectorContent';
 
@@ -105,9 +106,13 @@ export function penDraftToVectorPath(anchors: readonly PenDraftAnchorLike[], clo
   };
 }
 
-/** A fill only paints inside a closed subpath; a two-anchor "closed" draft stays open. */
+/**
+ * Whether a fill would show. The rasterizer fills an open path up to the straight line
+ * between its ends, so the question is whether the path has an inside, not whether it is
+ * closed: only a straight line has none.
+ */
 export function penPathFillShows(path: VectorPath): boolean {
-  return path.subpaths.some((subpath) => subpath.closed);
+  return pathFillPaints(path);
 }
 
 /**

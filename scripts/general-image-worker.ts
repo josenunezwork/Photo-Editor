@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import { openCollectionJournal } from './generalImageWorker/collectionJournal';
 
 import { GeneralImageDockerRunner } from './generalImageWorker/dockerRunner';
-import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration } from './generalImageWorker/launcherBackend';
+import { createGeneralImageLauncherBackend, generalImageLauncherBackendConfiguration, generalImageLauncherRestart } from './generalImageWorker/launcherBackend';
 import { generalImageLauncherCredentials, resolveGeneralImageLauncherCredentialSource } from './generalImageWorker/launcherCredentials';
 import { geminiPlannerPriceReviewNotice } from './generalImageWorker/geminiProviderRouting';
 import { logImageWorkerPhases } from './generalImageWorker/phaseTiming';
 import { createGeneralImageWorkerService } from './generalImageWorker/service';
+import { isSpendRecordDiskError } from './generalImageWorker/imageReservationLedger';
+import { SPEND_RECORD_BLOCKED } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import { Sam31Runner } from './generalImageWorker/sam31Runner';
 import { LamaNativeRunner, lamaNativeConfiguration } from './generalImageWorker/lamaNativeRunner';
 import { waitForSam31Startup } from './generalImageWorker/sam31StartupWait';
@@ -57,7 +59,7 @@ const maxActiveTasks = process.argv.includes('--max-active-tasks') ? numberArgum
 const dockerIdentity = createHash('sha256').update(dockerSocket).digest('hex');
 const computePool = openHostWorkerComputePool(`engine-${port}-${dockerIdentity}`, computeSlots);
 // One never-used standby container for the next task's first frame, and a parked window that outlasts a critic turn (ADR draft-es-standbysandbox).
-const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), dockerSocket, layerSourceStandby: true, layerSourceIdleMs: 120_000, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
+const runner = new GeneralImageDockerRunner({ maxConcurrentJobs: computePool.slots, onReconciled: () => computePool.reconcileDocker(), onRecovered: () => computePool.reclaimRecoveredDocker(), dockerSocket, layerSourceStandby: true, layerSourceIdleMs: 120_000, ...(port === 48732 ? {} : { namespace: `engine-${port}` }), ...(dockerImage === null ? {} : { image: dockerImage }), ...(pythonToolQualification ? { pythonToolQualification } : {}) });
 const backendEnvironment = await generalImageLauncherCredentials(credentialSource, backendConfiguration, process.env);
 const backend = createGeneralImageLauncherBackend(backendConfiguration, {
   ...backendEnvironment, GENERAL_IMAGE_EVAL_PAID_ARCHIVE: process.env.GENERAL_IMAGE_EVAL_PAID_ARCHIVE,
@@ -113,7 +115,7 @@ const taskTimeoutMs = rawTaskTimeoutSec === null ? undefined : (() => {
 const imageProviderTimeoutMs = backendConfiguration.plannerTurnTimeoutSec !== undefined && backendConfiguration.plannerTurnTimeoutSec * 1000 > 300_000
   ? backendConfiguration.plannerTurnTimeoutSec * 1000
   : undefined;
-const service = createGeneralImageWorkerService({ backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks,
+const service = createGeneralImageWorkerService({ backend, runner, sam31, ...(lamaNative ? { lamaNative } : {}), port, origin, workerId, collectionJournal, methodAuthor, capabilityAuthor, computePool, maxActiveTasks, restart: generalImageLauncherRestart(process.argv),
   ...(taskTimeoutMs === undefined ? {} : { taskTimeoutMs }),
   ...(imageProviderTimeoutMs === undefined ? {} : { imageProviderTimeoutMs }),
   methodAuthoringDirectory: join(stateDirectory, 'method-authoring'),
@@ -129,14 +131,17 @@ async function closeWorkerResources(): Promise<void> {
   if ([...serviceResults, ...journalResults].some(result => result.status === 'rejected')) throw new Error('Worker cleanup is uncertain.');
 }
 try { await service.listen(); }
-catch {
+catch (error) {
   try { await closeWorkerResources(); }
   catch { throw new Error('Worker startup cleanup is uncertain; restart to reconcile containers and journals.'); }
+  if (isSpendRecordDiskError(error)) { process.stderr.write(SPEND_RECORD_BLOCKED.disk + '\n'); process.exit(1); }
   throw new Error('Worker startup failed.');
 }
 workerStartup.dockerReadiness = runner.available();
 // Harnesses (engine-eval run.ts, interleavedAbArms.ts) pair on this line under their own timeouts, so it is not delayed.
 process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
+// Not awaited: starts a command-line planner now so the first request need not wait for it. Sends no prompt, photo or text.
+void backend.warmup?.();
 let stopping = false;
 const stop = () => {
   if (stopping) return;

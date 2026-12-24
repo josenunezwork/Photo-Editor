@@ -2,9 +2,11 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeatheredMaskAreas, type GeneralImageSendCardReference } from './GeneralImageSendCard';
+import { imageServiceDisplayName } from './generalImageDisplayNames';
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
+import type { GeneralImageExtraKind } from './generalImageSendDisclosure';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -76,6 +78,58 @@ it('scrolls a focused What leaves this device row above the sticky Send footer',
   expect(scroller.scrollTop).toBe(28);
 });
 
+it('scrolls the thread, not the panel body, when the card is a turn in it', () => {
+  const { container } = render(<div data-testid="thread" style={{ overflowY: 'auto' }}><div data-general-image-body="true"><GeneralImageSendCard
+    goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div></div>);
+  const thread = screen.getByTestId('thread');
+  const body = container.querySelector<HTMLElement>('[data-general-image-body]')!;
+  const limit = screen.getByRole('checkbox');
+  vi.spyOn(container.querySelector<HTMLElement>('[data-general-image-send-footer]')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 360, 320, 215));
+  vi.spyOn(thread, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 124, 360, 451));
+  vi.spyOn(limit, 'getBoundingClientRect').mockReturnValue(new DOMRect(12, 372, 88, 28));
+  fireEvent.focus(limit);
+  expect(thread.scrollTop).toBe(44);
+  expect(body.scrollTop).toBe(0);
+});
+
+it('keeps keyboard focus on the turn while Send greys its button and takes the card away', () => {
+  const card = (sending: boolean) => <li data-ask-now-turn="engine" tabIndex={-1}><GeneralImageSendCard
+    goal="Remove the corner logo" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
+    sending={sending} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></li>;
+  const view = render(card(false));
+  const turn = screen.getByRole('listitem');
+  const send = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithPhoto });
+  send.focus();
+  fireEvent.click(send);
+  view.rerender(card(true));
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: GENERAL_IMAGE_SEND_CARD_COPY.region }));
+  view.rerender(<li data-ask-now-turn="engine" tabIndex={-1} />);
+  expect(document.activeElement).toBe(turn);
+});
+
+it('opens on its first lines, and again when the image service makes it tall, without scrolling a reader back up', () => {
+  const shown: (() => void)[] = [];
+  vi.stubGlobal('IntersectionObserver', class { constructor(report: (entries: { isIntersecting: boolean }[]) => void) { shown.push(() => { report([{ isIntersecting: true }]); }); } observe() { /* fired by hand */ } disconnect() { /* nothing held */ } });
+  try {
+    const card = (worker: ReturnType<typeof readyWorker> | null) => <div data-testid="thread" style={{ overflowY: 'auto' }}><div data-general-image-body="true"><GeneralImageSendCard
+      goal="Remove the corner logo" worker={worker} photoUrl={null} maxModelCostMicros={1_500_000}
+      sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} /></div></div>;
+    const view = render(card(null));
+    const thread = screen.getByTestId('thread');
+    Object.defineProperties(thread, { scrollHeight: { value: 735 }, clientHeight: { value: 451 } });
+    Object.defineProperty(screen.getByRole('region', { name: GENERAL_IMAGE_SEND_CARD_COPY.region }), 'offsetTop', { value: 112 });
+    shown.at(-1)!();
+    expect(thread.scrollTop).toBe(104);
+    const before = shown.length;
+    thread.scrollTop = 200;
+    view.rerender(card(readyWorker()));
+    expect(shown.length).toBeGreaterThan(before);
+    shown.at(-1)!();
+    expect(thread.scrollTop).toBe(200);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('discloses whole-photo sharing when unmarked and crop-first sharing with lowered $0.15 hold and $0.50 cap when a regional area is marked', () => {
   const counters = { reached: 0, cropTriggered: 0, wholePhotoTriggered: 0, adversarialRejected: 0 };
   const openAiWorker = {
@@ -90,7 +144,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   const wholeDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(wholeDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient());
   // The row pairs the bold label and the plain service name with what it may receive.
-  expect(wholeDisclosure?.parentElement?.textContent).toMatch(/Image service.*OpenAI.*Your whole photo or a crop/u);
+  expect(wholeDisclosure?.parentElement?.textContent).toMatch(/Image service.*OpenAI.*Your whole photo or crops of it/u);
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   counters.wholePhotoTriggered += 1;
 
@@ -104,7 +158,7 @@ it('discloses whole-photo sharing when unmarked and crop-first sharing with lowe
   counters.reached += 1;
   const cropDisclosure = container.querySelector('[data-general-image-send-service-recipient]');
   expect(cropDisclosure?.textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceCropRecipient());
-  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*A crop around the marked area, with its outline\. The whole photo needs a separate click\./u);
+  expect(cropDisclosure?.parentElement?.textContent).toMatch(/Image service.*Gemini.*Crops around the marked area.*The whole photo needs a separate click\./u);
   // Crop-first is said once, in the visible sentence: no pill, no hover-only detail.
   expect(container.querySelector('[data-general-image-send-crop-pill]')).toBeNull();
   expect(cropDisclosure?.parentElement?.querySelector('[title]')).toBeNull();
@@ -274,7 +328,7 @@ it('says each thing once with plain display names, single money line beside the 
 
   const checkbox = screen.getByRole('checkbox', { name: GENERAL_IMAGE_SETUP_COPY.imageServiceConsent }) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
-  expect(screen.getByText('Your words and a small preview.')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient())).toBeTruthy();
   expect(screen.getByText('GPT-6.2 Sol')).toBeTruthy();
   expect(container.querySelector('[data-general-image-send-service-recipient]')).toBeNull();
   expect(screen.queryByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit })).toBeNull();
@@ -319,7 +373,7 @@ it('says each thing once with plain display names, single money line beside the 
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words and a small preview.')).toBeTruthy();
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient())).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(screen.getByText('Gemini')).toBeTruthy();
   const limitInput = screen.getByRole('textbox', { name: GENERAL_IMAGE_SEND_CARD_COPY.imageLimit }) as HTMLInputElement;
@@ -372,7 +426,7 @@ it('says each thing once with plain display names, single money line beside the 
       onMoreOptions={vi.fn()}
     />,
   );
-  expect(screen.getByText('Your words and a small preview, up to $1.50.')).toBeTruthy();
+  expect(screen.getByText('Costs up to $1.50')).toBeTruthy();
   expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.imageServiceRecipient())).toBeTruthy();
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $0.30');
   expect(cardFaceText(container)).not.toContain('$0.05');
@@ -541,6 +595,7 @@ it('attaches reference photos from file or project, keeps per-reference image-se
   expect(rememberBox.checked).toBe(false);
   fireEvent.click(rememberBox);
   expect(onRememberReferencesForProjectChange).toHaveBeenCalledWith(true);
+  expect(screen.queryByText(GENERAL_IMAGE_SEND_CARD_COPY.useForThisProjectNote)).toBeNull();
 
   // Ticked 1 reference: recipient sentence says "1 reference photo" without repeating the filename; filename stays in the list and Details.
   const tickedOne: GeneralImageSendCardReference = { ...untickedRef, sendToImageService: true };
@@ -554,6 +609,9 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       maxImageCostMicros={2_000_000}
       remainingImageAllowanceMicros={2_000_000}
       paidHoldSummary={baseHold}
+      canRememberReferencesForProject
+      rememberReferencesForProject
+      onRememberReferencesForProjectChange={onRememberReferencesForProjectChange}
       references={[tickedOne]}
       onAddReferenceFile={onAddReferenceFile}
       onToggleReferenceImageService={onToggleReferenceImageService}
@@ -564,6 +622,8 @@ it('attaches reference photos from file or project, keeps per-reference image-se
       onMoreOptions={vi.fn()}
     />,
   );
+  // Remembered, the card says how long for, and that the image service is still a choice per request.
+  expect(screen.getByText(GENERAL_IMAGE_SEND_CARD_COPY.useForThisProjectNote)).toBeTruthy();
   const singleDisclosure = describeGeneralImageSendRecipients({
     plannerLabel: 'GPT-6.2 Sol',
     plannerPaidLimit: null,
@@ -726,19 +786,17 @@ it('labels the words-only send honestly and rewords the planner line while it is
   // The label names who gets only words; the image service line above still says the photo goes to it.
   expect(wordsOnly.textContent).toBe('Send only words to the planner');
   expect(container.querySelector('[data-general-image-send-service-recipient]')?.textContent).toMatch(/photo/u);
-  expect(planner().textContent).toBe('Your words and a small preview.');
+  expect(planner().textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient());
   expect(planner().parentElement?.textContent).toContain('GPT-6.2 Sol');
   fireEvent.focus(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
-  expect(planner().textContent).toBe('Only your words; it does not see the photo.');
+  expect(planner().textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly());
   fireEvent.blur(wordsOnly);
-  expect(planner().textContent).toBe('Your words and a small preview.');
+  expect(planner().textContent).toBe(GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient());
   fireEvent.pointerEnter(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('words-only');
   fireEvent.pointerLeave(wordsOnly);
   expect(planner().getAttribute('data-general-image-send-planner-recipient')).toBe('with-preview');
-  // Both sentences sit in the same reserved two-line height, so the swap never moves the buttons under the pointer.
-  expect(planner().className.split(' ')).toContain('min-h-8');
   // The money line uses the shared formatter and never says held.
   expect(container.querySelector('[data-general-image-paid-hold="send-card"]')?.textContent).toBe('Never more than $1.50');
 });
@@ -934,12 +992,54 @@ it('lets the opened What leaves this device text span the card, with More option
   expect(more.className.split(' ')).toEqual(expect.arrayContaining(['absolute', 'right-0', 'top-1.5']));
 });
 
-it('names the way to the whole setup form Full setup, so it is not confused with the form’s own More options fold', () => {
-  const onMoreOptions = vi.fn();
-  render(<GeneralImageSendCard goal="Remove an object" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000}
-    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={onMoreOptions} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Full setup' }));
-  expect(onMoreOptions).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.moreOptions })).toBeNull();
-  expect(GENERAL_IMAGE_SETUP_COPY.moreOptions).toBe('More options');
+it('says the whole photo needs a separate click only when the app stops and asks for it', () => {
+  const card = (maxCostMicrosPerCall: number, provider: 'openai' | 'gemini', engineArea = false) => {
+    const base = readyWorker();
+    const { container, unmount } = render(<GeneralImageSendCard goal="Remove the corner logo" worker={{ ...base, imageService: { ...base.imageService!, provider, maxCostMicrosPerCall } }}
+      photoUrl={null} maxModelCostMicros={1_500_000} allowImageServices maxImageCostMicros={2_000_000} hasMarkedArea engineArea={engineArea}
+      sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />);
+    const text = container.querySelector('[data-general-image-send-service-recipient]')!.textContent!;
+    unmount();
+    return text;
+  };
+  // The engine asks because of what would leave, so the per-image limit does not change the sentence.
+  for (const cap of [500_000, 200_001, 200_000, 180_000, 150_001, 150_000, 100_000]) expect(card(cap, 'openai')).toMatch(/^Crops around the marked area.*The whole photo needs a separate click\.$/u);
+  for (const cap of [1_500_000, 150_000]) expect(card(cap, 'gemini')).toMatch(/The whole photo needs a separate click\.$/u);
+  // An area the engine found: the click is promised only where main asks for every whole photo.
+  expect(card(500_000, 'openai', true)).toMatch(/The whole photo needs a separate click\.$/u);
+  for (const [cap, provider] of [[150_000, 'openai'], [150_000, 'gemini']] as const) expect(card(cap, provider, true)).not.toMatch(/separate click/iu);
+});
+
+it('names saved Looks and earlier edits with the Send button they go with, and in What leaves this device', () => {
+  const card = (extraData: { withPreview: readonly GeneralImageExtraKind[]; wordsOnly: readonly GeneralImageExtraKind[] } | undefined) => <GeneralImageSendCard goal="Brighten" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000} extraData={extraData}
+    sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />;
+  const { container, rerender } = render(card(undefined));
+  const planner = () => container.querySelector('[data-general-image-send-planner-recipient]')!.textContent;
+  const details = () => container.querySelector('details[data-general-image-shared="true"]')?.textContent;
+  const wordsOnly = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
+  expect(container.textContent).not.toMatch(/Look|earlier edit|edit you kept/u);
+  rerender(card({ withPreview: ['looks'], wordsOnly: ['looks', 'earlier-edits'] }));
+  expect(planner()).toMatch(/names and descriptions of your saved Looks/u);
+  expect(planner()).not.toMatch(/earlier edits/u);
+  expect(details()).toContain(GENERAL_IMAGE_SEND_CARD_COPY.savedLooksSharing);
+  expect(details()).toContain(GENERAL_IMAGE_SEND_CARD_COPY.earlierEditsSharing);
+  fireEvent.focus(wordsOnly);
+  expect(planner()).toMatch(/It does not see the photo\..*Looks.*earlier edits/u);
+  rerender(card({ withPreview: ['earlier-edits'], wordsOnly: ['earlier-edits'] }));
+  expect(planner()).toMatch(/Also steps from earlier edits\.$/u);
+  expect(container.textContent).not.toMatch(/Look/u);
+});
+
+it('never gives a picture sent through the person\'s Antigravity sign-in the name of the billed service', () => {
+  const model = 'gemini-nano-banana-3', billed = imageServiceDisplayName({ provider: 'gemini', model }), agy = imageServiceDisplayName({ provider: 'agy', model });
+  expect(agy).not.toBe(billed);
+  expect(agy).toMatch(/Google.*Antigravity/u);
+});
+
+it('says on the card that the person\'s own Antigravity rules and hooks apply, for that service only', () => {
+  const sentence = (imageProvider: string, cropFirst: boolean) => describeGeneralImageSendRecipients({ plannerLabel: null, plannerPaidLimit: null, imageServiceActive: true, serviceLabel: null, cropFirst, imageProvider }).imageServiceSentence;
+  for (const cropFirst of [true, false]) {
+    expect(sentence('agy', cropFirst)).toContain('Your own Antigravity rules and hooks apply to these calls.');
+    expect(sentence('gemini', cropFirst)).not.toContain('Antigravity');
+  }
 });

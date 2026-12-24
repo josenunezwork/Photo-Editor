@@ -1,6 +1,7 @@
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readProjectIncarnationV1, runImageMethodTransaction, runImageCollectionTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
+import { readProjectIncarnationV1, runImageMethodTransaction, saveProject, deleteProject } from '@/lib/library/libraryDb';
 import { IMAGE_COLLECTION_METADATA_LIMIT_BYTES, imageCollectionUsage } from '@/lib/library/imageCollectionSchema';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
@@ -8,6 +9,7 @@ import type { GeneralImageMethodList } from '@/lib/automation/generalImage/metho
 import { digestGeneralImageCollectionManifest, issueGeneralImageCollectionReceipt } from './collectionProtocol';
 import type { GeneralImageCollectionManifest } from './collectionTypes';
 import { generalImageCollectionStore as store } from './collectionStore';
+import { deleteUnreadableCollection, readUnreadableCollections } from './collectionUnreadable';
 
 const listing = vi.hoisted(() => ({ value: null as unknown, onRead: null as (() => void) | null }));
 vi.mock('@/lib/automation/generalImage/methodLibrary', () => ({ listProjectMethods: async () => { listing.onRead?.(); return listing.value; } }));
@@ -46,6 +48,46 @@ describe('collection atomic storage facade', () => {
     const third = await f.input('three'); await store.withLease('three', lease => expect(store.create(third, lease)).rejects.toMatchObject({ reason: 'quota' }));
     expect((await store.list('project')).map(snapshot => snapshot.fence.collectionId)).toEqual(['one', 'two']);
     await runImageCollectionTransaction('project', 'readonly', view => { expect(view.rows.sources).toHaveLength(0); expect(view.rows.spool).toHaveLength(0); });
+  });
+
+  it('lists the other collections when one cannot be read, names that one, and leaves it as it was', async () => {
+    const f = await fixture();
+    for (const id of ['one', 'two']) { const input = await f.input(id); await store.withLease(id, lease => store.create(input, lease)); }
+    const damage = (id: string) => runImageCollectionTransaction('project', 'readwrite', view => {
+      const row = view.rows.headers.find(value => JSON.stringify((value as { id: string }).id).includes(id)) as Record<string, unknown>;
+      view.stores.headers.put({ ...row, header: null, manifest: null, revision: Number.NaN });
+    });
+    await damage('one');
+    const headers = () => runImageCollectionTransaction('project', 'readonly', view => structuredClone(view.rows.headers));
+    const before = await headers();
+    const unreadable: string[] = [];
+    expect((await store.list('project', id => unreadable.push(id))).map(snapshot => snapshot.fence.collectionId)).toEqual(['two']);
+    expect(unreadable).toEqual(['one']);
+    expect(await headers()).toEqual(before);
+    await damage('two');
+    await expect(store.list('project')).rejects.toThrow();
+    expect(await store.list('project', () => undefined)).toEqual([]);
+  });
+
+  it('removes one unreadable collection and nothing of the other, which frees its place', async () => {
+    const f = await fixture();
+    for (const id of ['one', 'two']) { const input = await f.input(id, 2); await store.withLease(id, lease => store.create(input, lease)); }
+    await runImageCollectionTransaction('project', 'readwrite', view => {
+      const row = view.rows.headers.find(value => JSON.stringify((value as { id: string }).id).includes('one')) as Record<string, unknown>;
+      view.stores.headers.put({ ...row, addedLater: true });
+    });
+    const rows = () => runImageCollectionTransaction('project', 'readonly', view => [...view.rows.headers, ...view.rows.items].map(row => JSON.stringify(row)));
+    const before = await rows();
+    expect(await readUnreadableCollections('project')).toEqual(['one']);
+    expect(await deleteUnreadableCollection('project', 'two')).toBe('gone');
+    expect(await rows()).toEqual(before);
+    expect(await deleteUnreadableCollection('project', 'one')).toBe('deleted');
+    const left = await rows();
+    expect(left.length).toBeGreaterThan(0);
+    expect(left).toEqual(before.filter(row => (JSON.parse(row) as { id: string }).id.includes('two')));
+    const third = await f.input('three');
+    await store.withLease('three', lease => store.create(third, lease));
+    expect((await store.list('project')).map(snapshot => snapshot.fence.collectionId).sort()).toEqual(['three', 'two']);
   });
 
   it('reserves four MiB per parent before paid child work and reserves stage capacity before pixels exist', async () => {

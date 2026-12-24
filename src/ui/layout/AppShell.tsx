@@ -3,7 +3,9 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
+import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { useAskStageFit } from './useAskStageFit';
+import { useLostFocusReturn } from './useLostFocusReturn';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
@@ -26,7 +28,7 @@ import { conditionNotificationPolicy } from '@/lib/platform/notifications';
 import { LazySurfaceBoundary, retryableSurface, SurfaceGroup } from './LazySurfaceBoundary';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 import { CanvasView } from '@/ui/canvas/CanvasView';
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/overlay/ContextualActionBar';
+import { NEXT_STEPS_STRIP_PORTAL_ID } from '@/ui/canvas/overlay/NextStepsStrip';
 import { ProjectEditorPhotoConflictNotice, ProjectPhotoConflictCanvasContext } from '@/ui/projects/projectPhotoConflictPlacement';
 import { dismissAskSeatForSendingRun, hasLiveGroupEngineRun, useAskSeatForSendingRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { CanvasActionsProvider, useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -36,9 +38,11 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
+import { TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
+import { TwoUpSeat } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
-import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
+import { EditorSurfacesSkeleton } from '@/ui/layout/EditorSurfacesSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -72,6 +76,7 @@ import {
   AGENT_WORKSPACE_SHARED_DEFAULT_WIDTH,
   AGENT_WORKSPACE_SHARED_MIN_WIDTH,
   AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH,
+  TOOL_RAIL_WIDTH,
   agentWorkspaceDockPresentationChanged,
   agentWorkspaceLeavesDockShown,
   agentWorkspaceSeating,
@@ -79,6 +84,7 @@ import {
   clampAgentWorkspaceSharedWidth,
   agentWorkspaceUsesSheet,
   useAgentWorkspaceStore,
+  hubKeepLetsThrough,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
 import { useHubAskRetirement } from '@/lib/shell/useHubAskRetirement';
@@ -145,7 +151,7 @@ const AutomationRoot = retryableSurface(async () => ({
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
 }), 'Automation', 'corner', false, { catches: 'loads' });
 
-// All five lazy seats share the EditorChrome barrel. Hub actions that open the
+// All five lazy seats share the lazyEditorSurfaces barrel. Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
 // document, and once the Hub has painted one idle callback starts it too
 // (`scheduleIdleEditorEntryWarmup`), so the first open does not wait on the
@@ -158,32 +164,32 @@ const AutomationRoot = retryableSurface(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-let editorChromeImport: Promise<typeof import('@/ui/layout/EditorChrome')> | null = null;
-const importEditorChrome = () => {
-  editorChromeImport ??= import('@/ui/layout/EditorChrome').catch((error: unknown) => {
-    editorChromeImport = null;
+let editorSurfacesImport: Promise<typeof import('@/ui/layout/lazyEditorSurfaces')> | null = null;
+const importEditorSurfaces = () => {
+  editorSurfacesImport ??= import('@/ui/layout/lazyEditorSurfaces').catch((error: unknown) => {
+    editorSurfacesImport = null;
     throw error;
   });
-  return editorChromeImport;
+  return editorSurfacesImport;
 };
 // One file holds all five, so a missing file is one notice with one Try Again, not five.
 const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).ToolOptionsBar,
+  default: (await importEditorSurfaces()).ToolOptionsBar,
 }), 'Tool Options', 'seat-below', false, { group: editingTools });
 const Toolbar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).Toolbar,
+  default: (await importEditorSurfaces()).Toolbar,
 }), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
-  default: (await importEditorChrome()).DocumentTabStrip,
+  default: (await importEditorSurfaces()).DocumentTabStrip,
 }), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
-  default: (await importEditorChrome()).StatusBar,
+  default: (await importEditorSurfaces()).StatusBar,
 }), 'Status Bar', 'seat-above', false, { group: editingTools });
 const PanelDock = retryableSurface(async () => ({
-  default: (await importEditorChrome()).PanelDock,
+  default: (await importEditorSurfaces()).PanelDock,
 }), 'Panels', 'inline', false, { group: editingTools });
-const warmEditorChromeSurfaces = (): void => {
+const warmEditorSurfaces = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
     Toolbar.preload(),
@@ -266,7 +272,7 @@ const CreativeStudioRoot = retryableSurface(async () => ({
 // ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
-  'pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4';
+  'pointer-events-none fixed inset-0 z-notice flex items-end justify-center bg-black/20 p-4';
 export const reloadRecoveryPage = (): void => window.location.reload();
 
 export function recoveryDialogSurfaceStyle(
@@ -328,7 +334,14 @@ function focusAskComposer(event: { preventDefault: () => void }): void {
   composer.focus();
 }
 
-const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
+/** The grid's one tab stop is a windowed tile with no id, so its skip link looks for it. A filter that hides every photo leaves the page itself. */
+function focusProjectPhoto(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+  const hub = document.querySelector<HTMLElement>('#project-hub');
+  (hub?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]') ?? hub?.querySelector<HTMLElement>('[data-project-detail]') ?? hub)?.focus();
+}
+
+const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-dialog flex gap-2';
 
 /*
  * Off-screen until focused, then it slides into the top-left corner. The strip
@@ -337,7 +350,7 @@ const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex
  * on nothing.
  */
 const SKIP_LINK_CLASS =
-  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
+  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-floating transition-transform duration-150 ease-pro focus:translate-y-0';
 
 /**
  * Isolate every sibling branch around the active Agent sheet without ever
@@ -478,7 +491,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
   return (
     <div
       aria-busy="true"
-      className="wait-quiet fixed inset-0 z-50 flex flex-col bg-app"
+      className="wait-quiet fixed inset-0 z-dialog flex flex-col bg-app"
       data-creative-studio-loading="true"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -586,6 +599,9 @@ export function AppShell() {
   const agentWorkspaceRetained = useAgentWorkspaceStore((state) => state.retained);
   const agentHubAskProjectId = useAgentWorkspaceStore((state) => state.hubAskProjectId);
   const agentHubAskTransientLease = useAgentWorkspaceStore((state) => state.hubAskTransientLeaseCount > 0);
+  // Ask is saving photos behind the project page: the page stays lit and in reach (it refuses its own writes meanwhile).
+  const projectPageOpen = useLibraryStore((state) => state.hubSection === 'projects' && state.hubProjectId !== null);
+  const keepBehindPage = useAgentWorkspaceStore((state) => state.hubKeepCount > 0) && hubOpen && projectPageOpen;
   const hubProjectMatch = useLibraryStore((state) =>
     state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === agentHubAskProjectId);
   const pendingPhotoId = useAgentWorkspaceStore((state) => state.pendingPhotoId);
@@ -605,7 +621,6 @@ export function AppShell() {
   const setAgentWorkspaceSharedWidth = useAgentWorkspaceStore((state) => state.setSharedWidth);
   const askDockExpanded = useAgentWorkspaceStore((state) => state.askDockExpanded);
   const agentDockBesideAsk = useAgentWorkspaceStore((state) => state.dockBesideAsk);
-  const experienceMode = useEditorStore((state) => state.experienceMode);
   const closeAgentWorkspace = useCallback(() => {
     const state = useAgentWorkspaceStore.getState();
     if (state.hubAskProjectId !== null) {
@@ -631,7 +646,7 @@ export function AppShell() {
     AgentWorkspaceShell !== null && (agentWorkspaceOpen || agentWorkspaceRetained || askSeatForSendingRun);
   const photoEligible = __AGENT_RUNS__ && !zenMode && showPanels && agentDockBesideAsk
     && !agentSheetViewport && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-      toolbarWidth: experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
+      toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null;
   const photoReserved = pendingPhotoId !== null && photoEligible;
   useLayoutEffect(() => {
     if (!photoReserved || hubOpen || photoDocumentId !== pendingPhotoId) return;
@@ -659,7 +674,7 @@ export function AppShell() {
         && editor.showPanels && ask.dockBesideAsk && !useCreativeStudioLayoutStore.getState().open
         && !agentWorkspaceUsesSheet(window.innerWidth, window.innerHeight)
         && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth,
-          toolbarWidth: editor.experienceMode === 'pro' ? 88 : 52, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
+          toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: ASK_PANEL_RAIL_WIDTH }) !== null) ask.revealPhoto(pendingPhotoId);
       else if (ask.pendingPhotoId === pendingPhotoId) ask.reservePhoto(null);
     });
     return () => {
@@ -684,10 +699,9 @@ export function AppShell() {
   const agentWorkspaceVisible = (agentWorkspaceOpen || askSeatForSendingRun) && agentWorkspaceActive;
   const agentManualPanelsActive = !effectiveHubOpen && agentWorkspaceActive && agentEditorPanelsVisible;
   // Ask reserves only the panel rail on entry. A person may spend that room on a full panel.
-  const agentSharedRowToolbarWidth = experienceMode === 'pro' ? 88 : 52;
   const askDockWidth = askDockExpanded ? panelWidth : ASK_PANEL_RAIL_WIDTH;
-  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, ASK_PANEL_RAIL_WIDTH);
-  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(agentSharedRowToolbarWidth, askDockWidth);
+  const agentRailRowMaxWidth = useAgentSharedRowMaxWidth(TOOL_RAIL_WIDTH, ASK_PANEL_RAIL_WIDTH);
+  const agentDockRowMaxWidth = useAgentSharedRowMaxWidth(TOOL_RAIL_WIDTH, askDockWidth);
   const agentSharedRowMaxWidth = agentRailRowMaxWidth === null ? null
     : agentDockRowMaxWidth ?? AGENT_WORKSPACE_SHARED_MIN_WIDTH;
   const agentWorkspaceSeat = agentWorkspaceSeating({
@@ -758,12 +772,13 @@ export function AppShell() {
   // hidden (not moved) and returns, unmoved, when the card goes.
   const askManualCardPresent = agentManualPanelsActive && agentSheetMode.mode === 'peek';
   // Automatic Ask owns the space as soon as the photo is reserved. A brief appearance
-  // of contextual actions would add their Fit inset for a frame before Ask takes over.
-  const contextualActionsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
+  // of next steps would add their Fit inset for a frame before Ask takes over.
+  const nextStepsHidden = hubOpen || askManualCardPresent || (photoReserved && photoDocumentId === pendingPhotoId);
   const agentWorkspaceModalActive =
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
     agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'column';
+  const twoUpOpen = useTwoUpStore((state) => state.open);
   /**
    * The editor stage's own gutters, published so `fixed` chrome can take a seat
    * inside the canvas instead of in the raw viewport corner. The right gutter
@@ -771,6 +786,7 @@ export function AppShell() {
    * column that template draws, plus its 4 px handle — so a fixed overlay
    * inset by it can never enter the dock or the Ask column. The bottom gutter
    * is the status-bar row. Zen and Hub draw neither, so both are `0px` there.
+   * Two Up's pane, inside the stage's own column, adds its measured width.
    */
   const editorRightGutterPx =
     hubOpen
@@ -790,7 +806,9 @@ export function AppShell() {
   const editorStageGutterStyle = {
     '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
     '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
-    '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
+    '--editor-right-gutter': twoUpOpen && !hubOpen && !zenMode
+      ? `calc(${editorRightGutterPx.toString()}px + var(${TWO_UP_WIDTH_VARIABLE}, 0px))`
+      : `${editorRightGutterPx.toString()}px`,
   } as CSSProperties;
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
@@ -799,6 +817,8 @@ export function AppShell() {
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<PendingNarrowAutomationFocus | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
+  const menuSeatRef = useRef<HTMLDivElement | null>(null);
+  useLostFocusReturn(appChromeRef);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
   const outsideNotice = useContext(EditorNoticeContentContext);
@@ -899,7 +919,7 @@ export function AppShell() {
   }, [retireAutomationShow]);
 
   const automationRootReady = useAfterFirstScreen(hubOpen);
-  useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
+  useEffect(() => registerEditorEntryWarmup(warmEditorSurfaces), []);
   const idleEditorWarmupSettledRef = useRef(false);
   useEffect(() => {
     if (idleEditorWarmupSettledRef.current) return;
@@ -1144,14 +1164,17 @@ export function AppShell() {
     }
 
     if (
-      automationDocumentIsolationActive || creativeStudioOpen ||
-      chrome.dataset.documentTabsBusy === 'true'
+      creativeStudioOpen || !keepBehindPage &&
+      (automationDocumentIsolationActive || chrome.dataset.documentTabsBusy === 'true')
     ) {
       chrome.setAttribute('inert', '');
     } else {
       chrome.removeAttribute('inert');
     }
-  }, [automationDocumentIsolationActive, creativeStudioOpen]);
+    // The menus act on the open photo, which during such a Keep is the one being saved.
+    if (keepBehindPage) menuSeatRef.current?.setAttribute('inert', '');
+    else menuSeatRef.current?.removeAttribute('inert');
+  }, [automationDocumentIsolationActive, creativeStudioOpen, keepBehindPage]);
 
   useEffect(() => {
     const stage = canvasStageRef.current;
@@ -1254,6 +1277,7 @@ export function AppShell() {
    * button, the restore button, or the agent column that replaces it.
    */
   const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
+  const projectPhotosShown = useLibraryStore(state => state.hubProjectId !== null && (state.projects.find(project => project.id === state.hubProjectId)?.documents.length ?? 0) > 0);
   // Ask's box is the one place a keyboard user types a request; without this link it sat ~48 Tab presses from the top.
   const askSkipLinkMounted = agentWorkspaceActive && ((agentWorkspaceOpen && agentWorkspaceSurface === 'ask') || askSeatForSendingRun);
   const panelDockMounted =
@@ -1279,10 +1303,11 @@ export function AppShell() {
               <AutomationRoot />
             </Suspense>
           ) : null}
+          <ScheduledRunsSeat />
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
-              className="app-chrome relative grid h-full w-full overflow-hidden bg-app text-primary"
+              className="app-chrome relative grid h-full w-full overflow-clip bg-app text-primary"
               data-ask-stage={agentSharedRowActive || undefined}
               data-hub-open={hubOpen ? 'true' : 'false'}
               data-zen={zenMode || undefined}
@@ -1315,6 +1340,11 @@ export function AppShell() {
                 <a className={SKIP_LINK_CLASS} href={hubOpen ? '#project-hub' : '#canvas-workspace'}>
                   {hubOpen ? 'Skip to Projects' : 'Skip to canvas'}
                 </a>
+                {hubOpen && projectPhotosShown ? (
+                  <a className={SKIP_LINK_CLASS} href="#project-hub" onClick={focusProjectPhoto}>
+                    Skip to photos
+                  </a>
+                ) : null}
                 {askSkipLinkMounted ? (
                   <a className={SKIP_LINK_CLASS} href="#ask-composer" onClick={focusAskComposer}>
                     Skip to Ask
@@ -1332,19 +1362,19 @@ export function AppShell() {
                 ) : null}
               </div>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
-              <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
+              <div className={zenMode && !hubOpen ? 'hidden' : 'contents'} ref={menuSeatRef}>
                 <LazySurfaceBoundary catches="defects" name="Menu Bar" presentation="seat-below" whileBroken={<KeysWithoutMenuBar />}>
                   <MenuBar />
                 </LazySurfaceBoundary>
               </div>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorChromeSkeleton seat="options" />}>
+                <Suspense fallback={<EditorSurfacesSkeleton seat="options" />}>
                   <ToolOptionsBar />
                 </Suspense>
               )}
               <div className="editor-notice-seat" data-editor-notice-seat="true" ref={setNoticeSeat}>{outsideNotice}</div>
               <main
-                className="relative grid min-h-0 min-w-0 w-full overflow-hidden graphite-canvas-frame border-y border-strong"
+                className="relative grid min-h-0 min-w-0 w-full overflow-hidden"
                 data-agent-workspace={
                   agentWorkspaceActive ? agentWorkspacePresentation : 'closed'
                 }
@@ -1380,28 +1410,32 @@ export function AppShell() {
                 }}
               >
                 {creativeStudioOpen ? null : zenMode || hubOpen ? null : (
-                  <Suspense fallback={<EditorChromeSkeleton seat="rail" />}>
+                  <Suspense fallback={<EditorSurfacesSkeleton seat="rail" />}>
                     <Toolbar />
                   </Suspense>
                 )}
                 <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : `flex min-h-0 min-w-0 flex-col overflow-hidden${hubOpen ? ' relative' : ''}`} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
-                    <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
+                    <Suspense fallback={<EditorSurfacesSkeleton seat="tabs" />}>
                       <DocumentTabStrip />
                     </Suspense>
                   )}
                   {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
-                  <CanvasView />
+                  {/* Always wrapped, so opening Two Up never remounts the canvas. */}
+                  <div className="flex min-h-0 min-w-0 flex-1">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col"><CanvasView /></div>
+                    {zenMode || hubOpen ? null : <TwoUpSeat />}
+                  </div>
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"
-                  hidden={contextualActionsHidden}
-                  id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
+                  hidden={nextStepsHidden}
+                  id={NEXT_STEPS_STRIP_PORTAL_ID}
                 />
                 {agentWorkspaceModalActive ? (
                   <div
                     aria-hidden="true"
-                    className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]"
+                    className="fixed inset-0 z-cover bg-scrim backdrop-blur-[2px]"
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
@@ -1501,11 +1535,11 @@ export function AppShell() {
                       onWidthChange={agentSharedRowActive
                         // Beside Ask the dock may widen only while the canvas keeps its 640 px.
                         ? (width) => setPanelWidth(Math.min(width, Math.max(panelWidth,
-                          window.innerWidth - agentSharedRowToolbarWidth - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
+                          window.innerWidth - TOOL_RAIL_WIDTH - 8 - agentWorkspaceWidth - AGENT_WORKSPACE_SHARED_ROW_MIN_CANVAS_WIDTH)))
                         : setPanelWidth}
                       panelWidth={panelWidth}
                     />
-                    <Suspense fallback={<EditorChromeSkeleton seat="dock" />}>
+                    <Suspense fallback={<EditorSurfacesSkeleton seat="dock" />}>
                       <PanelDock consumeAutomationShow={consumeAutomationShow} automationShowSurface="wide" />
                     </Suspense>
                   </>
@@ -1514,7 +1548,7 @@ export function AppShell() {
                 )}
               </main>
               {zenMode || hubOpen ? null : (
-                <Suspense fallback={<EditorChromeSkeleton seat="status" />}>
+                <Suspense fallback={<EditorSurfacesSkeleton seat="status" />}>
                   <StatusBar />
                 </Suspense>
               )}
@@ -1526,6 +1560,7 @@ export function AppShell() {
                 automationDocumentIsolationActive &&
                 !automationIsolationQuarantine
               }
+              behindPage={keepBehindPage}
             />
             <AutomationRecoveryGuard
               quarantine={automationIsolationQuarantine}
@@ -1675,10 +1710,10 @@ function AutomationRecoveryGuard({
         initialFocusRef={reloadButtonRef}
         onOpenChange={() => undefined}
         open={quarantine !== null}
-        overlayClassName="z-[100]"
+        overlayClassName="z-safety"
         role="alertdialog"
         showCloseButton={false}
-        surfaceClassName="z-[100]"
+        surfaceClassName="z-safety"
         surfaceStyle={surfaceStyle}
         title={title}
       >
@@ -1701,9 +1736,9 @@ function AutomationRecoveryGuard({
         confirmLabel="Reload GIMPshop Web"
         onConfirm={reloadRecoveryPage}
         onOpenChange={handleConfirmReloadOpenChange}
-        overlayClassName="z-[110]"
+        overlayClassName="z-safety-confirm"
         open={confirmReload}
-        surfaceClassName="z-[110]"
+        surfaceClassName="z-safety-confirm"
         surfaceStyle={surfaceStyle}
         title="Reload GIMPshop Web?"
       />
@@ -1724,14 +1759,14 @@ function recoverySurfaceStyleFromWindow(): CSSProperties {
   return recoveryDialogSurfaceStyle(width, height, rootZoom);
 }
 
-function AutomationIsolationGuard({ active }: { active: boolean }) {
+function AutomationIsolationGuard({ active, behindPage }: { active: boolean; behindPage: boolean }) {
   useEffect(() => {
     if (!active) {
       return;
     }
 
     const blockInteractiveShortcut = (event: globalThis.KeyboardEvent) => {
-      if (!shouldBlockAutomationIsolationKey(event)) {
+      if (!shouldBlockAutomationIsolationKey(event) || hubKeepLetsThrough(event)) {
         return;
       }
 
@@ -1744,7 +1779,8 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       window.removeEventListener('keydown', blockInteractiveShortcut, true);
   }, [active]);
 
-  if (!active) {
+  // The drafts bar shows a Keep's progress; a dimmed window per photo would strobe over it.
+  if (!active || behindPage) {
     return null;
   }
 
@@ -1755,7 +1791,7 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       data-agent-workspace-modal-layer="automation-isolation"
       role="status"
     >
-      <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
+      <div className="rounded-floating border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-floating">
         {isolatedImageWorkMessage}
       </div>
     </div>
@@ -1897,7 +1933,7 @@ function serviceWorkerReloadWarningBody(
     parts.push('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
   }
   if (activeBatchJob) {
-    parts.push('A batch job is still running. Reloading now will pause it.');
+    parts.push('A batch run is still in progress. Reloading now will pause it.');
   }
   return parts.join(' ');
 }
@@ -2020,8 +2056,8 @@ function ServiceWorkerUpdateBanner() {
         }
       }}
       open
-      overlayClassName="z-[110]"
-      surfaceClassName="z-[110]"
+      overlayClassName="z-safety-confirm"
+      surfaceClassName="z-safety-confirm"
       title="Reload to Update?"
       tone="danger"
     />
@@ -2368,7 +2404,7 @@ function NarrowPanelDockSheet({
       <div
         aria-hidden={!open}
         className={
-          'fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] ' +
+          'fixed inset-0 z-cover bg-scrim backdrop-blur-[2px] ' +
           (open ? 'animate-fade-in' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
@@ -2379,7 +2415,7 @@ function NarrowPanelDockSheet({
         aria-labelledby="narrow-panel-dock-title"
         aria-modal={open ? 'true' : undefined}
         className={
-          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none ' +
+          'fixed inset-y-0 right-0 z-dialog flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-dialog outline-none ' +
           (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet={open ? 'open' : 'closed'}
@@ -2437,14 +2473,14 @@ function NarrowPanelDockSheet({
  * D5-2 — the stage's floating buttons sit BELOW the document tab strip, never
  * on it. `<main>` is their positioned ancestor and the `h-8` strip is its first
  * row, so the `top-3` these wrappers used to carry put a `min-h-11` trigger's
- * lower half over the strip at `z-30`: a press at the New-tab button's own
+ * lower half over the strip at `z-page`: a press at the New-tab button's own
  * centre landed on the floating button instead, and at 375 and 480 the whole
  * right end of the tab row — the overflow chevron included — was unreachable.
  * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
- * zoom readout is centred at `top-12` and the selection HUD is left-anchored at
+ * zoom readout is centred at `top-12` and the selection bar is left-anchored at
  * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
  */
-const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-30';
+const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-page';
 
 function NarrowPanelDockOpenButton({
   buttonRef,

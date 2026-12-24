@@ -1,3 +1,5 @@
+import { countText } from '@/lib/shell/copyFormat';
+
 export const PROJECT_METHOD_REVIEW_COPY = {
   title: 'Review Results',
   resultSizeMeta: (width: number, height: number) => `${width} × ${height} px`,
@@ -34,8 +36,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   differenceReason: {
     'backdrop:darker': 'Backdrop is darker than the rest',
     'backdrop:lighter': 'Backdrop is lighter than the rest',
-    'backdrop:tinted': 'Backdrop is a different colour from the rest',
-    'backdrop:greyer': 'Backdrop is greyer than the rest',
+    'backdrop:tinted': 'Backdrop is a different color from the rest',
+    'backdrop:greyer': 'Backdrop is grayer than the rest',
     'horizontal-margin:left': 'Sits further left than the rest',
     'horizontal-margin:right': 'Sits further right than the rest',
     'horizontal-margin:smaller': 'Product is smaller than the rest',
@@ -58,8 +60,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
   referenceDifferenceReason: {
     'backdrop:darker': 'Backdrop is darker than the reference',
     'backdrop:lighter': 'Backdrop is lighter than the reference',
-    'backdrop:tinted': 'Backdrop is a different colour from the reference',
-    'backdrop:greyer': 'Backdrop is greyer than the reference',
+    'backdrop:tinted': 'Backdrop is a different color from the reference',
+    'backdrop:greyer': 'Backdrop is grayer than the reference',
     'horizontal-margin:left': 'Sits further left than the reference',
     'horizontal-margin:right': 'Sits further right than the reference',
     'horizontal-margin:smaller': 'Product is smaller than the reference',
@@ -99,8 +101,8 @@ export const PROJECT_METHOD_REVIEW_COPY = {
     saveLook: 'Wait for the look to save',
   },
   checkingLookReason: 'Checking the look is up to date',
-  notYetSeen: (count: number) => `${count} not yet seen`,
-  showUnseen: 'Show Those',
+  notYetSeen: (count: number) => `${countText(count)} not yet seen`,
+  showUnseen: 'Show Unseen Results',
   heldSegment: (count: number) => `Set Aside (${count})`,
   unresolvedStatus: (held: number, checks: number) => `${held} set aside · ${checks} ${checks === 1 ? 'needs' : 'need'} you`,
   holdNotSaved: 'Set-aside not saved',

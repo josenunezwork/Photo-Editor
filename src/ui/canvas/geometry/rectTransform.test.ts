@@ -9,12 +9,14 @@ import {
   cornersTranslated,
   cornersWithMovedCorner,
   cursorClassForTransformHandle,
+  turningCursorClass,
   hitTransformHandle,
   pointInQuad,
   quadCentroid,
   transformCorners,
   transformEdgeMidpoints,
   transformRotateHandles,
+  transformSideHasMark,
   type TransformCorners,
 } from './rectTransform';
 
@@ -73,7 +75,8 @@ describe('hitTransformHandle', () => {
     expect(hitTransformHandle(BOX, { x: 200, y: 50 }, 1)).toEqual({ kind: 'edge', index: 0 });
     expect(hitTransformHandle(BOX, { x: 100, y: 100 }, 1)).toEqual({ kind: 'edge', index: 3 });
     expect(hitTransformHandle(BOX, { x: 200, y: 100 }, 1)).toEqual({ kind: 'body', index: 0 });
-    expect(hitTransformHandle(BOX, { x: 1000, y: 1000 }, 1)).toBeNull();
+    // Everywhere outside the box turns it, by the nearest corner.
+    expect(hitTransformHandle(BOX, { x: 1000, y: 1000 }, 1)).toEqual({ kind: 'rotate', index: 2 });
   });
 
   it('hits the rotate arc outside a corner and keeps the pre-quad outside-corner fallback', () => {
@@ -106,7 +109,16 @@ describe('hitTransformHandle', () => {
     expect(hitTransformHandle(BOX, { x: 96, y: 130 }, 1)).toEqual({ kind: 'edge', index: 3 });
     // Past the slop the body and the outside keep their meaning.
     expect(hitTransformHandle(BOX, { x: 140, y: 60 }, 1)).toEqual({ kind: 'body', index: 0 });
-    expect(hitTransformHandle(BOX, { x: 200, y: 20 }, 1)).toBeNull();
+    expect(hitTransformHandle(BOX, { x: 190, y: 20 }, 1)).toEqual({ kind: 'rotate', index: 0 });
+  });
+
+  it('leaves the middle of a small box to move it by, and drops the marks that would cover its corners', () => {
+    const small: TransformCorners = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }];
+    expect(hitTransformHandle(small, { x: 10, y: 10 }, 1)).toEqual({ kind: 'body', index: 0 });
+    expect(hitTransformHandle(small, { x: 1, y: 1 }, 1)).toEqual({ kind: 'corner', index: 0 });
+    expect(hitTransformHandle(small, { x: -8, y: 0 }, 1)).toEqual({ kind: 'corner', index: 0 });
+    expect(transformSideHasMark(small, 0, 1)).toBe(false);
+    expect(transformSideHasMark(small, 0, 4)).toBe(true);
   });
 });
 
@@ -157,6 +169,22 @@ describe('cursorClassForTransformHandle', () => {
     expect(cursorClassForTransformHandle({ kind: 'corner', index: 0 }, turned)).toBe('cursor-crop-nesw');
     expect(cursorClassForTransformHandle({ kind: 'corner', index: 0 }, BOX)).toBe('cursor-crop-nwse');
     expect(cursorClassForTransformHandle({ kind: 'edge', index: 3 }, BOX)).toBe('cursor-crop-ew');
+    const tilted = cornersRotated(BOX, quadCentroid(BOX), Math.PI / 6);
+    expect(cursorClassForTransformHandle({ kind: 'edge', index: 1 }, tilted)).toBe('cursor-resize-30');
+    expect(cursorClassForTransformHandle({ kind: 'corner', index: 0 }, tilted)).toBe('cursor-resize-75');
+  });
+
+  it('keeps a diagonal arrow on the corners of a long thin photo', () => {
+    const strip = [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 60 }, { x: 0, y: 60 }] as const;
+    expect([0, 1, 2, 3].map((index) => cursorClassForTransformHandle({ kind: 'corner', index }, strip)))
+      .toEqual(['cursor-crop-nwse', 'cursor-crop-nesw', 'cursor-crop-nwse', 'cursor-crop-nesw']);
+  });
+
+  it('wraps the turn arrow round the corner it is at, and follows the pointer through a turn', () => {
+    const square = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }] as const;
+    expect([0, 1, 2, 3].map((index) => cursorClassForTransformHandle({ kind: 'rotate', index }, square)))
+      .toEqual(['cursor-rotate-225', 'cursor-rotate-315', 'cursor-rotate-45', 'cursor-rotate-135']);
+    expect(turningCursorClass(square, { x: 50, y: -40 })).toBe('cursor-rotate-270');
   });
 });
 

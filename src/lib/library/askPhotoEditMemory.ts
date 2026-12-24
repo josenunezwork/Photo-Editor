@@ -19,11 +19,15 @@ const FIELD_LIMIT = 12;
 const WORDING_LIMIT = 8;
 const EFFECT_LIMIT = 24;
 const BAKE_SCOPE_LIMIT = 45;
+const EARLIER_SETTINGS_LIMIT = 4000;
 
 /** One kept operation: its kind and its numeric fields, exactly as the draft graph held them. */
 export type StoredAskKeptOperation = Readonly<{ kind: string; values: Readonly<Record<string, number>> }>;
-/** An adjustment node the Keep wrote: its document id, its type, and a fingerprint of its type and settings. */
-export type StoredAskKeptEffect = Readonly<{ id: string; type: string; print: string }>;
+/**
+ * An adjustment node the Keep wrote: its document id, its type, and a fingerprint of its type and settings. `earlier` is
+ * there when the Keep changed a node an earlier visit had left: the settings to go back to, and their fingerprint.
+ */
+export type StoredAskKeptEffect = Readonly<{ id: string; type: string; print: string; earlier?: Readonly<{ params: AdjustmentNode['params']; print: string }> }>;
 export interface StoredAskKeep {
   /** One Ask visit to the photo. A second Keep in the same visit replaces that visit's entry, since it carries the first. */
   readonly visit: string;
@@ -32,6 +36,8 @@ export interface StoredAskKeep {
   readonly effects: readonly StoredAskKeptEffect[];
   /** The live documents or exact saved snapshots whose pixels carry this Keep. */
   readonly bakedIn?: readonly string[];
+  /** Ask took this Keep off again on a later visit. It counts only while the photo does not carry the Keep. */
+  readonly takenOff?: true;
 }
 interface PhotoMemory { key: string; keeps: readonly StoredAskKeep[] }
 
@@ -42,9 +48,11 @@ function isKeptOperation(value: unknown): value is StoredAskKeptOperation {
   const entries = Object.entries(value.values);
   return entries.length <= FIELD_LIMIT && entries.every(([field, amount]) => field.length <= 40 && typeof amount === 'number' && Number.isSafeInteger(amount));
 }
-const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.type, 40) && shortText(value.print, 80);
+const isKeptEffect = (value: unknown): value is StoredAskKeptEffect => isRecord(value) && shortText(value.id, 160) && shortText(value.type, 40) && shortText(value.print, 80)
+  && (value.earlier === undefined || isRecord(value.earlier) && shortText(value.earlier.print, 80) && isRecord(value.earlier.params)
+    && JSON.stringify(value.earlier.params).length <= EARLIER_SETTINGS_LIMIT);
 function isKeep(value: unknown): value is StoredAskKeep {
-  return isRecord(value) && shortText(value.visit, 80)
+  return isRecord(value) && shortText(value.visit, 80) && (value.takenOff === undefined || value.takenOff === true)
     && (value.bakedIn === undefined || Array.isArray(value.bakedIn) && value.bakedIn.length <= BAKE_SCOPE_LIMIT
       && value.bakedIn.every(scope => shortText(scope, 240)))
     && Array.isArray(value.effects) && value.effects.length > 0 && value.effects.length <= EFFECT_LIMIT && value.effects.every(isKeptEffect)
@@ -55,15 +63,18 @@ function isKeep(value: unknown): value is StoredAskKeep {
 function copyKeep(keep: StoredAskKeep): StoredAskKeep {
   return {
     visit: keep.visit, wordings: [...keep.wordings],
-    effects: keep.effects.map(effect => ({ id: effect.id, type: effect.type, print: effect.print })),
+    effects: keep.effects.map(effect => ({ id: effect.id, type: effect.type, print: effect.print,
+      ...(effect.earlier ? { earlier: { params: structuredClone(effect.earlier.params), print: effect.earlier.print } } : {}) })),
     operations: keep.operations.map(operation => ({ kind: operation.kind, values: { ...operation.values } })),
     ...(keep.bakedIn?.length ? { bakedIn: [...keep.bakedIn] } : {}),
+    ...(keep.takenOff ? { takenOff: true as const } : {}),
   };
 }
 
 export function askAdjustmentPrint(node: AdjustmentNode): string {
   const params = Object.keys(node.params).sort().map(name => [name, node.params[name]]);
-  return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params]));
+  // The same look may be there twice, once over the whole photo and once inside a selection.
+  return fnv1a64(JSON.stringify([node.type, node.enabled, node.opacity ?? 1, params, ...(node.area ? [node.area.id] : [])]));
 }
 
 /** Null when another version owns the record: this build neither reads nor overwrites it. */
@@ -146,6 +157,11 @@ export function markAskPhotoKeepsBaked(key: string, scope: string, rasterizedAdj
 export function unmarkAskPhotoKeepsBaked(key: string, scope: string, visits: readonly string[]): void {
   updateAskPhotoKeeps(key, keep => visits.includes(keep.visit) && keep.bakedIn?.includes(scope)
     ? { ...keep, bakedIn: keep.bakedIn.filter(entry => entry !== scope) } : keep);
+}
+
+/** Remembers that Ask took the Keep of `visit` off the photo, so the next "undo" goes on to the one before it. */
+export function markAskPhotoKeepTakenOff(key: string, visit: string): void {
+  updateAskPhotoKeeps(key, keep => keep.visit === visit ? { ...keep, takenOff: true } : keep);
 }
 
 export function rememberAskPhotoBakedSnapshot(key: string, visits: readonly string[], tileDocumentId: string): void {

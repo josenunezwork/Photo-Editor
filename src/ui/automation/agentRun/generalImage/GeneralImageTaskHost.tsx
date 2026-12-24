@@ -15,6 +15,7 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import {
   createLocalStorageProgramMemoryStore,
+  mayRecallKeptEdit,
   type ProgramMemoryStore,
 } from '@/lib/automation/generalImage/roleProgramMemory';
 import {
@@ -22,6 +23,7 @@ import {
   registerProjectProgramMemory,
   resolveProjectProgramMemoryStorage,
 } from '@/lib/automation/generalImage/programMemoryStorage';
+import type { GeneralImageUnsentRequest } from './generalImageUnsentRequest';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { createGeneralImageKeepAgainCanvas } from './generalImageKeepAgainCanvas';
 import { readGeneralImageAsset } from './generalImageAsset';
@@ -80,10 +82,13 @@ export interface GeneralImageTaskHostProps {
   /** Words carried from Ask to a kept or offered engine: one send card stands in for the form (MAGIC1 E1). */
   readonly confirmFromAsk?: boolean;
   readonly reviewBeforeSend?: boolean;
+  readonly deviceCannot?: boolean;
   readonly projectId: string | null;
   readonly projects: readonly TaskProject[];
   readonly actions: CanvasActions | null;
-  readonly onClose: () => void;
+  /** A Send card that closed unsent, shown again with the words and references it held. */
+  readonly restored?: GeneralImageUnsentRequest;
+  readonly onClose: (unsent?: GeneralImageUnsentRequest) => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
   readonly onTryOnDevice?: (goal: string) => void;
   readonly onOpenEngineDoor?: () => void;
@@ -101,13 +106,15 @@ const localOnlyWorker: GeneralImageWorkerPort = Object.freeze({
 });
 
 /** Bridges the optional UI to typed worker and canvas ports after a human gesture. */
-export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, actions, projectId, projects, onClose, onComplete, onTryOnDevice, onOpenEngineDoor, renderQuickVersion }: GeneralImageTaskHostProps) {
+export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDeclined, express = false, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, deviceCannot = false, restored, actions, projectId, projects, onClose, onComplete, onTryOnDevice, onOpenEngineDoor, renderQuickVersion }: GeneralImageTaskHostProps) {
   useEffect(() => {
     // Loading the optional local encoder here keeps module startup out of the person's Send gesture.
     void import('@/lib/automation/generalImage/pixelPreparationClient').then(({ canPreparePixelsInWorker, preparePixelsInWorker }) => {
       if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'encode', width: 1, height: 1, rgba: new Uint8Array(4) });
       return null;
     }).catch(() => { /* Capture still reports preparation failures through the task panel. */ });
+    // The run waits for this module, so fetch it while the person reads the panel. A failure is reported by the run.
+    void import('@/automationRuntime/generalImage/generalImageProgramTask').catch(() => {});
   }, []);
   const hostCanvas = actions?.generalImage;
   const keeping = useMemo(() => {
@@ -159,7 +166,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
         parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address);
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
-    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} paidRoutes={GENERAL_IMAGE_SCREEN_PAID_ROUTES} continueGoal={handoff ? null : continueGoal} onContinueDeclined={handoff ? undefined : onContinueDeclined} express={express && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} restored={handoff ? undefined : restored} paidRoutes={GENERAL_IMAGE_SCREEN_PAID_ROUTES} continueGoal={handoff ? null : continueGoal} onContinueDeclined={handoff ? undefined : onContinueDeclined} express={express && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onOpenEngineDoor={onOpenEngineDoor} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     onRepeatInProject={handoff ? undefined : (id, goal) => {
       requestProjectMethods(id, goal);
       const library = useLibraryStore.getState();
@@ -171,6 +178,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
     countRememberedEdits={id => memoryForProject(id)?.list().length ?? 0}
+    mayRecallKeptEdit={({ projectId: id, ...request }) => mayRecallKeptEdit(memoryForProject(id)?.list() ?? [], request)}
     clearProjectRememberedEdits={id => {
       memoryForProject(id)?.clear();
       setMemoryVersion(value => value + 1);
@@ -179,7 +187,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     createLocalUpscaleController={keeping && !handoff
       ? () => createGeneralImageTaskController(localOnlyWorker, keeping.canvas)
       : undefined}
-    confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
+    confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff} deviceCannot={deviceCannot && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}

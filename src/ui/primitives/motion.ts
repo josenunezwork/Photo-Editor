@@ -1,7 +1,7 @@
 /**
  * The motion grammar for script: the same numbers as `src/theme/motion.css`, for the Web Animations API, which
- * cannot read CSS variables. `motionGrammar.test.ts` holds every number here equal to its CSS token, so retime a
- * motion in both places or the test fails.
+ * cannot read CSS variables. Every number here equals its CSS token, so retime a
+ * motion in both places.
  *
  * In CSS, `.mo-press` is written `:root .mo-press` on purpose: the base layer gives `[role='button']` and
  * `[role='menuitem']` a 150 ms transition at the same specificity as a single class, and it is emitted after this
@@ -9,18 +9,19 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-import { REDUCED_MOTION_QUERY } from '@/ui/hooks/usePrefersReducedMotion';
-
 export { usePrefersReducedMotion as useMotionStill } from '@/ui/hooks/usePrefersReducedMotion';
 
 export const MOTION_MS = Object.freeze({
   press: 90,
   swap: 160,
+  move: 180,
   enter: 240,
   arrive: 320,
   reveal: 520,
   handoff: 560,
   exit: 120,
+  /** A light fading where something landed (`.mo-glow`, `overlayPulse`): it may never move or block anything. */
+  glow: 360,
   tempo: 2400,
   stagger: 40,
   /** A tick or arc drawing itself: the one duration outside the token set. */
@@ -42,6 +43,9 @@ export const MOTION_EASE = Object.freeze({
 });
 
 export type MotionName = 'reveal' | 'dismiss' | 'confirm' | 'launch' | 'nudge';
+
+/** Spelled out, not imported from the hook: that import makes this chunk and editor-core load each other. */
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 /** True while the person asks for reduced motion; false where `matchMedia` is missing. */
 export function motionStill(): boolean {
@@ -86,9 +90,10 @@ function stripHooks(root: Element): void {
  * transform), absolutely placed against `el`'s containing block, and starts from `el`'s computed transform, so a
  * node moved by a translate class is not shifted twice. It carries no `id` or `data-*` hook, is `inert` and
  * `aria-hidden`, and is removed on finish, cancel or after one second. Returns the copy, or null when there is
- * nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out).
+ * nothing to play (reduced motion, no Web Animations, no parent, or `el` is not laid out). `inBox` puts the copy in
+ * that containing block instead, for a parent that is itself being removed.
  */
-export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { motion: 'dismiss' }): HTMLElement | null {
+export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss'; inBox?: boolean } = { motion: 'dismiss' }): HTMLElement | null {
   const parent = el.parentElement;
   const box = el.offsetParent;
   if (!parent || !(box instanceof HTMLElement) || motionStill() || typeof el.animate !== 'function') return null;
@@ -100,7 +105,8 @@ export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { m
     position: 'absolute',
     left: `${el.offsetLeft}px`,
     top: `${el.offsetTop}px`,
-    width: `${el.offsetWidth}px`,
+    // offsetWidth rounds, and a copy a fraction too narrow would wrap its last word.
+    width: `${Math.max(el.offsetWidth, Math.ceil(Number.parseFloat(computed.width) || 0))}px`,
     height: `${el.offsetHeight}px`,
     margin: '0',
     pointerEvents: 'none',
@@ -108,7 +114,9 @@ export function leaveGhost(el: HTMLElement, options: { motion: 'dismiss' } = { m
   });
   ghost.setAttribute('inert', '');
   ghost.setAttribute('aria-hidden', 'true');
-  parent.appendChild(ghost);
+  // A copied child would play its own entrance again (motion.css).
+  ghost.classList.add('mo-ghost');
+  (options.inBox ? box : parent).appendChild(ghost);
   let timer = 0;
   const remove = () => { window.clearTimeout(timer); ghost.remove(); };
   timer = window.setTimeout(remove, GHOST_LIMIT_MS);

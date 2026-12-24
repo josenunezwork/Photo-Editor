@@ -7,14 +7,15 @@ import { projectMethodFixHead, validFixedPhotoIds, type ProjectMethodFix } from 
 import { MAX_DOCUMENT_VERSIONS } from '@/lib/library/libraryDb';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { hubKeepRunning, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { renderHookStrict } from '@/ui/automation/agentRun/creative/partner/testing/renderStrict';
-import { loadFixes, recordFix } from '@/ui/projects/projectMethodFixes';
+import { loadFixes } from '@/ui/projects/projectMethodFixes';
+import { recordFix } from '@/ui/projects/projectMethodFixRecords';
 import { useAskSetController } from './useAskSetController';
 
 /**
@@ -105,7 +106,7 @@ function review() {
   const apply = vi.fn(async () => createBlankDocument(20, 20, 'Kept'));
   const visit = vi.fn(async (_source: unknown, callback: () => Promise<unknown>) => callback());
   const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: visit } as unknown as CanvasActions;
-  return renderHookStrict(() => useAskSetController({ actions }));
+  return Object.assign(renderHookStrict(() => useAskSetController({ actions })), { visit, apply });
 }
 
 async function draft(hook: ReturnType<typeof review>, words = 'make all photos warmer') {
@@ -118,8 +119,8 @@ const tile = (hook: ReturnType<typeof review>, id: string) => hook.result.curren
 beforeEach(() => {
   heldRuns.byPhoto.clear();
   window.localStorage.clear();
-  useAgentWorkspaceStore.setState({ projectScopeId: null });
-  useEditorStore.setState({ document: null });
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubKeepCount: 0 });
+  useEditorStore.setState({ document: null, hubOpen: false });
   useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useLibraryStore.setState({ projects: [makeProject()], hubProjectId: scope.id });
   rememberProjectPhotoSelection(scope.id, []);
@@ -298,4 +299,92 @@ it('a Keep that replaces an earlier Keep of the same photo is undone back to the
   expect(fixes()[0]).not.toEqual(earlier);
   await act(() => hook.result.current.undoTile('photo-1'));
   expect(fixes()).toEqual([earlier]);
+});
+
+it('a Keep from the project page leaves that page showing; from the editor the photo opens as before', async () => {
+  await libraryWrites();
+  const hook = review();
+  await draft(hook);
+  act(() => useEditorStore.setState({ hubOpen: true }));
+  await act(() => hook.result.current.keepTile('photo-1'));
+  expect(tile(hook, 'photo-1').status).toBe('kept');
+  expect(hook.visit).toHaveBeenLastCalledWith(expect.anything(), expect.any(Function), { preserveHubOnOpen: true });
+
+  act(() => useEditorStore.setState({ hubOpen: false }));
+  await act(() => hook.result.current.keepTile('photo-2'));
+  expect(tile(hook, 'photo-2').status).toBe('kept');
+  expect(hook.visit).toHaveBeenLastCalledWith(expect.anything(), expect.any(Function), {});
+});
+
+it('Keep All of three photos behind the project page writes exactly what it writes from the editor, and so does each Undo', async () => {
+  const run = async (behindPage: boolean) => {
+    window.localStorage.clear();
+    useLibraryStore.setState({ projects: [makeProject(2)], hubProjectId: scope.id });
+    useEditorStore.setState({ hubOpen: behindPage });
+    vi.spyOn(Date, 'now').mockReturnValue(5_000);
+    const { save, mutate } = await libraryWrites();
+    save.mockClear();
+    decide('photo-2', hold('photo-2', 1), 'original', 50);
+    hold('photo-1', 0);
+    const hook = review();
+    await draft(hook);
+    const switches: boolean[] = [];
+    const held: boolean[] = [];
+    const stop = useEditorStore.subscribe((next, last) => { if (next.hubOpen !== last.hubOpen) switches.push(next.hubOpen); });
+    hook.visit.mockImplementation(async (_source, callback) => { held.push(hubKeepRunning()); const out = await callback(); held.push(hubKeepRunning()); return out; });
+    const states: unknown[] = [];
+    const record = () => { states.push(structuredClone(useLibraryStore.getState().projects), savedLedger(), hook.result.current.view.tiles.map(item => [item.id, item.status, item.canUndo, item.note])); };
+    await act(() => hook.result.current.keepAll());
+    record();
+    for (const id of ['photo-2', 'photo-1', 'photo-3']) { await act(() => hook.result.current.undoTile(id)); record(); }
+    stop();
+    // What is saved is the full-size result of each photo's own change, over the head that photo had.
+    const finished = await Promise.all(hook.apply.mock.results.map(result => result.value));
+    expect(save.mock.calls.map(call => finished.indexOf(call[2]))).toEqual([0, 1, 2]);
+    expect(save.mock.calls.map(call => [call[0], call[1].id, call[1].source, call[1].revisionAtAdd])).toEqual(
+      [1, 2, 3].map(n => [scope.id, `photo-${n}`, { kind: 'snapshot', tileDocumentId: `tile-${n}` }, 0]));
+    for (const [request] of hook.apply.mock.calls as unknown as [{ label: string; operations: readonly { kind: string }[] }][]) {
+      expect(request).toMatchObject({ label: 'warmer', operations: [{ kind: 'temperature' }] });
+    }
+    const written = { saves: save.mock.calls, applied: hook.apply.mock.calls, restores: mutate.mock.calls.length, states };
+    hook.unmount();
+    return { written, switches, held };
+  };
+  // Made-up ids compare by the order they first appear in, everything else by value.
+  const plain = (value: unknown): unknown => {
+    const ids: string[] = [];
+    return JSON.parse((JSON.stringify(value) ?? 'null').replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, id => {
+      if (!ids.includes(id)) ids.push(id);
+      return `made-${ids.indexOf(id).toString()}`;
+    })) as unknown;
+  };
+  const editor = await run(false);
+  const page = await run(true);
+  expect(editor.written.saves).toHaveLength(3);
+  expect(editor.written.applied).toHaveLength(3);
+  expect(plain(page.written)).toEqual(plain(editor.written));
+  expect(page.switches).toEqual([]);
+  expect(page.held.length).toBeGreaterThanOrEqual(6);
+  expect(page.held.every(Boolean)).toBe(true);
+  expect(editor.held.some(Boolean)).toBe(false);
+  expect(hubKeepRunning()).toBe(false);
+});
+
+it('a photo that fails behind the page is reported as before and lets the page go; Stop ends between photos', async () => {
+  const { save } = await libraryWrites();
+  const hook = review();
+  await draft(hook);
+  act(() => useEditorStore.setState({ hubOpen: true }));
+  const write = save.getMockImplementation()!;
+  save.mockImplementation(async (...args) => { if (args[1].id === 'photo-2') throw new Error('Write failed'); return write(...args); });
+  await act(() => hook.result.current.keepAll());
+  expect(hook.result.current.view.tiles.map(item => item.status === 'kept')).toEqual([true, false, true]);
+  expect(tile(hook, 'photo-2').note).not.toBe('');
+  expect(hubKeepRunning()).toBe(false);
+
+  await draft(hook, 'make all photos brighter');
+  save.mockImplementation(async (...args) => { hook.result.current.stop(); return write(...args); });
+  await act(() => hook.result.current.keepAll());
+  expect(hook.result.current.view.tiles.map(item => item.status === 'kept')).toEqual([true, false, false]);
+  expect(hubKeepRunning()).toBe(false);
 });

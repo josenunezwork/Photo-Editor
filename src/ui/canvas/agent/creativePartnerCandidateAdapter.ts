@@ -8,13 +8,15 @@
 // 7. Preview Cleanup — audition leases, dismissal, and disposal.
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
+import { FRAME_FREE_EFFECTS } from './partner/frameFreeEffects';
 import { ASK_RISK_EDIT, ASK_RISK_PROTECTED, askMarkRepairWritesAt, centerAskRiskWindow, computePeakRiskWindows, type AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import { computePhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import {
   prepareCreativePartnerProductPreviewV1, shopEditsInGraphV1,
 } from '@/ui/canvas/agent/partner/creativePartnerProductDraft';
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from '@/lib/automation/agent/creativePartner/orderedOperations';
-import { expandLightBackgroundMask, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { expandLightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { creativeAssignmentGraphsLookAlikeV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { compileAskLightBackgroundGraphDocumentV1 } from '@/ui/canvas/agent/partner/askStarterThumbnails';
 import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPreparationWorkerClient';
@@ -22,7 +24,8 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
-import { createCreativePartnerKeptLookCompilerV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
+import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsInPlaceV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
+import { keptProductLayerIdV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { publishLayerFromAreaRefusalV1 } from './layerFromAreaRefusal';
 import type { Compositor, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { RawTextureSnapshot } from '@/engine/gl/rawTextureSnapshot';
@@ -173,6 +176,8 @@ export interface CreativePartnerCandidateAdapterV1 {
     target: DraftScopeRegionTargetV1;
     alpha8: Uint8Array;
     within?: CreativeAssignmentRegionV1;
+    /** Ask chose the product by itself; the person did not name, mark or select an area. */
+    automatic?: true;
     forKeep?: (signal: AbortSignal) => Promise<Uint8Array | null>;
     precomputed?: Readonly<{ digest: string; flippedFloatMask?: Float32Array | null; ownedAlpha8?: boolean }>;
     floorShadow?: FloorShadowParams | null;
@@ -192,10 +197,18 @@ export interface CreativePartnerCandidateAdapterV1 {
    * photo's own layers, and Keep cuts each look's mask with the frame. False once a look in the graph is not.
    */
   frameCarriesProductLook?(graph: CreativeAssignmentGraphV1): boolean;
+  /**
+   * Why the centring or floor shadow in this graph cannot be drafted: `photo`, the photo is not one flat layer that
+   * fills the canvas, or `beside`, another edit in the graph cannot go with it. Null when nothing blocks it. Drafting
+   * refuses on this same answer, so a host that asks first never sends a request down whole for this one part.
+   */
+  productEditBlock?(graph: CreativeAssignmentGraphV1): 'photo' | 'beside' | null;
   releaseRegion(region: CreativeAssignmentRegionV1): void;
   freezeProtection(input: Readonly<{ region: CreativeAssignmentRegionV1; frame?: CreativeAssignmentFrameV1; committedBranchId?: string }>, signal: AbortSignal): Promise<Readonly<{ code: 'frozen'; protection: NonNullable<CreativeAssignmentGraphV1['protection']> }> | CreativeAssignmentRefusedV1>;
-  /** Looks a Keep left inside the photo along with a change to its pixels or frame. */
+  /** The looks inside the photo that Ask may change where they are. */
   readKeptLooks?(): readonly CreativePartnerKeptLookV1[];
+  /** Whether operation `at` of `graph` goes exactly where `look` was kept, so it can change that look there. */
+  keptLookFits?(look: CreativePartnerKeptLookV1, graph: CreativeAssignmentGraphV1, at: number): boolean;
   releaseProtection(binding: NonNullable<CreativeAssignmentGraphV1['protection']>): boolean;
   preparePublicationReview(attempt: CreativeAssignmentAttemptV1, branchId: string): CreativeAssignmentPublicationReviewV1 | CreativeAssignmentRefusedV1;
   /** Only the exact locally returned review identity is accepted; every attempt consumes it. */
@@ -270,13 +283,6 @@ interface FrozenProtection { readonly binding: NonNullable<CreativeAssignmentGra
 const refused = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 /** Looks laid out from the frame's own edges: a crop would move their pattern, so the kept photo would not match the draft. */
 const FRAME_ANCHORED_KINDS: ReadonlySet<string> = new Set(['pixelate', 'film-grain', 'vignette']);
-/**
- * Effects that look the same wherever the frame's edges are. On a layered photo a look is a layer the size of the frame,
- * so a crop lays every other effect (a vignette, grain, a pattern) out again, and the draft cannot show that.
- */
-const FRAME_FREE_EFFECTS: ReadonlySet<string> = new Set(['brightness-contrast', 'levels', 'curves', 'exposure', 'desaturate', 'hue-saturation',
-  'color-balance', 'selective-color', 'vibrance', 'color-temperature', 'black-white', 'channel-mixer', 'gradient-map', '3d-lut', 'tritone', 'sepia',
-  'photo-filter', 'color-fill', 'split-toning', 'gaussian-blur', 'unsharp-mask', 'sharpen', 'glow', 'high-pass', 'shadows-highlights', 'clarity']);
 
 const same = (left: unknown, right: unknown) => {
   try { const budget = { maxDepth: 24, maxNodes: 8192, maxStringCodeUnits: 131072, maxUtf8Bytes: 262144 };
@@ -296,9 +302,12 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // MAGIC1 T. The person's selection is context, not photo: shape is judged without it, and it rides
   // along by reference through compile, proof and Keep (see `creativePartnerSelectionContext.ts`).
   const shape = creativePartnerDocumentWithoutSelectionV1(initial.document);
-  /** Looks a Keep left inside the photo it published (`partner/creativePartnerKeptLooks.ts`). */
-  let keptLooks: readonly CreativePartnerKeptLookV1[] = [];
-  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), () => keptLooks);
+  /** Looks an earlier session or a Keep left inside the photo, and what of it Ask may change (`partner/creativePartnerKeptLooks.ts`). */
+  const keptLooks = createCreativePartnerKeptLookMemoryV1(layer => initial.bridge.readMaskPixels?.(layer) ?? null);
+  /** Areas Ask chose by itself to hold a look to the product. Their layers can be known again after a reload. */
+  const automaticProducts = new Set<string>();
+  const isAutomaticProduct = (region: CreativeAssignmentRegionV1) => automaticProducts.has(region.acceptanceId);
+  const compiler = createCreativePartnerKeptLookCompilerV1(createCreativePartnerSelectionNeutralCompilerV1(ports.compiler), keptLooks, isAutomaticProduct);
   const simpleSource = creativeInitialSourceShapeIsEligibleV1(shape);
   const topology = simpleSource ? null : classifyCreativePartnerExistingGraphV1(shape);
   if (!simpleSource && (!topology || topology.code !== 'topology-supported'
@@ -324,6 +333,14 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     && layer.effects.length === 1 && layer.effects[0]!.type === 'color-fill'
     && layer.effects[0]!.params.subjectSafeMask === true && layer.effects[0]!.params.transparent === true);
 
+  // A hidden layer below everything shown: what a set Keep leaves when it removes a background (the photo hidden under
+  // its Cutout), whatever has been done to the Cutout or put above it since. Ask reads the composite, and on layers it
+  // only adds adjustments on top or lets the editor's own geometry move every layer, so see-through pixels keep as shown.
+  // Work that would read the bottom layer itself refuses this stack (`layerFromAreaDocumentRefusalV1` wants it visible).
+  const cutoutOverHiddenPhoto = (() => {
+    const roots = shape.layers.filter(layer => layer.parentId === null);
+    return roots.length > 1 && !roots[0]!.visible && roots.some(layer => layer.visible);
+  })();
   // One photo whose own mask is on, with nothing but adjustment layers above it: what the mask hides may be see-through.
   // Any other layered photo must still be opaque.
   const photoWithOwnMask = (() => {
@@ -399,8 +416,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     let interrupted = false;
     streamedSource = await digestCreativePartnerNativeFrameV1({ renderer, document: original,
       width: original.width, height: original.height, storage, localPreview: true,
-      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask,
-      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask,
+      allowTranslucent: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask || cutoutOverHiddenPhoto,
+      requireVisibleAlpha: singleLayerCutoutCandidate || keptTransparentBackdrop || photoWithOwnMask || cutoutOverHiddenPhoto,
       isCurrent: () => wanted() && ports.readEnvironment()?.document === original, onCaptureLost: () => { interrupted = true; } });
     if (streamedSource) break;
     if (!wanted() || !interrupted || !unchangedPhoto()) return null;
@@ -510,6 +527,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     return !!photo && photo.offset.x === 0 && photo.offset.y === 0
       && [photo.size, photo.sourceSize].every(size => size.w === width && size.h === height);
   };
+  const productEditBlock = (split: SplitCreativeAssignmentGraphV1): 'photo' | 'beside' | null =>
+    split.frameSubject === null && split.floorShadow === null ? null
+      : admittedTier === 'S4' || tier === 'S4' || !photoFillsCanvas() ? 'photo'
+        : split.crop !== null || split.straighten !== null || split.denoise !== null || split.mappedGraph.regions.length > 0 ? 'beside' : null;
   /**
    * A turn on a photo with a see-through background: the compositor draws that background in place wherever its layer
    * lies, so a draft whose preview is the cropped photo itself cannot show it turned, and a sorted draft cannot carry a
@@ -617,6 +638,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
    * `commit` reuses the kept layers' ids and mask resources. A masked crop passes false: its Keep
    * installs cropped masks, and a reused id would keep the earlier full-size mask resource.
    */
+  const areaLayerId = (region: CreativeAssignmentRegionV1, prefix: string) =>
+    isAutomaticProduct(region) ? keptProductLayerIdV1(region.maskDigest) : createId(prefix);
   function ids(graph: CreativeAssignmentGraphV1, commit: boolean): CreativeAssignmentNativeIdsV1 {
     const prior = commit ? committedIds : null;
     const ordered = usesOrderedAdjustmentStagesV1(graph);
@@ -627,7 +650,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const reusableLayer = previous && (!region || committedResources.get(previous.layerId)?.acceptanceId === region.acceptanceId);
       return {
         regionId: stage.regionId,
-        layerId: reusableLayer ? previous.layerId : createId('cp-ordered-adjustment'),
+        layerId: reusableLayer ? previous.layerId : region ? areaLayerId(region, 'cp-ordered-area') : createId('cp-ordered-adjustment'),
         effects: stage.operations.map(op => ({
           instanceId: op.instanceId,
           effectId: previous?.effects.find(effect => effect.instanceId === op.instanceId)?.effectId ?? createId('cp-effect'),
@@ -636,7 +659,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     }) : undefined;
     const globals = graph.operations.filter(op => op.scope.kind === 'whole-photo');
     const regions = graph.regions.filter(r => graph.operations.some(op => op.scope.kind === 'region' && op.scope.regionId === r.regionId));
-    return { strategy: 'masked-adjustment-v1',
+    return idsInPlaceV1({ strategy: 'masked-adjustment-v1',
       protectionLayerId: graph.protection ? (() => {
         const priorLayerId = prior?.protectionLayerId; const retained = priorLayerId ? committedResources.get(priorLayerId) : null;
         const mask = graph.regions.find(region => region.regionId === graph.protection!.regionId);
@@ -650,10 +673,10 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       regionAdjustments: (ordered ? [] : regions).map(region => {
         const previous = prior?.regionAdjustments.find(value => value.regionId === region.regionId);
         const retained = previous && committedResources.get(previous.layerId);
-        return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : createId('cp-region-adjustment'),
+        return { regionId: region.regionId, layerId: retained?.acceptanceId === region.acceptanceId ? previous!.layerId : areaLayerId(region, 'cp-region-adjustment'),
           effects: graph.operations.filter(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
             .map(op => ({ instanceId: op.instanceId, effectId: previous?.effects.find(e => e.instanceId === op.instanceId)?.effectId ?? createId('cp-local') })) };
-      }) };
+      }) }, graph, keptLooks.looksIn(sourceDocument));
   }
   function output(c: Candidate): CreativeAssignmentNativeResultV1 {
     if (!c.frame || !c.proof || !displayedCurrent(c)) return refused('stale-frame');
@@ -748,6 +771,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         } else {
           const framed = await prepareSubjectFrameOrShadowPreviewDocumentV1({
             ...common, frameSubject: c.split.frameSubject, floorShadow: c.split.floorShadow, backdropRgb: c.split.backdropRgb,
+            transparentBackdrop: c.split.transparentBackdrop,
           });
           if (!framed) return refused(signal.aborted ? 'cancelled' : 'proof-unavailable');
           preparedLayerIds.push(framed.previewLayerId);
@@ -933,8 +957,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     subjectBackgroundRegions = [];
     subjectBackgroundCapability = undefined;
     epoch += 1;
-    keptLooks = keptLooksAfterV1({ prior: keptLooks, graph: c.split.mappedGraph, ids: commitIds,
-      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, published });
+    keptLooks.rebase(sourceDocument, creativePartnerDocumentWithoutSelectionV1(published), prior => keptLooksAfterV1({ prior, graph: c.split.mappedGraph, ids: commitIds,
+      masks: [...c.masks, ...c.keepMasks ?? []], source: sourceDocument, automatic: isAutomaticProduct }));
     original = published;
     sourceDocument = structuredClone(creativePartnerDocumentWithoutSelectionV1(published));
     sourceModel = creativePartnerDocumentModelV1(published);
@@ -970,7 +994,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
   // Keep, the native Keep and its ports are in `creativePartnerKeepCommits.ts`, in Ask's own chunk. They read the adapter through this object; what a Keep rebases is read and
   // written through its accessors.
   const keepAdapter: CreativePartnerAdapterKeepV1 = { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear,
-    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, photoSeeThrough: singleLayerCutoutCandidate || ownMaskHides,
+    localMaskedCrop, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, initialBridge: initial.bridge, storage, photoSeeThrough: singleLayerCutoutCandidate || ownMaskHides || cutoutOverHiddenPhoto,
     reviews, refinedMasks, keptTransparentBackdrop, ports, denoiseRunner, initialDocumentEpoch: initial.documentEpoch, initialContextGeneration,
     rebaseGeometryKeep, get sourceDocument() { return sourceDocument; }, get source() { return source; }, get recovery() { return recovery; },
     get committedResources() { return committedResources; },
@@ -1140,10 +1164,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         // background) may lift from it. A crop or a straighten is the editor's own document geometry, which carries every
         // layer and mask along or refuses (`geometryKeepPlan`). Every other destructive edit still refuses S4.
         if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
-          || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
-          || (hasSubjectFrame && (!subjectFrameContext || !photoFillsCanvas()))
-          || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
-          || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
+          || ((split.crop !== null || split.straighten !== null) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
+          || (hasSubjectFrame && (!subjectFrameContext || productEditBlock(split) !== null))
+          || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
           return refused('unsupported');
         }
         const nativeIds = ids(split.mappedGraph, false);
@@ -1262,7 +1285,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const graph = interpretation && reconcileDemonstrationGraphV1(draft.graph, interpretation);
         if (!graph) return refused('unsupported');
         const compiled = compiler.compile({ sourceDocument, anchorDocument: environment.document, graph, ownedIds, regions: [] });
-        if (compiled.code !== 'compiled' || creativePartnerDocumentModelV1(compiled.document) !== model || !isCurrent()) return refused('ownership-changed');
+        if (compiled.code !== 'compiled' || keptLookModelV1(compiled.document) !== keptLookModelV1(environment.document) || !isCurrent()) return refused('ownership-changed');
         const prepared: CreativePartnerManualDemonstrationV1 = Object.freeze({ code: 'prepared', snapshot, previousSource, baseBranchId, isCurrent });
         demonstrations.set(prepared, { selection, graph, beforeAnchor, environment }); return prepared;
       } catch { return refused('proof-unavailable'); }
@@ -1278,7 +1301,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         const first = held.selection.commands[0]!;
         if (classified.code !== 'classified' || readHistoryRecipeMintTransitionV1(first.recipeMintWitness, first)?.before !== anchor.document) return refused('ownership-changed');
         const compiled = compiler.compile({ sourceDocument, anchorDocument: held.environment.document, graph: held.graph, ownedIds: committedIds, regions: [] });
-        if (compiled.code !== 'compiled' || creativePartnerDocumentModelV1(compiled.document) !== creativePartnerDocumentModelV1(held.environment.document)) return refused('ownership-changed');
+        if (compiled.code !== 'compiled' || keptLookModelV1(compiled.document) !== keptLookModelV1(held.environment.document)) return refused('ownership-changed');
         renderer.invalidate(); const raw = renderer.captureCreativeNativeSnapshot(held.environment.document);
         if (!raw || !creativeSourcePixelsAreOpaqueV1(raw)) return refused('proof-unavailable');
         const digest = await sha256Bytes(new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength).slice());
@@ -1455,10 +1478,9 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       if (split.layerFromArea && (draft.graph.operations.length !== 1 || draft.graph.protection !== null)) return refused('unsupported');
       const hasSubjectFrame = split.frameSubject !== null || split.floorShadow !== null;
       if (split.changesDocumentPixelsOrGeometry && (attempt.origin !== 'local' || admittedTier === 'S4' && !split.layerFromArea && !split.crop && !split.straighten || draft.graph.protection !== null
-        || ((split.crop !== null || split.straighten !== null || hasSubjectFrame) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
-        || (hasSubjectFrame && (!photoFillsCanvas() || !ports.resolveSubjectFrameContext?.(draft.graph)))
-        || (split.denoise !== null && (split.crop !== null || split.straighten !== null || hasSubjectFrame))
-        || (hasSubjectFrame && (split.crop !== null || split.straighten !== null)))) {
+        || ((split.crop !== null || split.straighten !== null) && split.mappedGraph.regions.length > 0 && !localMaskedCrop(split))
+        || (hasSubjectFrame && (productEditBlock(split) !== null || !ports.resolveSubjectFrameContext?.(draft.graph)))
+        || (split.denoise !== null && (split.crop !== null || split.straighten !== null)))) {
         return refused('unsupported');
       }
       const result = compiler.compile({ sourceDocument, anchorDocument: anchor.document, graph: split.mappedGraph,
@@ -1503,7 +1525,11 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     async adoptLocalSubjectBackground(input, signal) {
       const admittedTargets: readonly DraftScopeRegionTargetV1[] = ['subject', 'background', 'face', 'sky', 'non-sky', 'left', 'right', 'top', 'bottom'];
       if (!admittedTargets.includes(input.target)) return refused('invalid-input');
-      if (!input.within) return adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed, input.floorShadow);
+      if (!input.within) {
+        const adopted = await adoptSourceBoundLocalRegion(input.attempt, input.alpha8, 'local-match', input.forKeep, signal, input.precomputed, input.floorShadow);
+        if (input.automatic && adopted.code === 'accepted') automaticProducts.add(adopted.region.acceptanceId);
+        return adopted;
+      }
       const prior = masks.get(input.within.acceptanceId);
       if (!prior || !same(prior.region, input.within) || prior.alpha8.length !== input.alpha8.length) return refused('stale-region');
       const intersect = (first: Uint8Array, second: Uint8Array): Uint8Array => {
@@ -1523,6 +1549,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
     },
     getSubjectBackgroundCapability: () => subjectBackgroundCapability,
     maskHidesPhoto: ownMaskHides,
+    productEditBlock: graph => productEditBlock(splitCreativeAssignmentGraphV1(graph)),
     frameNeedsRequestOrder(graph) {
       const split = splitCreativeAssignmentGraphV1(graph), looks = split.mappedGraph.operations;
       if (!split.crop && !split.straighten || turnHidesBackdrop(split) || looks.some(look => look.scope.kind === 'region')) return false;
@@ -1563,7 +1590,8 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
         return Object.freeze({ code: 'frozen', protection: binding });
       } catch { return refused('proof-unavailable'); }
     },
-    readKeptLooks: () => keptLooks,
+    readKeptLooks: () => keptLooks.looksIn(sourceDocument),
+    keptLookFits: (look, graph, at) => keptLookFitsV1(look, graph, at, anchor.document.selection !== null, isAutomaticProduct),
     releaseProtection(binding) {
       if (!frozenProtection || !same(frozenProtection.binding, binding)) return false;
       frozenProtection = null; return true;

@@ -9,12 +9,13 @@ import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subj
 import { sliceRgbaRect } from './areaEdit';
 import { containmentFenceOf, limitWriteAlpha, withContainmentFence } from './matteWriteScope';
 import { growMatteOverFringe, limitChromaticMarkFringe } from './markCollarRepair';
+import { measureLocalRemovalShadow, spread } from './localRemovalShadow';
 import { detectAttachedObjectShadow } from './objectShadowGrounding';
 import { MIN_RESIDUE_PIXELS } from './markResidue';
 import { isRemovalRequest } from './removalRequest';
 import { findSmallDefects, protectedNounsFromGoal, scatteredDefectRoute, speckLimits, type ScatteredDefectRoute } from './scatteredSpecks';
 import { colorRegionQuery } from './colorRegionQuery';
-import { markDetectorPrompts } from './markSegmentGrounding';
+import { isMarkOrOverlayNoun, markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
   GroundedMarkTarget,
@@ -87,6 +88,8 @@ import {
   maskBoundingBox,
   measureSceneGeometry,
   mergeWholeProductMasks,
+  settleFoundOutline,
+  holdsFreeStandingThing,
   normalizedBoxToPixelBox,
   refineMaskToNativeRoi,
 } from './sceneModelAnalysis';
@@ -439,11 +442,11 @@ const QUERY_COPY = Object.freeze({
   specksTexture: 'The surface\u2019s own texture looks like specks here, so I left it alone.',
   specksNone: 'Couldn\u2019t see any small specks there to remove.',
   shadowMissing: 'Couldn\u2019t measure a shadow attached to that part.',
-  colorRegionNone: 'Couldn\u2019t find that colour there.',
-  colorRegionFlood: 'That colour fills most of the box, so it is the surface, not a mark on it.',
+  colorRegionNone: 'Couldn\u2019t find that color there.',
+  colorRegionFlood: 'That color fills most of the box, so it is the surface, not a mark on it.',
   overlayStrokesWeak: 'The lettering is too close to the product\u2019s own colour to tell its strokes from the product, so I left the product unchanged.',
   overlayStrokesNone: 'Couldn\u2019t find lettering or a graphic printed over that area.',
-  overlayStrokesSolid: 'That colour fills a solid area there, so it is part of the product, not lettering printed over it.',
+  overlayStrokesSolid: 'That color fills a solid area there, so it is part of the product, not lettering printed over it.',
   detectorSilent: (noun: string) =>
     `The object detector isn\u2019t answering, so I couldn\u2019t locate the ${noun} and left the photo unchanged.`,
 });
@@ -815,6 +818,9 @@ export const samTextNoRoomSkips = { count: 0 };
 /** Rule-12 counter: `ifRoom` people-and-products asks that stopped because the next part would have evicted a part. */
 export const peopleAndProductsNoRoomSkips = { count: 0 };
 
+/** Rows around a candidate the person did not choose that a removal of the chosen one leaves alone. */
+const OTHER_CANDIDATE_RIM_PX = 3;
+
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
   readonly documentRevision: string;
@@ -837,6 +843,9 @@ class SceneModelImpl implements SceneModel {
   private overlayPermission: Uint8Array | null | undefined;
   private overlayRevision = 0;
   private appliedOverlayRevision = 0;
+  /** Queries that looked for an object, not for a mark, by their own noun (a detector may relabel what it returns). */
+  private readonly objectFinds = new Set<PartId>();
+  private readonly foundMasks = new Map<PartId, Uint8Array>();
   private readonly partDependencies = new Map<ScenePartName, readonly ScenePartName[]>();
   private readonly confirmedEmptyParts = new Set<ScenePartName>();
   /** Cast shadows measured attached to removal targets, keyed by the part they were measured for. */
@@ -941,6 +950,17 @@ class SceneModelImpl implements SceneModel {
     return entry && entry.part === this.parts.get(name) ? entry.mask : null;
   }
 
+  /** Parts an on-device removal may target, with the other candidates of the same question when the person is to choose. */
+  #removalTargets = new Map<ScenePartName, { readonly part: ScenePart; readonly others: readonly ScenePart[] | null; extra?: Uint8Array | null }>();
+
+  getLocalRemovalExtra(ref: PartRef): Uint8Array | null {
+    const part = this.resolvePartByRef(ref);
+    const target = part && this.#removalTargets.get(part.name);
+    if (!target || target.part !== part) return null;
+    if (target.extra === undefined) target.extra = this.measureLocalRemovalExtra(part, target.others);
+    return target.extra;
+  }
+
   getPartByPick(pick: number): ScenePart | null {
     const name = this.pickToName.get(pick);
     return name ? this.parts.get(name) ?? null : null;
@@ -966,6 +986,8 @@ class SceneModelImpl implements SceneModel {
   private invalidateCachesAndRefreshRelations(): void {
     this.workingOwnershipCache = null;
     this.nativeOwnershipCache = null;
+    // A person or product found later must be kept out of what was measured before.
+    for (const target of this.#removalTargets.values()) target.extra = undefined;
     const allParts = [...this.parts.values()];
     this._relations = deriveSceneRelations(allParts, this.workingSize, this.nativeSize);
     const partBounds: Record<string, ScenePart['bounds']> = {};
@@ -1637,6 +1659,7 @@ class SceneModelImpl implements SceneModel {
       dominantRgb: part.surface.dominantRgb,
       reliable: !part.unreliable,
       ...(part.metadata?.nativeMarkColour || part.metadata?.nativeMarkMeasured ? { nativeMarkGrounded: true as const } : {}),
+      ...(this.objectFinds.has(part.name) ? { objectFind: true as const } : {}),
       grid: part.grid,
     };
   }
@@ -1809,6 +1832,9 @@ class SceneModelImpl implements SceneModel {
     context?: FindGroundingContext,
   ): Promise<PartGroundingResult> {
     const activeSignal = signal ?? new AbortController().signal;
+    if (query.kind === 'find' && !isMarkOrOverlayNoun(query.noun)) this.objectFinds.add(id);
+    else this.objectFinds.delete(id);
+    this.foundMasks.delete(id);
 
     switch (query.kind) {
       case 'auto-people': {
@@ -1960,7 +1986,7 @@ class SceneModelImpl implements SceneModel {
 
       case 'person-selection': {
         if (!this.tools.resolvePersonSelection) {
-          return Object.freeze({ status: 'missing', reason: 'Couldn\u2019t select the person on this device.' });
+          return Object.freeze({ status: 'missing', reason: this.tools.resolveRemovalSeed ? 'The mark shows which object to remove, not an area to edit.' : 'Couldn\u2019t select the person on this device.' });
         }
         const raw = await this.tools.resolvePersonSelection(query.regionKey, activeSignal).catch(() => null);
         if (!raw || raw.unreliable) {
@@ -1984,7 +2010,7 @@ class SceneModelImpl implements SceneModel {
         });
         return part
           ? Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) })
-          : Object.freeze({ status: 'missing', reason: 'Couldn\u2019t find the person you selected.' });
+          : Object.freeze({ status: 'missing', reason: 'The marked area is empty.' });
       }
 
       case 'capability-mask': {
@@ -2225,7 +2251,7 @@ class SceneModelImpl implements SceneModel {
     const fence = new Uint8Array(width * height);
     for (let y = 0; y < box.height; y++) fence.fill(255, (box.y + y) * width + box.x, (box.y + y) * width + box.x + box.width);
     const part = this.makePartFromWorkingAlpha({
-      name: id, kind: scopedFindKind(withinPart), label: 'matching colour', tier: 1, alpha, markCore: alpha,
+      name: id, kind: scopedFindKind(withinPart), label: 'matching color', tier: 1, alpha, markCore: alpha,
       confidence: 0.8, scoreKind: 'classical', provenance: 'tier0-classical',
       writeScope: this.makeWriteScope(query.near, withinPart, fence),
       ...(withinPart ? { parentName: withinPart.name } : {}),
@@ -2302,6 +2328,8 @@ class SceneModelImpl implements SceneModel {
   private growRemovalFringe(id: PartId, result: PartGroundingResult): PartGroundingResult {
     if (result.status !== 'resolved' || result.parts.length < 1) return result;
     const part = result.parts[0]!;
+    const answer = part.markCore ?? part.mask.resolveWorkingMask();
+    if (this.objectFinds.has(id) && !holdsFreeStandingThing(answer, this.source)) this.foundMasks.set(id, settleFoundOutline(answer, this.source));
     if (part.name !== id || part.unreliable
       || (part.provenance !== 'tier1-sam' && part.provenance !== 'tier1-person-selection')) return result;
     if (result.parts.slice(1).some(other => other.parentName !== id)) return result;
@@ -2345,6 +2373,12 @@ class SceneModelImpl implements SceneModel {
    */
   private groundAttachedShadow(id: PartId, result: PartGroundingResult): PartGroundingResult {
     this.attachedShadows.delete(id);
+    this.#removalTargets.delete(id);
+    if (result.status === 'ambiguous') {
+      for (const part of result.candidates) {
+        this.#removalTargets.set(part.name, { part, others: result.candidates.filter(other => other !== part) });
+      }
+    }
     if (result.status !== 'resolved' || !result.parts.length) return result;
     const part = result.parts[0]!;
     // Scattered specks have no one attached shadow; `growRemovalFringe` leaves them alone too.
@@ -2355,7 +2389,39 @@ class SceneModelImpl implements SceneModel {
       source: this.source, core: part.mask.resolveWorkingMask(), bound, protectedMask: this.removalProtectedMask(part),
     });
     if (shadow) this.attachedShadows.set(id, { part, mask: shadow.mask });
+    this.#removalTargets.set(id, { part, others: null });
     return result;
+  }
+
+  /**
+   * See `getLocalRemovalExtra`. A candidate the person chose (`others` set) was never prepared as a removal target, so
+   * it also gets its rim here; it is not registered again, which would expire the choice.
+   */
+  private measureLocalRemovalExtra(part: ScenePart, others: readonly ScenePart[] | null): Uint8Array | null {
+    if (part.unreliable || part.metadata?.scatteredSpecks !== undefined) return null;
+    const { width, height } = this.workingSize;
+    const full = { x: 0, y: 0, width, height };
+    const matte = part.mask.resolveWorkingMask();
+    let protectedMask = this.removalProtectedMask(part);
+    for (const other of others ?? []) {
+      const alpha = other.mask.resolveWorkingMask();
+      // Its own detector matte stops short of its rim as well.
+      const whole = spread(alpha.map(value => value >= 128 ? 1 : 0), width, height, OTHER_CANDIDATE_RIM_PX);
+      protectedMask ??= new Uint8Array(matte.length);
+      for (let i = 0; i < whole.length; i++) if (whole[i] && matte[i]! < 128) protectedMask[i] = 255;
+    }
+    const rim = others && part.provenance === 'tier1-sam' ? growMatteOverFringe({
+      source: this.source, matte, bound: part.writeScope?.('working', full, this.workingSize) ?? null, protectedMask,
+      residueThreshold: MIN_RESIDUE_PIXELS,
+    })?.alpha : undefined;
+    // The search box is only where to look for the object; its shadow may cross it, but never a real fence.
+    const fence = part.writeScope && containmentFenceOf(part.writeScope);
+    const shadow = measureLocalRemovalShadow({
+      source: this.source, core: rim ?? matte, protectedMask,
+      bound: fence ? fence('working', full, this.workingSize) : null,
+    });
+    if (!rim) return shadow;
+    return Uint8Array.from(rim, (value, i) => value >= 128 || shadow?.[i] ? 255 : 0);
   }
 
   /**
@@ -3524,6 +3590,7 @@ class SceneModelImpl implements SceneModel {
         return part.writeScope ? limitWriteAlpha(alpha, part.writeScope('native-roi', roi, nativeSilhouetteSize, true)) : alpha;
       },
       getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
+      getFoundMask: (ref: PartRef) => this.foundMasks.get(this.resolvePartByRef(ref)?.name ?? '') ?? null,
       getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
         const part = this.resolvePartByRef(ref);
         if (!part || part.unreliable) return null;

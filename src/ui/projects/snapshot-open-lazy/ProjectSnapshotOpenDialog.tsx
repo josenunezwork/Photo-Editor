@@ -11,19 +11,13 @@ import {
 } from 'lucide-react';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DialogChoiceCards,
-  DialogDetails,
-  DialogEmptyState,
-  DialogIconTile,
-  DialogStatRow,
-  type DialogChoice,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DialogDetails, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { PROJECT_SNAPSHOT_OPEN_COPY as COPY } from '@/ui/projects/projectSnapshotOpenCopy';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
 import type { SnapshotOpenBodyProps, SnapshotOpenRow } from './snapshotOpenModel';
@@ -216,7 +210,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
 
   const summaryParts = [
     countNoun(view.count, 'photo'),
-    `${tabCount.toString()} of ${MAX_SUPPORTED_TABS.toString()} tabs open`,
+    `${countText(tabCount)} of ${countText(MAX_SUPPORTED_TABS)} tabs open`,
   ];
   if (view.hidden > 0) {
     summaryParts.push(`${view.hidden.toString()} hidden`);
@@ -283,10 +277,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
             className="h-1.5 w-full overflow-hidden rounded-full bg-control-fill"
             role="progressbar"
           >
-            <div
-              className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-              style={{ width: `${Math.round(progressRatio * 100).toString()}%` }}
-            />
+            <ProgressFill percent={progressRatio * 100} />
           </div>
         </div>
       ) : null}
@@ -349,7 +340,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
         </ol>
       ) : (
         <DialogEmptyState
-          icon={FolderOpen}
+          spot="photoSet"
           message={
             view.count > MAX_SUPPORTED_TABS
               ? 'Select 24 or fewer photos to open at once.'

@@ -2,7 +2,9 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { BrokenFrame } from './BrokenFrame';
 
 /*
  * The boundary for lazily loaded chunks.
@@ -161,11 +163,12 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-app p-6 text-primary"
+        className="fixed inset-0 z-dialog flex items-center justify-center bg-app p-6 text-primary"
         data-lazy-boundary="preload-failed"
         role="alert"
       >
-        <div className="w-[min(440px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
+        <div className="w-[min(440px,100%)] rounded-dialog bg-elevated p-5 shadow-dialog">
+          <BrokenFrame />
           <h1 className="text-[15px] font-semibold leading-5 text-primary">{LAZY_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">
             {online ? LAZY_BOUNDARY_COPY.body : LAZY_BOUNDARY_COPY.offlineBody}
@@ -177,7 +180,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
               onClick={this.handleReload}
               type="button"
             >
-              {reloading ? 'Saving…' : 'Reload'}
+              <SteadyLabel busy={reloading} rest="Reload" working="Saving…" />
             </button>
           </div>
         </div>

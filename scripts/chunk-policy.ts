@@ -15,6 +15,17 @@
 // hand-built graphs. Rollup's `ModuleInfo` satisfies `ChunkPolicyModuleInfo`
 // structurally, so vite.config.ts passes its `getModuleInfo` straight in.
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Module Lookup Types            — The injected graph lookup every rule reads.
+//   2. Shared and Boot Source Lists   — Sources pinned to the runtime, first-use and editor boot chunks.
+//   3. On-Demand Chunk Names          — Fail-closed names (and a few source lists) of chunks loaded on first use.
+//   4. Chunk Name to Output Root      — Which folder each on-demand chunk and worker file is emitted to.
+//   5. Startup Reachability           — Which modules and icons start-up code reaches by static import, then the later roots.
+// Search for "── N." to jump.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Module Lookup Types ───────────────────────────────────────────────────
+
 export interface ChunkPolicyModuleInfo {
   readonly isEntry: boolean;
   /** Modules that STATICALLY import this one — the edges the walk follows. */
@@ -26,6 +37,8 @@ export interface ChunkPolicyModuleInfo {
 }
 
 export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | null;
+
+// ── 2. Shared and Boot Source Lists ──────────────────────────────────────────
 
 /**
  * The automation host loads these shared modules at startup. Keeping its
@@ -76,11 +89,13 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/agentPlaybook.ts',
   'src/lib/automation/recipe/bridge.ts',
   'src/lib/automation/recipe/briefs.ts',
+  'src/lib/automation/recipe/builtInRecipeFit.ts',
   'src/lib/automation/recipe/builtInRecipes.ts',
   'src/lib/automation/recipe/commandManifest.ts',
   'src/lib/automation/recipe/commands.ts',
   'src/lib/automation/recipe/creativeBriefPlan.ts',
   'src/lib/automation/recipe/designerLoopTaskPacks.ts',
+  'src/lib/automation/recipe/editorCommandExecution.ts',
   'src/lib/automation/recipe/historyRecipeDigest.ts',
   'src/lib/automation/recipe/jobSheets.ts',
   'src/lib/automation/recipe/layerProgramCommand.ts',
@@ -103,8 +118,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/status.ts',
   'src/lib/automation/recipe/taskPacks.ts',
   'src/lib/automation/recipe/tonePolicySchema.ts',
-  'src/lib/automation/recipe/toolCalls.ts',
-  'src/lib/automation/recipe/toolCatalog.ts',
+  'src/lib/automation/recipe/toolCallNames.ts',
   'src/lib/automation/recipe/validation.ts',
   'src/lib/library/creativeCompanionActions.ts',
   'src/lib/library/libraryVersionActions.ts',
@@ -139,6 +153,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
   'src/engine/gl/texture3d.ts',
+  'src/engine/ops/adjustmentAreaTextures.ts',
   'src/engine/ops/executor.ts',
   'src/engine/shaders/blend.ts',
   'src/engine/shaders/common.ts',
@@ -171,7 +186,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
 /**
  * Shared by the renderer, the editor chrome and Ask, and read by nothing on the Hub: they load with the first of those,
  * not at start-up. These may import start-up chunks; a start-up module that imports one for a value makes the whole
- * chunk start-up code again (`startup-leaf-chunks.test.ts`).
+ * chunk start-up code again.
  */
 export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/agentResourceSnapshot.ts',
@@ -179,17 +194,17 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/halfPacker.ts',
   'src/engine/gl/rawTextureSnapshot.ts',
   'src/engine/gl/rawTextureTileSnapshot.ts',
+  'src/engine/gl/textureRefusedError.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
   'src/engine/ops/curveMath.ts',
   'src/engine/ops/gaussianPyramid.ts',
   'src/engine/ops/opSpatialClass.ts',
   'src/engine/ops/shadowsHighlights.ts',
-  'src/lib/automation/agent/agentImageInspectionProtocol.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
   'src/lib/platform/perfStats.ts',
-  'src/lib/shell/toolStatus.ts',
+  'src/lib/shell/toolOptionControls.ts',
   'src/model/Histogram.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
@@ -213,8 +228,8 @@ export const FORM_CONTROLS_SOURCE_PATHS = Object.freeze([
  */
 export const SHORTCUT_SHEET_SOURCE_PATHS = Object.freeze([
   'src/lib/command/commandPaletteCopy.ts',
-  'src/lib/shell/askKeys.ts',
-  'src/lib/shell/cullKeys.ts',
+  'src/lib/shell/askShortcutHints.ts',
+  'src/lib/shell/cullShortcutHints.ts',
   'src/lib/shell/shortcutContexts.ts',
   'src/lib/shell/shortcutHelp.ts',
 ] as const);
@@ -278,6 +293,9 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/layer/layerAlign.ts',
   'src/lib/layer/layerAlignment.ts',
   'src/lib/layer/layerBlendPreview.ts',
+  'src/lib/layer/layerContentBounds.ts',
+  'src/lib/layer/layerContentGeometry.ts',
+  'src/lib/layer/layerContentPlacement.ts',
   'src/lib/layer/layerGrouping.ts',
   'src/lib/layer/layerMeta.ts',
   'src/lib/layer/layerNames.ts',
@@ -294,6 +312,25 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/library/libraryDb.ts',
   'src/lib/library/libraryRecordGuards.ts',
   // Library writes and the canvas share these small boundaries from boot.
+  'src/lib/library/brandKitColors.ts',
+  // Small shared controls and copy the start-up page already fetches, each in a chunk of its own until now.
+  'src/lib/library/projectPhotoSelection.ts',
+  'src/lib/library/projectOpenedAt.ts',
+  'src/lib/shell/exportImageCopy.ts',
+  'src/ui/canvas/pixelEditFailureCopy.ts',
+  'src/lib/project/photoshopCopy.ts',
+  'src/lib/library/searchFold.ts',
+  'src/lib/shell/gridRoving.ts',
+  'src/ui/hooks/useThrottledLiveAnnouncement.ts',
+  'src/ui/primitives/ProgressFill.tsx',
+  'src/ui/primitives/beforeCompare.tsx',
+  'src/ui/primitives/textFieldClass.ts',
+  'src/engine/gl/gradientFillShape.ts',
+  'src/ui/primitives/SteadyLabel.tsx',
+  'src/ui/primitives/ToggleGroup.tsx',
+  'src/ui/primitives/buttonStyles.ts',
+  'src/ui/primitives/menuStyles.ts',
+  'src/ui/primitives/useGlidingMark.ts',
   'src/lib/library/libraryNotifications.ts',
   'src/lib/library/projectDocumentAccess.ts',
   'src/lib/library/projectPhotoHead.ts',
@@ -308,7 +345,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/platform/indexedDb.ts',
   'src/lib/platform/resourceScope.ts',
   'src/lib/project/projectFileKinds.ts',
-  'src/lib/recent/recent.ts',
+  'src/lib/recent/recentFiles.ts',
   'src/lib/recent/recentColors.ts',
   'src/lib/retainedBufferBytes.ts',
   'src/lib/bilinearResample.ts',
@@ -328,7 +365,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/keymap.ts',
   'src/lib/shell/panelDock.ts',
   'src/lib/shell/projectHub.ts',
-  'src/lib/shell/propertiesPanelState.ts',
+  'src/lib/shell/adjustPanelState.ts',
   'src/lib/shell/savedColors.ts',
   'src/lib/shell/shortcutAria.ts',
   'src/lib/shell/shortcutBoundaries.ts',
@@ -338,6 +375,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/viewportZoomNavigation.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/text.ts',
+  'src/lib/text/textFrame.ts',
   'src/lib/text/textOptions.ts',
   'src/lib/text/textRunFormatting.ts',
   'src/lib/text/textSelection.ts',
@@ -347,6 +385,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/text/textStylePresets.ts',
   'src/lib/vector/vector.ts',
   'src/lib/vector/vectorLayer.ts',
+  'src/lib/vector/vectorPaintHull.ts',
   'src/lib/vector/vectorPathEdit.ts',
   'src/lib/wholeLayerFilterParams.ts',
   'src/model/Document.ts',
@@ -417,6 +456,8 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/ui/projects/projectImportResultModel.ts',
 ] as const);
 
+// ── 3. On-Demand Chunk Names ─────────────────────────────────────────────────
+
 /**
  * Stable, fail-closed names for chunks that are truly owned by Agent Run's
  * first-use boundary.
@@ -429,6 +470,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
  */
 export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
+  'agent-ask-rules',
   'agent-leaf',
   'agent-reviewed-areas',
   'agent-ask-context',
@@ -439,6 +481,9 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-pixel-math',
   'agent-set-pixels',
   'agent-image-kernels',
+  'agent-image-core',
+  'agent-image-program',
+  'agent-image-collection',
   'agent-image-task',
   // Shared tool-name and limit constants remain their own initialization leaf
   // behind the existing Agent Run first-use boundary.
@@ -458,6 +503,8 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/generalImageServiceAvailability.ts',
   'src/automationRuntime/generalImage/imageRouteAvailability.ts',
+  // Pure numbers the route check above reads while it loads; in the engine's core they would close an import cycle.
+  'src/lib/automation/generalImage/paidTurnCalls.ts',
   // Pure record shapes the image-engine group in Ask reads at its first paint (the sent row, the key checks and the
   // spot-check sample). The record database itself stays in the on-demand project-record chunk, behind `import()`.
   'src/lib/automation/project/groupEngine/groupSendRecord.ts',
@@ -472,6 +519,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
+  'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
@@ -520,6 +568,8 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  // Check Consistency hands its fix to Ask through this store.
+  'src/lib/shell/askSetFixRequest.ts',
 ] as const);
 
 /**
@@ -550,8 +600,8 @@ export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
 /**
  * The Agent-owned subset of the frozen `agentRunReplay` artifact at RF1's
  * Node 24.20 baseline (`dist-854c5249`): 130 of its 132 sources. RF3 excludes
- * recipe/toolCatalog.ts and recipe/toolCalls.ts because their static value
- * importers also serve the empty Hub; they retain caller-owned placement.
+ * recipe/toolCatalog.ts and recipe/toolCalls.ts: provider turns read them, so
+ * they live in `agent-provider`.
  * Rollup split the Replay set from `agent-run`, then introduced a static
  * chunk cycle across that emitted interface. Every fetch of either chunk fetched
  * its peer, so locating this exact set in `agent-run` removes that artificial
@@ -666,6 +716,121 @@ export const AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** The reviewed, human-gesture-only local `.cube` picker/parser boundary. */
+// ── Image engine chunks ──────────────────────────────────────────────────────
+// Four chunks, each importing only the ones before it: `agent-image-core` (protocol clients and pixel steps every part
+// reads), `agent-image-program` (the layer-program engine and the canvas host, fetched by the first run, capture or
+// Keep), `agent-image-collection` (set tasks, fetched when a set opens) and `agent-image-task` (the panel). Pins below
+// the first three cover folders: a new file under lib/automation/generalImage/ lands in core, so a new file that
+// imports the program chunk needs a pin here, or core and program close a cycle and every closure carries both.
+
+/** Shared by the panel and the program or set chunks, from folders whose other files are not. */
+export const IMAGE_ENGINE_CORE_SOURCE_PATHS = Object.freeze([
+  'src/automationRuntime/generalImage/askTurnMemory.ts',
+  'src/automationRuntime/generalImage/generalImageBestEffortDelivery.ts',
+  'src/automationRuntime/generalImage/generalImageMethodPreparation.ts',
+  'src/automationRuntime/generalImage/generalImageMethods.ts',
+  'src/automationRuntime/generalImage/generalImageModelRoutingCopy.ts',
+  'src/automationRuntime/generalImage/generalImageModelTurns.ts',
+  'src/automationRuntime/generalImage/generalImagePreparedReference.ts',
+  'src/automationRuntime/generalImage/generalImageProgramDrafts.ts',
+  'src/automationRuntime/generalImage/generalImageQualityReviewCopy.ts',
+  // The program's second paid try reads the ledger; beside the panel it made every engine run load all of Ask.
+  'src/automationRuntime/generalImage/generalImageSpendLedger.ts',
+  'src/automationRuntime/generalImage/generalImageTaskAdmission.ts',
+  'src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts',
+  'src/automationRuntime/generalImage/wholePhotoStop.ts',
+  'src/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization.tsx',
+  'src/ui/automation/agentRun/generalImage/GeneralImageMethodSupportSetEvidence.tsx',
+  'src/ui/automation/agentRun/generalImage/collection/collectionCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageMethodLocalizationCopy.ts',
+  'src/ui/automation/agentRun/generalImage/generalImageMethodsCopy.ts',
+  'src/ui/canvas/agent/generalImage/generalImageCanvasSafety.ts',
+  'src/ui/canvas/agent/generalImage/generalImageLivePreview.ts',
+  'src/lib/automation/generalImage/sources/bevelRimCleanup.ts',
+  'src/lib/automation/generalImage/sources/inpaintSource.ts',
+  'src/lib/automation/generalImage/sources/layerSourceComposite.ts',
+  'src/lib/automation/generalImage/sources/opSource.ts',
+  'src/lib/automation/generalImage/sources/workerRefusalReasons.ts',
+] as const);
+
+/** Reached only through `import()`: the program task, the canvas host, role methods and recorded batches. */
+export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
+  'src/automationRuntime/generalImage/catalogueFramePlacement.ts',
+  'src/automationRuntime/generalImage/criticClaimCheck.ts',
+  'src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts',
+  'src/automationRuntime/generalImage/generalImageProgramTask.ts',
+  'src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts',
+  'src/automationRuntime/generalImage/generalImageRememberedProgram.ts',
+  'src/automationRuntime/generalImage/graphicPrintDispatch.ts',
+  'src/automationRuntime/generalImage/layerBlameAblation.ts',
+  'src/automationRuntime/generalImage/layerProgramFindings.ts',
+  'src/automationRuntime/generalImage/layerProgramFlow.ts',
+  'src/automationRuntime/generalImage/paidPatchCache.ts',
+  'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts',
+  'src/automationRuntime/generalImage/removalLeftStanding.ts',
+  'src/automationRuntime/generalImage/secondDraftRepeat.ts',
+  'src/lib/automation/generalImage/assetPlacement.ts',
+  'src/lib/automation/generalImage/catalogueLayerRunner.ts',
+  'src/lib/automation/generalImage/colorRegionQuery.ts',
+  'src/lib/automation/generalImage/failureBrief.ts',
+  'src/lib/automation/generalImage/feasibilityClassifier.ts',
+  'src/lib/automation/generalImage/graphicFidelity.ts',
+  'src/lib/automation/generalImage/graphicPrintRoute.ts',
+  'src/lib/automation/generalImage/graphicSubstrate.ts',
+  'src/lib/automation/generalImage/graphicSurfaceReference.ts',
+  'src/lib/automation/generalImage/layerProgramAutomation.ts',
+  'src/lib/automation/generalImage/layerProgramKeep.ts',
+  'src/lib/automation/generalImage/layerProgramOverlay.ts',
+  'src/lib/automation/generalImage/layerProgramRepair.ts',
+  'src/lib/automation/generalImage/layerSourceTiling.ts',
+  'src/lib/automation/generalImage/localRemovalShadow.ts',
+  'src/lib/automation/generalImage/markGroundingConfirmation.ts',
+  'src/lib/automation/generalImage/markResidue.ts',
+  'src/lib/automation/generalImage/markSegmentGrounding.ts',
+  'src/lib/automation/generalImage/objectShadowGrounding.ts',
+  'src/lib/automation/generalImage/operationPlanRunner.ts',
+  'src/lib/automation/generalImage/operationSceneFacts.ts',
+  'src/lib/automation/generalImage/overlayHalo.ts',
+  'src/lib/automation/generalImage/overlayInkCoverage.ts',
+  'src/lib/automation/generalImage/overlayStrokeMatte.ts',
+  'src/lib/automation/generalImage/paidRemovalBrief.ts',
+  'src/lib/automation/generalImage/paidRescueApplicability.ts',
+  'src/lib/automation/generalImage/productReviewRegion.ts',
+  'src/lib/automation/generalImage/projectMethodSynthesis.ts',
+  'src/lib/automation/generalImage/projectRoleBatch.ts',
+  'src/lib/automation/generalImage/projectRoleMethodLibrary.ts',
+  'src/lib/automation/generalImage/projectRoleMethodMemory.ts',
+  'src/lib/automation/generalImage/referenceLookMatch.ts',
+  'src/lib/automation/generalImage/removalProductCover.ts',
+  'src/lib/automation/generalImage/residueMatte.ts',
+  'src/lib/automation/generalImage/roleProgramReplayChecks.ts',
+  'src/lib/automation/generalImage/scatteredSpecks.ts',
+  'src/lib/automation/generalImage/sceneModel.ts',
+  'src/lib/automation/generalImage/sceneModelBuilder.ts',
+  'src/lib/automation/generalImage/sceneModelProtocol.ts',
+  'src/lib/automation/generalImage/verificationDossier.ts',
+  'src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts',
+  'src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts',
+  'src/ui/canvas/agent/generalImage/generalImageNativeAdjustmentStage.ts',
+  'src/ui/canvas/agent/generalImage/generalImageNativeStage.ts',
+  'src/ui/canvas/agent/generalImage/generalImageNativeStagePlan.ts',
+  'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
+] as const);
+
+/** Set-only files outside the collection folders. */
+export const IMAGE_ENGINE_COLLECTION_SOURCE_PATHS = Object.freeze([
+  'src/automationRuntime/generalImage/generalImageActiveItemSlots.ts',
+  'src/automationRuntime/generalImage/generalImageAssignmentCoordinator.ts',
+  'src/automationRuntime/generalImage/generalImageDeliveryQueue.ts',
+  'src/automationRuntime/generalImage/generalImageQualityReview.ts',
+  'src/automationRuntime/generalImage/generalImageWorkingScope.ts',
+  'src/ui/canvas/agent/generalImage/openCheckedGeneralImageCollectionSource.ts',
+  'src/ui/canvas/agent/generalImage/openGeneralImageCollectionIndividualSource.ts',
+  'src/ui/canvas/agent/generalImage/openGeneralImageCollectionLearningSource.ts',
+  'src/ui/canvas/agent/generalImage/openGeneralImageCollectionRevisionSource.ts',
+] as const);
+
 export const LUT_PICKER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['lut-picker'] as const);
 /** Rare explicit View inspector; it is not needed for document editing or recovery. */
 export const PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
@@ -760,7 +925,7 @@ export const EDITOR_COACH_ON_DEMAND_CHUNK_NAMES = Object.freeze(['editor-coach']
 /** The export dialog's emitted exclusive graph loads only when Export opens. */
 export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/export/summary.ts',
-  'src/lib/export/workspace.ts',
+  'src/lib/export/exportSizePresets.ts',
   'src/lib/export/exportDeliveryPreset.ts',
   'src/ui/dialogs/exportBatchCopy.ts',
   'src/ui/dialogs/exportDeepColorCopy.ts',
@@ -795,6 +960,12 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportMoreOptions.ts',
   'src/lib/export/exportFlowSettings.ts',
   'src/ui/dialogs/ExportDialog.tsx',
+  'src/ui/dialogs/ExportPreviewToolbar.tsx',
+  'src/ui/dialogs/ExportPreviewViewport.tsx',
+  'src/ui/dialogs/ExportQuickPresetChips.tsx',
+  'src/ui/dialogs/exportPreviewStatus.tsx',
+  'src/ui/dialogs/exportPreviewView.ts',
+  'src/ui/dialogs/useExportPreviewEncodes.ts',
   'src/ui/dialogs/useExportDeliveryReceipt.ts',
   'src/ui/dialogs/exportDeliveryReceiptModel.ts',
   'src/ui/dialogs/useExportSourceReview.ts',
@@ -816,9 +987,11 @@ export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/automation/jobs/AutomationJobsDialog.tsx',
   'src/ui/automation/jobs/AutomationJobsHistorySearch.tsx',
   'src/ui/automation/jobs/automationJobsHistoryFilter.ts',
+  'src/ui/automation/jobs/RunStarterNote.tsx',
   'src/ui/automation/jobs/activityHistory.ts',
   // Only the dialog imports the Exports section; left off, it became a precached orphan of this chunk.
   'src/ui/automation/jobs/ActivityExportsSection.tsx',
+  'src/ui/automation/jobs/RunStarterNote.tsx',
   'src/ui/automation/jobs/activityExports.ts',
   'src/ui/automation/jobs/AutomationJobControlOutcome.tsx',
   'src/ui/automation/jobs/automationJobControlOutcomes.ts',
@@ -864,6 +1037,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).
   'src/lib/automation/recorded/recordedProjectRun.ts',
+  // Imported by the project run above; it only reads recorded-automation.
+  'src/lib/automation/recorded/recordedWholePhoto.ts',
 ] as const);
 
 /**
@@ -900,7 +1075,12 @@ export const COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES = Object.freeze(['color-comp
 /** Explicit Library subset creation; shared Library facades keep their existing residency. */
 export const LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-organization'] as const);
 export const PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-duplicates'] as const);
+/** A project's destinations: the strip with its store, and the window that plans, exports and reports. */
+export const PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-deliverables', 'project-deliverables-window'] as const);
+export const PROJECT_HOME_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-home'] as const);
 export const PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-families'] as const);
+export const PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-overview'] as const);
+export const PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-products'] as const);
 
 /** Human selection refinement; native algorithms and the compact fallback retain their residency. */
 export const SELECTION_REFINEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['selection-refinement'] as const);
@@ -1005,6 +1185,8 @@ export const PROJECT_AUTOMATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-
 export const AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES = Object.freeze(['agent-provider'] as const);
 
 
+// ── 4. Chunk Name to Output Root ─────────────────────────────────────────────
+
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
@@ -1100,8 +1282,24 @@ export function projectDuplicatesOnDemandChunkRoot(name: string): string | null 
   return (PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
+export function projectDeliverablesOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'project-deliverables-lazy' : null;
+}
+
+export function projectHomeOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_HOME_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'project-home-lazy' : null;
+}
+
 export function projectFamiliesOnDemandChunkRoot(name: string): string | null {
   return (PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function projectOverviewOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function projectProductsOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function selectionRefinementOnDemandChunkRoot(name: string): string | null {
@@ -1284,6 +1482,8 @@ export function workerEntryFileName(chunk: { readonly name: string }): string {
     : workerOutputFileName('entry');
 }
 
+// ── 5. Startup Reachability ──────────────────────────────────────────────────
+
 const ICON_REEXPORT = /export \{([^}]*)\} from ['"]\.\/icons\/([\w-]+)\.js['"]/gu;
 const ICON_IMPORT = /import\s*([^'";]*?)\s*from\s*['"]lucide-react['"]/gu;
 
@@ -1298,6 +1498,15 @@ export function startupIconFiles(
   getInfo: GetChunkPolicyModuleInfo,
   cache: Map<string, boolean>,
 ): ReadonlySet<string> | 'unknown' {
+  return iconFilesNamedBy(barrelId, getInfo, importer => isEagerReachable(importer, getInfo, cache));
+}
+
+/** The icon files the chosen importers of the package's barrel name, or `'unknown'` when one cannot be read. */
+export function iconFilesNamedBy(
+  barrelId: string,
+  getInfo: GetChunkPolicyModuleInfo,
+  counts: (importer: string) => boolean,
+): ReadonlySet<string> | 'unknown' {
   const barrel = getInfo(barrelId);
   if (!barrel?.code) return 'unknown';
   const fileOfName = new Map<string, string>();
@@ -1306,7 +1515,7 @@ export function startupIconFiles(
   }
   const files = new Set<string>();
   for (const importer of barrel.importers) {
-    if (!isEagerReachable(importer, getInfo, cache)) continue;
+    if (!counts(importer)) continue;
     const statements = [...(getInfo(importer)?.code ?? '').matchAll(ICON_IMPORT)];
     if (statements.length === 0) return 'unknown';
     for (const [, clause = ''] of statements) {
@@ -1320,6 +1529,28 @@ export function startupIconFiles(
     }
   }
   return files;
+}
+
+/**
+ * Where each icon goes, for one build: `icons` with start-up, `icons-lazy` stored with the app, or `menu-rare-icons`
+ * beside the background screens when no other source names it. An unreadable importer keeps every icon in the first two.
+ */
+export function createIconChunkRule(cache: Map<string, boolean>, isBackground: (source: string) => boolean) {
+  let startup: ReadonlySet<string> | 'unknown' | undefined;
+  let installed: ReadonlySet<string> | 'unknown' | undefined;
+  return (id: string, getInfo: GetChunkPolicyModuleInfo): 'icons' | 'icons-lazy' | 'menu-rare-icons' => {
+    const icon = /\/dist\/esm\/icons\/([\w-]+)\.js$/u.exec(id)?.[1];
+    if (icon && icon !== 'index') {
+      const barrelId = id.replace(/icons\/[\w-]+\.js$/u, 'lucide-react.js');
+      startup ??= startupIconFiles(barrelId, getInfo, cache);
+      if (startup !== 'unknown') {
+        if (startup.has(icon)) return 'icons';
+        installed ??= iconFilesNamedBy(barrelId, getInfo, importer => !isBackground(importer));
+        return installed === 'unknown' || installed.has(icon) ? 'icons-lazy' : 'menu-rare-icons';
+      }
+    }
+    return isEagerReachable(id, getInfo, cache) ? 'icons' : 'icons-lazy';
+  };
 }
 
 interface WalkResult {

@@ -1,0 +1,3 @@
+src/lib/library/libraryDb.ts | key | key-custody | Opens the on-device table that holds the person's keys.
+src/lib/library/providerKeyMigration.ts | key | key-custody | Moves saved keys from the page to the desktop app's encrypted store.
+src/lib/library/providerKeyStore.ts | key | key-custody | Saves, reads and erases the person's keys on this device. Any page code that imports it can read a key.

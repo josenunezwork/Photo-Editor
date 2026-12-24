@@ -1,10 +1,9 @@
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { TOOL_IDS, toolShortcutHelpLabel } from '@/model/toolRegistry';
-import { ASK_SHORTCUT_HINTS } from './askKeys';
-import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { ASK_SHORTCUT_HINTS } from './askShortcutHints';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { EXPORT_IMAGE_COPY } from './exportImageCopy';
 import {
-  CHECK_STRIP_SHORTCUT_HINTS,
   PROJECT_GRID_SHORTCUT_HINTS,
   QUICK_LOOK_SHORTCUT_HINTS,
   REVIEW_INSPECTOR_SHORTCUT_HINTS,
@@ -23,6 +22,10 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 
 const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask');
 const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click layer thumbnail');
+// These act only while text is being typed on the photo; there Cmd+B and Cmd+I are not Color Balance and Invert.
+const TEXT_STYLE_SHORTCUT = displayShortcut('Cmd+B / Cmd+I');
+const TEXT_MOVE_SHORTCUT = displayShortcut('Cmd+drag');
+const LAYER_FOCUS_ONLY_SHORTCUT = displayShortcut('Cmd+Arrows');
 
 const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_VALUES,
@@ -31,6 +34,9 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   SHORTCUTS.fillBackground,
   MASK_TO_SELECTION_SHORTCUT,
   LAYER_ALPHA_TO_SELECTION_SHORTCUT,
+  TEXT_STYLE_SHORTCUT,
+  TEXT_MOVE_SHORTCUT,
+  LAYER_FOCUS_ONLY_SHORTCUT,
   ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
     .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
     .map(({ shortcut }) => displayShortcut(shortcut)),
@@ -68,7 +74,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // `SHORTCUTS.keyboardShortcuts` byte-for-byte, and '? or F1' would break
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
-      { action: 'Go to the notification on screen, and back', shortcut: 'F8' },
+      { action: 'Go to notifications, and back', shortcut: 'F8' },
     ],
   },
   {
@@ -80,13 +86,15 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
-      { action: 'Nudge the layer, crop or selection', shortcut: 'Arrow keys' },
+      { action: 'Nudge the layer, crop, selection or focused gradient handle', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
       // `useCanvasInteraction.ts` cancels a lasso and a magnetic-lasso trace on
       // Escape too; round 5 widened the Enter row above and left this one behind.
       { action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' },
+      { action: 'Put the gradient handles away and keep the gradient', shortcut: 'Enter / Esc' },
       { action: 'Remove the last lasso point', shortcut: 'Delete / Backspace' },
+      { action: 'Remove the focused gradient color stop', shortcut: 'Delete / Backspace' },
       { action: 'Delete the focused guide', shortcut: 'Delete / Backspace' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Join to the last stroke with a straight line', shortcut: 'Shift+click' },
@@ -94,6 +102,10 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
       { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
+      { action: 'Bold or italic while typing text on the photo', shortcut: TEXT_STYLE_SHORTCUT },
+      { action: 'Move the text you are typing', shortcut: TEXT_MOVE_SHORTCUT },
+      { action: 'Zoom smoothly with the Zoom tool', shortcut: 'Alt+drag' },
+      { action: 'Put the view back during a Zoom tool drag', shortcut: 'Esc' },
       // The canvas has honoured pinch-zoom and two-finger pan since
       // `viewportForPinch`, and no user-facing string in the product said so:
       // a phone opens the sample at 13% with a 28px zoom stepper as the only
@@ -107,6 +119,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Project Hub',
     rows: [
       { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
+      { action: 'Find a project or photo', shortcut: '/' },
       { action: 'Move between hub sections', shortcut: 'Arrow keys' },
       { action: 'Jump to first or last section', shortcut: 'Home / End' },
       { action: 'Move through search results', shortcut: '↑ / ↓' },
@@ -121,7 +134,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Switch to the previous or next document tab (wraps)', shortcut: '← / →' },
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
+      { action: 'Move the focused document tab left or right', shortcut: 'Shift+← / Shift+→' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
+      { action: 'Open the focused document tab’s menu', shortcut: 'Shift+F10' },
     ],
   },
   {
@@ -166,7 +181,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     title: 'Edit',
     rows: [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
-      { action: 'Copy composite', shortcut: SHORTCUTS.copy },
+      { action: 'Copy selected area (the whole image when nothing is selected)', shortcut: SHORTCUTS.copy },
       { action: 'Copy full editor report', shortcut: SHORTCUTS.copyEditorHandoffPack },
       { action: 'Paste or place photo', shortcut: PASTE_OR_PLACE_SHORTCUT },
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
@@ -196,14 +211,20 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Select all', shortcut: SHORTCUTS.selectAll },
       { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
+      { action: 'Reselect the last selection', shortcut: SHORTCUTS.reselect },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Quick mask', shortcut: SHORTCUTS.quickMask },
       { action: 'Switch an active Marquee between rectangle and ellipse', shortcut: TOOL_SHORTCUTS.marquee },
+      { action: 'Add to, subtract from or intersect a selection', shortcut: 'Shift+drag / Alt+drag / Shift+Alt+drag' },
+      { action: 'Draw a marquee with equal sides, or from its center', shortcut: 'Shift+drag / Alt+drag' },
+      { action: 'Move a marquee or lasso outline while drawing it', shortcut: 'Space+drag' },
+      { action: 'Snap a Polygon Lasso edge to 45°', shortcut: 'Shift+click' },
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
       { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
       { action: 'Layer alpha to selection (replace / add / subtract / intersect)', shortcut: LAYER_ALPHA_TO_SELECTION_SHORTCUT },
       { action: 'Copy mask to another layer', shortcut: 'Alt+drag mask' },
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
     ],
   },
   {
@@ -220,8 +241,19 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer below', shortcut: SHORTCUTS.selectLayerBelow },
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
+      { action: 'Clip a layer to the one below it, or release it', shortcut: 'Alt+click between rows' },
+      { action: 'Expand or collapse every group', shortcut: 'Alt+click group arrow' },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
-      { action: 'Rename focused layer', shortcut: 'F2' },
+      { action: 'Move through the layer list without selecting', shortcut: LAYER_FOCUS_ONLY_SHORTCUT },
+      { action: 'Add or remove the focused layer from the selection', shortcut: 'Space' },
+      { action: 'Open a group, or go to the focused layer’s controls', shortcut: '→' },
+      { action: 'Close a group, or go to its parent group', shortcut: '←' },
+      { action: 'Go back from a layer’s controls to its row', shortcut: 'Esc' },
+      { action: 'Go from Search layers to the first match', shortcut: '↓' },
+      { action: 'Make the first match in Search layers active', shortcut: 'Enter' },
+      { action: 'Move through channels or history bookmarks', shortcut: '↑ / ↓' },
+      { action: 'Open the focused layer’s menu', shortcut: 'Shift+F10' },
+      { action: 'Rename focused layer', shortcut: 'F2 / Enter' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
       { action: 'Next or previous layer blend mode', shortcut: 'Shift++ / Shift+-' },
@@ -240,6 +272,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
       { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
+      { action: 'Two Up: another open document beside this one', shortcut: SHORTCUTS.twoUp },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },
@@ -256,6 +289,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
       { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
       { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
+      { action: 'Set brush flow', shortcut: SHORTCUTS.brushFlow },
+      { action: 'Resize the brush on the photo; drag up or down for hardness', shortcut: SHORTCUTS.brushAdjustDrag },
       { action: 'Swap colors', shortcut: SHORTCUTS.swapColors },
       { action: 'Reset colors', shortcut: SHORTCUTS.defaultColors },
     ],
@@ -270,7 +305,6 @@ const hintRows = (hints: readonly ShortcutHint[]): ShortcutHelpRow[] => hints.ma
 const REGISTRY_SECTIONS: Readonly<Record<string, ShortcutHelpSection>> = {
   'Project photos': { title: 'Project photos', rows: hintRows(PROJECT_GRID_SHORTCUT_HINTS) },
   'Quick Look': { title: 'Quick Look', rows: hintRows(QUICK_LOOK_SHORTCUT_HINTS) },
-  'Checking photos': { title: 'Checking photos', rows: hintRows(CHECK_STRIP_SHORTCUT_HINTS) },
   'Review photos': { title: 'Review photos', rows: hintRows(REVIEW_PHOTO_SHORTCUT_HINTS) },
   'Review inspector': { title: 'Review inspector', rows: hintRows(REVIEW_INSPECTOR_SHORTCUT_HINTS) },
 };
@@ -322,7 +356,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      // A bare `/` opens Ask here too. The Hub refuses it, so only the editor's row carries it.
+      // A bare `/` opens Ask here too. In the Hub it goes to the search field, so only the editor's row carries it.
       return editorSections.map((section) => (
         section.title === 'General'
           ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
@@ -353,12 +387,12 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
       ];
     }
     case 'project':
-      return [...sectionTitled('Project photos'), ...sectionTitled('Cull'), ...sectionTitled('Project Hub'),
+      // On a project's page `/` finds a photo, so the Hub's own meaning for it is left out.
+      return [...sectionTitled('Project photos'), ...sectionTitled('Cull'),
+        ...sectionTitled('Project Hub').map((section) => ({ ...section, rows: section.rows.filter((row) => row.shortcut !== '/') })),
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'quicklook':
       return sectionTitled('Quick Look');
-    case 'checking':
-      return [...sectionTitled('Checking photos'), ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'review':
       // Review is a modal dialog, so the global keymap stands down: Search Commands, Ask and Preferences do nothing there.
       return [...sectionTitled('Review photos'), ...sectionTitled('Review inspector')];

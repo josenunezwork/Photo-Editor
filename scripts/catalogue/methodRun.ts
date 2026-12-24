@@ -11,8 +11,10 @@ import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { parseImageMetadataDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { givenMethodRunAnswers, smallPhotosAnswerFits, type MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
+import type { SmallPhotoFraming } from '@/lib/automation/generalImage/methodSmallPhoto';
 import type { Size } from '@/lib/marketplace/types';
-import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { packCapabilitySetRasters } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import { buildCapabilityDefinitionFromBinding } from '@/lib/automation/generalImage/methodLocalRunner';
 import { validBaselineFraction } from '@/lib/automation/generalImage/methodLocalFraming';
@@ -21,10 +23,12 @@ import { LOCAL_CAPABILITY_MISMATCH } from '@/lib/automation/generalImage/methodL
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { applyLiteRtThreadsForWorkers } from '../marketplaceBatch/liteRtNode';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
-import { openCatalogueSubjectSupport, reportMethodExecutionError, type CatalogueFramingFallback } from './localMethod';
+import { openCatalogueSubjectSupport, reportMethodExecutionError } from './localMethod';
+import { photoReadingCodeDigest } from '../methodLocalDigest/runCode';
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, readMethodSubjectAdmission, STALE_METHOD_FILE } from './methodSubjectAdmission';
+import type { KeptMethodWorkers } from './keptMethodWorkers';
 import { methodRunSamWorkers, SAM_METHOD_WORKERS_PER_CHILD } from './samWorkerPlan';
-import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
+import { methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED_SAM_MAX_WORKERS, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { shareObjectModels } from './sharedObjectModel';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
@@ -34,20 +38,49 @@ import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { LIFESTYLE_SOURCE_HOLD, lifestyleSourceGroup } from './lifestyleSource';
 import { refuseHeldOutPath } from './batchJournal';
+import { BatchStoppedError, WorkerLostError } from './batchSupervisor';
+import { methodRowVerdict, smallPhotosNote } from './methodVerdict';
+import { createRecoveringMethodWorker, METHOD_WORKER_LOST, MethodWorkerRecovery } from './methodWorkerRecovery';
 
 type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
 type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
 export type RoleMethodSummary = Omit<RunRoleProgramFilesResult, 'photos'> & { readonly photos: readonly RolePhotoSummary[] };
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
+export const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
 /** The editor's shared single-image list, limited to what the batch decoder reads (JPEG, PNG, WebP bytes), plus HEIC. */
 const isSupportedInput = (name: string) => isCatalogueSourceFileName(name);
+/**
+ * How a run treats an output folder that may already hold one (methodContinue.ts). `resume` alone refuses any difference;
+ * this keeps what still matches and makes the rest again.
+ */
+export interface MethodContinuation {
+  /** Told of every changed setting before any photo is read; throws unless the change was accepted. */
+  changed(changes: readonly string[]): void;
+  /** The rows whose original, settings and outputs still match, and the reports as they are on disk. */
+  read(input: string, numbers: ReadonlyMap<string, number>, maximumBytes: number, target: Size, matteDirectory?: string): Promise<{
+    readonly previous: Map<string, MethodRunRow>; readonly reports: Map<MethodReportName, Uint8Array>;
+    readonly receiptRows: readonly MethodRunRow[] | undefined;
+  }>;
+  /** Records these settings before photo work; when they differ from the recorded ones no earlier photo is kept. */
+  bind(binding: Uint8Array, previous: Map<string, MethodRunRow>, reports: Map<MethodReportName, Uint8Array>): Promise<void>;
+  /** Puts a verified output in place, keeping a different earlier file aside. */
+  deliver(path: string, bytes: Uint8Array, digest: string): Promise<void>;
+  /** Called once every photo has its row, before the reports. */
+  finish(rows: readonly MethodRunRow[]): Promise<void>;
+}
 export interface MethodRunOptions {
   readonly method: unknown; readonly input: string; readonly out: string; readonly parameters?: LocalMethodParameters;
+  readonly continuation?: MethodContinuation;
+  /** What to do about photos whose worker died; a run without one makes its own. */
+  readonly workerRecovery?: MethodWorkerRecovery;
   readonly resume?: boolean; readonly jobs?: number; readonly allowSmaller?: boolean;
+  /** What a person answered once for the whole run. */
+  readonly answers?: Pick<MethodRunAnswers, 'smallPhotos'>;
   readonly keepCaptions?: boolean;
   readonly catalogueRelease?: boolean;
+  /** Holds the photos that pass too, for this reason: their pictures are drafts to look at, which nothing packages. */
+  readonly draftsOnly?: string;
   /** Approved output-height fraction for a run of the same product role and view. */
   readonly baseline?: number;
   /** An ordered collection of paths relative to input. Omit to enumerate the input directory. */
@@ -71,10 +104,17 @@ export interface MethodRunOptions {
   /** A new file to receive the set learned across `--in`; written once, after the run's reports. */
   readonly saveBrandMarks?: string;
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
+  /** Called with what the run learned from the whole set, before any photo is made; not called when a finished run is only read again. */
+  readonly onSetLearned?: (learned: MethodSetLearned) => void | Promise<void>;
   readonly captureProgram?: boolean;
   readonly onWorkResult?: (row: MethodRunRow, result: MethodWorkResult | undefined) => void | Promise<void>;
+  /** Given this run's worker processes and their models when it succeeds, instead of ending them; what it held before ends first. */
+  readonly keepWorkers?: KeptMethodWorkers;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
+}
+export interface MethodSetLearned {
+  readonly markSet?: BrandMarkSet; readonly captions?: { readonly digest: string | null; readonly overflow: boolean }; readonly capabilitySummariesDigest?: string;
 }
 export interface MethodRunRow {
   readonly source: string; readonly sourceSha256: string | null; readonly originalUnchanged: boolean | null;
@@ -83,13 +123,21 @@ export interface MethodRunRow {
   readonly outputs: readonly { readonly path: string; readonly sha256: string; readonly verified: true }[];
   readonly execution?: unknown;
   readonly thresholdDistance?: number | null;
-  readonly fallback?: CatalogueFramingFallback;
+  readonly fallback?: SmallPhotoFraming;
   readonly outputWidth?: number;
   readonly outputHeight?: number;
   /** Fraction of the output spanned by the product's limiting axis when kept at native size. */
   readonly outputFill?: number;
   readonly keptOwnSize?: true;
+  /** What the run's answer about small photos did here: the product's scale, and its distance from the frame as a fraction of it. */
+  readonly smallPhoto?: { readonly scale: number; readonly margin: number };
   readonly processingMs?: number;
+  /** The matte `--mattes` held for this photo; absent when it held none. */
+  readonly matteSha256?: string;
+  /** pass: use it. look: made, but a person should look at it. held: do not use it. Absent in rows from before 2026-12-22. */
+  readonly verdict?: 'pass' | 'look' | 'held';
+  /** Why the verdict is not pass, in plain words. */
+  readonly reason?: string | null;
 }
 
 function countOwnSizeWrites(rows: readonly MethodRunRow[]) {
@@ -101,19 +149,31 @@ function methodLifestyleHoldGroups(rows: readonly MethodRunRow[]) {
   return photos.length ? { holdGroups: [lifestyleSourceGroup(photos)] } : {};
 }
 
+/** Nothing without an answer, so that the receipt of such a run stays byte for byte what it was. */
+function answersReport(rows: readonly MethodRunRow[], answers: MethodRunAnswers | undefined, baseline: number | undefined): { readonly answers?: MethodRunAnswers; readonly notes?: readonly string[] } {
+  const note = answers && smallPhotosNote(rows, { answers, baseline });
+  return answers ? { answers, ...(note ? { notes: [note] } : {}) } : {};
+}
+
 const RETRYABLE_METHOD_FAILURES = new Set([
   INTERNAL_METHOD_ERROR, 'execution-time-limit', 'local-segmenter-unavailable', 'local-object-model-unavailable',
 ]);
 
-function retryMethodHold(row: MethodRunRow, hasMattes: boolean) {
+/** A hold that says nothing about the photo itself, so the next run tries it again. */
+export function retryMethodHold(row: MethodRunRow, hasMattes: boolean) {
   return row.status === 'needs-check' && (row.outputs.length === 1
-    || row.failures.some(failure => failure.startsWith('capability-')
+    || row.failures.some(failure => failure.startsWith('capability-') || failure.startsWith(METHOD_WORKER_LOST)
       || failure.split('; ').some(reason => RETRYABLE_METHOD_FAILURES.has(reason)))
-    || (hasMattes && row.outputs.length === 0 && row.execution !== undefined));
+    || (hasMattes && row.execution !== undefined && (row.outputs.length === 0 || heldBeforeChecks(row.execution))));
+}
+/** Held for its cutout or its logo before any check was measured, with or without a picture: another matte can change it. */
+function heldBeforeChecks(execution: unknown) {
+  const { checks } = execution as { readonly checks?: readonly { readonly status: string }[] };
+  return !!checks?.every(check => check.status === 'unavailable');
 }
 
-const METHOD_REPORT_NAMES = ['exceptions.json', 'needs-check.html', 'receipt.json'] as const;
-type MethodReportName = typeof METHOD_REPORT_NAMES[number];
+export const METHOD_REPORT_NAMES = ['exceptions.json', 'needs-check.html', 'receipt.json'] as const;
+export type MethodReportName = typeof METHOD_REPORT_NAMES[number];
 const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value, null, 2) + '\n');
 
 export function assertMethodDestination(input: string, destination: string) {
@@ -129,10 +189,10 @@ export async function writeVerified(path: string, bytes: Uint8Array, digest: str
   const parent = await open(dirname(path), constants.O_RDONLY);
   try { await parent.sync(); } finally { await parent.close(); }
 }
-async function exists(path: string) {
+export async function exists(path: string) {
   try { return await lstat(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
-async function directory(path: string): Promise<void> {
+export async function directory(path: string): Promise<void> {
   const info = await exists(path);
   if (info) { if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Output directories must not be symlinks.'); return; }
   await directory(dirname(path));
@@ -194,7 +254,7 @@ async function readSubjectMap(path: string, input: string, inputArgument: string
   if (unmatched.size) throw new Error('Unmatched --subject-map keys: ' + [...unmatched.values()].map(key => JSON.stringify(key)).join(', '));
   return subjects;
 }
-async function readOutput(destination: string, path: string, maximumBytes = Number.MAX_SAFE_INTEGER) {
+export async function readOutput(destination: string, path: string, maximumBytes = Number.MAX_SAFE_INTEGER) {
   if (!path || path !== relative(destination, resolve(destination, path)) || path.startsWith('..' + sep)) throw new Error('Invalid journal output path.');
   let parent = dirname(path);
   while (parent !== '.') {
@@ -213,7 +273,12 @@ async function deliver(destination: string, path: string, bytes: Uint8Array, dig
   await writeVerified(join(destination, path), bytes, digest);
 }
 
-function photoOutputBase(source: string, number: number, review: boolean) {
+export async function suppliedMatteDigest(directory: string | undefined, sourceSha256: string | null): Promise<string | undefined> {
+  if (!directory || !sourceSha256) return undefined;
+  return readOriginal(join(directory, sourceSha256 + '.png'), Number.MAX_SAFE_INTEGER).then(hash, () => undefined);
+}
+
+export function photoOutputBase(source: string, number: number, review: boolean) {
   return join(review ? 'needs-check' : '', dirname(source), `${String(number).padStart(4, '0')}-${basename(source)}`);
 }
 
@@ -431,7 +496,7 @@ function formatPreparationError(error: unknown): string {
   if (!cleaned) return 'Unexpected brand-mark preparation error';
   return cleaned.length > 240 ? `${cleaned.slice(0, 237)}…` : cleaned;
 }
-type MethodWorkerSlot = ReturnType<typeof createMethodWorker> | undefined;
+type MethodWorkerSlot = ReturnType<typeof createRecoveringMethodWorker> | undefined;
 
 async function prepareRunSet(
   brandMarks: boolean,
@@ -457,7 +522,7 @@ async function prepareRunSet(
       const bytes = await readOriginal(path, maximumBytes).catch(() => null);
       if (!bytes) return null;
       const photo = { bytes, brandMarks, capabilityTiles };
-      return worker ? worker.prepare(photo)
+      return worker ? worker.prepare(photo, name)
         : prepareMethodSetPhoto(photo, () => decoder ??= startBrowserColorDecoder());
     }, photo => {
       // Undefined is an unsupported entry, while null records an unreadable regular photo.
@@ -519,7 +584,7 @@ export async function largestSourcePixels(input: string, entries: readonly strin
   return largest || undefined;
 }
 
-async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out'>) {
+export async function resolveMethodPaths(options: Pick<MethodRunOptions, 'input' | 'out'>) {
   refuseHeldOutPath(options.input);
   refuseHeldOutPath(options.out);
   if ((await lstat(options.input)).isSymbolicLink()) throw new Error('Input directory must not be a symlink.');
@@ -549,6 +614,9 @@ async function resolveMethodSourceEntries(input: string, sources: unknown): Prom
 
 async function resolveMethodInputs(options: MethodRunOptions, input: string, destination: string) {
   if (options.baseline !== undefined && !validBaselineFraction(options.baseline)) throw new Error('--baseline must be a fraction greater than 0 and at most 1.');
+  if (!smallPhotosAnswerFits(options.answers?.smallPhotos, options.baseline)) {
+    throw new Error("--small-photos finish cannot be combined with --baseline, which places the product inside the Look's own margin. Use larger or keep-size.");
+  }
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters).catch(error => {
     if (error instanceof Error && error.message === LOCAL_CAPABILITY_MISMATCH) throw new Error(STALE_METHOD_FILE);
     throw error;
@@ -570,6 +638,11 @@ async function resolveMethodInputs(options: MethodRunOptions, input: string, des
   if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
   return { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath };
 }
+
+const answersSetting = (options: MethodRunOptions) => {
+  const answers = givenMethodRunAnswers(options.answers);
+  return answers ? { answers } : {};
+};
 
 export async function planMethodFiles(options: MethodRunOptions) {
   methodWorkerCount(options.jobs);
@@ -593,6 +666,7 @@ export async function planMethodFiles(options: MethodRunOptions) {
     methodDigest: invocation.methodDigest,
     parameters: invocation.parameters,
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
+    ...answersSetting(options),
     count: photos.length,
     planned: photos.length - needsCheck,
     written: 0,
@@ -787,8 +861,17 @@ export async function runMethodFiles(options: MethodRunOptions) {
   // Processes fork lazily and inherit the environment, so the object-model thread count set before the first one
   // holds for the whole run: the cores split across the processes that run the model (`methodRunObjectModelProcesses`).
   let restoreThreads = () => {};
+  const recovery = options.workerRecovery ?? new MethodWorkerRecovery();
+  const close = async () => {
+    await Promise.all(workers.map(worker => worker?.close()));
+    await segmenters?.close();
+    await objectModels?.close();
+    await shared.subject?.close();
+  };
+  let kept = false;
+  await options.keepWorkers?.close();
   try {
-    return await runMethodFilesWithWorkers(options, requestedJobs, count => {
+    const result = await runMethodFilesWithWorkers(options, requestedJobs, count => {
       if (segmenters === null) {
         const port = shared.subject?.support.segmenter;
         segmenters = port ? shareMethodSegmenters(port, () => openCatalogueSubjectSupport({ method: options.method }), SAM_METHOD_WORKERS_PER_CHILD) : undefined;
@@ -804,16 +887,16 @@ export async function runMethodFiles(options: MethodRunOptions) {
       while (workers.length < count) {
         const segmenter = segmenters?.forWorker(workers.length);
         const objectModel = objectModels?.forWorker(workers.length);
-        workers.push(options.execute ? undefined : createMethodWorker({ ...(segmenter ? { segmenter } : {}), ...(objectModel ? { objectModel } : {}) }));
+        workers.push(options.execute ? undefined : createRecoveringMethodWorker({ ...(segmenter ? { segmenter } : {}), ...(objectModel ? { objectModel } : {}) }, recovery, Boolean(options.continuation)));
       }
       return workers;
-    }, shared);
+    }, shared, recovery);
+    const readers = workers.flatMap(worker => worker ? [worker.person] : []);
+    if (options.keepWorkers && readers.length) { objectModels?.spare(); options.keepWorkers.keep({ readers, close }); kept = true; }
+    return result;
   } finally {
     restoreThreads();
-    await Promise.all(workers.map(worker => worker?.close()));
-    await segmenters?.close();
-    await objectModels?.close();
-    await shared.subject?.close();
+    if (!kept) await close();
   }
 }
 
@@ -823,17 +906,20 @@ async function runMethodFilesWithWorkers(
   requestedJobs: number | undefined,
   openWorkers: (count: number) => readonly MethodWorkerSlot[],
   shared: { subject?: Awaited<ReturnType<typeof openCatalogueSubjectSupport>> },
+  recovery: MethodWorkerRecovery,
 ) {
   options.signal?.throwIfAborted();
   const { input, destination, existing } = await resolveMethodPaths(options);
-  if (existing && !options.resume) throw new Error('Destination exists. Use --resume to verify and continue.');
+  const { continuation } = options;
+  const changes: string[] = [];
+  if (existing && !options.resume && !continuation) throw new Error('Destination exists. Use --resume to verify and continue.');
   const bindingPath = join(destination, 'run.json');
   let savedBinding: Uint8Array | undefined;
   if (existing) {
     try { savedBinding = await readOriginal(bindingPath, Number.MAX_SAFE_INTEGER); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      if ((await readdir(destination)).length) throw new MethodSubjectAdmissionError(['run.json is missing']);
+      if (!continuation && (await readdir(destination)).length) throw new MethodSubjectAdmissionError(['run.json is missing']);
     }
   }
   let savedBindingValue: Record<string, unknown> | undefined;
@@ -843,9 +929,10 @@ async function runMethodFilesWithWorkers(
       if (isRecord(parsed)) savedBindingValue = parsed;
     } catch { /* Handled by binding validation below. */ }
   }
-  const savedAdmission = savedBinding && readMethodSubjectAdmission(savedBinding);
+  const savedAdmission = savedBinding && !continuation ? readMethodSubjectAdmission(savedBinding) : undefined;
   if (savedBinding && (savedBindingValue?.allowSmaller ?? false) !== (options.allowSmaller ?? false)) {
-    throw resumeMismatch('The smaller-frame setting changed');
+    if (!continuation) throw resumeMismatch('The smaller-frame setting changed');
+    changes.push('--allow-smaller changed');
   }
   // Opening support only constructs lazy ports, so checking the binding does not start a model or download one.
   // The caller closes it after the workers, so the run's workers share this support's one SAM 3.1 child.
@@ -853,13 +940,22 @@ async function runMethodFilesWithWorkers(
   const subjectAdmission = methodSubjectAdmission(subject?.support);
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
+  if (savedBinding && continuation) {
+    try { assertMethodSubjectAdmission(readMethodSubjectAdmission(savedBinding), subjectAdmission); }
+    catch (error) {
+      if (!(error instanceof MethodSubjectAdmissionError)) throw error;
+      changes.push(...error.changes);
+    }
+  }
   const { invocation, entries, witnesses, maximumBytes, subjects, matteDirectory, importedMarks, saveMarksPath } = await resolveMethodInputs(options, input, destination);
+  const photoReadingCode = photoReadingCodeDigest([...entries, ...(options.witnessSources ? witnesses : [])]);
   const subjectMapDigest = subjects && hash(new TextEncoder().encode(JSON.stringify([...subjects].sort(([a], [b]) => a.localeCompare(b)))));
   const learnBrandMarks = options.brandMarks !== 'off' && !importedMarks;
   const setCapabilities = (invocation.method.artifact.capabilities ?? []).filter(
     binding => binding.inputKind === 'photo-and-set-summary',
   );
   const learnsCaptions = !options.keepCaptions && invocation.method.artifact.marginText === undefined;
+  const answers = givenMethodRunAnswers(options.answers);
   const sortedParameters = Object.fromEntries(Object.entries(invocation.parameters).sort(([a], [b]) => a.localeCompare(b)));
   const currentCatalogueRelease = options.catalogueRelease
     ? { revision: 1, logos: invocation.method.artifact.logos?.policy ?? 'keep', fallback: 'keep-native-only' } : undefined;
@@ -873,6 +969,9 @@ async function runMethodFilesWithWorkers(
     if (!sameJson(savedBindingValue.parameters, sortedParameters)) mismatches.push('--parameters changed');
     if (!sameJson(savedBindingValue.sources, options.sources ? entries : undefined)) mismatches.push('--sources changed');
     if (!sameJson(savedBindingValue.witnessSources, options.witnessSources ? witnesses : undefined)) mismatches.push('--witness-sources changed');
+    if (!sameJson(savedBindingValue.answers, answers)) mismatches.push('--small-photos changed');
+    if (savedBindingValue.photoReadingCode !== photoReadingCode) mismatches.push('The code that reads these photo formats changed');
+    if (savedBindingValue.draftsOnly !== options.draftsOnly) mismatches.push('Only one of the two runs makes drafts only');
     if (savedBindingValue.baseline !== options.baseline) mismatches.push('--baseline changed');
     if (!sameJson(savedBindingValue.catalogueRelease, currentCatalogueRelease)) mismatches.push('--catalogue-release changed');
     if (savedBindingValue.subjectMapDigest !== subjectMapDigest) mismatches.push('--subject-map changed');
@@ -883,7 +982,8 @@ async function runMethodFilesWithWorkers(
     if (isRecord(savedBindingValue.recurringCaptions) !== learnsCaptions && savedBindingValue.methodDigest === invocation.methodDigest) {
       mismatches.push('--keep-captions changed');
     }
-    if (mismatches.length) throw resumeMismatch(`The look, settings or prepared inputs changed (${mismatches.join('; ')})`);
+    if (continuation) continuation.changed([...changes, ...mismatches]);
+    else if (mismatches.length) throw resumeMismatch(`The look, settings or prepared inputs changed (${mismatches.join('; ')})`);
   }
   const target = invocation.method.artifact.targetProfile;
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
@@ -893,7 +993,9 @@ async function runMethodFilesWithWorkers(
   });
   const numbers = numberMethodInputs(entries);
   const journalPath = join(destination, 'rows.ndjson');
-  const { previous, reports, receiptRows, truncateTo } = existing && options.resume
+  const { previous, reports, receiptRows, truncateTo } = continuation
+    ? { ...await continuation.read(input, numbers, maximumBytes, target, matteDirectory), truncateTo: undefined }
+    : existing && options.resume
     ? await readMethodJournal(destination, journalPath, input, numbers, maximumBytes)
     : { previous: new Map<string, MethodRunRow>(), reports: new Map<MethodReportName, Uint8Array>(), receiptRows: undefined, truncateTo: undefined };
   /** The fields of `run.json` in their saved order; the three arguments are the ones that cost a pass over the set. */
@@ -906,12 +1008,17 @@ async function runMethodFilesWithWorkers(
     ...(options.sources ? { sources: entries } : {}),
     ...(options.witnessSources ? { witnessSources: witnesses } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(options.draftsOnly !== undefined ? { draftsOnly: options.draftsOnly } : {}),
+    ...(answers ? { answers } : {}),
+    ...(photoReadingCode ? { photoReadingCode } : {}),
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(subjectMapDigest ? { subjectMapDigest } : {}),
     ...(options.brandMarks === 'off' ? { brandMarks: 'off' as const }
       : importedMarks ? { brandMarks: 'file' as const, brandMarksDigest: prepared.brandMarksDigest }
         : prepared.brandMarksDigest ? { brandMarksDigest: prepared.brandMarksDigest } : {}),
     ...(prepared.capabilitySummariesDigest ? { capabilitySummariesDigest: prepared.capabilitySummariesDigest } : {}),
+    // Keeps such a run from counting as finished: the next one scans again and, if that succeeds, makes every photo again.
+    ...(recovery.unscanned.size ? { unscanned: [...recovery.unscanned].sort() } : {}),
     subjectAdmission });
   type AutoBrandMarksReceipt = {
     readonly mode: 'auto'; readonly photos: number; readonly distinctPhotos?: number; readonly unreadablePhotos?: number;
@@ -931,6 +1038,7 @@ async function runMethodFilesWithWorkers(
     written: rows.filter(row => row.status === 'written').length,
     needsCheck: rows.filter(row => row.status === 'needs-check').length, keptOwnSize: countOwnSizeWrites(rows), rows,
     ...methodLifestyleHoldGroups(rows),
+    ...answersReport(rows, answers, options.baseline),
   });
 
   /**
@@ -942,6 +1050,8 @@ async function runMethodFilesWithWorkers(
   const resumeCompletedRun = async () => {
     if (!savedBinding || !receiptRows || truncateTo !== undefined || saveMarksPath
       || reports.size !== METHOD_REPORT_NAMES.length) return null;
+    // Only the run's own photos were read, not the others the marks and captions were learned from.
+    if (continuation && options.witnessSources) return null;
     let saved: unknown, savedReceipt: unknown;
     try {
       saved = JSON.parse(new TextDecoder().decode(savedBinding));
@@ -975,11 +1085,11 @@ async function runMethodFilesWithWorkers(
     }
     return receipt;
   };
-  const remaining = entries.filter(name => {
+  const photosLeft = () => entries.filter(name => {
     const prior = previous.get(name);
     return !prior || retryMethodHold(prior, matteDirectory !== undefined);
   }).length;
-  if (remaining === 0 && entries.length > 0) {
+  if (photosLeft() === 0 && entries.length > 0) {
     const completed = await resumeCompletedRun();
     if (completed) return completed;
   }
@@ -990,13 +1100,12 @@ async function runMethodFilesWithWorkers(
     requestedJobs ?? (subjectAdmission.sam31.enabled
       ? methodRunSamWorkers({ available: process.availableMemory?.() ?? freemem(), cores: availableParallelism(), largestSourcePixels: await largestSourcePixels(input, witnesses) }).workers
       : methodWorkerCount(undefined, undefined, undefined, await largestSourcePixels(input, witnesses))))));
-  const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(remaining || entries.length, scanWorkers.length)));
   let preparedSet: Awaited<ReturnType<typeof prepareRunSet>>;
   try {
     preparedSet = await prepareRunSet(learnBrandMarks, setCapabilities.length > 0, maximumBytes, input, witnesses, scanWorkers, options.signal);
   } catch (error) {
     options.signal?.throwIfAborted();
-    if (!learnBrandMarks) throw error;
+    if (!learnBrandMarks || error instanceof BatchStoppedError || error instanceof WorkerLostError) throw error;
     const preparationError = formatPreparationError(error);
     const failedRows: MethodRunRow[] = entries.map(name => ({
       source: name,
@@ -1005,6 +1114,8 @@ async function runMethodFilesWithWorkers(
       status: 'needs-check',
       failures: ['mark-check-failed'],
       outputs: [],
+      verdict: 'held',
+      reason: 'The shared corner marks could not be checked, so no photo was made.',
     }));
     const failedReceipt = {
       schema: 'local-method-files-v1',
@@ -1021,9 +1132,11 @@ async function runMethodFilesWithWorkers(
       keptOwnSize: 0,
       rows: failedRows,
     };
+    // An earlier run's finished photos keep their own reports.
+    if (continuation && previous.size) throw new Error(`Brand-mark preparation failed: ${preparationError}`);
     await directory(destination);
     const artifacts = await methodReportArtifacts(input, destination, failedReceipt, target);
-    if (reports.size) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
+    if (reports.size && !continuation) throw resumeMismatch('Brand-mark preparation failed while resuming a completed run');
     await publishMethodReports(destination, artifacts, reports);
     throw new Error(`Brand-mark preparation failed: ${preparationError}`);
   }
@@ -1044,6 +1157,8 @@ async function runMethodFilesWithWorkers(
           .map(([id, bytes]) => [id, hash(bytes)]),
       )))
     : undefined;
+  await options.onSetLearned?.({ ...(markSet ? { markSet } : {}), ...(recurringCaptions ? { captions: recurringCaptions.receipt } : {}),
+    ...(capabilitySummariesDigest ? { capabilitySummariesDigest } : {}) });
   const binding = makeBinding({
     ...(recurringCaptions ? { recurringCaptions: recurringCaptions.receipt } : {}),
     ...(brandMarksDigest ? { brandMarksDigest } : {}),
@@ -1051,7 +1166,10 @@ async function runMethodFilesWithWorkers(
   });
   const bindingBytes = new TextEncoder().encode(JSON.stringify(binding) + '\n');
   const bindingDigest = hash(bindingBytes);
-  if (savedBinding) {
+  if (continuation) {
+    await directory(destination);
+    await continuation.bind(bindingBytes, previous, reports);
+  } else if (savedBinding) {
     if (hash(savedBinding) !== bindingDigest) {
       const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
       const dynamicMismatches: string[] = [];
@@ -1082,7 +1200,7 @@ async function runMethodFilesWithWorkers(
   };
   const receiptFor = (rows: readonly MethodRunRow[]) => makeReceipt(rows, brandMarksReceipt);
 
-  if (reports.size) {
+  if (reports.size && !continuation) {
     const latest = await methodReportArtifacts(input, destination, receiptFor(entries.map(name => previous.get(name)!)), target);
     const committed = receiptRows && await methodReportArtifacts(input, destination, receiptFor(receiptRows), target);
     for (const [name, bytes] of reports) {
@@ -1111,6 +1229,7 @@ async function runMethodFilesWithWorkers(
     parameters: invocation.parameters,
     ...(options.baseline !== undefined ? { baseline: options.baseline } : {}),
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
+    ...(answers ? { answers } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
     ...(markSet ? { markSet } : {}),
     ...(capabilitySetSummaries ? { capabilitySetSummaries } : {}),
@@ -1118,8 +1237,8 @@ async function runMethodFilesWithWorkers(
 
   type PreparedPhoto =
     | { readonly kind: 'prior'; readonly row: MethodRunRow }
-    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null; readonly started: number }
-    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown; readonly started: number };
+    | { readonly kind: 'new'; readonly sourceSha256: string; readonly result: MethodWorkResult; readonly distance: number | null; readonly started: number; readonly matteSha256: string | undefined }
+    | { readonly kind: 'failed'; readonly sourceSha256: string | null; readonly error: unknown; readonly started: number; readonly matteSha256: string | undefined };
 
   const preparePhoto = async (name: string, worker: MethodWorkerSlot): Promise<PreparedPhoto> => {
     options.signal?.throwIfAborted();
@@ -1127,29 +1246,32 @@ async function runMethodFilesWithWorkers(
     if (prior && !retryMethodHold(prior, matteDirectory !== undefined)) return { kind: 'prior', row: prior };
     const path = join(input, name);
     let sourceSha256: string | null = null;
+    let matteSha256: string | undefined;
     const started = performance.now();
     try {
       const bytes = await readOriginal(path, maximumBytes);
       sourceSha256 = hash(bytes);
+      matteSha256 = await suppliedMatteDigest(matteDirectory, sourceSha256);
       if (!isSupportedInput(name)) throw new Error('unsupported-input-format');
       const subjectOverride = subjects?.get(sourceSha256) ?? subjects?.get(name);
       const photo = { bytes, ...(subjectOverride ? { subjectOverride } : {}) };
       try {
-        const result = worker ? await worker.execute(photo, { run, subjectAdmission }) : await options.execute!({ ...run, ...photo });
-        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation), started };
+        const result = worker ? await worker.execute(photo, { run, subjectAdmission }, name) : await options.execute!({ ...run, ...photo });
+        return { kind: 'new', sourceSha256, result, distance: thresholdDistance(result, invocation), started, matteSha256 };
       } catch (error) {
-        if (error instanceof MethodSubjectAdmissionError) throw error;
+        if (error instanceof MethodSubjectAdmissionError || error instanceof BatchStoppedError) throw error;
+        if (error instanceof WorkerLostError) throw new Error(`${METHOD_WORKER_LOST}: ${error.message}`);
         if (!(error instanceof Error) || error.message !== INTERNAL_METHOD_ERROR) reportMethodExecutionError(error);
         throw new Error(INTERNAL_METHOD_ERROR);
       }
     } catch (error) {
-      if (error instanceof MethodSubjectAdmissionError) throw error;
-      return { kind: 'failed', sourceSha256, error, started };
+      if (error instanceof MethodSubjectAdmissionError || error instanceof BatchStoppedError) throw error;
+      return { kind: 'failed', sourceSha256, error, started, matteSha256 };
     }
   };
 
+  // No check of the signal here: a stopped run starts no new photo, and still writes down those that were in hand.
   const publishPhoto = async (photo: PreparedPhoto, source: string, index: number) => {
-    options.signal?.throwIfAborted();
     if (photo.kind === 'prior') {
       const digest = photo.row.sourceSha256;
       if (digest !== null) {
@@ -1174,22 +1296,27 @@ async function runMethodFilesWithWorkers(
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       originalUnchanged = true;
       // Numbering is per folder, so unrelated products do not move existing output paths.
-      const outputBase = photoOutputBase(source, numbers.get(source)!, result.status !== 'checks-passed');
+      const written = result.status === 'checks-passed' && options.draftsOnly === undefined;
+      const outputBase = photoOutputBase(source, numbers.get(source)!, !written);
       for (const output of result.outputs) {
         const outputPath = `${outputBase}-${output.name}`;
         await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
-        await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
+        if (continuation) {
+          await directory(dirname(join(destination, outputPath)));
+          await continuation.deliver(outputPath, output.bytes, output.sha256);
+        } else await deliver(destination, outputPath, output.bytes, output.sha256, !!options.resume);
         outputs.push({ path: outputPath, sha256: output.sha256, verified: true });
       }
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       const published = result.status === 'checks-passed' && outputs.length === 2;
-      row = { source, sourceSha256, originalUnchanged, status: result.status === 'checks-passed' ? 'written' : 'needs-check',
-        failures: [...result.receipt.failures], outputs, execution, thresholdDistance: photo.distance,
+      row = { source, sourceSha256, originalUnchanged, status: written ? 'written' : 'needs-check',
+        failures: [...result.receipt.failures, ...(result.status === 'checks-passed' && !written ? [options.draftsOnly!] : [])], outputs, execution, thresholdDistance: photo.distance,
         ...(result.status === 'needs-check' && result.holdReason ? { holdReason: result.holdReason } : {}),
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(result.fallback && outputs.length === 2 ? { fallback: result.fallback, outputWidth: result.outputWidth, outputHeight: result.outputHeight } : {}),
         ...(published && result.outputFill !== undefined ? { outputFill: result.outputFill } : {}),
         ...(published && result.keptOwnSize ? { keptOwnSize: result.keptOwnSize } : {}),
+        ...(published && result.smallPhoto ? { smallPhoto: result.smallPhoto } : {}),
       };
     } catch (error) {
       if (sourceSha256) {
@@ -1201,6 +1328,8 @@ async function runMethodFilesWithWorkers(
         ...(options.sources ? { processingMs: Math.round(performance.now() - photo.started) } : {}),
         ...(execution === undefined ? {} : { execution }) };
     }
+    const matteSha256 = photo.matteSha256;
+    row = { ...row, ...(matteSha256 ? { matteSha256 } : {}), ...methodRowVerdict(row, target) };
     rows[index] = row;
     const line = JSON.stringify(row);
     const skipped = line === JSON.stringify(previous.get(source));
@@ -1213,10 +1342,12 @@ async function runMethodFilesWithWorkers(
   };
 
   try {
+    const photoWorkers = scanWorkers.slice(0, Math.max(1, Math.min(photosLeft() || entries.length, scanWorkers.length)));
     await runOrderedMethodBatch(entries, photoWorkers, preparePhoto, publishPhoto);
   } finally {
     await journal.close();
   }
+  await continuation?.finish(rows);
   const receipt = receiptFor(rows);
   await publishMethodReports(destination, await methodReportArtifacts(input, destination, receipt, target), reports);
   // Saved last, so an interrupted or refused run never leaves a set behind for another folder to trust.

@@ -1,3 +1,5 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
+
 /**
  * Where focus goes when an engine door closes. Both doors hang off a virtual anchor with no Radix trigger, so Radix's
  * own close focus lands on the page body and the next Tab starts from the top of the window. Focus returns to the
@@ -9,5 +11,5 @@ export function returnEngineDoorFocus(event: Event, anchor: HTMLElement | null):
   const active = document.activeElement;
   if (active instanceof HTMLElement && active !== document.body && active.isConnected) return;
   if (anchor?.isConnected) { anchor.focus({ preventScroll: true }); return; }
-  document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
+  focusUnlessTyping(document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]'));
 }

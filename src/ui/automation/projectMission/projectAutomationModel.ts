@@ -31,6 +31,7 @@ import {
   serializeLookPresetSnapshotsCanonical,
   type LookPresetSnapshotV1,
 } from '@/lib/automation/project/lookPresetSnapshots';
+import { builtInRecipeStepLabel } from '@/lib/automation/recipe/builtInRecipeFit';
 import { recordedStepLabel } from '@/ui/automation/shared/recordedStepLabel';
 import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 import {
@@ -455,8 +456,8 @@ export function validateAiTreatmentPlanForProject(
 function reviewDetail(step: AutomationRecipeStep): string | null {
   if (step.type === 'export') {
     const settings = [
-      step.export.format.toUpperCase(),
-      step.export.scale === undefined
+      // The step's own label already names the format, and 1× is the photo's own size.
+      step.export.scale === undefined || step.export.scale === 1
         ? null
         : step.export.scale.toString() + '×',
       step.export.quality === undefined
@@ -466,18 +467,18 @@ function reviewDetail(step: AutomationRecipeStep): string | null {
         ? null
         : step.export.background + ' background',
     ].filter((value): value is string => value !== null);
-    return settings.join(' · ');
+    return settings.join(' · ') || null;
   }
   return null;
 }
 
 export function projectAutomationReviewedSteps(
-  recipe: Pick<AutomationRecipe, 'steps'>,
+  recipe: Pick<AutomationRecipe, 'id' | 'steps'>,
 ): ProjectAutomationReviewedStep[] {
   return recipe.steps.map((step, index) => ({
     detail: reviewDetail(step),
     index: index + 1,
-    label: recordedStepLabel(step),
+    label: builtInRecipeStepLabel(recipe, step, recordedStepLabel),
     type: step.type,
   }));
 }

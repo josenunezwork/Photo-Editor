@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { productRows } from '@/lib/library/productSheet';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
-import { customFamilyForPair, groupProductFamilies, newProductForPhotos, parseProductNameStem } from './productFamilies';
+import { customFamilyForPair, groupProductFamilies, parseProductNameStem } from './productFamilies';
 import { assessFamilyFraming, extractProductShape, sameProductShape, shapeOverlap, type ProductShapeSignature } from './productFamilyShapes';
 
 function makePhoto(
@@ -291,6 +292,18 @@ describe('colour-invariant product shapes and framing checks', () => {
     expect(singletonAfterFilter.families).toEqual([]);
     expect(singletonAfterFilter.loose.map(photo => photo.id)).toEqual(['extra']);
   });
+
+  it('counts a listed product with one photo as a product, the same as the Products page', () => {
+    const listed = [{ id: 'list:1', name: 'Engraved Door' }, { id: 'list:2', name: 'Pedestal Unit' }];
+    const documents = [
+      makePhoto('d', 'one-of-a-kind.jpg', { productFamily: { kind: 'family', id: 'list:1', label: 'Engraved Door' } }),
+      makePhoto('e', 'another-thing.jpg'),
+    ];
+    const grid = groupProductFamilies(documents, new Map(), documents, listed);
+    expect(grid.families.map(family => [family.label, family.memberIds])).toEqual([['Engraved Door', ['d']]]);
+    expect(grid.loose.map(photo => photo.id)).toEqual(['e']);
+    expect(productRows(documents, listed, grid.families).map(row => [row.id, row.photos.length])).toEqual([['list:1', 1], ['list:2', 0]]);
+  });
 });
 
 describe('names and ids a person gives', () => {
@@ -314,12 +327,6 @@ describe('names and ids a person gives', () => {
     expect(families[0]!.label).toBe('Models 61362 – 63362');
   });
 
-  it('gives a split a fresh id and an unused name, even when an old product still holds the photo’s id', () => {
-    const photos = [door('a', 'silver'), door('b', 'black')];
-    expect(newProductForPhotos(photos, new Set(['stem:door-engraving', 'manual:a']), new Set(['Door Engraving', 'Door Engraving 2'])))
-      .toEqual({ id: 'manual:a:2', label: 'Door Engraving 3' });
-  });
-
   it('keeps room scenes apart from a renamed product of cutouts', () => {
     const id = 'stem:door-engraving';
     const studio: ProductShapeSignature = {
@@ -332,5 +339,20 @@ describe('names and ids a person gives', () => {
     expect(families.map(family => [family.label, family.photos.map(photo => photo.id)])).toEqual([
       ['Brass Plate', ['a', 'b']], ['Door Engraving (Scenes)', ['s1', 's2']],
     ]);
+  });
+});
+
+describe('group names keep the capitals a file name writes', () => {
+
+  it('groups as before: capitals change the name shown, never which photos belong together', () => {
+    expect(parseProductNameStem('MB-Pedestal-front.png').seriesKey).toBe(parseProductNameStem('mb-pedestal-side.png').seriesKey);
+    const { families } = groupProductFamilies([makePhoto('a', 'MB-1001_1.png'), makePhoto('b', 'MB-1001_2.png')]);
+    expect(families.map(family => [family.id, family.label])).toEqual([['sku:mb-1001', 'MB 1001']]);
+  });
+
+  it('a moved photo that stored the old automatic name does not pin it as if a person had chosen it', () => {
+    const { families } = groupProductFamilies([makePhoto('a', 'MB-1001_1.png'), makePhoto('b', 'MB-1001_2.png'),
+      makePhoto('c', 'other.png', { productFamily: { kind: 'family', id: 'sku:mb-1001', label: 'Mb 1001' } })]);
+    expect(families[0]!.label).toBe('MB 1001');
   });
 });

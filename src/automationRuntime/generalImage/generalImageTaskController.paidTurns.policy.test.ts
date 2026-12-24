@@ -21,7 +21,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import { wholePhotoHoldStopChoice } from './generalImageProgramTask';
-import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros } from './imageRouteAvailability';
+import { regionalImageDisclosedHoldMicros, wholePhotoMinimumHoldMicros, wholePhotoRoute } from './imageRouteAvailability';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
@@ -35,7 +35,7 @@ vi.mock('@/lib/automation/generalImage/sources/generativeSource', async importOr
   const execute: typeof actual.generativeSourcePlugin.execute = async (...args) => {
     printOffered.seen.push(args[4].allowGraphicPrint);
     let draft = await actual.generativeSourcePlugin.execute(...args);
-    for (let ask = 1; ask < 4; ask += 1) {
+    for (let ask = 1; ask < greedy.asks; ask += 1) {
       try {
         draft = await actual.generativeSourcePlugin.execute(...args);
       } catch (error) {
@@ -50,6 +50,8 @@ vi.mock('@/lib/automation/generalImage/sources/generativeSource', async importOr
 
 /** Whether each source run of a task was told it may offer a placed graphic to the paid print, as the program task set it. */
 const printOffered = { seen: [] as (true | undefined)[] };
+/** How often the greedy route above asks in all; 1 leaves the route as it is. */
+const greedy = { asks: 4 };
 const WHOLE = 1_500_000;
 const REGIONAL = 200_000;
 const CHARGE = 47_000;
@@ -805,5 +807,40 @@ describe('the reservation point', () => {
     } finally {
       l.dispose();
     }
+  });
+});
+
+describe('the Send card’s separate-click sentence', () => {
+  const CAPS = [500_000, 200_001, 200_000, 180_000, 150_001, 150_000, 100_000];
+  it.each(CAPS)('is kept by every call of a marked-area turn, whatever it costs (cap %i)', async cap => {
+    // A turn whose first call is already the whole photo, and one that sends a crop first, then the whole photo, and has
+    // the second call place a ticked reference adds.
+    const outcomes: { asked: boolean; wholeSent: boolean }[] = [];
+    for (const cropFirst of [false, true]) {
+      const f = makeFixture(cropFirst ? RETRY : ONE, 2_000_000, cap);
+      if (cropFirst) {
+        greedy.asks = 1;
+        vi.mocked(f.worker.propose).mockImplementation(async request => request.layerProgram?.mode === 'review'
+          ? generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' })
+          : generalImageTestTurn(request, {
+            kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Crop, then whole',
+            intent: [{ id: 'int-1', say: PROMPT, layerId: 'l-2' }],
+            pre: [
+              { id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: 'Remove the cable', refs: [], kind: 'remove' } }, detail: 'none' },
+              { id: 'l-2', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: PROMPT, refs: [] } }, detail: 'none' },
+            ],
+          }));
+      }
+      try {
+        await f.start(false);
+        const calls = vi.mocked(f.worker.imageEdit).mock.calls.map(([request]) => request.cropOnly === true);
+        if (cropFirst) expect(calls[0]).toBe(true);
+        outcomes.push({ asked: f.controller.getSnapshot().question?.text === PIXEL_LOCK_COPY.wholePhotoHoldHeadline, wholeSent: calls.includes(false) });
+      } finally { greedy.asks = 4; f.controller.dispose(); }
+    }
+    const service = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: cap, executionRevision: LOW_CEILING_REVISION };
+    expect(wholePhotoRoute(service)).toBe('asks-first');
+    // Above $0.20 the second call of the crop-first turn fits no slot, so it is refused unsent and there is nothing to ask.
+    expect(outcomes).toEqual([{ asked: true, wholeSent: false }, { asked: cap <= REGIONAL, wholeSent: false }]);
   });
 });

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import { PROJECT_IMPORT_RESULT_LIMITS, projectImportResult, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
+import { PROJECT_IMPORT_RESULT_LIMITS, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
+import { projectImportResult } from '@/ui/projects/projectImportResult';
 
 import {
   FOLDER_IMPORT_MAX_TRANSFER_BYTES,
@@ -197,7 +198,7 @@ describe('bulkIngest — uncovered edge cases (empty, zero-size, stop/re-run, od
     const summary = await ingestFilesToProject([{ file: emptyPng }, { file: goodPng }], 'proj-1', realProjectDeps());
 
     expect(summary.added).toBe(1);
-    expect(summary.skipped).toEqual([{ name: 'zero.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable }]);
+    expect(summary.skipped).toEqual([{ name: 'zero.png', reason: INGEST_SKIP_REASONS.emptyFile }]);
     expect(summary.stopped).toBe(false);
     const project = (await loadProject('proj-1'))!;
     expect(project.documents.map((doc) => doc.title)).toEqual(['valid']);

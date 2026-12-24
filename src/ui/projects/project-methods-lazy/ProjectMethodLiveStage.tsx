@@ -12,6 +12,8 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { SettleIn } from '@/ui/projects/SettleIn';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as LOOK_COPY } from '@/ui/projects/catalogue-flow/catalogueLookProposalCopy';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import type { ObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import type { HandBuiltMethodSettings } from './projectMethodHandBuilt';
@@ -28,6 +30,8 @@ const STAGE_EDGE = 760;
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
 const THUMB = 'focus-ring relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-inset transition-shadow duration-150 ease-pro hover:ring-1 hover:ring-border aria-pressed:ring-2 aria-pressed:ring-accent';
 
+/** No picture is coming, so the reason sits still in the middle of the frame, with no sheen behind it. */
+const STILL = 'max-w-[36ch] px-4 text-center text-[12px] leading-4 text-secondary';
 const PILL = `absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
 const THUMB_MARK = 'pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-[var(--bg-floating)]';
 
@@ -53,12 +57,14 @@ function trialCandidate(trial: ProjectSampleTrial | null) {
  * the one in flight and runs when it returns. The stage offers no decision: accepting samples, saving and running stay
  * with Try on samples.
  */
-export function ProjectMethodLiveStage({ settings, samples, documents, preview, disabled }: {
+export function ProjectMethodLiveStage({ settings, samples, documents, preview, disabled, modelNeed }: {
   readonly settings: HandBuiltMethodSettings;
   readonly samples: readonly string[];
   readonly documents: ReadonlyMap<string, LibraryDocumentRef>;
   readonly preview: ProjectMethodLivePreview;
   readonly disabled?: boolean;
+  /** Set when the previews may need the look model: its question goes under the picture that stopped for it. */
+  readonly modelNeed?: ObjectModelNeed;
 }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const active = chosen && samples.includes(chosen) ? chosen : samples[0] ?? null;
@@ -75,6 +81,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
   const latestSettings = useRef(settings);
   latestSettings.current = settings;
   const live = useRef(true);
+  const modelRound = modelNeed?.round ?? 0;
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; run.current?.controller.abort(); };
@@ -101,7 +108,8 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
       run.current = { controller, done };
     }, PROJECT_METHOD_LIVE_PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [settingsKey, active, disabled, preview]);
+    // A preview that stopped for the look model is drawn again once the model is here (`modelRound`); it changes no photo.
+  }, [settingsKey, active, disabled, preview, modelRound]);
 
   const current = shown && shown.refId === active ? shown.trial : null;
   const candidate = trialCandidate(current);
@@ -144,14 +152,16 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
         </button>;
       })}
     </div>
+    {/* Above the square stage: under it, the question falls below the fold on a 720 px high window. */}
+    {modelNeed ? <ObjectModelNeedLine need={modelNeed} /> : null}
     <div className="relative w-full min-w-0">
       <div className={`relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded${pixels ? '' : ' bg-inset'}`}
         data-project-method-live-frame="true">
         {pixels ? <SettleIn identity={pixelsId}>
           <RgbaView className="max-h-full max-w-full bg-inset" fit
             label={COPY.imageLabel(title, side === 'after' ? COPY.after : COPY.before)} pixels={side === 'after' ? pixels.after : pixels.before} />
-        </SettleIn> : <SkeletonSheen />}
-        {pixels ? <div className="absolute left-2 top-2">
+        </SettleIn> : livePhase === 'unavailable' ? null : <SkeletonSheen />}
+        {pixels ? <div className={`absolute left-2 top-2 rounded ${OVERLAY}`}>
           <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]} label={COPY.side}
             onValueChange={next => setSide(next as 'before' | 'after')} value={side} />
         </div> : null}
@@ -161,7 +171,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           <Maximize2 aria-hidden="true" size={14} />
         </IconButton> : null}
         {/* The visible pill tracks every tick; the mounted sr-only live region throttles download progress. */}
-        <p className={status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
+        <p className={livePhase === 'unavailable' ? STILL : status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
         <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
       </div>
       <EnergyEdge ask={false} shape="frame" size="small" view={busy && pixels ? energyView('working') : ENERGY_REST} />

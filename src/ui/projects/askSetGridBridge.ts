@@ -10,18 +10,24 @@ import { ASK_SET_GRID_COPY } from './askSetGridCopy';
  */
 
 export type AskSetGridTile = Pick<AskSetTileView, 'id' | 'ordinal' | 'name' | 'projectRefId' | 'status' | 'afterUrl' | 'checked' | 'skipped'
-  | 'isReferenceSource' | 'subjectReview' | 'busyAction' | 'smallerVersionAvailable' | 'noChange' | 'matteConfidence'>;
+  | 'isReferenceSource' | 'subjectReview' | 'busyAction' | 'smallerVersionAvailable' | 'noChange' | 'matteConfidence' | 'cropPlacement' | 'noLine' | 'prepRetry'>;
 
 export interface AskSetGridResult {
   readonly tileId: string;
   readonly refId: string;
   readonly name: string;
+  /** The number Ask calls this photo by ("make #2 cooler"); null in a set of one. */
+  readonly number: number | null;
   /** The draft to show on the tile; null when the photo has no draft (kept, skipped, still preparing). */
   readonly afterUrl: string | null;
   /** The tile's tick: Keep All keeps it. */
   readonly included: boolean;
   /** The tick can change: a ready draft no work is running on. */
   readonly includable: boolean;
+  /** Why a photo of the set shows no draft, for the tile's caption; null when it has one or is still being drafted. */
+  readonly note: 'unchanged' | 'no-line' | 'skipped' | 'reference' | 'failed' | 'making' | null;
+  /** Where the draft's crop sits; null when it has no crop. */
+  readonly crop?: 'product' | 'product-cut' | 'center' | null;
   readonly state: ProjectPhotoResolvedLookState;
 }
 
@@ -60,16 +66,40 @@ export function askSetGridKeep(results: Pick<AskSetGridResults, 'keepAllTileIds'
   return { label: ASK_SET_GRID_COPY.keepAll, meaning: ASK_SET_GRID_COPY.keepEveryMeaning(every.length), count: every.length, tickFirst: every };
 }
 
-/** The grid's order with set drafts on it, by the shared result order: drafts as the grid had them, then everything else. */
+/**
+ * The grid's order with set drafts on it, by the shared result order: the set's photos as the grid had them, then
+ * everything else. A photo the set left alone keeps its place among the drafts, so #1, #2, #3 read in order and a
+ * skip never moves a tile.
+ */
 export function askSetGridOrder<T>(photos: readonly T[], idOf: (photo: T) => string, tiles: readonly AskSetGridTile[],
   results: AskSetGridResults): ResultGridOrder<T> {
   const ordinal = new Map(tiles.flatMap(tile => tile.projectRefId ? [[tile.projectRefId, tile.ordinal] as const] : []));
-  return resultGridOrder({ photos, idOf, states: results.states, runOrdinal: id => ordinal.get(id) });
+  const states = new Map(results.states);
+  if (results.drafts > 0) for (const [id, result] of results.byRef) if (result.note) states.set(id, 'ready');
+  return resultGridOrder({ photos, idOf, states, runOrdinal: id => ordinal.get(id) });
 }
 
 /** The bar's line: "6 drafts · Warmer", or what was kept once no draft is left. */
-export function askSetBarLine(results: Pick<AskSetGridResults, 'drafts' | 'kept'>, label: string): string {
-  return results.drafts === 0 && results.kept > 0 ? ASK_SET_GRID_COPY.keptLine(results.kept, label) : ASK_SET_GRID_COPY.barLine(results.drafts, label);
+export function askSetBarLine(results: Pick<AskSetGridResults, 'drafts' | 'kept'>, label: string, hidden = 0): string {
+  if (results.drafts === 0 && results.kept > 0) return ASK_SET_GRID_COPY.keptLine(results.kept, label);
+  return [ASK_SET_GRID_COPY.barLine(results.drafts, label), ...(hidden > 0 ? [ASK_SET_GRID_COPY.hiddenDrafts(hidden)] : [])].join(' · ');
+}
+
+/** How many ready drafts are on photos the grid is not showing. */
+export function askSetHiddenDrafts(results: Pick<AskSetGridResults, 'byRef'>, shownIds: readonly string[]): number {
+  const shown = new Set(shownIds);
+  return [...results.byRef.values()].filter(result => result.state === 'ready' && !shown.has(result.refId)).length;
+}
+
+/**
+ * A set photo's caption: its state with the number Ask calls it by, then where its crop sits; with no draft, why. A set
+ * of one has no number, and says only what its plain state word would not.
+ */
+export function askSetTileWord(result: Pick<AskSetGridResult, 'number' | 'note' | 'crop'>, stateWord: string | null): string | undefined {
+  const crop = result.crop ? ASK_SET_GRID_COPY.cropNote[result.crop] : null;
+  const word = stateWord ?? (result.note && ASK_SET_GRID_COPY.tileNote[result.note]);
+  if (!word || result.number === null && !crop && result.note !== 'failed' && result.note !== 'no-line') return undefined;
+  return [word, result.number === null ? null : `#${result.number}`, stateWord ? crop : null].filter(Boolean).join(' · ');
 }
 
 // ── The bridge between Ask's set controller and the project grid ─────────────
@@ -87,6 +117,8 @@ export interface AskSetGridPublication {
   readonly onKeepAll: () => void;
   readonly onDiscard: () => void;
   readonly onStop: () => void;
+  /** Try Again on a photo this device could not draft, or that Stop came before. */
+  readonly onRetry?: (tileId: string) => void;
 }
 
 interface BridgeState {
@@ -94,9 +126,11 @@ interface BridgeState {
   readonly publication: AskSetGridPublication | null;
   /** The publication's tiles as grid results, mapped on Ask's side when it publishes (the mapping reads Ask's keep rules). */
   readonly results: AskSetGridResults | null;
+  /** The photos each project's grid shows now, in its order, by project id. */
+  readonly shown: ReadonlyMap<string, readonly string[]>;
 }
 
-let bridge: BridgeState = { hosts: new Map(), publication: null, results: null };
+let bridge: BridgeState = { hosts: new Map(), publication: null, results: null, shown: new Map() };
 const listeners = new Set<() => void>();
 
 function setBridge(next: BridgeState) {
@@ -131,6 +165,31 @@ export function hostAskSetGrid(projectId: string): () => void {
 
 export function askSetGridHosted(projectId: string | null, state: BridgeState = bridge): boolean {
   return projectId !== null && (state.hosts.get(projectId) ?? 0) > 0;
+}
+
+/** The project page says which photos its grid shows, in order, or null as it leaves. */
+export function publishShownGridPhotos(projectId: string, ids: readonly string[] | null) {
+  const previous = bridge.shown.get(projectId);
+  if (ids ? previous?.length === ids.length && previous.every((id, index) => id === ids[index]) : previous === undefined) return;
+  const shown = new Map(bridge.shown);
+  if (ids) shown.set(projectId, ids); else shown.delete(projectId);
+  setBridge({ ...bridge, shown });
+}
+
+/** The photos this project's grid shows, in its order, or null with no grid on screen. */
+export function shownGridPhotos(projectId: string, state: BridgeState = bridge): readonly string[] | null {
+  return state.shown.get(projectId) ?? null;
+}
+
+/**
+ * Photos in the order the person sees them, so "the first one" and "#2" are the first and second on the grid; photos a
+ * filter hides follow in the order given.
+ */
+export function inShownGridOrder<T extends { readonly id: string }>(photos: readonly T[], shown: readonly string[] | null): readonly T[] {
+  if (!shown) return photos;
+  const place = new Map(shown.map((id, index) => [id, index]));
+  return photos.map((photo, index) => ({ photo, index })).sort((a, b) =>
+    (place.get(a.photo.id) ?? shown.length + a.index) - (place.get(b.photo.id) ?? shown.length + b.index)).map(item => item.photo);
 }
 
 /** Ask publishes its set here, with its grid results, while it is on the grid, and null once it is not. */

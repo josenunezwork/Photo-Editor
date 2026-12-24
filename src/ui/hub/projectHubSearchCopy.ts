@@ -1,5 +1,5 @@
-import { recentFileKindLabel } from '@/lib/recent/recent';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { recentFileKindLabel } from '@/lib/recent/recentFiles';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 /** One word per kind, shared by the filter chips, the group headings and the empty-kind sentence. */
 const KIND_WORDS = Object.freeze({ project: 'Projects', document: 'Photos', recent: 'Recent', notes: 'Notes' });
@@ -28,12 +28,12 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   kindNoMatches: (kind: keyof typeof KIND_WORDS, query: string) =>
     `No ${kind === 'recent' ? 'recent files' : kind === 'notes' ? 'project notes' : KIND_WORDS[kind].toLowerCase()} match “${query}”.`,
   /** Clears the kind filter; the count is the All chip's total. */
-  showAll: (count: number) => (count === 1 ? 'Show 1 result' : `Show all ${count.toString()} results`),
+  showAll: (count: number) => (count === 1 ? 'Show 1 result' : `Show all ${countText(count)} results`),
   /** The uncut case: every match is on screen, so the count is the truth. */
   resultCount: (shown: number, query: string) =>
     `${countNoun(shown, 'result')} for “${query}”`,
   /** The remaining count makes the separate Show More control's effect clear. */
   truncated: (shown: number, total: number, query: string) =>
-    `Showing ${shown.toString()} of ${total.toString()} for “${query}”.`,
-  showMore: (count: number) => `Show ${count.toString()} more`,
+    `Showing ${countText(shown)} of ${countText(total)} for “${query}”.`,
+  showMore: (count: number) => `Show ${countText(count)} more`,
 });

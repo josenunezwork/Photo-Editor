@@ -99,7 +99,7 @@ import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './trust/
 //   8. Execution Classification API            — The closed dispatch table and public classifier expose the policy decision.
 //   9. Operator Feedback Policy                — Bounded feedback turns use a separate disposition and message vocabulary.
 //  10. Receipt Validation                      — Execution receipts are checked against normalized call and observed effect state.
-// Search for "── N." to jump. Readers that parse this file as text: brief/agentBriefProjectCompilerGrammarPin.test.ts; the critic isolation reader also scans this file but forbids its own basename here.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Authority Profiles and Policy Contracts ────────────────────────────────
@@ -1597,6 +1597,56 @@ function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCal
     : result('rejected', 'malformed_call', call);
 }
 
+/** One list for area words so any area word left anywhere in the goal asks. */
+const AREA_WORD = String.raw`(?:area|region|part|portion|section|spot|pixel|zone|patch|corner|side|half|edge|piece)s?`;
+
+const WHOLE_TARGET = '(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?';
+
+/**
+ * "The selected photo", "the selected background layer", "the selected top layer": a whole target, stripped before
+ * checking for area words. Numeric pixel units ("radius 2 pixels") are also stripped so radius goals pass.
+ */
+const NON_AREA_PHRASE = new RegExp(
+  String.raw`\bselected\s+(?:(?:product|current|active|whole|entire|full|main|original|background|top|bottom|base|${WHOLE_TARGET})\s+)?${WHOLE_TARGET}\b|\b\d+(?:\.\d+)?\s*[+-]?\s*pixels?\b`,
+  'gu',
+);
+
+/**
+ * Ordinary phrases that hold an area word but name no part of the photo ("half a stop", "as part of", "edge to edge").
+ * Stripped before the check. Only these exact shapes count, and never after a word that points at a part ("the left
+ * half a stop"), so every other use of an area word still asks.
+ */
+const ORDINARY_PHRASES = [
+  /as\s+(?:a\s+)?part\s+of/u, /for\s+the\s+most\s+part/u, /a\s+(?:small\s+)?portion\s+of\s+a\s+stop/u,
+  /in\s+the\s+(?:area|region)\s+of(?=\s+\d+(?:\.\d+)?\s*(?:stops?\b|ev\b|percent\b|%))/u,
+  /described\s+in\s+section\s+\d+/u, /spot\s+on(?=\s*(?:[.,;!]|$))/u, /pixel\s+perfect/u, /(?:the\s+)?zone\s+system/u, /patch\s+up/u,
+  /corner\s+to\s+corner/u, /(?:a\s+)?side\s+by\s+side/u, /edge\s+to\s+edge/u, /in\s+one\s+piece/u,
+];
+const ORDINARY_PHRASE = new RegExp([
+  /(?<=\b(?:by|about|around|roughly|nearly|almost|just|only|another|add|up|at|of|exposure|it|everything)\s+)half\s+(?:an?\s+)?(?:stops?|ev)\b/u.source,
+  /\b(?:stop|ev|one)\s+and\s+a\s+half\b/u.source,
+  /(?<!\b(?:an?|the|this|that|these|those|its|each|every|one|left|right|top|bottom|upper|lower|outer|inner|middle|front|back|selected)\s+)/u.source
+    + String.raw`\b(?:${ORDINARY_PHRASES.map((phrase) => phrase.source).join('|')})\b`,
+].join('|'), 'gu');
+
+/** Any selection or area word left anywhere in the goal asks; a wrong match only asks, a miss could edit the whole photo. */
+const NAMES_AN_AREA = new RegExp(String.raw`\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|${AREA_WORD})\b`, 'u');
+
+/**
+ * A goal that names the selected area never authorizes a wider edit once no area is selected. Adding an adjustment
+ * layer over a selection clears it (for agents as for people), and that clearing also ends the refusal every active
+ * selection gives. Read before plan and Autopilot proof, which would otherwise stand in for the goal. The
+ * answer is to ask (local review), not to refuse. An adjustment layer whose mask really keeps it to its area may be
+ * tuned; another masked layer needs the approved plan step that put it there.
+ */
+function goalNamesMissingSelection(options: AgentExecutionPolicyOptions, target: 'document' | 'layer', planProven: boolean): boolean {
+  if (options.status.selection?.active || typeof options.goal !== 'string') return false;
+  const layer = options.status.activeLayer;
+  if (target === 'layer' && layer?.maskConfines && (layer.type === 'adjustment' || planProven)) return false;
+  const goal = options.goal.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[-_\u2010\u2011]/gu, ' ');
+  return NAMES_AN_AREA.test(goal.replace(NON_AREA_PHRASE, ' ').replace(ORDINARY_PHRASE, ' '));
+}
+
 function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
   if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
   const effect = parseAgentManageEffectV1(call.arguments);
@@ -1617,6 +1667,7 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
   if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
+  if (goalNamesMissingSelection(options, effect.target, planProvesEffect)) return result('local-region-review-required', 'local_region_review_required', call);
   if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
     return result('capability-gap', 'effect_target_unavailable', call);
   }
@@ -1764,6 +1815,7 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
     adjustment.op,
     adjustment.target === 'layer' ? 'active-layer' : 'document',
   );
+  if (!reviewedRegion && goalNamesMissingSelection(options, adjustment.target, planProvesAdjustment)) return result('local-region-review-required', 'local_region_review_required', call);
   if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(
     options.goal,
     adjustment,
@@ -1917,7 +1969,7 @@ function classifyApplyRecipeCall(_tool: AgentToolNameV1, call: AutomationToolCal
 }
 
 /**
- * Exported for `agentExecutionPolicy.dispatchParity.test.ts` only. Nothing on
+ * Nothing on
  * an execution path may index this table other than `classifyAgentExecutionCall`.
  */
 // ── 8. Execution Classification API ───────────────────────────────────────────

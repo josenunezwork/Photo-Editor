@@ -6,6 +6,7 @@ import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { classifyPatchFeasibility, countPatchFeasibility, type PatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { resolveGroundedMark } from '@/lib/automation/generalImage/matteExpr';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
+import { CLEAN_PLATE, QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
 import { readImageRgba } from '../engine-eval/imageIo';
 import {
   buildGeminiInteractionsRequestBody, createPathGuard, parseGeminiPilotResponse,
@@ -13,6 +14,9 @@ import {
 import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistration';
 import { removalMaskAtlas } from '../engine-eval/removalMaskAtlas';
 import { resolveRehearsalRemoval } from '../engine-eval/rehearseStructuredRemoval';
+import { chooseQuality } from '../quality/choose';
+import { cropLines, endedCropRecord, openRunCropDoor } from '../quality/cropDoor';
+import type { PaidRefusal } from '../quality/paidDoor';
 import { groundCatalogueRemoval, unpackCohortSupport } from './cohortMaskEngine';
 import type { CatalogueMaskCase } from './cohortMaskIO';
 import { finishCleanPlate, prepareCleanPlate, registerCleanPlate } from './generatedCleanPlate';
@@ -31,12 +35,14 @@ type LocalCase = {
   after: { png: string };
 };
 type OutRow = {
-  id: string; outcome: 'rendered' | 'provider-refused' | 'render-refused' | 'needs-clean-source'; inputSha256: string;
+  id: string; outcome: 'rendered' | 'provider-refused' | 'render-refused' | 'needs-clean-source' | 'kept-here'; inputSha256: string;
   permissionSha256: string; nativeSha256?: string; chargedMicros: number;
   bound: string; durationMs: number;
   shopReady?: boolean;
 };
 
+/** Refusals that are about one photo; any other ends the run, as a refused hold always did. */
+const ONE_PHOTO: ReadonlySet<PaidRefusal | undefined> = new Set(['person-or-unsure', 'people-check-failed', 'source-changed', 'sent-before', 'no-clear-answer-before'] as const);
 const CASE_ID = /^v2-catalogue-mask-\d{4}$/u;
 const SHEET_NAMES = { pilot: 'pilot', continue: 'continuation' } as const;
 const guard = createPathGuard();
@@ -230,6 +236,9 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
   if (!values.input || !values.batch || !values['local-replay'] || values.case || (mode === 'continue') !== !!values.review) {
     throw new Error('Supply --input, --batch and --local-replay. Continuation also requires the eight-case --review.');
   }
+  // The typed cap counts where nobody has chosen, can lower a saved limit, and is refused where the person said no.
+  const quality = QUALITY_CHOICE_ON && mode !== 'preflight' ? await chooseQuality({ input: values.input, use: CLEAN_PLATE, typed: { flag: '--spend-cap', limitMicros: cap! } }) : undefined;
+  if (quality && !quality.sending) throw new Error(quality.record.line);
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const run = await loadReview(values.input, values.batch, values['local-replay'], values['review-set']);
   const feasibilityCounts = { reached: 0, classP: 0, classE: 0, classH: 0 };
@@ -267,19 +276,24 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
   await mkdir(lock);
   try {
     const label = SHEET_NAMES[mode];
+    const door = quality?.sending && await openRunCropDoor(quality.sending, out);
+    // Opened last: nothing may fail between here and the block that closes it.
     const ledger = await openCleanPlateLedger(await checkedOutput(join(out, 'spend-ledger.jsonl')), cap!);
     try {
       await saveJson(join(out, `${label}-started.json`), { revision, reference: run.reference, spend: ledger.snapshot() });
       const rows: OutRow[] = [];
       const selected = mode === 'pilot' ? run.pilot : run.rest;
+      let endedBy: PaidRefusal | undefined;
       for (const item of selected) {
         const loaded = await run.load(item);
         const { prepared, permission, native, prior, boxes, profile } = loaded;
         const feasibility = loaded.summary.feasibility;
         countPatchFeasibility(feasibilityCounts, feasibility);
+        const leaves = door?.photo({ name: item.row.id, path: join(resolve(values.input), item.bankRow.path), sha256: item.row.sourceSha256 });
         const admission = await dispatchFeasibleCleanPlate(feasibility,
-          () => ledger.generate(item.row.id, prepared!.quote, prepared!.payload));
-        if (admission.kind === 'admitted' && !admission.call) break;
+          () => ledger.generate(item.row.id, prepared!.quote, prepared!.payload, undefined, leaves && { leaves }));
+        const refused = admission.kind === 'admitted' && !admission.call;
+        if (refused && !ONE_PHOTO.has(leaves?.why)) { endedBy = leaves?.why; break; }
         const folder = join(out, 'cases', item.row.id);
         await mkdir(folder);
         const input = await encodeCleanPlateReviewPng(native, profile);
@@ -289,7 +303,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
         const call = admission.kind === 'admitted' ? admission.call : null;
         const reply = call?.reply;
         let rendered: Awaited<ReturnType<typeof loaded.restore>> | undefined;
-        let outcome: OutRow['outcome'] = call ? 'provider-refused' : 'needs-clean-source';
+        let outcome: OutRow['outcome'] = call ? 'provider-refused' : refused ? 'kept-here' : 'needs-clean-source';
         let returned: { sha256: string; dimensions?: readonly [number, number]; renderSeconds?: number } | undefined;
         if (reply?.ok && reply.mimeType && reply.imageBase64) {
           const bytes = Buffer.from(reply.imageBase64, 'base64');
@@ -304,6 +318,7 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
             outcome = 'rendered';
           } catch {
             outcome = 'render-refused';
+            leaves?.unusable();
           }
           returned.renderSeconds = (performance.now() - started) / 1000;
         }
@@ -321,19 +336,21 @@ export async function runGeneratedCleanPlate(argv: readonly string[]) {
           nativeSha256, shopReady: rendered && rendered.metrics.shopReady.preview.final.shopReady
             && rendered.metrics.shopReady.native.final.shopReady,
           chargedMicros: call?.micros ?? 0, bound: call?.status ?? 'not-reserved', durationMs: call?.durationMs ?? 0 };
-        await saveJson(join(folder, 'result.json'), { ...row, ...loaded.summary, returned, providerReason: reply?.errorReason,
+        await saveJson(join(folder, 'result.json'), { ...row, ...loaded.summary, ...(refused ? { keptHere: leaves?.why } : {}), returned, providerReason: reply?.errorReason,
           registration: rendered?.registration, drift: rendered?.drift, metrics: rendered?.metrics });
         rows.push(row);
         if (ledger.snapshot().stopped) break;
       }
       const receipt = { revision, reference: run.reference, spend: ledger.snapshot(), guard: guard.counters,
-        planned: selected.length, unattempted: selected.length - rows.length, feasibilityCounts, rows };
+        planned: selected.length, unattempted: selected.length - rows.length, feasibilityCounts, rows,
+        ...(door && quality ? { quality: endedCropRecord(quality.record, door, ledger.snapshot(), { all: selected.map(item => item.row.id), done: rows.map(row => row.id) }, endedBy) } : {}) };
       await saveJson(join(out, `${label}.json`), receipt);
       await writeFile(join(out, `${label}.html`), cleanPlateReviewHtml(rows), { flag: 'wx' });
-      return { ...receipt.spend, attemptedHere: rows.length - feasibilityCounts.classH,
+      if ('quality' in receipt && receipt.quality) for (const line of cropLines(receipt.quality)) console.error(line);
+      return { ...receipt.spend, attemptedHere: rows.filter(row => row.outcome !== 'kept-here').length - feasibilityCounts.classH,
         rendered: rows.filter(row => row.nativeSha256).length, feasibilityCounts };
     } finally {
-      await ledger.close();
+      try { await ledger.close(); } finally { await door?.close(); }
     }
   } finally {
     await rmdir(lock);

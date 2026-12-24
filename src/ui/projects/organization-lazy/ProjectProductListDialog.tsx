@@ -17,11 +17,13 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
-import { Copy, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { recordedWrite } from '@/state/projectUndoStack';
+import { Copy, Download, Upload } from 'lucide-react';
+import { FileSpreadsheet } from '@/ui/icons/moreIcons';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
@@ -446,7 +448,7 @@ export function ProjectProductListDialog({
             onClick={() => void handleConfirm()}
             type="button"
           >
-            {saving ? COPY.saving : COPY.confirmSave(confirmedAssignments.length)}
+            <SteadyLabel busy={saving} rest={COPY.confirmSave(confirmedAssignments.length)} working={COPY.saving} />
           </button>
         </>
       }

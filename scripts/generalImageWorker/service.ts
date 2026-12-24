@@ -30,18 +30,23 @@ import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSo
 import type { NativeLamaInpainter } from './lamaNativeRunner';
 import type { SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModelTypes';
 import { createWorkerSceneModelTools, rememberedSceneSamAnswer, SceneSamMemo, SceneSamSourceStore, type SceneSamQuestion } from './sceneModelWorkerAdapter';
-import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
+import { IMAGE_REQUEST_FEATURE_HEADERS, showsMoreThanAsked } from './markedPhotoRequest';
+import { framedMaskCoversOriginal, prepareFramedImageEdit } from '@/lib/automation/generalImage/framedImageEdit';
 import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
-import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { formatGeneralImageProviderStateHeader, GENERAL_IMAGE_NEWER_MODELS_HEADER, GENERAL_IMAGE_PROVIDER_STATE_HEADER, parseGeneralImageNewerModelsHeader } from '@/lib/automation/generalImage/providerState';
-import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus } from '@/lib/automation/generalImage/engineProblem';
+import { formatGeneralImageEngineProblemHeader, GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, generalImageEngineProblemForRefusal, generalImageEngineProblemForStatus, type GeneralImageEngineProblem, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
-import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
+import { RESTART_HOLD_PATH, createRestartHold } from './restartHold';
+import { localWorkerComputePool, WorkerComputeCleanupUncertainError, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { MethodAuthorTransport } from './methodAuthoring';
 import { createMethodAuthoringRoute } from './methodAuthoringRoute';
+import { answerOwnerSettings, isOwnerSettingsRoute } from './ownerSettingsRoute';
+import { spendLogBeside } from '../spendTotal/read';
+import { spendLedgerMirror } from '../spendTotal/record';
 import type { CapabilityAuthorTransport } from './capabilityAuthoringProvider';
 import { createCapabilityAuthoringRoute } from './capabilityAuthoringRoute';
 import { isRecord } from '@/lib/guards';
@@ -54,20 +59,22 @@ import { decodeImagePacket, encodeImagePacket, hasRgbaBase64, ImagePacketCache, 
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { DESKTOP_APP_ORIGIN } from '@/lib/platform/host/desktopBridgeContract';
-import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
+import { createInMemoryImageReservationLedger, isSpendRecordDiskError, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
+import { parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
+import { modelAllowanceRefusal } from './modelAllowanceRefusal';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
-  parseGeneralImageWorkerSpendCaps,
   serializeGeneralImageClearUnconfirmedHoldResponse,
   serializeGeneralImageResetUnreadableLedgerResponse,
   serializeGeneralImageSetAllowanceResponse,
   serializeGeneralImageWorkerSpendLedgerResponse,
   type GeneralImageSpendLedgerSnapshot,
+  SPEND_RECORD_BLOCKED,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 // 1. Contracts and request helpers — worker interfaces and bounded input helpers
@@ -168,7 +175,9 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 
 export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
   readonly orderedImageProviders?: true;
-  status(signal: AbortSignal): Promise<GeneralImageWorkerStatus>;
+  status(signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<GeneralImageWorkerStatus>;
+  /** Readies a local model tool before the first request, with nothing about a photo or request; never rejects. */
+  warmup?(): Promise<void>;
   propose(request: GeneralImageModelRequest, signal: AbortSignal, deadlineAt?: number): Promise<GeneralImageModelTurnResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
@@ -184,6 +193,11 @@ export interface GeneralImageComputeRunner {
   releaseTask?(taskId: string): Promise<void>;
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
+  /**
+   * Present on a runner that refuses its own sandbox work after an unproved cleanup and proves it later by itself, so the
+   * service stays open for everything else. Null while the sandbox is usable.
+   */
+  quarantineState?(): 'recovering' | 'blocked' | null;
 }
 export interface Sam31WorkerRunner { segmentTextBatch?(requests: readonly Sam31TextRequest[], signal: AbortSignal): Promise<readonly Sam31Response[]>; childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 /** Big LaMa on MPS for inpaint:lama tiles (lamaNativeRunner.ts); warmed and closed with the other native children. */
@@ -194,8 +208,10 @@ export interface GeneralImageWorkerServiceOptions {
   /** Opt-in vent/louver guard that routes measured mark removal over repeating grilles to the legacy planner (default off). */
   readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
+  /** What a copied start or restart command does with settings typed for this start; sent with every problem. */
+  readonly restart?: GeneralImageEngineRestart;
   readonly maxActiveTasks?: number;
-  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
+  readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly lamaNative?: LamaNativeWorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; /** For a worker with no ledger on disk: the shared record its charges are also added to. Off unless named, so a test or stand-in engine never adds pretend charges. */ readonly uncappedSpendLogPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number; /** Tests inject a smaller memo; the service otherwise makes its own. */ readonly sceneSamMemo?: SceneSamMemo; /** Tests inject a smaller source store. */ readonly sceneSamSources?: SceneSamSourceStore }
 export interface GeneralImageWorkerService { readonly pairUri: string; readonly token: string; listen(): Promise<void>; close(): Promise<void>; unconfirmedOnStartup?(): readonly ImageReservationRecord[]; spendLedgerSnapshot?(assignmentId: string): import('@/lib/automation/generalImage/types').GeneralImageSpendLedgerSnapshot; allUnconfirmedHolds?(): readonly ImageReservationRecord[] }
 /** Maximum time a graceful worker stop keeps the ledger lock while waiting for in-flight upstream image calls to settle. */
 export const WORKER_SHUTDOWN_SETTLEMENT_DRAIN_MS = 120_000;
@@ -217,7 +233,7 @@ class PersonCheckFailedError extends Error {
 interface TaskGrant {
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
-  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null; localRemovalEvidence?: LocalRemovalEvidence
+  readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; readonly maxModelCalls?: number; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; postedImageRequests?: PostedImageRequests; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null; localRemovalEvidence?: LocalRemovalEvidence
 }
 interface Operation { detachedPaidSettlement?: boolean; requestLocalCancellation?: boolean; taskId: string | null; collectionParentKey:string|null; collectionEpochKey:string|null; readonly controller: AbortController; readonly settled: Promise<void>; settle(): void; cleanup: Promise<void> | null; computeStarted: boolean }
 /** The page origins a worker may pair with: https, the loopback http dev page, or exactly the desktop app (ADR draft-desk-engine). */
@@ -231,7 +247,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
   const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
-    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER,
+    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MARKED_PHOTO_HEADER,
     GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
     GENERAL_IMAGE_LAYER_RANK_HEADER,
     GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
@@ -639,7 +655,7 @@ function requestsSupportSet(value:unknown):boolean {
 function advanceIntent(grant: TaskGrant, epoch: number): boolean {
   if (!Number.isSafeInteger(epoch) || epoch < 0 || (grant.intentEpoch !== null && epoch < grant.intentEpoch)) return false;
   if (!grant.preparations.useIntentEpoch(epoch)) return false;
-  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.framedOutputs?.clear(); grant.unfinalizedEngineRegionIds?.clear(); grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
+  if (grant.intentEpoch !== null && grant.intentEpoch !== epoch) { grant.framedOutputs?.clear(); grant.unfinalizedEngineRegionIds?.clear(); grant.postedImageRequests?.clear(); grant.working?.revoke(); grant.working = null; grant.workingContext = null; }
   grant.intentEpoch = epoch;
   return grant.regions === null || grant.regions.useIntentEpoch(epoch);
 }
@@ -786,6 +802,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       releaseTask: rawRunner.releaseTask?.bind(rawRunner),
       qualifiedPythonTools: rawRunner.qualifiedPythonTools?.bind(rawRunner),
       drain: rawRunner.drain?.bind(rawRunner),
+      quarantineState: rawRunner.quarantineState?.bind(rawRunner),
     },
     sam31: rawSam && {
       status: signal => rawSam.status(signal),
@@ -853,6 +870,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const operations = new Set<Operation>();
   let statusControls = 0; let cancelControls = 0; let spendControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
+  const restartHold=createRestartHold(()=>({requests:pending,tasks:grants.size,settlingTasks:admittingTasks+backgroundRetirements.size+cancelControls,sets:collection?.openSets??0,paidCalls:paidCallRunner.pendingCount()}));
   const collection=options.collectionJournal ? new GeneralImageCollectionBroker(options.collectionJournal,capacity) : null;
   const nativeRunners=[options.sam31].flatMap(runner=>runner?.warmup?[{warmup:(signal:AbortSignal)=>runner.warmup!(signal),close:()=>runner.close()}]:[]);
   if(options.lamaNative){const lama=options.lamaNative;nativeRunners.push({warmup:signal=>lama.warmup(signal),close:()=>lama.close()});}
@@ -862,9 +880,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const backgroundRetirements=new Set<Promise<void>>();
   let journalCleanupError:unknown;
   const quarantine=()=>{closing=true;for(const operation of operations)operation.controller.abort();};
+  /** The runner holds this failure itself: it refuses every sandbox job until the container is proved gone. */
+  const containedByRunner=(error:unknown):boolean=>error instanceof WorkerComputeCleanupUncertainError&&options.runner.quarantineState!==undefined;
+  const quarantineUnlessContained=(error:unknown):void=>{if(containedByRunner(error))return;journalCleanupError??=error;quarantine();};
   async function releaseLayerSourceTask(id: string): Promise<void> {
     try { await options.runner.releaseTask?.(id); }
-    catch (error) { journalCleanupError ??= error; quarantine(); throw error; }
+    catch (error) { quarantineUnlessContained(error); throw error; }
   }
   let samRecovery: Promise<void> | null = null;
   let recoverSam = false;
@@ -917,6 +938,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   };
   const cancel = async (id: string): Promise<void> => {
     const grant=grants.get(id);
+    let uncertain: unknown;
     const drain=(async()=>{
       const child = finiteChild(id); if (child) child.finish();
       if (grant) {retireGrant(grant);idleRetirements.add(id);}
@@ -926,9 +948,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const nonDetached = matching.filter(operation => !operation.detachedPaidSettlement);
       const results = await Promise.allSettled(nonDetached.map(settleOperation));
       const failed = results.find(result => result.status === 'rejected');
-      if (failed?.status === 'rejected') throw failed.reason;
-      await releaseLayerSourceTask(id);
+      if (failed?.status === 'rejected' && !containedByRunner(failed.reason)) throw failed.reason;
+      await releaseLayerSourceTask(id).catch(error => { if (!containedByRunner(error)) throw error; uncertain ??= error; });
       await flushRetired(id);
+      // The task is retired, but Stop must not claim that a container of it is gone.
+      uncertain ??= failed?.reason;
+      if (uncertain !== undefined) throw uncertain;
     })();
     await drain;
   };
@@ -937,11 +962,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if(grant?.revoked)idleRetirements.add(id);
     if(!idleRetirements.has(id)||!scheduler.isTaskIdle(id)||[...operations].some(operation=>operation.taskId===id&&!operation.detachedPaidSettlement&&operation!==settling))return;
     if(grant){retireGrant(grant);grants.delete(id);}wholePhotoGrants.delete(id);idleRetirements.delete(id);
-    await releaseLayerSourceTask(id);
+    await releaseLayerSourceTask(id).catch(error=>{if(!containedByRunner(error))throw error;});
     if(collection?.hasTask(id))await collection.retireTask(id,new AbortController().signal);
   };
   const trackRetirement=(id:string):void=>{
-    const pending=flushRetired(id).catch(error=>{journalCleanupError??=error;quarantine();});
+    const pending=flushRetired(id).catch(quarantineUnlessContained);
     backgroundRetirements.add(pending);void pending.finally(()=>backgroundRetirements.delete(pending));
   };
   const pinPolicy = (policy: GeneralImageModelRoutingPolicy): boolean => {
@@ -956,11 +981,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   };
   const requiresNamedImageService = (imageService: GeneralImageWorkerStatus['imageService']) =>
     options.backend.orderedImageProviders || imageService?.provider !== 'openai';
-  const routingPolicy = async (signal: AbortSignal): Promise<Readonly<{ policy: GeneralImageModelRoutingPolicy; imageService: GeneralImageWorkerStatus['imageService']; originalReference:GeneralImageOriginalReferenceCapability|null }> | null> => {
-    const status = await options.backend.status(signal);
+  const setEngineProblem = (response: ServerResponse, problem: GeneralImageEngineProblem): void => { response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader({ ...problem, ...options.restart })); };
+  const routingPolicy = async (signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<Readonly<{ policy: GeneralImageModelRoutingPolicy; imageService: GeneralImageWorkerStatus['imageService']; originalReference:GeneralImageOriginalReferenceCapability|null }> | null> => {
+    const status = await options.backend.status(signal, approvedService);
     const policy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
     if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable');
+    if (!status.providerReady) throw new GeneralImageModelTurnError('model-provider-unavailable', null, null, null, undefined, generalImageEngineProblemForStatus(status, true));
     if (!policy || status.provider !== policy.plannerProvider || status.model !== policy.routine.model) return null;
     const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
     if (status.imageService !== null && imageService === null) return null;
@@ -1567,8 +1593,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   };
   const pairing = createEnginePairing(hasServiceProof);
   const requestJournal = new WorkerRequestJournal();
-  const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory);
-  const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
+  // Counted, not capped: these charges go beside the ledger, never into it, where they would use up the daily cap.
+  const uncappedSpendLog = options.reservationLedgerPath ? spendLogBeside(options.reservationLedgerPath) : options.uncappedSpendLogPath ?? null;
+  const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory, uncappedSpendLog);
+  const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory, uncappedSpendLog);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
     const digest = sourceDigest(pixels);
     if (!digest) return null;
@@ -1665,11 +1693,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const capabilityAuthorReceiptId = request.method === 'GET' && path.startsWith(capabilityAuthorReceiptPrefix) ? path.slice(capabilityAuthorReceiptPrefix.length) : null;
       const capabilityAuthorStatus = request.method === 'GET' && path === capabilityAuthorPath;
       const capabilityAuthorRun = request.method === 'POST' && path === capabilityAuthorPath;
-      const spendCapsRoute = path === '/v1/spend/caps' && (request.method === 'GET' || request.method === 'POST');
-      const isSpendControl = spendCapsRoute || (request.method === 'GET' && path === '/v1/spend/ledger')
+      const ownerSettingsRoute = isOwnerSettingsRoute(request.method, path);
+      const isSpendControl = ownerSettingsRoute || (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'));
       const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      if (request.method === 'POST' && requestUrl.pathname + requestUrl.search === RESTART_HOLD_PATH) { const held = restartHold.take(); send(response, held ? 200 : 409, { held }, origin); return; }
+      if (isOperation) { if (restartHold.held()) { send(response, 503, { code: 'worker-closing' }, origin); return; } restartHold.used(); }
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/collection/stop' ? 'cancel' : 'status';
@@ -1741,12 +1771,11 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
           // Why the engine cannot serve a request (a sign-in, a missing tool or key, a used-up quota, a stopped sandbox), in
           // the closed form only, so the Send card can say it before anything is sent.
-          const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready);
-          if (engineProblem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(engineProblem));
+          const engineProblem = generalImageEngineProblemForStatus(backendStatus, ready, Date.now(), options.runner.quarantineState?.() === 'recovering');
+          if (engineProblem) setEngineProblem(response, engineProblem);
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
-          response.setHeader(GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE);
-          response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
+          for (const [header, feature] of IMAGE_REQUEST_FEATURE_HEADERS) response.setHeader(header, feature);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);
           response.setHeader(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER, GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE);
@@ -1764,17 +1793,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
         return;
       }
-      if (spendCapsRoute) {
-        if (request.method === 'POST') {
-          const caps = parseGeneralImageWorkerSpendCaps(await readBody(request, 512, controller.signal, imageCache));
-          if (!caps) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-          if (!beforeDeadline() || controller.signal.aborted) return;
-          if (!await reservationLedger.setSpendCaps(caps)) { send(response, 409, { code: 'spend-caps-unavailable' }, origin); return; }
-          send(response, 200, caps, origin);
-        } else {
-          if (reservationLedger.health() !== 'ready') { send(response, 409, { code: 'spend-caps-unavailable' }, origin); return; }
-          send(response, 200, reservationLedger.spendCaps(), origin);
-        }
+      if (ownerSettingsRoute) {
+        const reply = await answerOwnerSettings(request.method, path, reservationLedger, bytes => readBody(request, bytes, controller.signal, imageCache), () => beforeDeadline() && !controller.signal.aborted);
+        if (reply) send(response, reply.status, reply.body, origin);
         return;
       }
       if (path === '/v1/spend/ledger') {
@@ -2061,8 +2082,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
         if (allowanceMicros > 0 && reservationLedger.health() === 'locked') {
-          await reservationLedger.retryLock();
+          await reservationLedger.retryLock(controller.signal);
         }
+        if (!beforeDeadline()) return;
         if (reservationLedger.health() !== 'ready') {
           send(response, 409, {
             code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2113,8 +2135,14 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           send(response, 400, { code: 'invalid-request' }, origin);
           return;
         }
-        const reset = await reservationLedger.resetUnreadable();
-        if (!reset.ok) { send(response, 409, { code: 'spend-ledger-not-unreadable' }, origin); return; }
+        const reset = await reservationLedger.resetUnreadable().catch((error: unknown) => {
+          if (isSpendRecordDiskError(error)) return { ok: false, blocked: SPEND_RECORD_BLOCKED.disk } as const;
+          throw error;
+        });
+        if (!reset.ok) {
+          send(response, 409, reset.blocked ? { code: 'spend-ledger-unreadable', message: reset.blocked } : { code: 'spend-ledger-not-unreadable' }, origin);
+          return;
+        }
         if (beforeDeadline()) send(response, 200, serializeGeneralImageResetUnreadableLedgerResponse({
           version: GENERAL_IMAGE_PROTOCOL,
           reset: true,
@@ -2132,7 +2160,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const localFill = [...operations].some(active => active.taskId === taskId && active.requestLocalCancellation && active.computeStarted);
         const retirement = cancel(taskId);
         if (localFill) {
-          const pending = retirement.catch(error => { journalCleanupError ??= error; quarantine(); });
+          const pending = retirement.catch(quarantineUnlessContained);
           backgroundRetirements.add(pending);
           void pending.finally(() => backgroundRetirements.delete(pending));
           send(response, 202, { retired: true, teardownInFlight: true }, origin);
@@ -2383,13 +2411,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const reviewedTurn = turn;
         if(reviewedTurn.qualityEvidence&&(!source||!candidate||!await runWorkerRaster(opSignal, () => verifyWorkerQualityReview(reviewedTurn,source,candidate,qualityCurrent))||!qualityCurrent())){send(response,409,{code:'quality-evidence-unavailable'},origin);return;}
       }
-      const policy = turn ? await routingPolicy(opSignal) : null;
+      const policy = turn ? await routingPolicy(opSignal, grants.get(turn.taskId)?.imageService) : null;
       if (turn && (!policy || turn.routingPolicyId !== policy.policy.policyId)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       releaseSlot = turn ? await scheduler.acquireModel(opSignal) : path === '/v1/image-edit' ? await scheduler.acquireImage(controller.signal) : path === '/v1/experiment' ? null : await scheduler.acquireNative(controller.signal);
       if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
       let currentPolicy = policy;
       if (turn) {
-        currentPolicy = await routingPolicy(opSignal);
+        currentPolicy = await routingPolicy(opSignal, grants.get(turn.taskId)?.imageService);
         if (!beforeDeadline(operation.taskId ? grants.get(operation.taskId) : undefined)) throw new Error('cancelled');
         if (!currentPolicy || JSON.stringify(currentPolicy.policy) !== JSON.stringify(policy?.policy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       }
@@ -2413,6 +2441,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               && parsed.assets.length === 1 && parsed.assets[0]?.role === 'source'
               && parsed.previews.some(preview => preview.role === 'source' && !preview.crop)
               && parsed.previews.some(preview => preview.role === 'candidate' && !preview.crop)));
+        // Refused before anything is reserved or any model is called: the plan could not be tried until the sandbox is back.
+        const sandboxPause = grant ? null : options.runner.quarantineState?.() ?? null;
+        if (sandboxPause !== null) {
+          setEngineProblem(response, { kind: sandboxPause === 'recovering' ? 'sandbox-recovering' : 'sandbox-down', checked: true });
+          send(response, 503, { code: 'model-provider-unavailable' }, origin); return;
+        }
         if (!grant && (opensTaskForPlanning || opensTaskForLocalReview) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId)) {
           releaseAdmission = reserveTaskAdmission();
           if (!releaseAdmission) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
@@ -2422,8 +2456,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             ? { modelMicros: parsed.assignmentModelAllowanceMicros, totalMicros: parsed.assignmentTotalAllowanceMicros }
             : undefined;
           if (reservationLedger.health() === 'locked') {
-            await reservationLedger.retryLock();
+            await reservationLedger.retryLock(opSignal);
           }
+          if (!beforeDeadline()) return;
           if (reservationLedger.health() !== 'ready') {
             send(response, 409, {
               code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
@@ -2486,7 +2521,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const continuationKind=getVerifiedContinuationReview(providerRequest)?.kind;
         const localContinuation=continuationKind==='reviewed-local-integration'||continuationKind==='accepted-current-region';
         if (workingReview) {
-          const dispatchPolicy=await routingPolicy(opSignal);
+          const dispatchPolicy=await routingPolicy(opSignal, grant.imageService);
           if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || (!localContinuation||dispatchPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'routing-policy-changed'},origin); return; }
         }
         const {repairReviewVersion:_repairReviewVersion, glassFallbackPending:_glassFallbackPending, assignmentId:_brokerAssignmentId, assignmentAllowanceMicros:_brokerImageAllowance,
@@ -2524,10 +2559,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (grant.calls >= generalImageModelCallCap(grant.maxModelCalls) || grant.maxModelCost - grant.modelCost < ceiling) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         const modelCallId = randomBytes(16).toString('hex');
         const record = { reservationId: modelCallId, assignmentId: grant.assignmentId, taskId: parsed.taskId, reservedMicros: ceiling };
-        if (!await reservationLedger.reserveAssignmentCall('model', record, opSignal)) {
-          send(response, 409, { code: 'model-budget-exhausted' }, origin);
-          return;
-        }
+        const refusal = () => modelAllowanceRefusal(reservationLedger.assignmentSnapshot(grant.assignmentId));
+        if (!await reservationLedger.reserveAssignmentCall('model', record, opSignal)) { send(response, 409, refusal(), origin); return; }
         const current = () => beforeDeadline(grant) && !opSignal.aborted && liveGrant(parsed.taskId) === grant
           && (!child || child.current() && !child.dispatchSignal.aborted);
         let reservation: FiniteChildReservation | null = null;
@@ -2544,7 +2577,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             await reservation?.settle(0);
           }
         }
-        if (!dispatched) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
+        if (!dispatched) { send(response, 409, refusal(), origin); return; }
         grant.calls += 1;
         grant.modelCost += ceiling;
         grant.repairCalls += Number(parsed.routing.route === 'repair');
@@ -2593,7 +2626,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'region and variant routes are retired');
           }
           if (workingReview) {
-            const reviewedPolicy=await routingPolicy(opSignal);
+            const reviewedPolicy=await routingPolicy(opSignal, grant.imageService);
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
           }
           for (const diagnostic of receipt.proposalDiagnostics ?? []) {
@@ -2632,7 +2665,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             process.stderr.write(`model-turn-refused ${error.reason}${detail ? `: ${detail}` : ''}\n`);
             // The page's words for this stop come from this closed problem, named for the tool that served the turn.
             const problem = generalImageEngineProblemForRefusal(error.problem, error.refusalCause, admittedPolicy[parsed.routing.route].provider ?? admittedPolicy.plannerProvider);
-            if (problem) response.setHeader(GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, formatGeneralImageEngineProblemHeader(problem));
+            if (problem) setEngineProblem(response, problem);
             send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}), ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
         } finally { assignmentWatch.release(); }
@@ -2874,15 +2907,16 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
       }
       operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const status = await options.backend.status(controller.signal);
+      const status = await options.backend.status(controller.signal, grant.imageService);
       const currentPlannerPolicy = parseGeneralImageModelRoutingPolicy(status.modelRouting);
       if (!currentPlannerPolicy || status.provider !== currentPlannerPolicy.plannerProvider || grant.modelPolicy !== JSON.stringify(currentPlannerPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
       const imageService = status.imageService === null ? null : parseGeneralImageImageServiceDescriptor(status.imageService);
       const serviceCeiling = imageService?.maxCostMicrosPerCall ?? 0;
       const ceiling = parsed.cropOnly ? Math.min(parsed.maxCostMicros, serviceCeiling) : serviceCeiling;
       if (reservationLedger.health() === 'locked') {
-        await reservationLedger.retryLock();
+        await reservationLedger.retryLock(controller.signal);
       }
+      if (!beforeDeadline(grant)) { if (child) child.finish(); return; }
       if (reservationLedger.health() !== 'ready') {
         if (child) child.finish();
         send(response, 409, {
@@ -2954,7 +2988,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       if ((parsed.workingInput||parsed.repairInput) && (!currentPixels || child || grant.working!==inputRegistry || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant)) { send(response,409,{code:'working-input-unavailable'},origin); return; }
       if (parsed.workingInput||parsed.repairInput) {
-        const dispatchPolicy=await routingPolicy(controller.signal);
+        const dispatchPolicy=await routingPolicy(controller.signal, grant.imageService);
         if (!dispatchPolicy || grant.modelPolicy!==JSON.stringify(dispatchPolicy.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(dispatchPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { send(response,409,{code:'task-unavailable'},origin); return; }
       }
       let writeMask = effectiveMask;
@@ -2976,12 +3010,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
       }
-      const { method, framedInput: _framedInput, surgicalCheckpoint: _surgicalCheckpoint, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
+      const { method, framedInput: _framedInput, surgicalCheckpoint: _surgicalCheckpoint, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, markedPhotoShare, ...imageRequest } = parsed;
       const activePersonMasks = repairPersonMasks ?? (postDispatchOrigin !== 'person' ? (grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null) : null);
       const safeTargetRects = imageRequest.targetRects && activePersonMasks && activePersonMasks.length > 0 && postDispatchOrigin !== 'person'
         ? trimRectsOutsidePersonMasks(imageRequest.targetRects, activePersonMasks, parsed.source.width, parsed.source.height, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
         : imageRequest.targetRects;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : parsed.surgicalCheckpoint ? { source: { ...parsed.source, ...parsed.surgicalCheckpoint } } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : parsed.surgicalCheckpoint ? { source: { ...parsed.source, ...parsed.surgicalCheckpoint } } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null,...(markedPhotoShare===undefined?{}:{markedPhoto:{share:markedPhotoShare,photo:registry.sourceAsset(),transform:parsed.framedInput?.transform??null}})};
+      if (showsMoreThanAsked(parsed, outbound, regionalMask)) { child?.finish(); send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin); return; }
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;
@@ -3075,6 +3110,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (controller.signal.aborted) releaseOnEditAbort();
       else controller.signal.addEventListener('abort', releaseOnEditAbort, { once: true });
       let callOutcome: import('./paidImageCall').PaidImageCallOutcome;
+      // The page asks for `repeats=refused` on a removal's automatic second try only, and names the person's run (`run=<id>`).
+      const { refuseRepeat, run: repeatRun } = parseImageRepeatAccept(typeof request.headers.accept === 'string' ? request.headers.accept : undefined);
       const assignmentWatch = sharedImageCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, controller.signal) : null;
       try {
         callOutcome = await paidCallRunner.dispatchReserved({
@@ -3088,7 +3125,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
             const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
               && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
-            return withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
+            return withPostedImageRequests(grant.postedImageRequests ??= new Map(), refuseRepeat, () => withImageDispatchSize({ onSize: size => { sentSize = size; }, onUploadStarting: emitDispatched }, () => withImageEscalationAudit(imageService, async (body, signal) => {
               const recorded = current() && await reservationLedger.recordImageEscalation({
                 ...body,
                 reservationId,
@@ -3105,7 +3142,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal))));
+                : options.backend.imageEdit(outbound, dispatchSignal)))), repeatRun);
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },
@@ -3335,7 +3372,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         closing = true;
         for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
       }
-      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { send(response, 503, { code: error.reason }, origin); return; }
+      if (!controller.signal.aborted && error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable') { if (error.problem) setEngineProblem(response, error.problem); send(response, 503, { code: error.reason }, origin); return; }
       send(response, controller.signal.aborted ? 409 : 502, { code: controller.signal.aborted ? 'task-cancelled' : 'worker-failed' }, origin);
     }
     finally {
@@ -3347,20 +3384,22 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (timer) clearTimeout(timer); request.off('aborted', disconnect); response.off('close', disconnect);
       if (operation) {
         try { if (controller.signal.aborted || operation.cleanup) await cleanup(operation); }
-        catch {
-          closing = true;
-          for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
+        catch (error) {
+          if (!containedByRunner(error)) {
+            closing = true;
+            for (const pendingOperation of operations) if (pendingOperation !== operation && pendingOperation.taskId !== null) pendingOperation.controller.abort();
+          }
         }
         finally {
           releaseSlot?.();releaseTask?.();
-          try{if(operation.taskId)await flushRetired(operation.taskId,operation);}catch(error){journalCleanupError??=error;quarantine();}
+          try{if(operation.taskId)await flushRetired(operation.taskId,operation);}catch(error){quarantineUnlessContained(error);}
           finally{operations.delete(operation);operation.settle();}
         }
       }
       if (control === 'status') statusControls -= 1;
       else if (control === 'cancel') cancelControls -= 1;
       else if (control === 'spend') spendControls -= 1;
-      else if (operation) pending -= 1;
+      else if (operation) { pending -= 1; restartHold.used(); }
     }
   }
   // ── 4. Listener lifecycle ───────────────────────────────────────────────────
@@ -3374,7 +3413,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     listen: async () => {
       reservationLedger = options.reservationLedgerPath
         ? await openImageReservationLedger(options.reservationLedgerPath)
-        : createInMemoryImageReservationLedger();
+        : createInMemoryImageReservationLedger(options.uncappedSpendLogPath ? spendLedgerMirror(options.uncappedSpendLogPath, 'live-task') : undefined);
       await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, HOST, () => { server.off('error', reject); void nativeReadiness.start().catch(error=>{if(error instanceof SamCleanupUncertainError){quarantine();}});resolve(); }); });
     },
     async close() {
@@ -3409,7 +3448,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if(!cleanupError)cleanupError=collectionCleanup.find(result=>result.status==='rejected')?.status==='rejected'?(collectionCleanup.find(result=>result.status==='rejected') as PromiseRejectedResult).reason:undefined;
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      // Nothing to close when the start failed before listening, for example because the spending record could not be opened.
+      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       if (cleanupError) throw cleanupError;
     },
   };

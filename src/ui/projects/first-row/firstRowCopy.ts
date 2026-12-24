@@ -1,3 +1,4 @@
+import { countText } from '@/lib/shell/copyFormat';
 import type { FirstRowReason } from '@/lib/automation/project/record/firstRowPolicy';
 
 /** What a first-row tile is captioned with: a stated fact about what was done to the photo, or the plain spot check. */
@@ -18,7 +19,9 @@ const CAPTIONS: Readonly<Record<FirstRowCaptionKey, string>> = {
 /** Every word of the first row. Imports types only, so the page may read it without loading the record code. */
 export const FIRST_ROW_COPY = {
   /** `count` is drawn in the small uppercase heading style and `rest` follows it in sentence case. */
-  heading: (ready: number) => ({ count: `${ready} ready`, rest: ' · look at the first row' }),
+  heading: (ready: number) => ({ count: `${countText(ready)} ready`, rest: ' · look at the first row' }),
+  /** Beside the ready count when only the button is offered: what the N of "Look Through the N" counts. */
+  picked: (n: number) => ` · ${n} picked to look through`,
   theOther: (n: number) => `the other ${n}`,
   lookThrough: (n: number) => `Look Through the ${n}`,
   region: 'First row',

@@ -4,8 +4,9 @@ import { PackSession, createPackWorker, createZipWorker, type PackState } from '
 import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
-import { Check, Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
+import { Check, Circle, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -14,12 +15,14 @@ import { Switch } from '@/ui/primitives/Switch';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = BUTTON_SECONDARY_LARGE;
 const quiet = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
-const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
+const input = TEXT_FIELD_CLASS.dialog + ' mt-1';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
 
 /** A box with the target's aspect ratio, `side` px on its longer side. */
@@ -33,7 +36,7 @@ function Shape({ width, height, side }: { width: number; height: number; side: n
  */
 function OutputLabel({ row, detail, reason }: { row: Outcome; detail: string; reason?: string }) {
   return <span className="flex min-w-0 items-center gap-3">
-    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center ${row.state === 'ready' ? '' : 'opacity-40'}`}><Shape width={row.target.width} height={row.target.height} side={26} /></span>
+    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center ${row.state === 'ready' ? '' : 'opacity-dim'}`}><Shape width={row.target.width} height={row.target.height} side={26} /></span>
     <span className="min-w-0"><span className="block break-words text-[12px]">{row.target.name}</span>
       <span className="block text-[11px] tabular-nums text-muted">{COPY.dimensions(row.target.width, row.target.height)} · {detail}</span>
       {reason ? <span className="block text-[11px] text-secondary">{reason}</span> : null}</span>
@@ -47,19 +50,28 @@ function AspectBox({ width, height }: { width: number; height: number }) {
       {valid ? <Shape width={width} height={height} side={44} />
         : <div className="h-8 w-8 rounded-[3px] border-[1.5px] border-dashed border-hairline" />}
     </div>
-    <span className="text-center text-[11px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
+    <span className="text-center text-[11px] leading-3 tabular-nums text-muted">{valid ? `${width} × ${height}` : '–'}</span>
   </div>;
+}
+/** A count that ticks: drawn on every tick, spoken at its start, each quarter and at most every five seconds. Give it a mounted live region. */
+function CountLine({ text, done, total, className }: { text: string; done: number; total: number; className?: string }) {
+  const spoken = useThrottledLiveAnnouncement({ phase: 'counting', text, progress: total ? done / total : null });
+  return <><p aria-hidden="true" className={className}>{text}</p><span className="sr-only">{spoken}</span></>;
 }
 /** What each selected file came to: the summary first, every file name behind a disclosure unless one needs a look. */
 function Receipt({ receipt }: { receipt: DeliveryReceipt }) {
   const requested = receipt.files.every(file => file.state === 'download-requested');
   const saved = receipt.files.filter(file => file.state === 'saved').length;
   const settled = requested || (!receipt.error && saved === receipt.files.length);
-  return <div role="status" data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
-    <p className="flex items-center gap-2 font-medium">{receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null}
-      {requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
+  const icon = receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null;
+  return <div data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
+    {/* The outcome only: the file list below changes with every file, and in here all of it would be read again each time. */}
+    <div className="space-y-1" role="status">
+      {receipt.error || settled ? <p className="flex items-center gap-2 font-medium">{icon}{requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
+        : <CountLine className="font-medium" done={saved} text={COPY.savedCount(saved, receipt.files.length)} total={receipt.files.length} />}
+      {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
+    </div>
     <p className="break-all text-secondary">{receipt.directory}</p>
-    {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
     {requested ? <p className="text-[11px] text-muted">{COPY.zipFact}</p> : null}
     <DialogDetails key={receipt.error ? 'error' : 'files'} defaultOpen={!!receipt.error} summary={COPY.receiptFiles}><ul className="max-h-32 space-y-0.5 overflow-y-auto break-all text-[11px] text-secondary">{receipt.files.map(file => <li key={file.filename}>{file.filename} · {file.state === 'saved' ? COPY.saved : file.state === 'uncertain' ? COPY.uncertain : file.state === 'download-requested' ? COPY.downloaded : COPY.unwritten}</li>)}</ul></DialogDetails>
   </div>;
@@ -85,6 +97,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const pressedPreview = useRef<HTMLElement | null>(null);
   const [mode, setMode] = useState<'fit' | 'native'>('fit');
   const [dragging, setDragging] = useState(false);
+  // null until the person ticks, unticks or clears: every ready copy counts as selected.
   const [selected, setSelected] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<DeliveryReceipt | null>(null);
@@ -244,9 +257,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   // The owner's surface widens to the results layout once there is something to prepare; until then the empty
   // results column is not drawn.
   const expanded = files.length > 0 || state.outcomes.length > 0;
-  return <div data-image-size-pack-expanded={expanded || undefined} className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-[12px] text-primary">
-    <div ref={resultsViewport} className={`grid min-h-0 flex-1 gap-4 overflow-y-auto md:overflow-hidden ${expanded ? 'md:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
-      <section className="min-w-0 space-y-4 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
+  return <div data-image-size-pack-expanded={expanded || undefined} className="-mx-4 -mb-4 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden text-[12px] text-primary">
+    <div ref={resultsViewport} className={`grid min-h-0 flex-1 gap-4 overflow-y-auto px-4 md:overflow-hidden ${expanded ? 'md:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
+      <section className="min-w-0 space-y-4 md:-mr-2 md:overflow-y-auto md:pr-2" aria-label={COPY.targets}>
         <fieldset disabled={locked} className="min-w-0 space-y-4">
           <input hidden disabled={locked} tabIndex={-1} aria-label={COPY.choose} ref={fileInput} type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple onChange={event => {
             const next = Array.from(event.target.files ?? []); event.target.value = ''; choose(next);
@@ -259,7 +272,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
               <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><Images className="h-4 w-4" /></span>
               <span className="mr-auto text-[13px] font-medium tabular-nums">{COPY.files(files.length)}</span>
               <button className={`${secondary} whitespace-nowrap`} type="button" onClick={() => fileInput.current?.click()}>{COPY.replace}</button>
-            </div> : <DialogEmptyState icon={ImagePlus} message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
+            </div> : <DialogEmptyState spot="photoDrop" message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
           </div>
           {files.length ? <DialogDetails summary={COPY.sourceDetails}>
             <ul className="max-h-28 overflow-auto pb-2 text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
@@ -267,10 +280,10 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           <Switch className="w-full rounded-floating bg-control-fill px-3 py-2" label={COPY.srgbLabel} description={COPY.srgb} checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />
           <div className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.targets}</h3>
-            {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
+            {targets.map((target, index) => <fieldset key={index} aria-label={COPY.sizeGroup(index)} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
               <AspectBox width={Number(target.width)} height={Number(target.height)} />
               <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-                {(['name', 'width', 'height'] as TargetField[]).map(field => { const error = shownError(index, field); return <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
+                {(['name', 'width', 'height'] as TargetField[]).map(field => { const error = shownError(index, field); return <label className={`${field !== 'name' ? '' : targets.length > 1 ? 'col-span-2 pr-8' : 'col-span-2'} block text-[11px] text-muted`} key={field}>{COPY[field]}
                   <input id={`size-${index}-${field}`} className={`${input} ${field === 'name' ? '' : 'text-right tabular-nums'}`} aria-label={`${COPY[field]} ${index + 1}`} inputMode={field === 'name' ? 'text' : 'numeric'} value={target[field]}
                     aria-invalid={!!error} aria-describedby={error ? `error-${index}-${field}` : undefined}
                     onChange={e => editTarget(index, { [field]: e.target.value })} />
@@ -288,7 +301,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : COPY.noneReady}</p>
           {settled && ready.length ? <>
-            <button type="button" className={quiet} {...busyRefusal(busy || !selectedRows.length, () => setSelected(null))}>{COPY.clearSelection}</button>
+            <button type="button" className={quiet} {...busyRefusal(busy || !selectedRows.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: [] }); })}>{COPY.clearSelection}</button>
             <button type="button" className={secondary} {...busyRefusal(busy || selectedRows.length === ready.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); })}>{COPY.allReady(ready.length)}</button>
           </> : null}
         </div>
@@ -324,24 +337,26 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </> : null}
       </section>
     </div>
-    <footer className="flex shrink-0 flex-wrap items-center gap-3 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
+    <footer role="group" className="flex shrink-0 flex-wrap items-center gap-3 border-t border-hairline bg-dialog-footer px-4 py-3 text-[12px]" aria-label={COPY.delivery}>
+      {/* At the far left, never where Prepare and the saves arrive: a late press on Stop must not start one. */}
+      {locked ? <button key="stop" ref={stopButton} className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : null}
       <div className="min-w-0 flex-1 basis-60 space-y-1">
         <div role="status" aria-live="polite" className="space-y-1">
-          {locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : state.running ? COPY.progress(done, state.outcomes.length)
-            : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.counts(ready.length, held)}</p>
+          {state.running && !busy ? <CountLine className="tabular-nums" done={done} text={COPY.progress(done, state.outcomes.length)} total={state.outcomes.length} />
+            : locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes, held) : COPY.counts(ready.length, held)}</p>
             : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length)}</p>}
           {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>
         {state.running ? <>
           <div role="progressbar" aria-label={COPY.preparing} aria-valuemin={0} aria-valuemax={state.outcomes.length} aria-valuenow={done} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track">
-            <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${(done / Math.max(1, state.outcomes.length)) * 100}%` }} />
+            <ProgressFill percent={(done / Math.max(1, state.outcomes.length)) * 100} />
           </div>
           <p className="text-[11px] text-muted">{COPY.setupLocked}</p>
         </> : null}
         {!locked && blocked ? <p id="size-pack-prepare-why" className="text-secondary">{blocked}</p> : null}
       </div>
       <div className="ml-auto flex flex-wrap justify-end gap-2">
-        {locked ? <button key="stop" ref={stopButton} className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
+        {locked ? null : <>
           <button type="button" className={settled ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
             <button className={directorySupported ? secondary : primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('zip'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.zip}</button>

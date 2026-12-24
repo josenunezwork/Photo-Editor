@@ -5,7 +5,8 @@ import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalI
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { runEngineHandshakeProbe } from './runEngineHandshakeProbe';
 
-export type EngineProbeInput = Readonly<{ kind: 'discover' }> | Readonly<{ kind: 'connect'; challenge: string }> | Readonly<{ kind: 'status'; address: string }>;
+/** `restart-hold` asks the engine to stay idle for a restart, with the link this tab already holds. */
+export type EngineProbeInput = Readonly<{ kind: 'restart-hold'; token: string }> | Readonly<{ kind: 'discover' }> | Readonly<{ kind: 'connect'; challenge: string }> | Readonly<{ kind: 'status'; address: string }>;
 export type EngineProbeResult = Readonly<{ kind: 'status'; worker: GeneralImageWorkerStatus }> | Readonly<{ kind: 'response'; ok: boolean; status: number; value: unknown }> | Readonly<{ kind: 'timeout' }> | Readonly<{ kind: 'wrong-version' }> | null;
 
 /** The probe has only connection authority; it never sends a photo or a model request. */

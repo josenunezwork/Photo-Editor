@@ -45,6 +45,8 @@ export interface GpuBrushDabInput {
   readonly radiusX: number;
   readonly radiusY: number;
   readonly flow: number;
+  /** See `BrushDab.buildUp`: above 0 the dab must run through the sequential program. */
+  readonly buildUp: number;
   readonly hardness: number;
   readonly pencil: boolean;
 }
@@ -155,8 +157,11 @@ const gpuBrushDabSeqFragmentShader = (clipped: boolean): string => [
   '      }',
   '    }',
   ...(clipped ? ['    mask *= sel;'] : []),
-  '    if (mask > 0.0 && params.x > cov) {',
-  '      cov = min(params.x, cov + (params.x - cov) * mask);',
+  // coverageAfterDab in brush.ts, term for term.
+  '    float toFlow = params.x - cov;',
+  '    float toFull = (1.0 - cov) * params.w;',
+  '    if (mask > 0.0) {',
+  '      cov = toFlow >= toFull ? min(params.x, cov + toFlow * mask) : min(1.0, cov + toFull * mask);',
   '    }',
   '  }',
   '  outColor = vec4(cov, 0.0, 0.0, 1.0);',
@@ -426,6 +431,7 @@ export class GpuPaintEvaluator {
   private readonly gpuDabParamsScratch = new Float32Array(GPU_DAB_CHUNK_SIZE * 4);
   private gpuCoverageTexture: Texture | null = null;
   private gpuCoverageScratchTexture: Texture | null = null;
+  private gpuCoverageLayerId: string | null = null;
   private cloneMergedSourceTexture: Texture | null = null;
   private cloneMergedDocumentId: string | null = null;
   private cloneMergedWitness: CompositeReadbackWitnessV1 | null = null;
@@ -453,15 +459,25 @@ export class GpuPaintEvaluator {
 
   /** Frees the per-stroke coverage and merged-source textures; programs stay linked. */
   releaseStagingTextures(): void {
-    this.gpuCoverageTexture?.destroy();
-    this.gpuCoverageTexture = null;
-    this.gpuCoverageScratchTexture?.destroy();
-    this.gpuCoverageScratchTexture = null;
+    this.releaseCoverage();
     this.cloneMergedSourceTexture?.destroy();
     this.cloneMergedSourceTexture = null;
     this.cloneMergedDocumentId = null;
     this.cloneMergedWitness = null;
+  }
+
+  private releaseCoverage(): void {
+    this.gpuCoverageTexture?.destroy();
+    this.gpuCoverageTexture = null;
+    this.gpuCoverageScratchTexture?.destroy();
+    this.gpuCoverageScratchTexture = null;
+    this.gpuCoverageLayerId = null;
     this.gpuCoverageState = null;
+  }
+
+  /** Frees the stroke coverage when the last layer painted with it is one of `layerIds`. */
+  releaseCoverageFor(layerIds: ReadonlySet<string>): void {
+    if (this.gpuCoverageLayerId !== null && layerIds.has(this.gpuCoverageLayerId)) this.releaseCoverage();
   }
 
   /** Frees the staged merged Clone source when it belongs to a document that is paging out. */
@@ -715,7 +731,8 @@ export class GpuPaintEvaluator {
             let uniformFlow = firstFlow >= activeState.maxFlow - 1e-6;
             for (let i = 0; i < chunkLen; i += 1) {
               const dab = dabs[offset + i]!;
-              if (Math.abs(dab.flow - firstFlow) > 1e-6) {
+              // The blend program can only approach one flow; build-up reads the coverage back.
+              if (dab.buildUp > 0 || Math.abs(dab.flow - firstFlow) > 1e-6) {
                 uniformFlow = false;
               }
               if (dab.flow > activeState.maxFlow) {
@@ -730,7 +747,7 @@ export class GpuPaintEvaluator {
               this.gpuDabParamsScratch[base] = dab.flow;
               this.gpuDabParamsScratch[base + 1] = exponent;
               this.gpuDabParamsScratch[base + 2] = dab.pencil ? 1 : 0;
-              this.gpuDabParamsScratch[base + 3] = 0;
+              this.gpuDabParamsScratch[base + 3] = dab.buildUp;
             }
 
             if (uniformFlow) {
@@ -979,6 +996,7 @@ export class GpuPaintEvaluator {
     } else {
       this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
     }
+    this.gpuCoverageLayerId = layerId;
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,
@@ -1091,6 +1109,7 @@ export class GpuPaintEvaluator {
         };
     this.host.ensureLazyBackupBeforeRegionWrite(backupId, layerId, 'layer', { x: rx, y: ry, w: rw, h: rh }, extraReadRect);
 
+    this.gpuCoverageLayerId = layerId;
     const stamped = this.stampGpuDabsIntoCoverage(
       strokeKey,
       width,

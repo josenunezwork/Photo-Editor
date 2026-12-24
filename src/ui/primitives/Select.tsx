@@ -1,10 +1,12 @@
 import {
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type Ref,
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -13,10 +15,10 @@ import * as SelectPrimitive from '@radix-ui/react-select';
 import { clsx } from 'clsx';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 
-import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
-
 import { Tooltip } from './Tooltip';
-import { MENU_GROUP_LABEL_CLASS, MENU_SEPARATOR_CLASS } from './menuStyles';
+import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
+import { MenuIcon, MenuKeys, MenuPicture, MenuReason } from './menuParts';
+import { MENU_GROUP_LABEL_CLASS, MENU_MOTION_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS } from './menuStyles';
 import {
   selectDisabledTriggerLabel,
   selectDisplayLabel,
@@ -24,13 +26,21 @@ import {
   selectPreviewAllowsFocus,
   selectPreviewAnnouncement,
   selectPreviewDescription,
-  selectPreviewFooterLabel,
+  selectWidestLabel,
   type SelectMetaOption,
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
 export type SelectOption = SelectMetaOption & {
   disabled?: boolean;
+  /** Why it is unavailable, written under the label. */
+  disabledReason?: string;
+  /** Drawn in a 16 px column before the label; one option with an icon gives the whole list the column. */
+  icon?: ReactNode;
+  /** A small picture of what the option gives, in the 36 x 24 box of `MenuPicture`; it too gives the whole list the column. */
+  picture?: ReactNode;
+  /** Which end of the row `picture` sits at; the start unless told otherwise. */
+  pictureSide?: 'leading' | 'trailing';
   /** The full text for a hover tooltip, when the label is shortened. */
   title?: string;
   /** A key chord shown right-aligned in muted text, in the same glyphs the menus use. Display only; it binds nothing. */
@@ -50,7 +60,7 @@ interface SelectProps {
   groups?: SelectOptionGroup[];
   label: string;
   className?: string;
-  /** Extra classes for the portaled listbox, e.g. `!z-[70]` inside a surface stacked above z-50. */
+  /** Extra classes for the portaled listbox, e.g. `!z-over-studio` inside a surface stacked above `z-dialog`. */
   contentClassName?: string;
   disabled?: boolean;
   disabledTooltip?: ReactNode;
@@ -60,6 +70,8 @@ interface SelectProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   preview?: SelectPreviewConfig;
+  /** One quiet line above the rows, for something true of the whole list. */
+  note?: string;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
   /**
@@ -79,6 +91,16 @@ interface SelectProps {
   invalid?: boolean;
 }
 
+/** Read by `VALUE_CLASS` below; Radix's Value drops `className` and `style` but passes attributes through. */
+const WIDEST_ATTRIBUTE = 'data-widest';
+/**
+ * The shown value truncates instead of pushing the chevron out, and an unseen line under it holds the widest option, so
+ * choosing another one never changes the trigger's width and never moves the controls beside it.
+ */
+const VALUE_CLASS =
+  '[&>span:first-child]:min-w-0 [&>span:first-child]:truncate [&>span:first-child]:text-left '
+  + '[&>span:first-child]:after:invisible [&>span:first-child]:after:block [&>span:first-child]:after:h-0 [&>span:first-child]:after:overflow-hidden [&>span:first-child]:after:content-[attr(data-widest)]';
+
 export function Select({
   value,
   options = [],
@@ -93,6 +115,7 @@ export function Select({
   open,
   onOpenChange,
   preview,
+  note,
   tooltip,
   triggerRef,
   triggerTitle,
@@ -252,12 +275,16 @@ export function Select({
     [],
   );
 
-  const hasGroups = groups.length > 0;
+  const filterRef = useRef<MenuFilter | null>(null);
   const triggerClassName = clsx(
     // The select-trigger of the button system (docs/DESIGN_SYSTEM.md, Buttons): the quiet button fill with no border, so
     // it lines up with the buttons beside it; hover lifts the fill, focus draws the accent ring.
-    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded bg-button-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100 disabled:hover:bg-[var(--button-disabled-fill)] data-[placeholder]:text-secondary',
-    disabled && 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)] opacity-100 hover:bg-[var(--button-disabled-fill)]',
+    'control-field focus-ring group flex h-7 min-w-0 items-center justify-between gap-2 rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
+    VALUE_CLASS,
+    // One or the other, never both: Tailwind orders classes by name, and the enabled fill used to win over the disabled one.
+    disabled
+      ? 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]'
+      : 'bg-button-fill text-primary hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover data-[placeholder]:text-secondary aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
@@ -304,9 +331,9 @@ export function Select({
       onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
       title={triggerTitle}
     >
-      <SelectPrimitive.Value>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
+      <SelectPrimitive.Value {...{ [WIDEST_ATTRIBUTE]: selectWidestLabel(options, groups) }}>{showItems ? undefined : selectOptionLabel(value, options, groups)}</SelectPrimitive.Value>
       <SelectPrimitive.Icon asChild>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180" />
+        <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro motion-reduce:transition-none group-data-[state=open]:rotate-180', disabled ? 'text-[var(--button-disabled-text)]' : 'text-muted')} />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
@@ -315,9 +342,6 @@ export function Select({
   const triggerTooltip = disabled ? disabledTooltipContent : tooltip;
   const hasTooltipWrapper = Boolean(tooltip) || Boolean(disabledTooltip);
 
-  const previewFooterLabel = previewEnabled
-    ? selectPreviewFooterLabel(previewValue, value, options, groups)
-    : '';
   const previewAnnouncement = previewEnabled
     ? selectPreviewAnnouncement(previewValue, value, options, groups)
     : '';
@@ -357,7 +381,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className={'z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden floating-material rounded-floating border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out' + (contentClassName ? ' ' + contentClassName : '')}
+            className={'z-dialog flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width))] max-w-[min(320px,calc(100vw-24px))] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined
@@ -368,52 +392,20 @@ export function Select({
             onPointerMoveCapture={
               previewEnabled ? recordPointerModality : undefined
             }
+            collisionPadding={8}
+            onEscapeKeyDown={(event) => { escapeClearsFilter(filterRef, event); }}
             position="popper"
             sideOffset={4}
           >
-            <SelectPrimitive.ScrollUpButton className="flex h-6 shrink-0 items-center justify-center border-b border-border bg-panel-raised text-muted">
-              <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
-            </SelectPrimitive.ScrollUpButton>
-            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto">
-              {hasGroups
-                ? groups.map((group, groupIndex) => (
-                    <SelectPrimitive.Group key={group.label}>
-                      {groupIndex > 0 ? (
-                        <SelectPrimitive.Separator className={MENU_SEPARATOR_CLASS} />
-                      ) : null}
-                      <SelectPrimitive.Label className={MENU_GROUP_LABEL_CLASS}>
-                        {group.label}
-                      </SelectPrimitive.Label>
-                      {group.options.map((option) => (
-                        <SelectItem
-                          key={option.value}
-                          onFocus={
-                            previewEnabled ? previewFocusedValue : undefined
-                          }
-                          option={option}
-                        />
-                      ))}
-                    </SelectPrimitive.Group>
-                  ))
-                : options.map((option) => (
-                    <SelectItem
-                      key={option.value}
-                      onFocus={previewEnabled ? previewFocusedValue : undefined}
-                      option={option}
-                    />
-                ))}
-            </SelectPrimitive.Viewport>
-            <SelectPrimitive.ScrollDownButton className="flex h-6 shrink-0 items-center justify-center border-t border-border bg-panel-raised text-muted">
-              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-            </SelectPrimitive.ScrollDownButton>
-            {previewEnabled ? (
-              <div className="pointer-events-none shrink-0 border-t border-border px-2 py-1.5 text-[11px] text-secondary">
-                <span aria-hidden="true">{previewFooterLabel}</span>
-                <span aria-atomic="true" aria-live="polite" className="sr-only">
-                  {previewAnnouncement}
-                </span>
-              </div>
-            ) : null}
+            <SelectRows
+              filterRef={filterRef}
+              groups={groups}
+              note={note}
+              onFocus={previewEnabled ? previewFocusedValue : undefined}
+              onNone={clearPreview}
+              options={options}
+            />
+            {previewEnabled ? <span aria-atomic="true" aria-live="polite" className="sr-only">{previewAnnouncement}</span> : null}
           </SelectPrimitive.Content>
         </SelectPrimitive.Portal> : null}
       </SelectPrimitive.Root>
@@ -429,29 +421,122 @@ function preventSelectOpen(event: { preventDefault: () => void }) {
   event.preventDefault();
 }
 
+const SCROLL_HINT_CLASS = 'flex h-5 shrink-0 items-center justify-center text-muted';
+const readyOptions = (surface: HTMLElement) => [...surface.querySelectorAll<HTMLElement>('[role="option"]:not([data-disabled]):not([data-filtered])')];
+const chosenOption = (surface: HTMLElement) => surface.querySelector<HTMLElement>('[role="option"][data-state="checked"]');
+
+/** Everything inside the list. Radix mounts it afresh at each open, so a filter never outlives the list it was typed in. */
+function SelectRows({ filterRef, groups, note, onFocus, onNone, options }: {
+  filterRef: MutableRefObject<MenuFilter | null>;
+  groups: SelectOptionGroup[];
+  note?: string;
+  onFocus?: (value: string) => void;
+  onNone: () => void;
+  options: SelectOption[];
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const all = groups.length > 0 ? groups.flatMap((group) => group.options) : options;
+  const long = all.length > MENU_FILTER_ROWS;
+  const filter = useMenuFilter({
+    active: long,
+    home: chosenOption,
+    onNone,
+    rows: readyOptions,
+    // Null while Radix keeps the closed list's rows in a detached fragment.
+    surface: () => listRef.current?.closest<HTMLElement>('[role="listbox"]') ?? null,
+  });
+  useLayoutEffect(() => {
+    if (!listRef.current?.isConnected) return;
+    filterRef.current = filter;
+    return () => { filterRef.current = null; };
+  });
+  const words = menuFilterWords(filter.query);
+  const named = groups.length > 0
+    ? groups.flatMap((group) => group.options.map((option) => ({ group: group.label, option })))
+    : options.map((option) => ({ group: '', option }));
+  const found = words.length === 0 ? null : new Set(menuFilterFind(named, words, ({ group, option }) => ({
+    group, own: [option.label, option.title].join(' '),
+  })).map(({ option }) => option));
+  const count = found?.size ?? all.length;
+  // Radix looks again at whether the list can scroll only when it scrolls.
+  useLayoutEffect(() => { listRef.current?.dispatchEvent(new Event('scroll')); }, [count]);
+  const columns = {
+    icons: all.some((option) => Boolean(option.icon)),
+    pictures: all.some((option) => Boolean(option.picture) && option.pictureSide !== 'trailing'),
+  };
+  const row = (option: SelectOption) => (
+    <SelectItem columns={columns} hidden={found !== null && !found.has(option)} key={option.value} onFocus={onFocus} option={option} />
+  );
+  return (
+    <>
+      {long ? <div className="shrink-0 px-1 pt-1 [&>*]:mb-0"><MenuFilterLine count={count} filter={filter} /></div> : null}
+      {/* No width of its own, so a sentence wraps instead of widening the list. */}
+      {note ? <div className="w-0 min-w-full shrink-0 border-b border-hairline px-3 py-2 text-[11px] leading-4 text-secondary" role="presentation">{note}</div> : null}
+      <SelectPrimitive.ScrollUpButton className={SCROLL_HINT_CLASS}>
+        <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
+      </SelectPrimitive.ScrollUpButton>
+      <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1" ref={listRef}>
+        {groups.length > 0
+          ? groups.map((group, groupIndex) => (
+              // While filtering, the group titles stand aside: the matches are one short list.
+              <SelectPrimitive.Group key={group.label}>
+                {words.length === 0 && groupIndex > 0 ? <SelectPrimitive.Separator className={MENU_SEPARATOR_CLASS} /> : null}
+                <SelectPrimitive.Label className={words.length > 0 ? 'sr-only' : MENU_GROUP_LABEL_CLASS}>{group.label}</SelectPrimitive.Label>
+                {group.options.map(row)}
+              </SelectPrimitive.Group>
+            ))
+          : options.map(row)}
+        {count === 0 && words.length > 0 ? <MenuFilterEmpty /> : null}
+      </SelectPrimitive.Viewport>
+      <SelectPrimitive.ScrollDownButton className={SCROLL_HINT_CLASS}>
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+      </SelectPrimitive.ScrollDownButton>
+    </>
+  );
+}
+
 function SelectItem({
+  columns,
+  hidden,
   onFocus,
   option,
 }: {
+  columns: { icons: boolean; pictures: boolean };
+  /** Filtered out. The row stays mounted: Radix draws the chosen one's label in the trigger from here. */
+  hidden: boolean;
   onFocus?: (value: string) => void;
   option: SelectOption;
 }) {
+  const trailing = option.pictureSide === 'trailing';
+  const reason = option.disabled ? option.disabledReason : undefined;
   return (
     <SelectPrimitive.Item
       aria-label={option.ariaLabel}
       // Radix labels an item by its text; an explicit label (the full name behind a shortened one) must win.
       {...(option.ariaLabel ? { 'aria-labelledby': undefined } : {})}
+      data-filtered={hidden ? '' : undefined}
       disabled={option.disabled}
-      className="focus-ring relative flex h-7 cursor-default select-none items-center justify-between gap-4 rounded-sm pl-7 pr-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      className={clsx(
+        'focus-ring group relative min-h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner py-1 pl-[30px] pr-2 text-secondary outline-none !transition-none data-[disabled]:cursor-not-allowed data-[state=checked]:text-primary data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary',
+        hidden ? 'hidden' : 'flex',
+      )}
       onFocus={onFocus ? () => onFocus(option.value) : undefined}
       title={option.title}
       value={option.value}
     >
-      <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">
+      <SelectPrimitive.ItemIndicator className={clsx('absolute left-2 inline-flex items-center', reason ? 'top-[7px]' : 'inset-y-0')}>
         <Check aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
       </SelectPrimitive.ItemIndicator>
-      <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
-      {option.shortcut ? <span aria-hidden="true" className="numeric shrink-0 text-right text-[11px] text-secondary" data-select-shortcut="true">{shortcutGlyphLabel(option.shortcut)}</span> : null}
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        {columns.icons ? <span className={MENU_ROW_DIM_CLASS}><MenuIcon>{option.icon}</MenuIcon></span> : null}
+        {columns.pictures ? <span className={MENU_ROW_DIM_CLASS}><MenuPicture>{trailing ? null : option.picture}</MenuPicture></span> : null}
+        <span className="min-w-0 flex-1">
+          <span className={'block truncate ' + MENU_ROW_DIM_CLASS}><SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText></span>
+          {reason ? <MenuReason>{reason}</MenuReason> : null}
+        </span>
+      </span>
+      {trailing && option.picture ? <MenuPicture>{option.picture}</MenuPicture> : null}
+      {option.shortcut ? <span className="contents" data-select-shortcut="true"><MenuKeys keys={option.shortcut} /></span> : null}
     </SelectPrimitive.Item>
   );
 }

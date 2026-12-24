@@ -35,11 +35,14 @@ import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import type { ObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards } from '@/ui/primitives/dialogChoiceParts';
 import { Select } from '@/ui/primitives/Select';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { StepGlyph, type StepKind } from './ProjectMethodCapabilitySteps';
@@ -71,8 +74,10 @@ import {
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -106,13 +111,16 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
   { code: 8, label: 'Low contrast against the background.' },
   { code: 9, label: 'Severe glare or reflection on the product.' },
   { code: 10, label: 'Blurry or low-detail source photo.' },
-  { code: 11, label: 'Colour swatch or material grid.' },
+  { code: 11, label: 'Color swatch or material grid.' },
   { code: 12, label: 'Packaging box instead of the bare product.' },
   { code: 13, label: 'Multiple products shown side by side.' },
   { code: 14, label: 'Placeholder or blank image.' },
   { code: 15, label: 'Needs manual review before applying the look.' },
 ]);
 
+/** An answer whose color carries a meaning, so it is not the shared raised segment; the other answer beside it is. */
+const TINTED_SEGMENT = 'btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro';
+const PLAIN_SEGMENT = `${BUTTON_SEGMENT} min-h-7 !min-w-0`;
 const NO_VERDICT_REASON = '__unset__';
 const VERDICT_REASON_SELECT_OPTIONS = [
   { value: NO_VERDICT_REASON, label: COPY.verdictReasonPlaceholder },
@@ -131,6 +139,8 @@ export interface ProjectMethodTeachStepProps {
   readonly readyPhotoIds: readonly string[];
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  /** Hears when proving the step on the look's samples needed the look model; the host shows the question. */
+  readonly modelNeed?: ObjectModelNeed;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   /** Optional injectable client for tests; production pairs with the local image worker. */
   readonly clientOverride?: TeachStepClientPort | null;
@@ -252,6 +262,7 @@ function ProjectMethodTeachStepBody({
   readyPhotoIds,
   readSource,
   subjectEvidence,
+  modelNeed,
   openCapabilitySandbox,
   clientOverride,
   statusOverride,
@@ -661,6 +672,8 @@ function ProjectMethodTeachStepBody({
     if (outcome?.status !== 'proven' || saving) return;
     setSaving(true);
     setSaveError(null);
+    modelNeed?.clear();
+    const needToken = modelNeed?.start();
     try {
       const savedRes = await saveProvenCapabilityToLook({
         project,
@@ -672,7 +685,8 @@ function ProjectMethodTeachStepBody({
         verificationBundle: outcome.verificationBundle,
         replaceCapabilityId: editingStep?.capabilityId ?? (needsReplaceChoice ? replaceCapabilityId : undefined),
         readSource,
-        subjectEvidence,
+        subjectEvidence: modelNeed ? modelNeed.watch(subjectEvidence) : subjectEvidence,
+        ...(modelNeed ? { signal: modelNeed.signal() } : {}),
         openCapabilitySandbox,
       });
       if (savedRes.status === 'saved') {
@@ -686,6 +700,7 @@ function ProjectMethodTeachStepBody({
       }
     } finally {
       setSaving(false);
+      if (needToken !== undefined) modelNeed?.finish(needToken);
     }
   };
 
@@ -748,7 +763,7 @@ function ProjectMethodTeachStepBody({
         <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
         <input
           aria-label={COPY.filterReplacementPhotos}
-          className="control-field focus-ring mb-1.5 h-8 w-full max-w-72 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.dialog + ' mb-1.5 max-w-72'}
           onChange={event => {
             setReplacementFilter(event.currentTarget.value);
             setReplacementId('');
@@ -770,7 +785,7 @@ function ProjectMethodTeachStepBody({
                   ref={index === 0 ? firstReplacementChoice : undefined}
                   type="radio"
                 />
-                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary choice-card transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
                   <LibraryThumbnailImage
                     alt=""
                     className="max-h-full max-w-full object-contain"
@@ -818,7 +833,7 @@ function ProjectMethodTeachStepBody({
       : 'bg-accent-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]';
     const negativeSelectedClass = kind === 'verdict'
       ? 'bg-success-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--success)]'
-      : 'bg-elevated font-semibold text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),inset_0_0_0_1px_var(--hairline)]';
+      : null;
     return (
       <li
         className={`grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded-floating bg-control-fill p-2.5 ${
@@ -837,15 +852,13 @@ function ProjectMethodTeachStepBody({
           source={source}
         />
         <div
-          className="control-segmented grid grid-cols-2 gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
+          className={`${SEGMENT_TRACK} !grid grid-cols-2`}
           data-teach-step-polarity={example.positive ? 'positive' : 'negative'}
           role="group"
         >
           <button
             aria-pressed={example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              example.positive ? positiveSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
-            }`}
+            className={example.positive ? `${TINTED_SEGMENT} ${positiveSelectedClass}` : PLAIN_SEGMENT}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({
               ...item,
@@ -866,9 +879,7 @@ function ProjectMethodTeachStepBody({
           </button>
           <button
             aria-pressed={!example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              !example.positive ? negativeSelectedClass : 'font-medium text-secondary hover:bg-control-fill-hover hover:text-primary'
-            }`}
+            className={!example.positive && negativeSelectedClass ? `${TINTED_SEGMENT} ${negativeSelectedClass}` : PLAIN_SEGMENT}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({ ...item, positive: false, box: null }))}
             type="button"
@@ -1078,36 +1089,12 @@ function ProjectMethodTeachStepBody({
           </div>
           {kind !== 'verdict' && provenMaskOverlays.size > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                aria-label={COPY.provenPreviewViewLabel}
-                className="control-segmented inline-flex gap-0.5 rounded bg-elevated p-0.5 shadow-[inset_0_0_0_1px_var(--hairline)]"
-                role="group"
-              >
-                <button
-                  aria-pressed={provenPreviewMode === 'original'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'original'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
-                  onClick={() => setProvenPreviewMode('original')}
-                  type="button"
-                >
-                  {COPY.viewOriginal}
-                </button>
-                <button
-                  aria-pressed={provenPreviewMode === 'mask'}
-                  className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-                    provenPreviewMode === 'mask'
-                      ? 'bg-accent-surface font-medium text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
-                      : 'text-secondary hover:text-primary'
-                  }`}
-                  onClick={() => setProvenPreviewMode('mask')}
-                  type="button"
-                >
-                  {COPY.viewStepMask}
-                </button>
-              </div>
+              <ToggleGroup
+                items={[{ value: 'original', label: COPY.viewOriginal }, { value: 'mask', label: COPY.viewStepMask }]}
+                label={COPY.provenPreviewViewLabel}
+                onValueChange={value => setProvenPreviewMode(value as typeof provenPreviewMode)}
+                value={provenPreviewMode}
+              />
               {provenPreviewMode === 'mask' ? <ProjectMethodMaskLegend showOverlap={false} /> : null}
             </div>
           ) : null}
@@ -1214,7 +1201,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1225,7 +1212,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}

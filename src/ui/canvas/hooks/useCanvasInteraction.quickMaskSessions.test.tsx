@@ -10,7 +10,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef, type PointerEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -314,7 +314,7 @@ describe('Quick Mask document-session paint routing', () => {
         expect(at).toBeGreaterThan(guard);
       }
     };
-    guardFirst(body('const cutPixelsToClipboard = useCallback(', 'const deferHeavyWork = useCallback('), ['flushPendingRasterCommit()', 'readLayerPixelsSrgbAsync', 'applySelectionEdit']);
+    guardFirst(body('const cutPixelsToClipboard = useCallback(', 'const deferHeavyWork = useCallback('), ['flushPendingRasterCommit()', 'copyLayerPixelsForCut(', 'applySelectionEdit']);
     guardFirst(body('const runSelectionFill = useCallback(', 'const contentAwareFill = useCallback('), ['assertCanvasMutationActive(']);
     guardFirst(body('const redEyeRemoval = useCallback(', 'const runWholeLayerPixelOp = useCallback('), ['readLayerRegionPixelsSrgb']);
     guardFirst(body('const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions'), ['assertCanvasMutationActive(']);

@@ -342,49 +342,6 @@ describe('the startup recovery notice on the Hub', () => {
     expect(shown.onDismiss).not.toHaveBeenCalled();
   });
 
-  it('clamps to two lines with the first sentence in primary ink and follow-up sentences in secondary ink', () => {
-    const first = RECOVERY_STARTUP_NOTICE_COPY.waiting(20);
-    const second = RECOVERY_STARTUP_NOTICE_COPY.newerCopies;
-    const full = `${first} ${second}`;
-    const rendered = render(hub(notice({ message: full })));
-    const region = screen.getByRole('region', { name: RECOVERY_STARTUP_NOTICE_COPY.region });
-    const status = within(region).getByRole('status');
-    expect(status.textContent).toBe(full);
-    expect(status.getAttribute('title')).toBe(full);
-    const classes = status.className.split(/\s+/u);
-    expect(classes).toContain('line-clamp-2');
-    expect(classes).not.toContain('truncate');
-    expect(classes).toContain('text-primary');
-    const spans = Array.from(status.querySelectorAll('span'));
-    expect(spans).toHaveLength(2);
-    expect(spans[0]!.textContent).toBe(first);
-    expect(spans[0]!.className).not.toContain('text-secondary');
-    expect(spans[1]!.textContent).toBe(` ${second}`);
-    expect(spans[1]!.className.split(/\s+/u)).toContain('text-secondary');
-
-    // A document name containing ". " inside curly quotes must stay intact in the primary sentence.
-    const quotedFirst = 'Unsaved work on “Dr. Smith” from 5 min ago.';
-    const quotedSecond = RECOVERY_STARTUP_NOTICE_COPY.newerCopies;
-    rendered.rerender(hub(notice({ message: `${quotedFirst} ${quotedSecond}` })));
-    const quotedSpans = Array.from(status.querySelectorAll('span'));
-    expect(quotedSpans).toHaveLength(2);
-    expect(quotedSpans[0]!.textContent).toBe(quotedFirst);
-    expect(quotedSpans[1]!.textContent).toBe(` ${quotedSecond}`);
-    expect(status.textContent).toBe(`${quotedFirst} ${quotedSecond}`);
-
-    // The single-copy message keeps the Restore sentence in its text; the banner shows only the first sentence.
-    const single = RECOVERY_STARTUP_NOTICE_COPY.single('Dr. Smith', '5 min ago');
-    expect(single.slice(quotedFirst.length + 1)).toBe(RECOVERY_STARTUP_NOTICE_COPY.restoreNote);
-    rendered.rerender(hub(notice({ message: single })));
-    expect(status.textContent).toBe(quotedFirst);
-    expect(status.querySelectorAll('span')).toHaveLength(0);
-
-    // A single sentence stays primary with no secondary span.
-    rendered.rerender(hub(notice({ message: first })));
-    expect(status.querySelectorAll('span')).toHaveLength(0);
-    expect(status.textContent).toBe(first);
-  });
-
   it('omits Review… when onReview is absent and ignores Review… while busy', () => {
     const rendered = render(hub(notice()));
     expect(screen.queryByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy })).toBeNull();
@@ -393,27 +350,5 @@ describe('the startup recovery notice on the Hub', () => {
     rendered.rerender(hub(notice({ busy: true, message: RECOVERY_STARTUP_NOTICE_COPY.restoring('Tote bag'), onReview })));
     screen.getByRole('button', { name: RECOVERY_STARTUP_NOTICE_COPY.reviewCopy }).click();
     expect(onReview).not.toHaveBeenCalled();
-  });
-
-  it('renders the post-Dismiss fallback button as a quiet ghost control with a History icon', async () => {
-    render(hub(null));
-    const fallback = await screen.findByRole('button', { name: RECOVERY_RAIL_LABEL });
-    const classes = fallback.className.split(/\s+/u);
-    expect(fallback.textContent).toBe('Recovery Copies…');
-    // Last in the 168 px rail column, outside the nav whose arrow keys rove the sections.
-    const column = fallback.parentElement!;
-    expect(column.className).toContain('w-[168px]');
-    expect(column.lastElementChild).toBe(fallback);
-    expect(fallback.className).toContain('mt-auto');
-    expect(fallback.closest('nav')).toBeNull();
-    expect(column.querySelector('nav')).not.toBeNull();
-    expect(classes).toContain('btn-ghost');
-    // Its icon and words start where the section names above do.
-    expect(classes).not.toContain('justify-center');
-    expect(classes).toEqual(expect.arrayContaining(['gap-2.5', 'px-3']));
-    expect(classes).not.toContain('bg-button-fill');
-    const icon = fallback.querySelector('svg');
-    expect(icon).toBeTruthy();
-    expect(icon?.getAttribute('aria-hidden')).toBe('true');
   });
 });

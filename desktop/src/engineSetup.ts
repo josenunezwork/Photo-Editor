@@ -10,22 +10,29 @@
 //   claude and codex can say yes, so agy is never picked by itself), else null ("Add an account"). A key provider
 //   (each planner turn costs money) is only ever the planner when picked explicitly, and only while its key switch
 //   is on. The reply's `planner.saved` is the saved choice, so the UI can tell it from an automatic pick.
-// - Keys: `<userData>/engine-preferences.json` holds `{ planner, keyUse }` and never a key. A key reaches the
-//   engine only in the fork's environment, only for a provider whose switch is on (default off), read from the
-//   key store at start. Never in argv, the settings file, the log or a reply.
+// - Pictures: the person's saved choice (`gemini`, `openai` or `none`), written to the settings file as
+//   `image-provider`. A saved key that is gone or switched off means `none`, never the other provider's key. With
+//   nothing saved the key switches decide, exactly as before the choice existed, and no `image-provider` is written.
+// - Keys: `<userData>/engine-preferences.json` holds `{ planner, keyUse, pictures? }` and never a key. A key reaches the
+//   engine only in the fork's environment, only for a provider whose switch is on (default off) and, once a pictures
+//   choice is saved, only if thinking or pictures uses that provider. It is read from the key store at start. Never in
+//   argv, the settings file, the log or a reply.
 
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 
 import {
+  DESKTOP_ENGINE_PICTURES,
   DESKTOP_ENGINE_PLANNERS,
   DESKTOP_KEY_PROVIDERS,
   type DesktopAccountList,
+  type DesktopEngineConfigure,
+  type DesktopEnginePictures,
   type DesktopEnginePlanner,
   type DesktopEngineSetup,
   type DesktopKeyProvider,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, scrubbedEnvironment } from './aiCliCatalog';
+import { candidatePaths, isSafeExecutable, newestExecutable, scrubbedEnvironment, statCli } from './aiCliCatalog';
 import { resolveEngineLaunch } from './engineSupervisor';
 import { readModelsConfig } from './sections/models';
 
@@ -45,7 +52,8 @@ const CLI_PLANNERS = [['claude', 'claude-cli'], ['codex', 'codex-cli'], ['agy', 
 const NO_SIGN_INS: ReadonlySet<DesktopEnginePlanner> = new Set();
 
 export type KeyUse = { readonly openai: boolean; readonly gemini: boolean };
-export interface EnginePreferences { readonly planner: DesktopEnginePlanner | null; readonly keyUse: KeyUse }
+/** `pictures` is absent until the person first chooses, so a file from before the choice reads and writes unchanged. */
+export interface EnginePreferences { readonly planner: DesktopEnginePlanner | null; readonly keyUse: KeyUse; readonly pictures?: DesktopEnginePictures }
 export const DEFAULT_PREFERENCES: EnginePreferences = Object.freeze({ planner: null, keyUse: Object.freeze({ openai: false, gemini: false }) });
 
 /** The key store as this file uses it (`createKeyStore` from sections/keys.ts). */
@@ -61,8 +69,10 @@ export interface EngineSetupDeps {
   /** Sync existence, for the engine-launch resolver. */
   readonly exists: (path: string) => boolean;
   readonly isDirectory: (path: string) => Promise<boolean>;
-  /** A regular file with an execute bit, not writable by group or others. */
+  /** docker and colima only: a regular file with an execute bit, not writable by group or others. Its folders are not checked. */
   readonly isExecutable: (path: string) => Promise<boolean>;
+  /** An AI tool: the rule Ask and Accounts use (`canRunCli`), so the engine is never given a copy they refuse. */
+  readonly canRunCli: (path: string) => Promise<boolean>;
   readonly readText: (path: string) => string | null;
   /** 0600, temp file then rename. */
   readonly writeAtomic: (path: string, text: string) => Promise<void>;
@@ -98,6 +108,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPlanner(value: unknown): value is DesktopEnginePlanner {
   return typeof value === 'string' && (DESKTOP_ENGINE_PLANNERS as readonly string[]).includes(value);
+}
+
+function isPictures(value: unknown): value is DesktopEnginePictures {
+  return typeof value === 'string' && (DESKTOP_ENGINE_PICTURES as readonly string[]).includes(value);
 }
 
 function isKeyProvider(value: unknown): value is DesktopKeyProvider {
@@ -174,22 +188,38 @@ export function readPreferences(deps: Pick<EngineSetupDeps, 'userDataPath' | 're
   const planner = isPlanner(value.planner) ? value.planner : null;
   const keyUse: Record<string, unknown> = isRecord(value.keyUse) ? value.keyUse : {};
   // Only an explicit `true` turns a switch on.
-  return { planner, keyUse: { openai: keyUse.openai === true, gemini: keyUse.gemini === true } };
+  // A choice this build does not know (written by a newer one) reads as Off, not as "never chosen": that would hand
+  // pictures back to the key switches, which can spend.
+  const pictures = value.pictures === undefined || value.pictures === null ? undefined : isPictures(value.pictures) ? value.pictures : 'none';
+  return { planner, keyUse: { openai: keyUse.openai === true, gemini: keyUse.gemini === true }, ...(pictures === undefined ? {} : { pictures }) };
 }
 
 export async function writePreferences(deps: Pick<EngineSetupDeps, 'userDataPath' | 'writeAtomic'>, preferences: EnginePreferences): Promise<void> {
-  const text = `${JSON.stringify({ planner: preferences.planner, keyUse: { openai: preferences.keyUse.openai, gemini: preferences.keyUse.gemini } })}\n`;
+  const text = `${JSON.stringify({ planner: preferences.planner, keyUse: { openai: preferences.keyUse.openai, gemini: preferences.keyUse.gemini }, ...(preferences.pictures === undefined ? {} : { pictures: preferences.pictures }) })}\n`;
   await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_PREFERENCES_FILE), text);
 }
 
-/** Installed CLI planners, in default order, with their executables. */
+/**
+ * Installed CLI planners, in default order, with their executables. claude is the newest copy, as `ai.run` uses: an old
+ * one earlier on the list refuses flags the engine always sends. A version is asked only when several copies are
+ * installed; if none answers, the first is kept.
+ */
 async function installedClis(deps: EngineSetupDeps): Promise<Array<{ planner: DesktopEnginePlanner; path: string }>> {
   const paths = candidatePaths(deps.home);
   const found: Array<{ planner: DesktopEnginePlanner; path: string }> = [];
   for (const [kind, planner] of CLI_PLANNERS) {
+    const installed: string[] = [];
     for (const path of paths[kind]) {
-      if (await deps.isExecutable(path)) { found.push({ planner, path }); break; }
+      if (!await deps.canRunCli(path)) continue;
+      installed.push(path);
+      if (kind !== 'claude') break;
     }
+    const newest = installed.length > 1 ? await newestExecutable({
+      isSafe: deps.canRunCli,
+      probe: (file, args, timeoutMs) => deps.exec(file, args, { timeoutMs, env: scrubbedEnvironment(deps.baseEnv ?? process.env, file) }),
+    }, installed) : null;
+    const path = newest?.path ?? installed[0];
+    if (path !== undefined) found.push({ planner, path });
   }
   return found;
 }
@@ -213,6 +243,17 @@ export function choosePlanner(
   if (saved !== null && plannerAvailable(saved, choices, keyUse)) return saved;
   for (const [, planner] of CLI_PLANNERS) if (choices.includes(planner) && signedIn.has(planner)) return planner;
   return null;
+}
+
+/**
+ * What makes pictures at the next start: the saved choice while usable, null when a saved key is not. With nothing saved,
+ * the first provider the engine itself would pick from the allowed keys (Gemini before OpenAI, as
+ * `defaultEngineImageService`), else null.
+ */
+export function choosePictures(saved: DesktopEnginePictures | undefined, stored: readonly DesktopKeyProvider[], keyUse: KeyUse): DesktopEnginePictures | null {
+  const usable = (provider: DesktopKeyProvider) => keyUse[provider] && stored.includes(provider);
+  if (saved !== undefined) return !isKeyProvider(saved) || usable(saved) ? saved : null;
+  return usable('gemini') ? 'gemini' : usable('openai') ? 'openai' : null;
 }
 
 /** The CLI planners whose sign-in the Accounts probe confirmed (`yes`); empty when there is no reader or it fails. */
@@ -255,6 +296,11 @@ export async function engineSetup(deps: EngineSetupDeps): Promise<SetupDetail> {
       runtime,
       sandbox: sandbox.state,
       planner: { chosen, choices, saved: preferences.planner },
+      pictures: {
+        chosen: choosePictures(preferences.pictures, keyProviders, preferences.keyUse),
+        choices: [...DESKTOP_ENGINE_PICTURES],
+        saved: preferences.pictures ?? null,
+      },
       keyUse: { openai: preferences.keyUse.openai, gemini: preferences.keyUse.gemini },
       nativeModels,
     },
@@ -277,45 +323,79 @@ export function engineSettingsFor(detail: SetupDetail): Record<string, string> |
   settings.sandbox = 'optional';
   if (detail.socket !== null) settings['docker-socket'] = detail.socket;
   if (detail.reply.sandbox === 'ready') settings['qualified-python-tools'] = 'installed';
+  // Only a saved choice names a provider; without one the engine picks from the keys it is given, as before.
+  if (detail.preferences.pictures !== undefined) {
+    settings['image-provider'] = detail.reply.pictures?.chosen ?? 'none';
+    // The engine can also take keys from a session file on this computer; a choice made here is about this app's own keys.
+    settings['credential-source'] = 'environment';
+  }
   return settings;
+}
+
+/** Whether the next start may give this provider's key to the engine. */
+function keyForStart(provider: DesktopKeyProvider, detail: SetupDetail): boolean {
+  if (!detail.preferences.keyUse[provider]) return false;
+  // No pictures choice yet: every switched-on key goes in, as before the choice existed.
+  if (detail.preferences.pictures === undefined) return true;
+  return detail.reply.planner.chosen === provider || detail.reply.pictures?.chosen === provider;
 }
 
 /**
  * Before each bundled start: writes `<userData>/engine-settings.json` and returns the key variables for the fork's
- * environment (only providers whose switch is on and whose key is stored). Null when there is no planner: no fork.
+ * environment (`keyForStart`, and only a stored key). Null when there is no planner: no fork.
  */
-export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>> } | null> {
+export async function prepareBundledStart(deps: EngineSetupDeps): Promise<{ readonly env: Readonly<Record<string, string>>; readonly keys: readonly DesktopKeyProvider[] } | null> {
   const detail = await engineSetup(deps);
   const settings = engineSettingsFor(detail);
   if (settings === null) return null;
-  await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
   const env: Record<string, string> = {};
   for (const provider of DESKTOP_KEY_PROVIDERS) {
-    if (!detail.preferences.keyUse[provider]) continue;
+    if (!keyForStart(provider, detail)) continue;
     let value: string | null;
     try { value = await deps.keys.get(provider); } catch { value = null; }
     if (value !== null && value !== '') env[ENGINE_KEY_ENV[provider]] = value;
   }
-  return { env };
+  // The key was listed but could not be read: pictures are off for this run rather than a provider with no key.
+  const pictures = settings['image-provider'];
+  if (isKeyProvider(pictures) && env[ENGINE_KEY_ENV[pictures]] === undefined) settings['image-provider'] = 'none';
+  await deps.writeAtomic(nodePath.join(deps.userDataPath, ENGINE_SETTINGS_FILE), `${JSON.stringify(settings, null, 2)}\n`);
+  return { env, keys: DESKTOP_KEY_PROVIDERS.filter(provider => env[ENGINE_KEY_ENV[provider]] !== undefined) };
 }
 
-/** `engine.configure`: saves the planner and/or a key switch; takes effect at the next start. */
-export async function configureEngine(
-  deps: EngineSetupDeps,
-  request: { readonly planner?: DesktopEnginePlanner; readonly keyUse?: { readonly provider: DesktopKeyProvider; readonly allowed: boolean } },
-): Promise<'saved' | 'unavailable-planner'> {
-  const withSwitch = (keyUse: KeyUse): KeyUse => request.keyUse === undefined ? keyUse : { ...keyUse, [request.keyUse.provider]: request.keyUse.allowed };
+/**
+ * The preferences after one request. A key switch belongs to a provider, not to a job, so this is where one job's yes is
+ * kept from paying for the other:
+ * - turning a provider on for one job drops the other job's old, switched-off choice of that provider;
+ * - once a pictures choice is saved, a provider neither job uses is switched off.
+ */
+export function nextPreferences(current: EnginePreferences, request: DesktopEngineConfigure): EnginePreferences {
+  const asked = request.keyUse;
+  const keyUse = { ...current.keyUse, ...(asked === undefined ? {} : { [asked.provider]: asked.allowed }) };
+  let planner = request.planner ?? current.planner;
+  let pictures = request.pictures ?? current.pictures;
+  const turnedOn = asked?.allowed === true && !current.keyUse[asked.provider] ? asked.provider : null;
+  if (turnedOn !== null && request.pictures !== undefined && request.planner === undefined && planner === turnedOn) planner = null;
+  if (turnedOn !== null && request.planner !== undefined && request.pictures === undefined && pictures === turnedOn) pictures = 'none';
+  if (pictures !== undefined && (request.planner !== undefined || request.pictures !== undefined)) {
+    for (const provider of DESKTOP_KEY_PROVIDERS) keyUse[provider] = keyUse[provider] && (planner === provider || pictures === provider);
+  }
+  return { planner, keyUse, ...(pictures === undefined ? {} : { pictures }) };
+}
+
+export type ConfigureResult = 'saved' | 'unavailable-planner' | 'unavailable-pictures';
+
+/** `engine.configure`: saves the planner, the pictures choice and/or a key switch in one write; used from the next start. */
+export async function configureEngine(deps: EngineSetupDeps, request: DesktopEngineConfigure): Promise<ConfigureResult> {
   // The slow probes run outside the queue; only the read-then-write of the preferences file is serialised.
   const detail = request.planner === undefined ? null : await engineSetup(deps);
+  const pictureKey = isKeyProvider(request.pictures) ? request.pictures : null;
+  const pictureKeyStored = pictureKey === null || (await storedKeys(deps.keys)).includes(pictureKey);
   const key = deps.userDataPath;
-  const run = (configureQueue.get(key) ?? Promise.resolve()).then(async (): Promise<'saved' | 'unavailable-planner'> => {
-    let planner: DesktopEnginePlanner | undefined;
-    if (request.planner !== undefined && detail !== null) {
-      if (!plannerAvailable(request.planner, detail.reply.planner.choices, withSwitch(readPreferences(deps).keyUse))) return 'unavailable-planner';
-      planner = request.planner;
-    }
-    const current = readPreferences(deps);
-    await writePreferences(deps, { planner: planner === undefined ? current.planner : planner, keyUse: withSwitch(current.keyUse) });
+  const run = (configureQueue.get(key) ?? Promise.resolve()).then(async (): Promise<ConfigureResult> => {
+    const next = nextPreferences(readPreferences(deps), request);
+    if (request.planner !== undefined && detail !== null && !plannerAvailable(request.planner, detail.reply.planner.choices, next.keyUse)) return 'unavailable-planner';
+    if (pictureKey !== null && (!pictureKeyStored || !next.keyUse[pictureKey])) return 'unavailable-pictures';
+    await writePreferences(deps, next);
     return 'saved';
   });
   const tail = run.then(() => undefined, () => undefined);
@@ -399,7 +479,7 @@ export function createSandboxControl(deps: EngineSetupDeps): SandboxControl {
 }
 
 /** Real fs for the deps (exec and keys come from the section). */
-export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 'isExecutable' | 'readText'> {
+export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 'isExecutable' | 'canRunCli' | 'readText'> {
   return {
     exists: path => nodeFs.existsSync(path),
     isDirectory: async (path) => {
@@ -413,6 +493,7 @@ export function nodeSetupFs(): Pick<EngineSetupDeps, 'exists' | 'isDirectory' | 
         return false;
       }
     },
+    canRunCli: async path => isSafeExecutable(await statCli(path)),
     readText: (path) => {
       try { return nodeFs.readFileSync(path, 'utf8'); } catch { return null; }
     },

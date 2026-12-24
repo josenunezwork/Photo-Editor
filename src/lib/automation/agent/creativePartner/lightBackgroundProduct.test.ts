@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyseLightBackground, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, type LightBackgroundSample } from './lightBackground';
+import { analyseLightBackground, lightBackgroundSubjectMask, type LightBackgroundSample } from './lightBackground';
+import { lightBackgroundLookMaskV1, lightBackgroundMaskHoldsProductV1, lightBackgroundProductMaskV1 } from './lightBackgroundProduct';
 
 const W = 360, H = 240;
 type Pixel = readonly [number, number, number, number];
@@ -21,6 +22,18 @@ const cover = (distance: number) => Math.max(0, Math.min(1, 0.5 - distance));
 const box = (x: number, y: number, cx: number, cy: number, hw: number, hh: number) => Math.max(Math.abs(x - cx) - hw, Math.abs(y - cy) - hh);
 const circle = (x: number, y: number, cx: number, cy: number, r: number) => Math.hypot(x - cx, y - cy) - r;
 const line = (base: number, value: number, distance: number) => base + (value - base) * cover(distance);
+/** Smooth value noise between 0 and 1 on a five pixel grid: wood grain islands a few pixels across. */
+const grain = (() => {
+  let state = 11;
+  const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
+  const step = 5, gw = Math.ceil(W / step) + 2, gh = Math.ceil(H / step) + 2, grid = Array.from({ length: gw * gh }, random);
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  return (x: number, y: number) => {
+    const ix = Math.floor(x / step), iy = Math.floor(y / step), fx = ease(x / step - ix), fy = ease(y / step - iy);
+    const a = grid[iy * gw + ix]!, b = grid[iy * gw + ix + 1]!, c = grid[(iy + 1) * gw + ix]!, d = grid[(iy + 1) * gw + ix + 1]!;
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+})();
 
 /** Share of product and backdrop pixels, two pixels clear of the outline, that the mask holds. */
 function held(alpha: Uint8Array, truth: Uint8Array) {
@@ -58,6 +71,69 @@ describe('a white product on a white backdrop', () => {
     expect(decided).toMatchObject({ added: true, whole: true });
     expect(held(decided.mask.alpha, truth)).toEqual({ product: 1, backdrop: 0 });
     addsOnly(decided.mask.alpha, flood(sample));
+  });
+
+  /** One door, smooth down to a ragged line part way down, coarse grain below it; a lock the flood holds. */
+  const halfGrainDoor = () => studio((x, y) => {
+    let v = line(246, 228, Math.abs(box(x, y, 180, 120, 90, 90)) - 0.5);
+    if (box(x, y, 180, 120, 88.5, 88.5) < 0) {
+      const end = 100 + 30 * grain(x, 0);
+      const speck = (Math.imul(Math.floor(x), 73856093) ^ Math.imul(Math.floor(y), 19349663)) >>> 0;
+      v = y < end - 1 ? 238 : y < end + 1 ? 226 : (speck >>> 7) % 2 ? 222 : 252;
+    }
+    v = line(v, 95, box(x, y, 250, 120, 4, 6));
+    return [v, v, v, cover(box(x, y, 180, 120, 90, 90))];
+  }, 0);
+
+  it('never ends an added face in the middle of a door: the door is changed to its edges or left as the flood had it', () => {
+    const { sample } = halfGrainDoor();
+    const alpha = decide(sample).mask.alpha, base = flood(sample);
+    let inside = 0, held = 0, asFlood = 0;
+    for (let y = 40; y <= 200; y++) for (let x = 100; x <= 260; x++) {
+      const p = y * W + x;
+      inside++;
+      if (alpha[p]! >= 128) held++;
+      if (alpha[p] === base[p]) asFlood++;
+    }
+    expect(held === inside || asFlood === inside).toBe(true);
+  });
+
+  it('holds that door whole when a stored cutout covers it, so a look said with a crop stays on the product', () => {
+    // The cutout already holds the grain below the face, so the face ends in no unchanged surface.
+    const { sample } = halfGrainDoor();
+    const cutout = { width: W, height: H, alpha: new Uint8Array(W * H) };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (box(x + 0.5, y + 0.5, 180, 120, 90, 90) < 0) cutout.alpha[y * W + x] = 255;
+    expect(lightBackgroundProductMaskV1(sample, reference(sample), null).whole).toBe(false);
+    const decided = lightBackgroundProductMaskV1(sample, reference(sample), cutout);
+    expect(decided.whole).toBe(true);
+    for (let y = 40; y <= 200; y += 5) for (let x = 100; x <= 260; x += 5) expect(decided.mask.alpha[y * W + x]).toBeGreaterThanOrEqual(128);
+  });
+
+  it('keeps the faces of a door whose lower part is another surface, met along an edge', () => {
+    // The door of the test above, its upper face grey and its lower part a plain panel too near the backdrop's tone to
+    // be a face: a surface of its own, not the face running on.
+    const { sample } = studio((x, y) => {
+      let v = line(246, 228, Math.abs(box(x, y, 180, 120, 90, 90)) - 0.5);
+      if (box(x, y, 180, 120, 88.5, 88.5) < 0) {
+        v = y < 99 ? 225 : y < 101 ? 213 : 251;
+      }
+      v = line(v, 95, box(x, y, 250, 120, 4, 6));
+      return [v, v, v, cover(box(x, y, 180, 120, 90, 90))];
+    }, 0);
+    const decided = decide(sample);
+    expect(decided.added).toBe(true);
+    for (let y = 50; y <= 90; y += 10) for (let x = 110; x <= 240; x += 10) expect(decided.mask.alpha[y * W + x]).toBeGreaterThanOrEqual(128);
+  });
+
+  it('leaves out the white a stored cutout takes past the product and beside it', () => {
+    // A grey box the flood holds; the cutout runs three pixels past it and over a strip of white to its right.
+    const { sample } = studio((x, y) => [180, 180, 180, cover(box(x, y, 180, 120, 60, 50))], 0);
+    const cutout = { width: W, height: H, alpha: new Uint8Array(W * H) };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (box(x + 0.5, y + 0.5, 180, 120, 63, 53) < 0 || box(x + 0.5, y + 0.5, 255, 120, 14, 6) < 0) cutout.alpha[y * W + x] = 255;
+    }
+    const base = flood(sample), alpha = lightBackgroundProductMaskV1(sample, reference(sample), cutout).mask.alpha;
+    for (let p = 0; p < W * H; p++) if (base[p]! < 128) expect(alpha[p]).toBe(base[p]);
   });
 
   it('leaves a product the flood holds none of fully, inside a faint rim, exactly as the flood had it', () => {
@@ -150,5 +226,62 @@ describe('a white product on a white backdrop', () => {
     expect(refused.mask.alpha).toEqual(lightBackgroundSubjectMask(sample, reference(sample), none).alpha);
     const agrees = { width: W, height: H, alpha: truth.map(value => value * 255) };
     expect(lightBackgroundProductMaskV1(sample, reference(sample), agrees)).toMatchObject({ added: true, whole: true });
+  });
+});
+
+describe('whether the mask holds the product, for a look said with a crop or turn', () => {
+  /** A stored cutout that holds the product within `inset` pixels of its outline, down to row `bottom`. */
+  const cutout = (truth: Uint8Array, inset: number, bottom = H) => {
+    const alpha = new Uint8Array(W * H);
+    for (let y = 0; y < Math.min(H, bottom); y++) for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if ([p, p - inset, p + inset, p - inset * W, p + inset * W].every(q => truth[q])) alpha[p] = 255;
+    }
+    return { width: W, height: H, alpha };
+  };
+  const holds = ({ sample, truth }: ReturnType<typeof studio>, inset: number, bottom?: number) =>
+    lightBackgroundMaskHoldsProductV1(lightBackgroundProductMaskV1(sample, reference(sample), cutout(truth, inset, bottom)));
+  /** A white mug, its middle brightening towards the backdrop, with a blue print. */
+  const mug = (grain: number) => studio((x, y) => Math.hypot(x - 180, y - 124) < 24 ? [40, 90, 170, 1]
+    : [...Array<number>(3).fill(253 - 28 * Math.abs((x - 180) / 60) ** 3), cover(box(x, y, 180, 124, 60, 68))] as unknown as Pixel, grain);
+
+  it('does when a stored cutout misses the outline by a pixel or two', () => {
+    for (const inset of [0, 1, 2]) expect(holds(panelledCabinet(), inset)).toBe(true);
+  });
+
+  it('does not when the cutout ends partway down the product, or the tone alone holds only its print', () => {
+    for (const bottom of [100, 150, 170]) for (const product of [mug(0), mug(2)]) expect(holds(product, 0, bottom)).toBe(false);
+    // The cabinet's own edges complete the mask when its cutout stops lower down.
+    for (const bottom of [100, 150, 170]) {
+      const cabinet = panelledCabinet(), decided = lightBackgroundProductMaskV1(cabinet.sample, reference(cabinet.sample), cutout(cabinet.truth, 0, bottom));
+      expect([bottom, lightBackgroundMaskHoldsProductV1(decided)]).toEqual([bottom, held(decided.mask.alpha, cabinet.truth).product > 0.99]);
+    }
+    for (const grain of [0, 2]) expect(lightBackgroundMaskHoldsProductV1(decide(mug(grain).sample))).toBe(false);
+  });
+
+  it('does for a coloured product over a soft shadow', () => {
+    const { sample } = studio((x, y) => {
+      const v = 255 - 30 * Math.exp(-(((x - 180) / 90) ** 2 + ((y - 192) / 10) ** 2));
+      return box(x, y, 180, 120, 60, 70) < 0 ? [190, 50, 45, 1] : [v, v, v, 1];
+    }, 0);
+    expect(lightBackgroundMaskHoldsProductV1(decide(sample))).toBe(true);
+  });
+
+  it('does for open products over a mild vignette, or a soft shadow of any tint inside the opening', () => {
+    const cuff = (x: number, y: number): Pixel => {
+      const v = 255 - 7 * Math.min(1, (((x - 180) / 180) ** 2 + ((y - 120) / 120) ** 2) / 1.5), d = Math.hypot(x - 180, y - 120);
+      return d >= 54 && d <= 68 && !(x > 180 && Math.abs(y - 120) < 26) ? [180, 140, 50, 1] : [v, v, v, 1];
+    };
+    const lamp = (red: number, green: number) => (x: number, y: number): Pixel => {
+      const part = x >= 110 && x < 230 && y >= 62 && y < 76 || x >= 110 && x < 124 && y >= 64 && y < 176
+        || x >= 105 && x < 220 && y >= 176 && y < 190 || x >= 206 && x < 248 && y >= 76 && y < 100;
+      const shade = 16 * Math.exp(-(((x - 176) / 76) ** 2 + ((y - 132) / 48) ** 2));
+      return part ? [35, 35, 40, 1] : [255 - shade * red, 255 - shade * green, 255 - shade, 1];
+    };
+    for (const paint of [cuff, lamp(1, 1), lamp(0.7, 0.85)]) for (const grain of [1, 4]) for (const seed of [7, 8, 9]) {
+      const decided = decide(studio(paint, grain, seed).sample);
+      expect(decided.whole).toBe(true);
+      expect(decided.leftOut).toBeLessThan(0.01);
+    }
   });
 });

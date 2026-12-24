@@ -2,6 +2,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { layerSourceSize } from '@/model/Layer';
+import { remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
 import type { Selection } from '@/model/Selection';
 
 import { effectStackSpatialPadPx } from './ops/opSpatialClass';
@@ -71,6 +72,52 @@ export function askDraftPreviewScale(document: Pick<Document, 'width' | 'height'
   return Math.min(1, Math.max(1 / Math.min(document.width, document.height), requested), maxTextureSize / Math.max(document.width, document.height));
 }
 
+/** Effects that compare a pixel with its neighbours: on an already shrunk photo they find other detail than Keep does. */
+const DETAIL_OPS = new Set<AdjustmentNode['type']>(['sharpen', 'unsharp-mask', 'clarity']);
+
+/** Largest photo a draft draws whole at its own size: 48 MP cameras. Such a frame costs what the settled one does. */
+const DRAFT_DETAIL_PHOTO_MAX_PIXELS = 50_000_000;
+/**
+ * Most visible photo pixels drawn through a separate window. Past it, making the window's copies at the start of a drag
+ * stalls longer (70 to 100 ms at 12 MP) than drawing the whole photo on textures that already exist.
+ */
+const DRAFT_DETAIL_WINDOW_MAX_PIXELS = 4_000_000;
+
+/** True when a visible layer carries an enabled effect whose draft must run at photo size to match Keep. */
+export function hasDraftDetail(document: Document): boolean {
+  return document.layers.some(layer => layer.visible && layer.effects.some(effect => effect.enabled && DETAIL_OPS.has(effect.type)));
+}
+
+/** What a draft is drawn from: the screen-sized copy, the visible part at photo size, or the whole photo. */
+export type DraftDetailRoute = 'screen' | 'window' | 'photo';
+
+/**
+ * Keep sharpens the photo and the canvas then shrinks it to the screen; sharpening the shrunk copy instead drew fine
+ * lines up to a third harder or softer than the kept picture. So a draft with Sharpen, Unsharp Mask or Clarity runs at
+ * photo size where that is affordable, and as every other draft where it is not. A scale between the two is no
+ * compromise: it shrinks twice and missed the kept picture by more than the screen-sized copy did.
+ * The answer depends on zoom and canvas size, not on pan or slider values, so a drag never changes route.
+ */
+export function draftDetailRoute(document: Document, viewport: Viewport, canvas: CanvasSize, maxTextureSize: number): DraftDetailRoute {
+  if (
+    askDraftPreviewScale(document, viewport, canvas, maxTextureSize) >= 0.999
+    || Math.max(document.width, document.height) > maxTextureSize
+    || !hasDraftDetail(document)
+  ) {
+    return 'screen';
+  }
+  const photo = document.width * document.height;
+  const visible = Math.min(document.width, canvas.width / viewport.zoom) * Math.min(document.height, canvas.height / viewport.zoom);
+  if (
+    visible <= DRAFT_DETAIL_WINDOW_MAX_PIXELS
+    && visible <= photo / 2
+    && documentWindowSpatialPadPx(document, 1, document.width, document.height) !== null
+  ) {
+    return 'window';
+  }
+  return photo <= DRAFT_DETAIL_PHOTO_MAX_PIXELS ? 'photo' : 'screen';
+}
+
 /**
  * Thumbnail scale for Ask starting points: fits the longest document edge into
  * `longEdge` device pixels without upscaling small images or exceeding the GL limit.
@@ -104,16 +151,19 @@ export function shouldPreviewAtViewport(
   return resolveAskDraftPreviewWindow(document, scale, viewport, canvas, previous).cropped;
 }
 
+/** `scale` is one factor, or one per texture axis for a stretched layer. */
 export function scaleAdjustmentEffectsForPreview(
   effects: readonly AdjustmentNode[],
-  scale: number,
+  scale: number | { readonly x: number; readonly y: number },
   croppedFullSize: { readonly width: number; readonly height: number } | null = null,
 ): AdjustmentNode[] {
+  const { x, y } = typeof scale === 'number' ? { x: scale, y: scale } : scale;
+  const even = x === y ? x : Math.sqrt(x * y);
   return effects.map(effect => {
     const params = { ...effect.params };
     for (const key of PIXEL_PARAMS[effect.type] ?? []) {
       const value = params[key] ?? getOpDefinition(effect.type).params.find(spec => spec.name === key)?.defaultValue;
-      if (typeof value === 'number') params[key] = value * scale;
+      if (typeof value === 'number') params[key] = value * (key.endsWith('X') ? x : key.endsWith('Y') ? y : even);
     }
     // `shadows-highlights` with `radius <= 0` derives its blur sigma from image dimensions;
     // preserve the full scaled document sigma when rendering a cropped viewport window.
@@ -338,6 +388,14 @@ export function scaledDraftSourceAxis(sourceAxis: number, displayAxis: number, s
   return Math.min(Math.max(1, Math.round(sourceAxis)), Math.max(scaledSource, scaledDisplay));
 }
 
+/**
+ * Draft texels per source texel on one axis. An enlarged layer keeps more of its texture than the draft scale
+ * ({@link scaledDraftSourceAxis}), and its filters run in that texture, so their pixel sizes follow it.
+ */
+function draftLayerTextureScale(sourceAxis: number, displayAxis: number, draftAxis: number, scale: number): number {
+  return displayAxis > sourceAxis && sourceAxis > 0 ? draftAxis / sourceAxis : scale;
+}
+
 /** An unturned layer exactly the photo's size and place, which the on-screen draft draws one texel per pixel. */
 export function draftLayerCoversDocument(layer: Document['layers'][number], document: Pick<Document, 'width' | 'height'>): boolean {
   return !layer.quad && (layer.rotation ?? 0) === 0 && layer.offset.x === 0 && layer.offset.y === 0
@@ -366,7 +424,8 @@ export function isWindowCroppedLayer(
  * `wholePixelLayers` (the on-screen draft): a layer that covers the whole photo covers the whole rounded draft, as
  * in a cropped window. Otherwise a 2449 px photo at 0.69 draws its 1690 px texture into 1689.81 px and every draft
  * pixel is resampled a second time at a drifting phase, which softens fine detail. Callers that measure pixels
- * leave it off and keep their exact geometry.
+ * leave it off and keep their exact geometry; they also build every layer texture at exactly the draft scale, so only
+ * the on-screen draft sizes an enlarged layer's filters to its own texture.
  */
 export function windowAskDraftDocument(
   document: Document,
@@ -378,6 +437,10 @@ export function windowAskDraftDocument(
   const scaledSelection = document.selection ? buildWindowedSelection(document.selection, window, selectionCache) : null;
   const croppedFullSize = cropped ? { width: fullWidth, height: fullHeight } : null;
   const coversDocument = (layer: Document['layers'][number]) => wholePixelLayers && draftLayerCoversDocument(layer, document);
+  // Effects that run on the window see only its part of the picture, so their areas are read from that part.
+  const windowedAreas = (layer: Document['layers'][number], layerCropped: boolean) => cropped && (layerCropped || layer.type !== 'raster')
+    ? remapAdjustmentAreas(layer.effects, unitRectMap(window.x / fullWidth, window.y / fullHeight, width / fullWidth, height / fullHeight))
+    : layer.effects;
 
   return {
     ...document,
@@ -397,6 +460,13 @@ export function windowAskDraftDocument(
             w: scaledDraftSourceAxis(layerSourceSize(layer).w, layer.size.w, scale),
             h: scaledDraftSourceAxis(layerSourceSize(layer).h, layer.size.h, scale),
           };
+      const rawSource = layerSourceSize(layer);
+      const effectScale = !wholePixelLayers || layerCropped || layer.type !== 'raster'
+        ? scale
+        : {
+            x: draftLayerTextureScale(rawSource.w, layer.size.w, sourceSize.w, scale),
+            y: draftLayerTextureScale(rawSource.h, layer.size.h, sourceSize.h, scale),
+          };
       const size = layerCropped || coversDocument(layer)
         ? { w: width, h: height }
         : { w: layer.size.w * scale, h: layer.size.h * scale };
@@ -406,7 +476,7 @@ export function windowAskDraftDocument(
         sourceSize,
         size,
         ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
-        effects: scaleAdjustmentEffectsForPreview(layer.effects, scale, layerCropped || layer.type !== 'raster' ? croppedFullSize : null),
+        effects: scaleAdjustmentEffectsForPreview(windowedAreas(layer, layerCropped), effectScale, layerCropped || layer.type !== 'raster' ? croppedFullSize : null),
         styles: layer.styles.map(style => {
           const params = { ...style.params };
           for (const key of ['size', 'distance', 'width']) if (typeof params[key] === 'number') params[key] *= scale;

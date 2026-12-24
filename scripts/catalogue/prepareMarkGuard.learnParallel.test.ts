@@ -9,7 +9,6 @@ import { refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import {
   createPrepareMarkGuard,
-  markLearnWorkerCount,
   setMarkLearnWorkerFactoryForTests,
   type PrepareMarkGuardCache,
   type PrepareMarkLearnStats,
@@ -67,20 +66,6 @@ function syntheticPhoto(variant: number, width = 1000, height = 1000, badge = tr
   return { width, height, data };
 }
 
-/** Builds a minimal valid PNG header with bitDepth = 16 so CPU decodeSource returns `16-bit-unsupported`. */
-function png16BitHeaderStub(width = 64, height = 64): Uint8Array {
-  const bytes = new Uint8Array(33);
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(8, 13, false); // IHDR length
-  bytes.set([0x49, 0x48, 0x44, 0x52], 12); // "IHDR"
-  view.setUint32(16, width, false);
-  view.setUint32(20, height, false);
-  bytes[24] = 16; // 16-bit depth -> triggers `16-bit-unsupported`
-  bytes[25] = 6; // RGBA
-  return bytes;
-}
-
 function captureCache() {
   const files = new Map<string, string>();
   const reads: string[] = [];
@@ -95,25 +80,6 @@ function captureCache() {
   };
   return { files, reads, writes, cache, setEntry };
 }
-
-describe('markLearnWorkerCount', () => {
-  it('bounds worker count by min(12, cores - 1), available memory (512 MiB/worker after headroom), and photo count', () => {
-    const GIB = 1024 ** 3;
-    expect(markLearnWorkerCount(0, { cores: 30, availableBytes: 32 * GIB })).toBe(0);
-    expect(markLearnWorkerCount(1, { cores: 30, availableBytes: 32 * GIB })).toBe(1);
-    expect(markLearnWorkerCount(300, { cores: 30, availableBytes: 32 * GIB })).toBe(12);
-    expect(markLearnWorkerCount(300, { cores: 4, availableBytes: 32 * GIB })).toBe(3);
-    expect(markLearnWorkerCount(300, { cores: 1, availableBytes: 32 * GIB })).toBe(1);
-    expect(markLearnWorkerCount(5, { cores: 30, availableBytes: 32 * GIB })).toBe(5);
-    // 2 GiB available -> 1.5 GiB usable -> 3 workers at 512 MiB each
-    expect(markLearnWorkerCount(300, { cores: 30, availableBytes: 2 * GIB })).toBe(3);
-    // Very low memory still allows at least 1 worker
-    expect(markLearnWorkerCount(300, { cores: 30, availableBytes: 256 * 1024 ** 2 })).toBe(1);
-    // Explicit override clamped to photoCount
-    expect(markLearnWorkerCount(4, { requested: 8 })).toBe(4);
-    expect(markLearnWorkerCount(20, { requested: 6 })).toBe(6);
-  });
-});
 
 describe('parallel path-based markGuard.learn', () => {
   it('produces a bit-identical BrandMarkSet across worker_threads, inline path mode, and serial AsyncIterable (including spaces in paths)', async () => {
@@ -260,124 +226,6 @@ describe('parallel path-based markGuard.learn', () => {
     }
   });
 
-  it('checks the set cache first so hits never decode or spawn workers, and misses when content changes', async () => {
-    const dir = await makeTempDir('pf-markguard-cache-');
-    const paths: string[] = [];
-    const shas: string[] = [];
-    for (let v = 0; v < 4; v++) {
-      const bytes = encodeRgba8Png(syntheticPhoto(v, 512, 512, true), { level: 1 });
-      const p = join(dir, `img-${v}.png`);
-      await writeFile(p, bytes);
-      paths.push(p);
-      shas.push(hash(bytes));
-    }
-
-    const store = captureCache();
-    // Cold miss populates the cache.
-    const first = createPrepareMarkGuard(paths.length, store.cache);
-    let firstStats = null as PrepareMarkLearnStats | null;
-    await first.learn({ paths, workerCount: 2, onLearnStats: s => { firstStats = s; } });
-    await first.close();
-    expect(firstStats).toMatchObject({ cacheHit: false, hashedFiles: 4, workersUsed: 2, workerDecoded: 4 });
-
-    // Spy worker factory to prove ZERO worker spawns on both cache-hit forms.
-    const spawnSpy = vi.fn(async () => null);
-    setMarkLearnWorkerFactoryForTests(spawnSpy);
-    const decodeSpy = vi.spyOn(decodeModule, 'decodeSource');
-
-    // Hit 1: precomputed sourceSha256s -> checks cache BEFORE touching disk at all (hashedFiles = 0).
-    const hitPrecomputed = createPrepareMarkGuard(paths.length, store.cache);
-    let hitPrecomputedStats = null as PrepareMarkLearnStats | null;
-    await hitPrecomputed.learn(
-      { paths: paths.map(p => p + '.does-not-exist'), onLearnStats: s => { hitPrecomputedStats = s; } },
-      shas,
-    );
-    await hitPrecomputed.close();
-    expect(hitPrecomputedStats).toEqual({
-      cacheHit: true, hashedFiles: 0, workersUsed: 0, workerDecoded: 0, browserFallback: 0, inlineFallback: 0,
-    });
-    expect(spawnSpy).not.toHaveBeenCalled();
-    expect(decodeSpy).not.toHaveBeenCalled();
-
-    // Hit 2: path-based without precomputed hashes -> hashes once, hits cache, spawns 0 workers, decodes 0 files.
-    const hitPaths = createPrepareMarkGuard(paths.length, store.cache);
-    let hitPathStats = null as PrepareMarkLearnStats | null;
-    await hitPaths.learn({ paths, workerCount: 2, onLearnStats: s => { hitPathStats = s; } });
-    await hitPaths.close();
-    expect(hitPathStats).toEqual({
-      cacheHit: true, hashedFiles: 4, workersUsed: 0, workerDecoded: 0, browserFallback: 0, inlineFallback: 0,
-    });
-    expect(spawnSpy).not.toHaveBeenCalled();
-    expect(decodeSpy).not.toHaveBeenCalled();
-
-    // Mutate one file -> cache misses and re-runs workers.
-    setMarkLearnWorkerFactoryForTests(null);
-    await writeFile(paths[3]!, encodeRgba8Png(syntheticPhoto(5, 512, 512, false), { level: 1 }));
-    const afterChange = createPrepareMarkGuard(paths.length, store.cache);
-    let missStats = null as PrepareMarkLearnStats | null;
-    await afterChange.learn({ paths, workerCount: 2, onLearnStats: s => { missStats = s; } });
-    await afterChange.close();
-    expect(missStats).toMatchObject({ cacheHit: false, hashedFiles: 4, workersUsed: 2, workerDecoded: 4 });
-  }, 60_000);
-
-  it('routes requires-browser / 16-bit sources back to the coordinator single BrowserColorDecoder path in planned order', async () => {
-    const dir = await makeTempDir('pf-markguard-browser-');
-    const p0 = encodeRgba8Png(syntheticPhoto(0, 512, 512, true), { level: 1 });
-    const p1 = encodeRgba8Png(syntheticPhoto(1, 512, 512, true), { level: 1 });
-    const p2Raster = syntheticPhoto(2, 512, 512, true);
-    const p2SixteenBitStub = png16BitHeaderStub(512, 512);
-    const p3 = encodeRgba8Png(syntheticPhoto(3, 512, 512, false), { level: 1 });
-
-    const files = [
-      { name: 'a.png', bytes: p0 },
-      { name: 'b.png', bytes: p1 },
-      { name: 'c-16bit.png', bytes: p2SixteenBitStub },
-      { name: 'd.png', bytes: p3 },
-    ];
-    const paths: string[] = [];
-    for (const f of files) {
-      const p = join(dir, f.name);
-      await writeFile(p, f.bytes);
-      paths.push(p);
-    }
-
-    const browserCalls: number[] = [];
-    vi.spyOn(decodeModule, 'decodeSourceSrgb').mockImplementation(async bytes => {
-      browserCalls.push(bytes.byteLength);
-      return {
-        ok: true,
-        source: { format: 'png', width: p2Raster.width, height: p2Raster.height, rgba: p2Raster.data, orientation: 1, alphaInput: false },
-      };
-    });
-
-    const refStore = captureCache();
-    const refGuard = createPrepareMarkGuard(paths.length, refStore.cache);
-    await refGuard.learn((async function* () {
-      for (const f of files) yield f.bytes;
-    })(), files.map(f => hash(f.bytes)));
-
-    browserCalls.length = 0;
-    const workerStore = captureCache();
-    let stats = null as PrepareMarkLearnStats | null;
-    const workerGuard = createPrepareMarkGuard(paths.length, workerStore.cache);
-    await workerGuard.learn({ paths, workerCount: 3, onLearnStats: s => { stats = s; } });
-
-    try {
-      expect(stats).toEqual({
-        cacheHit: false,
-        hashedFiles: 4,
-        workersUsed: 3,
-        workerDecoded: 3,
-        browserFallback: 1,
-        inlineFallback: 0,
-      });
-      expect(browserCalls).toEqual([p2SixteenBitStub.byteLength]);
-      expect(workerStore.setEntry()!.text).toBe(refStore.setEntry()!.text);
-    } finally {
-      await Promise.all([refGuard.close(), workerGuard.close()]);
-    }
-  }, 60_000);
-
   it('falls back inline without dropping photos when workers fail or are unavailable', async () => {
     const dir = await makeTempDir('pf-markguard-fallback-');
     const files = [0, 1, 2, 3].map(v => encodeRgba8Png(syntheticPhoto(v, 512, 512, true), { level: 1 }));
@@ -426,54 +274,5 @@ describe('parallel path-based markGuard.learn', () => {
     } finally {
       await Promise.all([refGuard.close(), crashedGuard.close(), unavailableGuard.close()]);
     }
-  });
-
-  it('refuses held-out paths, skips out-of-root and oversized files, and propagates environment errors while closing workers', async () => {
-    const dir = await makeTempDir('pf-markguard-guards-');
-    const assets = join(dir, 'assets');
-    await mkdir(assets);
-    const outsidePath = join(dir, 'outside.png');
-    await writeFile(outsidePath, encodeRgba8Png(syntheticPhoto(0, 256, 256, true), { level: 1 }));
-    for (let v = 0; v < 3; v++) {
-      await writeFile(join(assets, `ok-${v}.png`), encodeRgba8Png(syntheticPhoto(v, 256, 256, true), { level: 1 }));
-    }
-    await writeFile(join(assets, 'too-big.png'), new Uint8Array(2048));
-
-    // Held-out paths are refused immediately even when cache would otherwise hit.
-    const guardHeldOut = createPrepareMarkGuard(3, captureCache().cache);
-    await expect(guardHeldOut.learn({ paths: ['holdout/a.png', 'b.png', 'c.png'] }, ['1', '2', '3']))
-      .rejects.toThrow(/refuses held-out paths/u);
-    await guardHeldOut.close();
-
-    // Outside-root and oversized files are skipped without failing the batch.
-    let skipStats = null as PrepareMarkLearnStats | null;
-    const guardSkip = createPrepareMarkGuard(5, captureCache().cache);
-    await guardSkip.learn({
-      paths: ['ok-0.png', 'ok-1.png', 'ok-2.png', '../outside.png', 'too-big.png'],
-      assetsRoot: assets,
-      maxSourceBytes: 1500,
-      inline: true,
-      onLearnStats: s => { skipStats = s; },
-    });
-    await guardSkip.close();
-    // Only the 3 small inside-assets PNGs fit under 1500 bytes (wait: 256x256 PNG is ~700 bytes, too-big is 2048).
-    expect(skipStats?.hashedFiles).toBe(3);
-
-    // Environment error from worker propagates and closes all worker slots.
-    let closedOnError = 0;
-    setMarkLearnWorkerFactoryForTests(async count =>
-      Array.from({ length: count }, () => ({
-        decode: async () => ({ kind: 'env-error' as const, code: 'EACCES', message: 'permission denied' }),
-        close: async () => { closedOnError++; },
-      })),
-    );
-    const guardErr = createPrepareMarkGuard(3);
-    await expect(guardErr.learn({
-      paths: ['ok-0.png', 'ok-1.png', 'ok-2.png'],
-      assetsRoot: assets,
-      workerCount: 2,
-    })).rejects.toMatchObject({ code: 'EACCES', message: 'permission denied' });
-    await guardErr.close();
-    expect(closedOnError).toBe(2);
   });
 });

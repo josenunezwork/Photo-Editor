@@ -46,6 +46,8 @@ export interface BrushDab {
   readonly radiusX: number;
   readonly radiusY: number;
   readonly flow: number;
+  /** Share of the coverage still missing that one full-mask dab adds past the flow; 0 stops at the flow. */
+  readonly buildUp: number;
   readonly hardness: number;
   readonly pencil: boolean;
 }
@@ -295,9 +297,18 @@ export interface BrushOptions {
   kind: PaintToolKind;
   pressureMode?: BrushPressureMode;
   tip?: BrushTip | null;
+  /** Degrees on the canvas, or from the drag direction with `tipFollowDirection`. */
   tipAngle?: number;
+  /** Paint the tip turned over (top to bottom, before `tipAngle`), for a reflected symmetry copy. */
+  tipFlip?: boolean;
   tipFollowDirection?: boolean;
   deferCpuRaster?: boolean;
+  /**
+   * Set when a stroke joins onto the end of an earlier one: the distance that
+   * stroke had travelled since its last dab. The start point is then not
+   * stamped again and the spacing runs on as if it were one stroke.
+   */
+  resumeDistance?: number;
 }
 
 export interface BrushSample {
@@ -370,12 +381,13 @@ export function beginBrushStroke(
     ...(geometry.quad ? { quad: geometry.quad } : {}),
     coverage: backing.flat ?? new Float32Array(0),
     last: sample,
-    distanceSinceLastDab: 0,
+    distanceSinceLastDab: options.resumeDistance ?? 0,
     bounds: null,
     pendingBounds: null,
   };
   attachStrokeCoverageBacking(stroke, backing);
-  stampDab(stroke, sample, options, selection, 0);
+  // No direction yet: a tip that follows the drag starts level on the canvas.
+  if (options.resumeDistance === undefined) stampDab(stroke, sample, options, selection, -stroke.rotation);
   return stroke;
 }
 
@@ -402,15 +414,78 @@ export function forkBrushStroke(
     ...(source.quad ? { quad: source.quad } : {}),
     coverage: sourceBacking ? (sourceBacking.flat ?? new Float32Array(0)) : source.coverage,
     last: sample,
-    distanceSinceLastDab: 0,
+    distanceSinceLastDab: options.resumeDistance ?? 0,
     bounds: null,
     pendingBounds: null,
   };
   if (sourceBacking) {
     attachStrokeCoverageBacking(stroke, sourceBacking);
   }
-  stampDab(stroke, sample, options, selection, 0);
+  if (options.resumeDistance === undefined) stampDab(stroke, sample, options, selection, -stroke.rotation);
   return stroke;
+}
+
+/** A finished stroke's coverage, read-only: what a line joined onto that stroke builds on. */
+export interface StrokeCoverageStore {
+  readonly flat: Float32Array | null;
+  readonly tiles: ReadonlyMap<number, Float32Array> | null;
+}
+
+export function strokeCoverageStore(stroke: BrushStroke): StrokeCoverageStore | null {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (!backing) return null;
+  flushDeferredCpuDabs(backing);
+  return { flat: backing.flat, tiles: backing.tiles };
+}
+
+/**
+ * Start `stroke` on a copy of the coverage an earlier stroke ended with, so its dabs
+ * build up exactly as if the pointer had never lifted. The buffer then also holds the
+ * earlier stroke: call `settleJoinedStroke` before compositing it.
+ */
+export function joinBrushStroke(stroke: BrushStroke, earlier: StrokeCoverageStore): boolean {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (!backing || Boolean(backing.flat) !== Boolean(earlier.flat)) return false;
+  if (earlier.flat) backing.flat = earlier.flat.slice();
+  else backing.tiles = new Map([...earlier.tiles ?? []].map(([key, tile]) => [key, tile.slice()]));
+  return true;
+}
+
+/**
+ * Turn a joined stroke's coverage into what must be painted over the earlier stroke's
+ * pixels for the two to look like one. With earlier coverage e, joined coverage u and
+ * opacity o, one stroke leaves (1 - o·u) of the photo showing and the earlier one already
+ * left (1 - o·e), so the rest is (u - e) / (1 - o·e). Returns the joined coverage, for the
+ * next line to build on.
+ */
+export function settleJoinedStroke(stroke: BrushStroke, earlier: StrokeCoverageStore, opacity: number): StrokeCoverageStore {
+  const backing = strokeCoverageBackings.get(stroke)!;
+  const joined = strokeCoverageStore(stroke)!;
+  const remainder = (now: Float32Array, before: Float32Array | null | undefined): Float32Array | null => {
+    if (!before) return now.slice();
+    let out: Float32Array | null = null;
+    for (let i = 0; i < now.length; i += 1) {
+      const e = before[i]!;
+      const added = now[i]! - e;
+      if (added > 0) (out ??= new Float32Array(now.length))[i] = added / (1 - opacity * e);
+    }
+    return out;
+  };
+  if (joined.flat) {
+    const rest = remainder(joined.flat, earlier.flat);
+    backing.flat = rest ?? new Float32Array(joined.flat.length);
+    backing.hasNonZero = rest?.some((value) => value > 0) ?? false;
+  } else {
+    backing.tiles = new Map();
+    backing.hasNonZero = false;
+    for (const [key, tile] of joined.tiles ?? []) {
+      const rest = remainder(tile, earlier.tiles?.get(key));
+      if (!rest) continue;
+      backing.tiles.set(key, rest);
+      backing.hasNonZero ||= rest.some((value) => value > 0);
+    }
+  }
+  return joined;
 }
 
 // ── 3. Coverage Reading ─────────────────────────────────────────────────────
@@ -511,7 +586,14 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
 
 // ── 4. Stroke Extension and Dab Spacing ─────────────────────────────────────
 
-export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
+/** `stampEnd` also puts a dab on `sample` itself when the spacing would stop short of it. */
+export function extendBrushStroke(
+  stroke: BrushStroke,
+  sample: BrushSample,
+  options: BrushOptions,
+  selection: Selection | null,
+  stampEnd = false,
+): void {
   const dx = sample.x - stroke.last.x;
   const dy = sample.y - stroke.last.y;
   const displayDx = dx * stroke.displaySize.w / Math.max(1, stroke.width);
@@ -545,6 +627,10 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
       directionAngle,
     ),
   );
+  if (stampEnd && stroke.distanceSinceLastDab > 1e-4) {
+    stampDab(stroke, sample, options, selection, directionAngle);
+    stroke.distanceSinceLastDab = 0;
+  }
   stroke.last = sample;
 }
 
@@ -1179,30 +1265,22 @@ function rasterizeStandardDabToBacking(
           }
           const localIndex = localYOffset + (x & SPARSE_COVERAGE_TILE_MASK);
           const current = cachedTile![localIndex] ?? 0;
-          if (dab.flow > current) {
-            cachedTile![localIndex] = Math.min(dab.flow, current + (dab.flow - current) * mask);
-            const stored = cachedTile![localIndex]!;
-            if (stored > 0) backing.hasNonZero = true;
-            if (stored !== current) {
-              if (changedRowX0 === Infinity) changedRowX0 = x;
-              changedRowX1 = x;
-            }
-          } else if (current > 0) {
-            backing.hasNonZero = true;
+          cachedTile![localIndex] = coverageAfterDab(current, dab.flow, dab.buildUp, mask);
+          const stored = cachedTile![localIndex]!;
+          if (stored > 0) backing.hasNonZero = true;
+          if (stored !== current) {
+            if (changedRowX0 === Infinity) changedRowX0 = x;
+            changedRowX1 = x;
           }
         } else if (flatCoverage) {
           const index = row + x;
           const current = flatCoverage[index] ?? 0;
-          if (dab.flow > current) {
-            flatCoverage[index] = Math.min(dab.flow, current + (dab.flow - current) * mask);
-            const stored = flatCoverage[index]!;
-            if (stored > 0) backing.hasNonZero = true;
-            if (stored !== current) {
-              if (changedRowX0 === Infinity) changedRowX0 = x;
-              changedRowX1 = x;
-            }
-          } else if (current > 0) {
-            backing.hasNonZero = true;
+          flatCoverage[index] = coverageAfterDab(current, dab.flow, dab.buildUp, mask);
+          const stored = flatCoverage[index]!;
+          if (stored > 0) backing.hasNonZero = true;
+          if (stored !== current) {
+            if (changedRowX0 === Infinity) changedRowX0 = x;
+            changedRowX1 = x;
           }
         }
       }
@@ -1293,30 +1371,22 @@ function rasterizeStandardDabToBacking(
         }
         const localIndex = localYOffset + (x & SPARSE_COVERAGE_TILE_MASK);
         const current = cachedTile![localIndex] ?? 0;
-        if (dab.flow > current) {
-          cachedTile![localIndex] = Math.min(dab.flow, current + (dab.flow - current) * mask);
-          const stored = cachedTile![localIndex]!;
-          if (stored > 0) backing.hasNonZero = true;
-          if (stored !== current) {
-            if (changedRowX0 === Infinity) changedRowX0 = x;
-            changedRowX1 = x;
-          }
-        } else if (current > 0) {
-          backing.hasNonZero = true;
+        cachedTile![localIndex] = coverageAfterDab(current, dab.flow, dab.buildUp, mask);
+        const stored = cachedTile![localIndex]!;
+        if (stored > 0) backing.hasNonZero = true;
+        if (stored !== current) {
+          if (changedRowX0 === Infinity) changedRowX0 = x;
+          changedRowX1 = x;
         }
       } else if (flatCoverage) {
         const index = row + x;
         const current = flatCoverage[index] ?? 0;
-        if (dab.flow > current) {
-          flatCoverage[index] = Math.min(dab.flow, current + (dab.flow - current) * mask);
-          const stored = flatCoverage[index]!;
-          if (stored > 0) backing.hasNonZero = true;
-          if (stored !== current) {
-            if (changedRowX0 === Infinity) changedRowX0 = x;
-            changedRowX1 = x;
-          }
-        } else if (current > 0) {
-          backing.hasNonZero = true;
+        flatCoverage[index] = coverageAfterDab(current, dab.flow, dab.buildUp, mask);
+        const stored = flatCoverage[index]!;
+        if (stored > 0) backing.hasNonZero = true;
+        if (stored !== current) {
+          if (changedRowX0 === Infinity) changedRowX0 = x;
+          changedRowX1 = x;
         }
       }
     }
@@ -1371,12 +1441,39 @@ function rasterizeClippedDabToBacking(backing: StrokeCoverageBacking, dab: Brush
     }
     if (!target) return;
     const current = target[index] ?? 0;
-    if (dab.flow > current) target[index] = Math.min(dab.flow, current + (dab.flow - current) * amount);
+    target[index] = coverageAfterDab(current, dab.flow, dab.buildUp, amount);
     if ((target[index] ?? 0) > 0) backing.hasNonZero = true;
   });
 }
 
 // ── 9. Dab Stamping ─────────────────────────────────────────────────────────
+
+/** How much of a full extra coat at the Flow one later pass over the same spot is worth. */
+const PASS_BUILD_UP = 1 / 2;
+
+/**
+ * What one dab adds once coverage has reached the flow. A pass lays 1 / pitchRatio dabs on
+ * each pixel, so the rate is divided over them: spacing changes how smooth a stroke is, not
+ * how fast it builds, and one pass stays close to the Flow however tightly the dabs sit.
+ */
+function dabBuildUp(flow: number, pitchRatio: number): number {
+  return 1 - Math.pow(1 - flow, PASS_BUILD_UP * Math.min(1, pitchRatio));
+}
+
+/**
+ * Coverage after one dab. The first dab over a pixel lays the flow; later dabs keep closing
+ * the gap to full coverage at `buildUp`, whichever is larger, and never pass 1 (Opacity
+ * scales the finished coverage). With buildUp 0 this is the plain flow ceiling, which a
+ * Flow 100% stroke must keep bit for bit, pen pressure included. The sequential dab shader
+ * in gpuPaint.ts is the same formula: change both together.
+ */
+function coverageAfterDab(current: number, flow: number, buildUp: number, mask: number): number {
+  const toFlow = flow - current;
+  const toFull = (1 - current) * buildUp;
+  return toFlow >= toFull
+    ? Math.min(flow, current + toFlow * mask)
+    : Math.min(1, current + toFull * mask);
+}
 
 function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: BrushOptions, selection: Selection | null, directionAngle: number): void {
   const pressure = dabPressure(pointerSample.pressure);
@@ -1387,6 +1484,9 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
   let radiusX = Math.max(0.5, radius * stroke.width / Math.max(1, stroke.displaySize.w));
   let radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.displaySize.h));
   const flow = Math.min(1, Math.max(0, options.flow / 100)) * flowPressure;
+  const buildUp = options.flow >= 100
+    ? 0
+    : dabBuildUp(flow, dabPitch(options.size, options.spacing, sizePressure) / (radius * 2));
   const tip = options.kind === 'pencil' ? null : options.tip;
   if (tip) {
     const largestTipEdge = Math.max(tip.width, tip.height);
@@ -1411,6 +1511,7 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
       radiusX,
       radiusY,
       flow,
+      buildUp,
       hardness,
       pencil,
     };
@@ -1433,7 +1534,9 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
     backing.subtileBoundsAuthoritative = false;
   }
 
-  const tipAngle = ((options.tipAngle ?? 0) * Math.PI / 180) + (options.tipFollowDirection ? directionAngle : 0);
+  // The dab is stamped in layer pixels: `directionAngle` is already measured there, a fixed angle is
+  // the canvas's, so a rotated layer takes its own turn off.
+  const tipAngle = ((options.tipAngle ?? 0) * Math.PI / 180) + (options.tipFollowDirection ? directionAngle : -stroke.rotation);
   const tipCosine = Math.cos(-tipAngle);
   const tipSine = Math.sin(-tipAngle);
   const extentX = tip ? Math.abs(tipCosine) * radiusX + Math.abs(tipSine) * radiusY : radiusX;
@@ -1469,6 +1572,7 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
   const tipMaxY = Math.max(0, tipH - 1);
   const uScale = 1 / (radiusX * 2);
   const vScale = 1 / (radiusY * 2);
+  const tipSpanY = options.tipFlip ? -radiusY * 2 : radiusY * 2;
   let pendingX0 = Infinity;
   let pendingY0 = Infinity;
   let pendingX1 = -1;
@@ -1536,7 +1640,7 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
         const localX = dx * tipCosine - dyRow * tipSine;
         const localY = dx * tipSine + dyRow * tipCosine;
         const u = 0.5 + localX / (radiusX * 2);
-        const v = 0.5 + localY / (radiusY * 2);
+        const v = 0.5 + localY / tipSpanY;
         if (u < 0 || u > 1 || v < 0 || v > 1 || !Number.isFinite(u) || !Number.isFinite(v)) continue;
         const tx0 = u * tipMaxX;
         const ty0 = v * tipMaxY;
@@ -1598,33 +1702,22 @@ function stampDab(stroke: BrushStroke, pointerSample: BrushSample, options: Brus
         }
         const localIndex = localYOffset + (x & SPARSE_COVERAGE_TILE_MASK);
         const current = cachedTile![localIndex] ?? 0;
-        if (flow > current) {
-          const next = Math.min(flow, current + (flow - current) * dab);
-          cachedTile![localIndex] = next;
-          const stored = cachedTile![localIndex]!;
-          if (stored > 0) backing.hasNonZero = true;
-          if (stored !== current) {
-            if (changedRowX0 === Infinity) changedRowX0 = x;
-            changedRowX1 = x;
-          }
-        } else if (current > 0) {
-          backing.hasNonZero = true;
+        cachedTile![localIndex] = coverageAfterDab(current, flow, buildUp, dab);
+        const stored = cachedTile![localIndex]!;
+        if (stored > 0) backing.hasNonZero = true;
+        if (stored !== current) {
+          if (changedRowX0 === Infinity) changedRowX0 = x;
+          changedRowX1 = x;
         }
       } else {
         const index = row + x;
         const current = flatCoverage![index] ?? 0;
-
-        if (flow > current) {
-          const next = Math.min(flow, current + (flow - current) * dab);
-          flatCoverage![index] = next;
-          const stored = flatCoverage![index]!;
-          if (backing && stored > 0) backing.hasNonZero = true;
-          if (stored !== current) {
-            if (changedRowX0 === Infinity) changedRowX0 = x;
-            changedRowX1 = x;
-          }
-        } else if (backing && current > 0) {
-          backing.hasNonZero = true;
+        flatCoverage![index] = coverageAfterDab(current, flow, buildUp, dab);
+        const stored = flatCoverage![index]!;
+        if (backing && stored > 0) backing.hasNonZero = true;
+        if (stored !== current) {
+          if (changedRowX0 === Infinity) changedRowX0 = x;
+          changedRowX1 = x;
         }
       }
 
@@ -1666,14 +1759,19 @@ const SMALL_DAB_POINTER_PIXEL_REACH = 0.75;
  * Where a round dab near the 1 px floor is centred. Without this a dab narrower than a
  * pixel's half-diagonal can miss the centre of the pixel under the pointer and paint
  * nothing. The Pencil (hard threshold, GIMP_ALGORITHMS.md §6.4) snaps to that pixel's
- * centre. Brush and Eraser are pulled toward it just enough that the centre sits within
+ * centre, and up to a radius of √2 (too small for a solid 3 × 3) to the pixel's nearest corner,
+ * so a 2 px Pencil is always a 2 × 2 block, never a 5-pixel plus. Brush and Eraser are pulled toward it just enough that the centre sits within
  * SMALL_DAB_POINTER_PIXEL_REACH of the dab, so a soft dab still fades with the sub-pixel
  * position; the pull fades out continuously and is gone from a radius of about 0.94 px.
  */
 function smallDabCentre(pointer: BrushSample, radiusX: number, radiusY: number, pencil: boolean): BrushSample {
   const axis = (value: number, radius: number, mirrored: boolean | undefined): number => {
     const pixelCentre = (mirrored ? Math.ceil(value) - 1 : Math.floor(value)) + 0.5;
-    if (pencil) return radius < Math.SQRT1_2 ? pixelCentre : value;
+    if (pencil) {
+      if (radius < Math.SQRT1_2) return pixelCentre;
+      if (radius >= Math.SQRT2) return value;
+      return mirrored ? Math.ceil(value - 0.5) : Math.floor(value + 0.5);
+    }
     const keep = Math.min(1, SMALL_DAB_POINTER_PIXEL_REACH * radius / Math.SQRT1_2);
     return keep >= 1 ? value : pixelCentre + (value - pixelCentre) * keep;
   };

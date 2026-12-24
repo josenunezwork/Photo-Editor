@@ -93,7 +93,7 @@ describe('exportGap', () => {
     expect(count(gap, 'ready-not-kept')).toBe(19);
   });
 
-  it('counts a photo edited by hand as finished, as the page\u2019s "Edited or kept" scope does, never as "No look"', () => {
+  it('counts a photo edited by hand as finished, as the page\u2019s "Finished photos" scope does, never as "No look"', () => {
     // Retouched by hand: an earlier version, and no look of any run. One has a linked original instead.
     const edited = photos('edited', 3).map((photo, index) => index === 2
       ? { ...photo, originalFolder: { folderId: 'f', relativePath: 'a.jpg' } } as unknown as Photo
@@ -124,5 +124,21 @@ describe('exportGap', () => {
       "import type { LibraryDocumentRef } from '@/lib/library/types';",
       "import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';",
     ]);
+  });
+
+  it('says a reject was rejected, a photo on another device is there, and an unchanged one is unchanged', () => {
+    const at = (id: string, flag?: 'reject') => ({ id, title: `${id}.jpg`, ...(flag ? { flag } : {}) });
+    const universe = [at('sent'), at('culled', 'reject'), at('waiting'), at('same')];
+    const gap = exportGap({
+      universe, elsewhere: [at('away')], unchangedIds: new Set(['culled', 'waiting', 'same']), included: [universe[0]!],
+      lookStates: new Map([['sent', 'kept'], ['culled', 'needs-check'], ['waiting', 'needs-check'], ['same', 'kept']]), lookStatusReady: true,
+    });
+    expect(gap.notInExport.map(({ id, why }) => [id, why])).toEqual([
+      ['culled', 'rejected'], ['waiting', 'need-you'], ['same', 'unchanged'], ['away', 'on-another-device'],
+    ]);
+    // A reject the person exports anyway keeps its look state: it goes out unfinished and the sheet still says so.
+    const all = exportGap({ universe, included: universe,
+      lookStates: new Map([['sent', 'kept'], ['culled', 'needs-check']]), lookStatusReady: true });
+    expect(all.unfinishedInExport.map(({ id, why }) => [id, why])).toContainEqual(['culled', 'need-you']);
   });
 });

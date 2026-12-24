@@ -2,9 +2,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
-import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, retainUnitDurations } from './gate-unit-shards.mjs';
+import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, durationLines, retainUnitDurations } from './gate-unit-shards.mjs';
 import { matchingContractTests } from './gate/contractLinks.mjs';
+import { importedFiles } from './gate/importedFiles.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
+import { viteBin } from './gate/build.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 import { dirname, resolve, relative } from 'node:path';
@@ -36,67 +38,42 @@ const editorScriptTests = new Set([
   // Tooling tests in their own folders under scripts/ (landing and saved-Look digest steps).
   'landing/evidenceIgnore.test.ts',
   'methodLocalDigest/methodLocalDigest.test.ts',
-  'agent-history-fixture.contract.test.ts',
   'agent-invariant-gemini-canary.test.ts',
-  'agent-run-build-flags.test.ts',
-  'agent-run-evidence-ladder.test.ts',
   'agent-run-gemini-canary.test.ts',
-  'agent-run-gemini-eval.test.ts',
   'agent-run-gemini-replay-canary.test.ts',
-  'agent-run-local-planner-canary.test.ts',
-  'agent-run-mounted-evidence.test.ts',
   'check-agent-parity.test.ts',
-  'check-architecture-map.test.ts',
   'check-automation-artifacts.test.ts',
   'check-bundle-budget.startupResidency.test.ts',
   'check-bundle-budget.test.ts',
   'check-chunk-evaluation.test.ts',
-  'check-command-palette-boundary.test.ts',
   'check-comment-conventions.test.ts',
   'check-docs-indexes.test.ts',
   'check-docs.test.ts',
   'check-hosted-readiness.test.ts',
   'check-section-maps.test.ts',
   'check-segmentation-lazy-boundary.test.ts',
-  'check-startup-timing.test.ts',
   'check-ui-contract.test.ts',
   'check-vendor-bundle-digest.test.ts',
   'chunk-policy.test.ts',
-  'ci-agentic-artifact-gate.test.ts',
   'ci-workflows.test.ts',
   'ci-unit-gate.test.ts',
   'clean.process.test.ts',
-  'codemod-parent-imports.test.ts',
   'concurrent-capacity-env.test.ts',
   'configure-hosted-runtime.test.ts',
-  'design-eval.test.ts',
-  'eslint-artifacts.lint.test.ts',
-  'evaluate-planning-contracts.test.ts',
-  'gemini-model-literal.test.ts',
-  'gemini-work-judge.test.ts',
   'gemini-workflow-canary.test.ts',
   'inspect-client-privacy-dist.test.ts',
-  'list-source-pins.test.ts',
   'local-ai-companion-plugin.test.ts',
   'mcp-companion.test.ts',
-  'measure-closure-ports.test.ts',
-  'openai-automation-cli.test.ts',
   'openai-automation-image.test.ts',
   'project-analysis-gemini-canary.test.ts',
   'project-target-criteria-gemini-canary.test.ts',
-  'provider-cassette-corpus-claims.test.ts',
-  'provider-cassette-corpus-honesty.test.ts',
   'provider-cassette-io.test.ts',
   'provider-deadline.test.ts',
-  'run-agent-ladder-cassette-evidence.test.ts',
-  'run-cassette-replay-canaries.test.ts',
   'smoke-hosted-deployment.test.ts',
   'smoke-hosted-functions.test.ts',
   'sw-build.test.ts',
-  'sw-preload.test.ts',
   'vite-close-bundle-boundary.test.ts',
   'vite.config.chunk-policy.test.ts',
-  'vitest.config.reporters.test.ts',
   'gate.test.ts',
   'refresh-pins.test.ts',
 ]);
@@ -108,6 +85,7 @@ const hostedCheckPaths = [
   'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
   'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
   '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+  '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml',
 ];
 
 /** One classification table drives planning and Vitest exclusions. */
@@ -191,32 +169,8 @@ export function excludedUnitTests(selected, files) {
     && (!selected.includes(classifyUnitTest(file)) || (exact !== null && !exact.has(file))));
 }
 
-/** Resolve literal local imports transitively, including shared contracts outside a group's folder.
- * @param {string[]} seeds @param {string} [root]
- */
-export function importedFiles(seeds, root = ROOT) {
-  const visited = new Set(seeds);
-  const pending = [...seeds];
-  for (let file; (file = pending.pop()) !== undefined;) {
-    if (!existsSync(resolve(root, file)) || !/\.[cm]?[jt]sx?$/.test(file)) continue;
-    const source = readFileSync(resolve(root, file), 'utf8');
-    for (const match of source.matchAll(/['"]((?:@\/|\.{1,2}\/|\/src\/)[^'"\s]+)['"]/g)) {
-      const specifier = match[1].split('?')[0];
-      const path = specifier.startsWith('@/') ? `src/${specifier.slice(2)}`
-        : specifier.startsWith('/src/') ? specifier.slice(1)
-          : relative(root, resolve(root, dirname(file), specifier));
-      const candidates = [path, ...['.ts', '.tsx', '.mjs', '.js', '.json', '/index.ts', '/index.tsx'].map(ext => path + ext)];
-      // Keep absent candidates too: a deleted dependency must still trigger its consumers.
-      for (const candidate of candidates) {
-        if (visited.has(candidate)) continue;
-        visited.add(candidate);
-        if (existsSync(resolve(root, candidate))) pending.push(candidate);
-      }
-    }
-  }
-  return visited;
-}
-
+/** The heavy tier: left out of every unit step; `npm run test:heavy` runs it (see heavySteps). */
+const HEAVY_TEST_FILE = /\.heavy\.test\.tsx?$/;
 const INFRASTRUCTURE_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const GLOBAL_TEST_SETUP_FILES = new Set([
   'src/test/setup.ts',
@@ -444,6 +398,7 @@ export const UNIT_GUARDS = [
   ['scripts/refresh-pins.test.ts', 'Protect deterministic pin refresh and read-only checks.'],
   ['scripts/gate-unit-shards.test.ts', 'Protect exact shard unions, sizing, pool routing and completed reports.'],
   ['scripts/gate-python-runtime.test.ts', 'Protect isolated Python resolution and fail-loud preflight.'],
+  ['scripts/gate/contractLinks.test.ts', 'Keep every tree-walking test linked to the paths it reads.'],
   ['scripts/gate.test.ts', 'Planner and runner admission must not depend on the changed import graph.'],
   ['scripts/check-bundle-budget.test.ts', 'Protect shipped byte and authority boundaries.'],
   ['scripts/check-bundle-budget.startupResidency.test.ts', 'Protect startup residency.'],
@@ -470,7 +425,6 @@ export const UNIT_GUARDS = [
   ['scripts/campaignEditions/core/installation.contract.test.ts', 'Protect campaign-editions runtime source closure read from disk.'],
   ['scripts/source-closure.test.ts', 'Verify every hand-kept source-closure list covers its real runtime import graph.'],
   ['src/lib/automation/recipe/recipes.surfacePin.test.ts', 'Protect published recipes wire schemas, markdown and playbook surface.'],
-  ['src/state/editorStore.publicSurface.test.ts', 'Protect editor store public action and state surface.'],
   ['src/ui/displayNumber.contract.test.ts', 'Protect display number formatting and irregular countNoun plurals across UI and shell source.'],
   ['src/ui/dialogs/dialogTitles.contract.test.ts', 'Protect Title Case on Dialog and ConfirmDialog titles across every src/ .tsx file.'],
   ['src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts', 'Keep new Ask set tests mounted under React StrictMode across src/ tests.'],
@@ -504,12 +458,16 @@ export function unitFallback(options, changed, manifest) {
 /** @param {number} selected @param {number} total */
 export const relatedCoversCorpus = (selected, total) => selected >= total * 0.9;
 
+/** Tests of the gate's own selectors and checks: a hole in one lets other changes land unproven, so every landing runs
+ * all of them (about 5 s) and a new one needs no entry in UNIT_GUARDS. */
+const GATE_TESTS = 'scripts/gate/';
+
 /** @param {string[]} related @param {string[]} all @param {readonly string[]} [changed] */
 export function selectUnitFiles(related, all, changed = []) {
   const available = new Set(all);
   for (const [file] of UNIT_GUARDS) if (!available.has(file)) throw new Error(`Missing required unit guard: ${file}`);
   const linked = matchingContractTests(changed, { scope: 'gate' }).filter(file => available.has(file));
-  return [...new Set([...related, ...linked, ...UNIT_GUARDS.map(([file]) => file)])].sort();
+  return [...new Set([...related, ...linked, ...all.filter(file => file.startsWith(GATE_TESTS)), ...UNIT_GUARDS.map(([file]) => file)])].sort();
 }
 
 /**
@@ -521,7 +479,7 @@ export function selectUnitFiles(related, all, changed = []) {
  */
 export function scriptGroupSelection(selectedGroups, files, changed, wholeGroups, root = ROOT) {
   const groups = TEST_GROUPS.filter(group => !group.always && selectedGroups.includes(group.id));
-  const isUnit = (/** @type {string} */ file) => /\.test\.tsx?$/.test(file);
+  const isUnit = (/** @type {string} */ file) => /\.test\.tsx?$/.test(file) && !HEAVY_TEST_FILE.test(file);
   const candidates = files.filter(file => isUnit(file) && groups.some(group => classifyUnitTest(file) === group.id));
   if (wholeGroups || changed === null) {
     return { selected: new Set(candidates), lines: groups.map(group => `PLAN_UNITS ${group.id}: all ${candidates.filter(file => classifyUnitTest(file) === group.id).length} tests (${wholeGroups ?? 'no comparison base'})`) };
@@ -633,13 +591,35 @@ export function bundleBudgetArgs(env = process.env) {
   return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
 }
 
+/** What the production build and the checks that read it take from the repository, besides what their scripts import. */
+const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$|scripts\/bundle-(?:baseline|growth-allowances)\.json$)/;
+const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
+/** The gate steps that make or read the production build. */
+export const ARTIFACT_STEPS = ['build', 'privacy-inspection', 'bundle-budget', 'chunk-evaluation'];
+
+/**
+ * Why this change needs the production build, or null when no changed file can alter the build or the verdict of a check
+ * that reads it. Test files under src/ count: Tailwind scans them, so a class name in a test reaches the shipped CSS.
+ * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ */
+export function artifactReason(options, changed, root = ROOT) {
+  if (options.full) return 'full';
+  if (changed === null) return 'changed files unknown';
+  const direct = changed.find(file => ARTIFACT_INPUTS.test(file));
+  if (direct) return `changed: ${direct}`;
+  if (!changed.length) return null;
+  const imported = importedFiles([...ARTIFACT_SCRIPTS, ...listFiles(root, 'src').filter(file => !INFRASTRUCTURE_TEST_FILE.test(file))], root);
+  const trigger = changed.find(file => imported.has(file));
+  return trigger ? `changed: ${trigger}` : null;
+}
+
 /** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
 export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
- * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
+ * @param {{full: boolean, hosted?: boolean, parallel?: boolean, artifact?: boolean}} [options] `artifact: false` leaves the build out (artifactReason)
  */
 export function staticSteps(options = { full: true }, scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts) {
   const names = scripts.verify.split(' && ').map((/** @type {string} */ command) => {
@@ -659,7 +639,8 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     ...(name === 'build' ? {} : { deterministic: true }),
     // `tsc -b` shared an incremental cache with typecheck; the Vite-only build writes none and starts at once.
     ...(options.parallel && name === 'build' ? { after: viteOnly ? [] : ['typecheck'] } : { serialGroup: 'static' }) }))
-    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted);
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted)
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'build' || options.full || options.artifact !== false);
 }
 
 /** Paths whose change selects the desktop step: the shell itself and the host contract its bridge implements. */
@@ -696,6 +677,67 @@ export function desktopSteps(options, changed, root = ROOT, env = process.env) {
   ] };
 }
 
+/** What the agentic build and its two checks read outside src/; the scripts these import count too (importedFiles). */
+const AGENTIC_SCRIPTS = ['vite.config.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts'];
+/** Files under src/ that no build reads unless a source imports them (agenticReason looks). Fixtures always count. */
+const NOT_BUILT_ALONE = /^src\/.*\.(?:md|snap|(?:test|spec)\.[cm]?[jt]sx?)$/;
+const BUNDLE_PINS = /^scripts\/bundle-(?:baseline|growth-allowances)\.json$/;
+
+/**
+ * Why this change needs the agentic build, or null. Every file the web build takes in counts, but not the bundle pins
+ * (only the web budget reads them) and not a test or note that no source imports (Tailwind scans tests for the
+ * stylesheet, which no agentic check reads).
+ * There is no list of folders to keep, because a forgotten one lands green and breaks the desktop app: a project page
+ * closed the cycle that stopped Ask opening there on 2026-12-22. Following imports from the entry would leave out only
+ * 270 of 4,282 source files, and wrongly: `import.meta.glob` reaches some of them.
+ * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ */
+export function agenticReason(options, changed, root = ROOT) {
+  if (options.full) return 'full';
+  if (changed === null) return 'changed files unknown';
+  const candidates = changed.filter(file => !BUNDLE_PINS.test(file));
+  const direct = candidates.find(file => ARTIFACT_INPUTS.test(file) && !NOT_BUILT_ALONE.test(file));
+  if (direct) return `changed: ${direct}`;
+  if (!candidates.length) return null;
+  const imported = importedFiles([...AGENTIC_SCRIPTS, ...listFiles(root, 'src').filter(file => !NOT_BUILT_ALONE.test(file))], root);
+  const trigger = candidates.find(file => imported.has(file));
+  return trigger ? `changed: ${trigger}` : null;
+}
+
+const AGENTIC_DIST = '.tmp/gate-agentic';
+/** Reads an artifact already built; which policy it holds it to comes from the same VITE_ flags the build had. */
+const PRIVACY_INSPECTION = ['vite-node', '--script', 'scripts/inspect-client-privacy-dist.ts'];
+
+/** The agentic build (the desktop app's) with its static import-cycle check and privacy inspection. The web build's checks say nothing about it:
+ * the image engine is compiled out of the web build, so a cycle through it closes only here (Ask could not open in it,
+ * 2026-12-22). A scoped landing runs these steps when agenticReason names a file; `--full` always does.
+ * It builds after the web build, in its own folder, and leaves the web dist and its reuse stamp alone.
+ * @param {{ full?: boolean, only?: string }} options @param {string[] | null} changed @param {string} [root]
+ * @returns {{ lines: string[], steps: import('./gate.mjs').GateStep[] }}
+ */
+export function agenticSteps(options, changed, root = ROOT) {
+  if (options.only) return { lines: [], steps: [] };
+  const reason = agenticReason(options, changed, root);
+  if (!reason) return { lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] };
+  // Vite runs vite.config.ts's closing hook in the check too, so every step names the same folder and mode.
+  // The build reuses minified chunks like gate/build.mjs does: the emitted bytes are the same, and it takes 34-52 s for 59.
+  const env = { VITE_AGENTIC_BUILD: 'true', VITE_HOSTED_ACCESS_ENABLED: '', GIMPSHOP_BUILD_OUT_DIR: AGENTIC_DIST };
+  return { lines: [`SELECT agentic: ${reason}`], steps: [
+    { name: 'agentic:build', command: process.execPath, args: [viteBin(root, 'vite') ?? 'node_modules/vite/bin/vite.js', 'build'], env: { GIMPSHOP_BUILD_CACHE: process.env.GIMPSHOP_BUILD_CACHE ?? '1', ...env }, needsBuild: true, after: ['build'], serialGroup: 'agentic' },
+    { name: 'agentic:chunk-cycles', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', AGENTIC_DIST], env, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
+    { name: 'agentic:privacy-inspection', command: NPX, args: PRIVACY_INSPECTION, env: { ...env, GIMPSHOP_PRIVACY_DIST: AGENTIC_DIST }, needsBuild: true, after: ['agentic:build'], serialGroup: 'agentic', deterministic: true },
+  ] };
+}
+
+/** The heavy tier's own step, for `--full` only: a scoped landing leaves it to `npm run test:heavy -- --changed <base>`.
+ * It joins no overlap group, so it starts after every other step and its long tests have the machine to themselves.
+ * @param {{ full?: boolean, only?: string }} options
+ * @returns {import('./gate.mjs').GateStep[]}
+ */
+export function heavySteps(options) {
+  return options.full && !options.only ? [{ name: 'heavy', command: NPM, args: ['run', 'test:heavy'], env: {} }] : [];
+}
+
 /** A deterministic check reruns only when it crashed (signal, out of memory) rather than reporting a verdict.
  * @param {import('./gate.mjs').GateStep} step @param {number} code @param {string} output
  */
@@ -707,7 +749,8 @@ export function retriesAfterFailure(step, code, output) {
 /** @param {string} output @param {number} code */
 export function failureReasons(output, code) {
   const lines = output.replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(line => line.trim());
-  const reasons = lines.filter(line => /(?:FAIL\s|Error:|error TS\d|error {2}|AssertionError|Snapshot.*mismatch|^FAIL:|^STALE)/i.test(line));
+  // FAIL counts only as a line's own verdict: eval output such as `judge=FAIL (0/3)` is a measurement, not a failure.
+  const reasons = lines.filter(line => /^FAIL[\s:]/.test(line) || /(?:Error:|error TS\d|error {2}|AssertionError|Snapshot.*mismatch|^STALE)/i.test(line));
   for (let index = 0; index < lines.length; index++) {
     if (/^(?:src|scripts)\/.*:\d+$/.test(lines[index])) {
       const details = lines.slice(index + 1).filter(Boolean).slice(0, 2).join(' — ');
@@ -831,6 +874,44 @@ export function failedUnitFiles(report, expected, root = ROOT) {
   return failed.length ? failed : null;
 }
 
+/** The failing files and tests a Vitest JSON report names, or null when it names none (a crash, a missing report).
+ * A unit step's log also carries what passing tests print, so the report, not the log, says what failed.
+ * @param {string} report @param {string[]} expected @param {string} [root]
+ */
+export function unitFailureReasons(report, expected, root = ROOT) {
+  let value;
+  try { value = JSON.parse(readFileSync(report, 'utf8')); } catch { return null; }
+  if (!Array.isArray(value?.testResults)) return null;
+  const headline = (/** @type {string | undefined} */ message) => {
+    const line = (message ?? '').replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(text => text.trim()).find(Boolean);
+    return line ? `: ${line}` : '';
+  };
+  /** @type {string[]} */
+  const reasons = [];
+  for (const row of value.testResults) {
+    const file = relative(root, resolve(root, row.name));
+    const failed = (row.assertionResults ?? []).filter((/** @type {{status: string}} */ test) => test.status === 'failed');
+    for (const test of failed) reasons.push(`FAIL ${file} > ${test.fullName}${headline(test.failureMessages?.[0])}`);
+    if (!failed.length && row.status === 'failed') reasons.push(`FAIL ${file}${headline(row.message)}`);
+  }
+  if (!reasons.length) return null;
+  const reported = new Set(value.testResults.map((/** @type {{name: string}} */ row) => relative(root, resolve(root, row.name))));
+  const missing = expected.filter(file => !reported.has(file));
+  if (missing.length) reasons.push(`${missing.length} file(s) gave no result: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ', …' : ''}`);
+  return [...new Set(reasons)];
+}
+
+const PROVIDER_SNAPSHOT_TEST = 'src/lib/automation/agent/agentProviderTurn.test.ts';
+
+/** The snapshot review hint, only when the provider snapshot test itself is among the failures.
+ * @param {{reasons: string[]}[]} failures */
+export function snapshotHintLines(failures) {
+  // The path must be the failing file itself (after Vitest's optional project badge), not a mention in a message.
+  const verdict = new RegExp(`(?:^|: )FAIL\\s+(?:\\|\\S+\\|\\s+)?${PROVIDER_SNAPSHOT_TEST.replaceAll('.', '\\.')}(?:\\s|:|$)`);
+  return failures.some(result => result.reasons.some(reason => verdict.test(reason)))
+    ? [`Behavioral provider snapshots require review: npx vitest run ${PROVIDER_SNAPSHOT_TEST} -u`] : [];
+}
+
 /**
  * A unit shard retries only its unproven files when its report identifies them. Other steps retry whole.
  * @param {import('./gate.mjs').GateStep} step @param {string} output @param {string} [root]
@@ -881,12 +962,16 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
     const seconds = (Date.now() - start) / 1000;
     const metrics = `${cpuSeconds === undefined ? '' : ` cpu=${cpuSeconds.toFixed(2)}s avgCores=${(cpuSeconds / Math.max(seconds, 0.001)).toFixed(2)}`}${idleCores === undefined ? '' : ` hostIdleCores=${idleCores.toFixed(2)}`}`;
     console.log(`=== ${step.name} exit=${code} wall=${seconds.toFixed(2)}s${metrics}${alone ? ' (alone)' : ''}${signal?.aborted ? ' (cancelled)' : ''} ===`);
-    return { name: step.name, code, reasons: code ? failureReasons(output, code) : [], seconds, output };
+    return { name: step.name, code, reasons: code ? (step.unitReport && unitFailureReasons(step.unitReport, step.unitFiles ?? [])) || failureReasons(output, code) : [], seconds, output };
   };
   /** @type {Map<string, string>} */
   const outputs = new Map();
   const settle = (/** @type {Awaited<ReturnType<typeof run>>} */ { output, ...row }) => { if (row.code) outputs.set(row.name, output); return row; };
   const buildFailed = (/** @type {typeof results} */ rows) => rows.some(row => row.name === 'build' && row.code !== 0);
+  // A second build (agentic:build) keeps its folder between landings, so a check that ran after it failed would pass on
+  // the previous commit's files and, being green, would not run again once the build recovered.
+  const ownBuildMissing = (/** @type {import('./gate.mjs').GateStep} */ step, /** @type {typeof results} */ rows) =>
+    (step.after ?? []).find(name => name.endsWith(':build') && !rows.some(row => row.name === name && row.code === 0));
   let extended = false;
   for (let index = 0; index < steps.length; index++) {
     const batch = [steps[index]];
@@ -911,6 +996,12 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
         }
         if (member.needsBuild && buildFailed([...results, ...completed.values()])) {
           console.log(`SKIP ${member.name}: build failed`);
+          skipped.push(member.name);
+          return;
+        }
+        const missing = ownBuildMissing(member, [...results, ...completed.values()]);
+        if (missing) {
+          console.log(`SKIP ${member.name}: ${missing} failed`);
           skipped.push(member.name);
           return;
         }
@@ -959,7 +1050,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
     }
     // A build recovered in isolation releases its previously skipped consumers, also in isolation.
     if (!stoppedBy && !buildFailed([...results, ...completed.values()])) for (const member of batch) {
-      if (!skipped.includes(member.name)) continue;
+      if (!skipped.includes(member.name) || ownBuildMissing(member, [...results, ...completed.values()])) continue;
       skipped.splice(skipped.indexOf(member.name), 1);
       completed.set(member.name, settle(await run(member, true)));
     }
@@ -973,7 +1064,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   return { results, skipped: [...skipped, ...(options.stopOnRed ? cancelled : [])] };
 }
 
-export { findInstalledNode, resolveQualifiedNodeAction };
+export { findInstalledNode, importedFiles, resolveQualifiedNodeAction };
 
 /** Read the exact qualified Node version pinned by the working-set runtime contract.
  * @param {string} [root]
@@ -984,7 +1075,7 @@ export function qualifiedNodeVersion(root = ROOT) {
 
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
-  if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
+  if (['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN'].some(key => process.env[key] === '1') || process.env.VITE_NODE_DEBUG_DUMP) throw new Error('The gate requires read-only unit execution without pin updates or Vite debug dumps.');
   if (!options.plan && !options.checkJobs) {
     const nodeCheck = ensureQualifiedNode({ root: ROOT, scriptPath: fileURLToPath(import.meta.url), argv, label: 'The gate' });
     if (nodeCheck.reexeced) {
@@ -1021,6 +1112,11 @@ export async function main(argv = process.argv.slice(2)) {
   for (const line of scriptPlan.lines) console.log(line);
   const desktop = desktopSteps(options, changed);
   for (const line of desktop.lines) console.log(line);
+  const agentic = agenticSteps(options, changed);
+  for (const line of agentic.lines) console.log(line);
+  // The agentic steps start after the web build, so a change that selects them needs it too.
+  const artifact = options.only ? null : artifactReason(options, changed) ?? (agentic.steps.length ? 'the agentic steps follow it' : null);
+  if (!options.only) console.log(artifact ? `SELECT ${ARTIFACT_STEPS.join(', ')}: ${artifact}` : `SKIP ${ARTIFACT_STEPS.join(', ')}: no changed file reaches the production build or its checks`);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
@@ -1051,7 +1147,7 @@ export async function main(argv = process.argv.slice(2)) {
   // Discovery (the related `vitest list --changed` takes 50-70 s) runs beside typecheck and build on a host that
   // shards units; fail-fast and the serial route keep discovering first.
   const overlapDiscovery = capacity.parallel && !options.failFast && !options.only;
-  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true });
+  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true, artifact: artifact !== null });
   const unitEnvironment = {
     GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
     GATE_SCOPE: options.full ? 'full' : 'scoped',
@@ -1068,7 +1164,7 @@ export async function main(argv = process.argv.slice(2)) {
   /** @param {boolean} parallelUnits @param {string[]} buildNames */
   const planUnitSteps = async (parallelUnits, buildNames) => {
     let allUnits = [...files, ...listFiles(ROOT, 'src'), ...listFiles(ROOT, 'tests/unit')]
-      .filter(file => /\.test\.tsx?$/.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
+      .filter(file => /\.test\.tsx?$/.test(file) && !HEAVY_TEST_FILE.test(file) && unitGroupsSelected.includes(classifyUnitTest(file)));
     let related = !fallback && unitGroupsSelected.includes('editor-unit');
     let selectedUnits = allUnits;
     /** @type {{file: string, projectName?: string}[]} */
@@ -1113,7 +1209,9 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(`=== unit-discovery wall=${((Date.now() - discoveryStart) / 1000).toFixed(2)}s${overlapDiscovery ? ' (beside the checks)' : ''} ===`);
     units = { related, selected: selectedUnits.length, total: allUnits.length };
     console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
-    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), loadUnitDurations(ROOT), realCatalogueTests(allUnits)) : [];
+    const durations = loadUnitDurations(ROOT);
+    if (capacity.parallel) for (const line of durationLines(durations)) console.log(line);
+    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), durations, realCatalogueTests(allUnits)) : [];
     const sharded = capacity.parallel && shards.some(shard => shard.id !== 'all');
     console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process}${shards.some(shard => shard.id === 'source-catalogue') ? ' catalogue=1' : ''} reports=${reportRoot}`);
     unitSteps = shards.map(shard => ({
@@ -1124,12 +1222,13 @@ export async function main(argv = process.argv.slice(2)) {
       // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
       // unsharded command keeps the serial route: after the checks and the artifact checks. A late process
       // controller waits for the source shard it replaces (planProcessShards).
-      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : shardStepAfter(shard),
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
     }));
     return sharded;
   };
-  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => !options.only ? [
+  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => artifact ? [
+    { name: 'privacy-inspection', command: NPX, args: PRIVACY_INSPECTION, env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact', deterministic: true },
     { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
   ] : [];
@@ -1138,23 +1237,25 @@ export async function main(argv = process.argv.slice(2)) {
   let rest;
   if (overlapDiscovery) {
     const artifacts = buildChecks(true, []);
-    const initial = [...checks, ...artifacts, ...desktop.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
+    const initial = [...checks, ...artifacts, ...desktop.steps, ...agentic.steps].map(step => ({ ...step, overlapGroup: 'landing' }));
     const pendingUnits = planUnitSteps(true, [...checks, ...artifacts].map(step => step.name)).then(() => ({
       steps: stopsEarly && discoveryFailures.length ? [] : unitSteps.map(step => ({ ...step, overlapGroup: 'landing' })),
       ...(stopsEarly && discoveryFailures.length ? { stop: 'unit-discovery' } : {}),
     }));
-    rest = await runSteps(initial, options.failFast, executeStep, narrowRetry, { stopOnRed, extend: { group: 'landing', steps: pendingUnits } });
+    rest = await runSteps([...initial, ...heavySteps(options)], options.failFast, executeStep, narrowRetry, { stopOnRed, extend: { group: 'landing', steps: pendingUnits } });
   } else {
     const parallelUnits = await planUnitSteps(false, []);
     const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
     // Discovered first, so the static checks keep the serial order when units cannot shard.
-    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits }), ...desktop.steps];
+    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits, artifact: artifact !== null }), ...desktop.steps];
     const steps = [
       ...ordered,
       ...unitSteps.filter(step => !step.browser),
       ...artifacts,
+      ...agentic.steps,
       ...unitSteps.filter(step => step.browser),
     ].map(step => ({ ...step, overlapGroup: 'landing' }));
+    steps.push(...heavySteps(options));
     rest = stopsEarly && discoveryFailures.length ? { results: [], skipped: [] }
       : await runSteps(steps, options.failFast, executeStep, narrowRetry, { stopOnRed });
   }
@@ -1175,7 +1276,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (failures.length) {
     console.log('\nGate failures:');
     for (const result of failures) for (const reason of result.reasons) console.log(`FAIL ${result.name}: ${reason}`);
-    console.log('Behavioral provider snapshots require review: npx vitest run src/lib/automation/agent/agentProviderTurn.test.ts -u');
+    for (const line of snapshotHintLines(failures)) console.log(line);
   }
   console.log(`Gate wall=${((Date.now() - started) / 1000).toFixed(2)}s`);
   console.log(`GATE_RESULT=${failures.length ? `RED:${failures.map(result => result.name).join(',')}` : 'GREEN'} scope=${scope} skipped=${[...skipped, ...blocked].join(',') || 'none'}`);

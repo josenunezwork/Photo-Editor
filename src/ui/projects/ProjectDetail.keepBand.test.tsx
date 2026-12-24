@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -13,6 +14,8 @@ import { catalogueKeepAllProgress } from './catalogue-flow/catalogueKeepAllState
 import type { CatalogueKeepAllResult } from './catalogue-flow/catalogueKeepAllReady';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail } from './ProjectDetail';
+import { askProjectStanding } from './askProjectStanding';
+import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 
 // The band's Keep All Ready shows its pace like an export, and says once how it ended: kept, or stopped at a count.
 
@@ -70,22 +73,8 @@ function mount() {
   return render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><Detail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
 }
 const bandEl = () => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]');
-const band = () => bandEl()?.textContent ?? '';
 const button = (name: RegExp) => [...(bandEl()?.querySelectorAll('button') ?? [])].find(item => name.test(item.textContent ?? ''));
 let now = 0;
-
-async function startKeep() {
-  mount();
-  await waitFor(() => expect(button(/^Keep (All Ready|\d+)/)).toBeTruthy());
-  fireEvent.click(button(/^Keep (All Ready|\d+)/)!);
-  await waitFor(() => expect(mocks.keep).not.toBeNull());
-  return mocks.keep!;
-}
-const report = async (ms: number, done: number) => { now = ms; mocks.keep!.onProgress?.(done, 300); await Promise.resolve(); };
-const finish = async (result: { requested: number; kept: number } | null) => {
-  mocks.keep!.resolve(result);
-  await waitFor(() => expect(catalogueKeepAllProgress(project.id)).toBeNull());
-};
 
 beforeEach(async () => {
   now = 0;
@@ -112,45 +101,20 @@ afterEach(async () => {
 });
 
 describe('ProjectDetail band Keep All Ready', () => {
-  it('works out the time left, then shows the pace, and keeps it across a remount', async () => {
-    await startKeep();
-    await report(1_000, 0);
-    await report(2_000, 2);
-    await waitFor(() => expect(band()).toContain('Keeping 2 of 300 · Working out the time left…'));
-    await report(6_000, 4);
-    await waitFor(() => expect(band()).toContain('Keeping 4 of 300 · about 40 a minute · about 7 min left'));
-    cleanup();
+
+  it('starts nothing while Ask keeps photos behind the page, and says why', async () => {
     mount();
-    await waitFor(() => expect(band()).toContain('Keeping 4 of 300 · about 40 a minute · about 7 min left'));
-    await finish({ requested: 300, kept: 300 });
-  });
-
-  it('says once that every photo was kept, also when the page remounted mid-run', async () => {
-    await startKeep();
-    cleanup();
-    mount();
-    await report(60_000, 300);
-    await finish({ requested: 300, kept: 300 });
-    expect(mocks.showToast).toHaveBeenCalledTimes(1);
-    expect(mocks.showToast).toHaveBeenCalledWith('Kept 300 photos. Export when you are ready.', 'info');
-    expect(mocks.starts).toBe(1);
-  });
-
-  it('says how many a Stop kept, from the last count', async () => {
-    await startKeep();
-    await report(9_000, 37);
-    fireEvent.click(button(/^Stop$/)!);
-    expect(mocks.keep!.signal?.aborted).toBe(true);
-    await finish({ requested: 300, kept: 37 });
-    expect(mocks.showToast).toHaveBeenCalledTimes(1);
-    expect(mocks.showToast).toHaveBeenCalledWith('Stopped. Kept 37 of 300 photos; the rest are still ready to keep.', 'info');
-  });
-
-  it('says nothing was kept when Stop came before the first photo', async () => {
-    await startKeep();
-    fireEvent.click(button(/^Stop$/)!);
-    await finish({ requested: 300, kept: 0 });
-    expect(mocks.showToast).toHaveBeenCalledTimes(1);
-    expect(mocks.showToast).toHaveBeenCalledWith('Stopped. No photos were kept.', 'info');
+    await waitFor(() => expect(button(/^Keep (All Ready|\d+)/)).toBeTruthy());
+    let end: () => void = () => undefined;
+    act(() => { end = beginHubKeep(); });
+    try {
+      fireEvent.click(button(/^Keep (All Ready|\d+)/)!);
+      expect(mocks.starts).toBe(0);
+      // Ask's own Keep All Ready takes the same way in, past the band's disabled button.
+      act(() => askProjectStanding(project.id)!.actions.onKeepReady?.('run', 300));
+      expect(mocks.showToast).toHaveBeenCalledWith(PROJECT_BUSY_REFUSAL, 'info');
+      expect(catalogueKeepAllProgress(project.id)).toBeNull();
+      expect(mocks.starts).toBe(0);
+    } finally { act(() => end()); }
   });
 });

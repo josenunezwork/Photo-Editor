@@ -1,3 +1,4 @@
+import { isGeneralImageEngineRestart, type GeneralImageEnginePinSide, type GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import type { GeneralImageRoutingConfiguration } from './providerRouting';
 import { isAbsolute } from 'node:path';
 import { createGeneralImageProviderBackend } from './provider';
@@ -11,6 +12,7 @@ import {
   type AgyCliRouteConfiguration,
   type AgyCliTurnDiagnostic,
 } from './agyCliProvider';
+import { AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService } from './agyImageService';
 import { AGY_CLI_EFFORTS } from './agyCliProcess';
 import { CLAUDE_CLI_EFFORTS } from './claudeCliProcess';
 import { CODEX_CLI_DEFAULT_SERVICE_TIER, CODEX_CLI_EFFORTS, CODEX_CLI_SERVICE_TIERS, type CodexCliServiceTier } from './codexCliProcess';
@@ -44,7 +46,7 @@ export interface GeneralImageLauncherBackendConfiguration {
   /** CLI planners only: the absolute executable path (required for claude-cli; codex-cli has a default). */
   readonly plannerExecutable?: string;
   /** CLI planners only: the size and sha256 (and, for codex-cli, the exact --version line) of a build approved for this run in place of the built-in pin. */
-  readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  readonly plannerExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
   /** Optional critic provider for `critic` and `expert-critic` routes; defaults to `plannerProvider` when omitted. */
   readonly criticProvider?: GeneralImagePlannerProvider;
   /** Optional critic model for `critic` and `expert-critic` routes; defaults to `model` when same provider or the critic provider's default otherwise. */
@@ -52,7 +54,9 @@ export interface GeneralImageLauncherBackendConfiguration {
   /** CLI critics only: the absolute executable path (required when `--critic-provider claude-cli` differs from planner). */
   readonly criticExecutable?: string;
   /** CLI critics only: approved executable profile `<bytes>:<sha256>[:<version line>]` for the critic CLI. */
-  readonly criticExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  readonly criticExecutableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
+  /** Sides whose fixed pin the saved settings can drop on their own (see acceptInstalledSides); set by the engine launcher. */
+  readonly acceptInstalled?: readonly GeneralImageEnginePinSide[];
   /** CLI planners/critics only: upper bound in seconds for a single planner/critic turn (default 300, range 10..900). */
   readonly plannerTurnTimeoutSec?: number;
   /** Planner/critic service tier (default: 'fast'). */
@@ -79,8 +83,8 @@ export interface GeneralImageLauncherBackendConfiguration {
 
 export function parseImageProviderOrder(value: string): readonly GeneralImageProvider[] {
   const providers = value.split(',').map(provider => provider.trim());
-  if (!providers.every(provider => provider === 'openai' || provider === 'gemini') || new Set(providers).size !== providers.length) {
-    throw new Error('Invalid --image-providers value. List gemini and openai in order, without duplicates.');
+  if (!providers.every(provider => provider === 'openai' || provider === 'gemini' || provider === 'agy') || new Set(providers).size !== providers.length) {
+    throw new Error('Invalid --image-providers value. List gemini, openai and agy in order, without duplicates.');
   }
   return Object.freeze(providers);
 }
@@ -93,19 +97,37 @@ function allowedReasoningEffortsFor(provider: GeneralImagePlannerProvider): read
   return null;
 }
 
+/** Put before a profile the launcher read from the installed build at this start, as opposed to one fixed in the settings. */
+export const FOLLOWS_INSTALL_PREFIX = 'installed:';
+
+/**
+ * What a copied start or restart command does with settings typed for this start; the service sends it with every
+ * problem. `--restart-settings` is `none` or `carry=<…>;omits=<…>`, from the engine launcher (restartFlags). The raw worker
+ * reads no settings file, so a start with the saved ones could be any engine.
+ */
+export function generalImageLauncherRestart(args: readonly string[]): GeneralImageEngineRestart {
+  const at = args.indexOf('--restart-settings'), raw = at < 0 ? null : args[at + 1] ?? '';
+  if (raw === null) return { omits: 'models' };
+  const match = /^(?:none|(?=.)(?:carry=([^;=]+))?;?(?:omits=([^;=]+))?)$/.exec(raw);
+  const value = match ? { ...(match[1] ? { carry: match[1] } : {}), ...(match[2] ? { omits: match[2] } : {}) } : null;
+  if (!value || !isGeneralImageEngineRestart(value)) throw new Error('Invalid --restart-settings value.');
+  return value;
+}
+
 function parseExecutableProfile(
   rawProfile: string | null,
   provider: GeneralImagePlannerProvider,
   flagName: string,
-): Readonly<{ bytes: number; sha256: string; versionLine?: string }> | null {
+): Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }> | null {
   if (rawProfile === null) return null;
   const cliProvider = generalImagePlannerUsesCli(provider);
-  const profileMatch = /^([1-9]\d{0,11}):([a-f0-9]{64})(?::([\x20-\x7e]{1,80}))?$/.exec(rawProfile);
+  const followsInstall = rawProfile.startsWith(FOLLOWS_INSTALL_PREFIX);
+  const profileMatch = /^([1-9]\d{0,11}):([a-f0-9]{64})(?::([\x20-\x7e]{1,80}))?$/.exec(followsInstall ? rawProfile.slice(FOLLOWS_INSTALL_PREFIX.length) : rawProfile);
   const needsVersionLine = provider === 'codex-cli' || provider === 'agy-cli';
   if (!cliProvider || !profileMatch || needsVersionLine !== (profileMatch[3] !== undefined)) {
     throw new Error(`${flagName} takes <bytes>:<sha256> for claude-cli and <bytes>:<sha256>:<version line> for codex-cli and agy-cli.`);
   }
-  return { bytes: Number(profileMatch[1]), sha256: profileMatch[2]!, ...(profileMatch[3] === undefined ? {} : { versionLine: profileMatch[3] }) };
+  return { bytes: Number(profileMatch[1]), sha256: profileMatch[2]!, ...(profileMatch[3] === undefined ? {} : { versionLine: profileMatch[3] }), ...(followsInstall ? { followsInstall: true as const } : {}) };
 }
 
 export function generalImageLauncherBackendConfiguration(args: readonly string[]): GeneralImageLauncherBackendConfiguration {
@@ -135,6 +157,9 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   if (criticExecutable !== null && (!cliCritic || !isAbsolute(criticExecutable))) throw new Error('--critic-executable needs an absolute path and a CLI critic provider.');
   if (effectiveCriticProvider === 'claude-cli' && effectiveCriticProvider !== plannerProvider && criticExecutable === null) throw new Error('--critic-provider claude-cli needs --critic-executable.');
   const criticExecutableProfile = parseExecutableProfile(stringArgument('--critic-executable-profile'), effectiveCriticProvider, '--critic-executable-profile');
+  const rawAcceptInstalled = stringArgument('--accept-installed');
+  const acceptInstalled = rawAcceptInstalled === null ? undefined : rawAcceptInstalled.split(',') as GeneralImageEnginePinSide[];
+  if (acceptInstalled && !acceptInstalled.every(side => side === 'planner' || side === 'critic')) throw new Error('--accept-installed takes planner, critic or both.');
   const plannerModel = stringArgument('--planner-model');
   const routineModel = stringArgument('--routine-model');
   if (plannerModel !== null && routineModel !== null && plannerModel !== routineModel) throw new Error('Cannot set both --planner-model and --routine-model to different values.');
@@ -146,11 +171,14 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const imageServiceDisabled = singleImageProvider === 'none';
   const imageProviders = rawImageProviders === null ? undefined : parseImageProviderOrder(rawImageProviders);
   const imageProvider = imageServiceDisabled ? 'openai' : (imageProviders?.[0] ?? singleImageProvider ?? 'openai');
-  if (imageProvider !== 'openai' && imageProvider !== 'gemini') throw new Error('Invalid --image-provider value.');
-  const rawCost = stringArgument('--image-cost-micros'); const imageCost = rawCost === null ? null : Number(rawCost);
+  if (imageProvider !== 'openai' && imageProvider !== 'gemini' && imageProvider !== 'agy') throw new Error('Invalid --image-provider value.');
+  const rawCost = stringArgument('--image-cost-micros');
+  // agy bills no call, so agy alone is on without a price, and a saved price for another provider does not apply to it.
+  const agyOnly = !imageServiceDisabled && (imageProviders ?? [imageProvider]).every(provider => provider === 'agy');
+  const imageCost = agyOnly ? AGY_IMAGE_NOMINAL_CEILING_MICROS : rawCost === null ? null : Number(rawCost);
   if (imageServiceDisabled && imageCost !== null) throw new Error('Cannot set --image-cost-micros when --image-provider none is selected.');
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || (imageProviders ?? [imageProvider]).includes('gemini') && imageCost < GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS)) throw new Error('Invalid --image-cost-micros value.');
-  if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
+  if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai, gemini or agy explicitly when enabling image edits with this planner.');
   for (const retired of ['--image-best-of', '--image-original-reference']) if (args.includes(retired)) throw new Error(retired + ' was retired; the Gemini image service no longer supports it.');
   const geminiImageModel = stringArgument('--gemini-image-model') ?? 'nano-banana-3';
   if (geminiImageModel !== 'lite-first' && geminiImageModel !== 'nano-banana-3' && geminiImageModel !== 'nano-banana-2.1') throw new Error('Invalid --gemini-image-model value; select nano-banana-3, nano-banana-2.1 or lite-first.');
@@ -191,6 +219,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
     ...(criticModel === undefined ? {} : { criticModel }),
     ...(criticExecutable === null ? {} : { criticExecutable }),
     ...(criticExecutableProfile === null ? {} : { criticExecutableProfile }),
+    ...(acceptInstalled ? { acceptInstalled } : {}),
     ...(plannerTurnTimeoutSec === null ? {} : { plannerTurnTimeoutSec }),
     ...(modelServiceTier === null ? {} : { modelServiceTier }),
     imageProvider,
@@ -250,7 +279,8 @@ function createSingleModelBackend(options: Readonly<{
   readonly operationPlanEffort?: 'low' | 'medium';
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly executable?: string;
-  readonly executableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
+  readonly executableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string; followsInstall?: true }>;
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly modelServiceTier?: GeneralImageModelServiceTier;
   readonly turnTimeoutMs?: number;
   readonly maxRepairCallsPerTask: number;
@@ -296,6 +326,8 @@ function createSingleModelBackend(options: Readonly<{
     return createAgyCliGeneralImageProviderBackend({
       ...cli,
       ...(options.onAgyDiagnostic ? { onDiagnostic: options.onAgyDiagnostic } : {}),
+      ...(approved?.followsInstall ? { profileFollowsInstall: true } : {}),
+      ...(options.pinSide ? { pinSide: options.pinSide } : {}),
       ...(options.executable ? { executablePath: options.executable } : {}),
       ...(approved ? { executableProfile: { version: 'approved at launch', versionLine: approved.versionLine ?? '', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
     });
@@ -329,6 +361,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const turnTimeoutMs = configuration.plannerTurnTimeoutSec === undefined ? undefined : configuration.plannerTurnTimeoutSec * 1000;
   const effectiveCriticProvider = configuration.criticProvider ?? configuration.plannerProvider;
   const isHybrid = effectiveCriticProvider !== configuration.plannerProvider;
+  const pinSide = (side: GeneralImageEnginePinSide) => configuration.acceptInstalled?.includes(side) ? { pinSide: side } : {};
   let modelBackend: GeneralImageWorkerBackend;
   const agyCriticProviderCap = configuration.criticProvider === 'agy-cli';
   if (!isHybrid) {
@@ -346,6 +379,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
+      ...pinSide('planner'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -377,6 +411,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
+      ...pinSide('planner'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -393,6 +428,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       reasoningEffort: criticEfforts && Object.keys(criticEfforts).length > 0 ? criticEfforts : undefined,
       executable: configuration.criticExecutable,
       executableProfile: configuration.criticExecutableProfile,
+      ...pinSide('critic'),
       modelServiceTier: configuration.modelServiceTier,
       turnTimeoutMs,
       maxRepairCallsPerTask: configuration.maxRepairCallsPerTask,
@@ -409,6 +445,16 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
   const createService = (provider: GeneralImageProvider): GeneralImageImageService => {
     const common = { maxCostMicrosPerCall: imageCost, fetcher, ...imageRequestTimeout };
     const archive = (service: GeneralImageImageService) => withPaidResponseArchive(service, environment.GENERAL_IMAGE_EVAL_PAID_ARCHIVE, provider);
+    if (provider === 'agy') {
+      // The run's agy planner (or critic) names the build and its approval; a run without one uses the reviewed pin.
+      const [executable, profile] = configuration.plannerProvider === 'agy-cli' ? [configuration.plannerExecutable, configuration.plannerExecutableProfile]
+        : effectiveCriticProvider === 'agy-cli' ? [configuration.criticExecutable, configuration.criticExecutableProfile] : [];
+      return archive(createAgyImageService({
+        ...(executable ? { executablePath: executable } : {}),
+        ...(profile ? { executableProfile: { version: 'approved at launch', versionLine: profile.versionLine ?? '', bytes: profile.bytes, sha256: profile.sha256 } } : {}),
+        onUnavailable: reason => { process.stderr.write(`Image service: ${reason}\n`); },
+      }));
+    }
     if (provider === 'openai') return archive(createOpenAIImageService({ ...common, apiKey: environment.OPENAI_API_KEY ?? '', allowApprovedReferences: true }));
     const key = environment.GEMINI_API_KEY?.trim() || environment.GOOGLE_API_KEY?.trim() || '';
     if (!key) {

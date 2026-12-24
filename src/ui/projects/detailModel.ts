@@ -21,6 +21,7 @@ import {
   documentFlag,
   documentRating,
   isProjectPhoto,
+  linkedPhotoCount,
 } from './browserModel';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
@@ -90,6 +91,11 @@ export function firstTextLine(text: string): string | null {
 /** What a closed Instructions for Ask row shows: the goal, or the first instruction when no goal is set. */
 export function projectBriefPreview(brief: Pick<LibraryProjectBriefV1, 'objective' | 'keep' | 'avoid' | 'successChecks'>): string | null {
   return firstTextLine([brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].join('\n'));
+}
+
+/** How many instructions the closed row leaves out beside the one {@link projectBriefPreview} shows. */
+export function projectBriefMoreCount(brief: Pick<LibraryProjectBriefV1, 'objective' | 'keep' | 'avoid' | 'successChecks'>): number {
+  return Math.max(0, [brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].filter(line => line.trim()).length - 1);
 }
 
 /**
@@ -205,7 +211,8 @@ export function projectFooterSummary(project: LibraryProject, sizeBytes: number 
   const updated = relativeAbsoluteTime(project.updatedAt, now);
   return {
     count: FOOTER_COPY.count(count, projectContainsOnlyPhotos(project.documents)),
-    size: sizeBytes === null ? null : FOOTER_COPY.size(formatProjectBytes(sizeBytes)),
+    // The empty record's own bytes are not photos, so "No photos yet · 150 B" said nothing.
+    size: sizeBytes === null || count === 0 ? null : FOOTER_COPY.size(formatProjectBytes(sizeBytes), linkedPhotoCount(project.documents), count),
     edited: updated.absolute ? FOOTER_COPY.edited(updated.relative) : null,
     editedAt: updated.absolute,
   };

@@ -19,7 +19,7 @@ import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateC
 import { guardGenerativeDetail } from './localDetailGuard';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { attachedCastShadow, growThinRemovalMatte } from './layerSourceExecutor';
-import { followLiftedShadow } from './followShadow';
+import { FOLLOW_STOP, followLiftedShadow } from './followShadow';
 import { COLLATERAL_OBJECT_ERASED, measureRemovalCollateralDraft } from './removalCollateralDraft';
 
 /** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
@@ -51,7 +51,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -713,11 +713,7 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
   return { pixels: output, write, measurements };
 }
 
-/**
- * Off: the follower judges a changed region as a whole, so a small thing in or beside a long shadow (text, a coin, a cable)
- * that the reply erased went with it, though nobody asked for that. Turn it on only once such a thing is left alone; a
- * shadow cut at the zone's edge is the smaller fault.
- */
+/** Off by default; docs/adr/0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md says what blocks it. */
 const FOLLOW_LIFTED_SHADOWS = false;
 
 /**
@@ -739,7 +735,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): PaidCar
     if (!shadow.followed || !(error instanceof ImageServiceFailure)) throw error;
     if (input.checkTrace) delete input.checkTrace.rejectedCheck;
     const plain = composeOnce({ ...input, frame, follow: null });
-    return { ...plain, measurements: { ...plain.measurements, followedShadowDropped: 1 } };
+    return { ...plain, measurements: { ...plain.measurements, followedShadowDropped: 1, followedShadowStop: FOLLOW_STOP.refusedLater } };
   } finally {
     frame.fill(0);
   }
@@ -816,6 +812,8 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
       maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
       maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
+      // By kind only: a request without one keeps the full correction, however it is worded.
+      newContent: input.patchKind === 'add-integrate' || input.patchKind === 'outpaint-frame',
       ...(personMasks ? { personMasks } : {}),
     });
     if (softZone && removalPatch && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.applied) {
@@ -881,22 +879,35 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
     }
-    const shadow = checkRegion && input.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels,
+    // People and protected pixels: the drift correction skipped them, and following never writes on them either.
+    const untouched = input.follow && personMasks ? Uint8Array.from({ length: target.width * target.height }, (_, i) =>
+      personMasks.some(person => person.length === target.width * target.height ? person[i] : person[i * 4 + 3]) ? 255 : 0) : null;
+    // Elsewhere in the checked area the drift is already out, so the follower must not take it out a second time.
+    const corrected = input.follow && drift.pixels.some((value, at) => value !== candidateForDrift[at])
+      ? Uint8Array.from({ length: target.width * target.height }, (_, i) => untouched?.[i] ? 0 : checkMask![i * 4 + 3]!) : null;
+    const following = checkRegion && input.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels,
       zone: Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!),
-      follow: input.follow, protectedPixels: softZone?.protectedPixels, width: target.width, height: target.height }) : null;
-    if (shadow) {
-      const { followed } = shadow, zoneMask = target.mask!.slice();
+      follow: input.follow, protectedPixels: untouched, corrected, width: target.width, height: target.height }) : null;
+    const followed = following?.followed ?? null;
+    if (following) {
+      // Whenever following ran the receipt says what it did, so a shadow left behind names the rule that left it.
+      lockMeasurements.followedShadowPixels = following.pixels;
+      if (following.stopped) lockMeasurements.followedShadowStop = following.stopped;
+    }
+    if (followed) {
+      const zoneMask = target.mask!.slice();
       for (let i = 0; i < followed.length; i++) {
-        if (!followed[i]) continue;
+        if (!followed[i]) {
+          // The rings read around the wider zone lie past the corrected area: they must see the reply without its drift too.
+          if (!zoneMask[i * 4 + 3]) registration.pixels.set(following!.relit!.subarray(i * 4, i * 4 + 3), i * 4);
+          continue;
+        }
         zoneMask.fill(255, i * 4, i * 4 + 4);
         const share = input.follow![i]! / 255;
-        if (share < 1) for (let c = i * 4; c < i * 4 + 3; c++) {
-          registration.pixels[c] = Math.round(target.source[c]! + share * (registration.pixels[c]! - target.source[c]!));
-        }
+        for (let c = i * 4; c < i * 4 + 3; c++) registration.pixels[c] = Math.round(target.source[c]! + share * (following!.relit![c]! - target.source[c]!));
       }
       target = { ...target, mask: zoneMask };
       mask = focus && mask ? widenFocusMask(mask, followed, focus, width) : zoneMask;
-      lockMeasurements.followedShadowPixels = shadow.pixels;
       if (followState) followState.followed = true;
     }
     // Soft zone: narrow the write scope to core plus the soft-zone pixels the carrier really changed, minus protected.
@@ -961,7 +972,7 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
     // Regional removals: fade the step at every zone edge (band, protect cut, crop) into the zone.
     if (checkRegion && authorizedMask !== null) {
       const membrane = blendZoneEdgeMembrane(target.source, seamBlended, authorizedMask, target.width, target.height,
-        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)), shadow?.followed);
+        Math.max(12, Math.round(32 * Math.max(target.width, target.height) / 1024)), followed);
       seamBlended = membrane.pixels;
       lockMeasurements.zoneEdgeMembraneSamples = membrane.edgeSamples;
     }

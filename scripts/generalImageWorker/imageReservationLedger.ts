@@ -1,5 +1,13 @@
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+// 1. Contracts — records, limits and the ledger interface
+// 2. Paths and the port lock — real path, links to nothing, the lock and its retry
+// 3. Reading and writing the record — versions, markers and atomic writes
+// 4. Spending rules — holds, settlements, caps and snapshots
+// 5. Opening and the live ledger — load after the lock, reservations, close
+// Search for "── N." to jump. Readers that parse this file as text: none.
+
 import { createHash, randomBytes } from 'node:crypto';
-import { access, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readlink, realpath, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isRecord } from '@/lib/guards';
@@ -7,6 +15,7 @@ import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   SPEND_LEDGER_LOCKED_MESSAGE,
   SPEND_LEDGER_UNREADABLE_MESSAGE,
+  SPEND_RECORD_BLOCKED,
   effectiveSpendCallChargedMicros,
   effectiveSpendCallOverageMicros,
   parseGeneralImageSpendCallEntry,
@@ -19,9 +28,13 @@ import {
   type GeneralImageSpendLedgerHealth,
   type GeneralImageSpendLedgerSnapshot,
   type GeneralImageSpendUnmatchedReceipt,
+  type GeneralImageWorkerSpendCapsRefusal,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type { GeneralImageImageUsage, GeneralImageOutboundDisclosure, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import { createSpendCapGate, parseSpendCapRaise, type SpendCapRaiseEntry } from './spendCapRaise';
 import { parseImageEscalationDisclosure, type ImageEscalationDisclosure, type ImageEscalationOutcome } from './imageEscalationReceipt';
+
+// ── 1. Contracts ──
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
 
@@ -45,6 +58,8 @@ export interface AssignmentAllowanceCheckResult {
 
 export interface ResetUnreadableResult {
   readonly ok: boolean;
+  /** Tells the person what to move. It names a path on this computer, so it goes to them only. */
+  readonly blocked?: string;
   readonly archivedPath?: string;
   readonly priorSpendUnknown: boolean;
 }
@@ -66,7 +81,8 @@ export interface ImageReservationLedger {
   healthMessage(): string | null;
   priorSpendUnknown(): boolean;
   spendCaps(): WorkerSpendCaps;
-  setSpendCaps(caps: WorkerSpendCaps): Promise<boolean>;
+  /** Null once applied. A raise is refused until it carries the confirmation this ledger issued for those amounts. */
+  setSpendCaps(caps: WorkerSpendCaps, confirmation?: string | null): Promise<GeneralImageWorkerSpendCapsRefusal | null>;
   checkOrCreateAssignment(assignmentId: string, allowanceMicros: number, limits?: AssignmentSpendLimits): Promise<AssignmentAllowanceCheckResult>;
   ensureAssignment(assignmentId: string, allowanceMicros: number): Promise<boolean>;
   setAllowance(assignmentId: string, allowanceMicros: number): Promise<GeneralImageSpendLedgerSnapshot | null>;
@@ -99,19 +115,21 @@ export interface ImageReservationLedger {
   hasAssignment(assignmentId: string): boolean;
   remainingMicros(assignmentId: string): number;
   taskCostMicros(taskId: string): number;
-  retryLock(): Promise<GeneralImageSpendLedgerHealth>;
+  retryLock(signal?: AbortSignal): Promise<GeneralImageSpendLedgerHealth>;
   close(): Promise<void>;
 }
 
 const LEDGER_VERSION = 2;
 const CAPPED_LEDGER_VERSION = 4;
 const AUDITED_LEDGER_VERSION = 5;
-const DAILY_SPEND_WINDOW_MS = 24 * 60 * 60_000;
-const DEFAULT_SPEND_CAPS: WorkerSpendCaps = Object.freeze({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
+export const DAILY_SPEND_WINDOW_MS = 24 * 60 * 60_000;
+export const DEFAULT_SPEND_CAPS: WorkerSpendCaps = Object.freeze({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
 const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
 const LOCK_PORT_MIN = 49_152;
 const LOCK_PORT_MAX = 65_535;
 const LOCK_PORT_SPAN = LOCK_PORT_MAX - LOCK_PORT_MIN + 1;
+const LOCK_RETRY_MS = 1_000;
+const LOCK_RETRY_INTERVAL_MS = 40;
 
 interface LedgerDiskState {
   assignments: Map<string, number>;
@@ -123,6 +141,40 @@ interface LedgerDiskState {
   unmatched: GeneralImageSpendUnmatchedReceipt[];
   priorSpendUnknown: boolean;
   spendCaps: WorkerSpendCaps | null;
+  capRaises: SpendCapRaiseEntry[];
+}
+
+// ── 2. Paths and the port lock ──
+
+function errorCode(error: unknown): string | undefined {
+  return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined;
+}
+
+/** Opening or resetting the record failed on the disk itself, not on a taken service port or a fault in the code. */
+export function isSpendRecordDiskError(error: unknown): boolean {
+  return errorCode(error) !== undefined && !(isRecord(error) && error.syscall === 'listen');
+}
+
+/** Every link followed; parts that do not exist yet are kept as given. Null when a link leads nowhere or a part cannot be entered. */
+async function resolveLinks(path: string): Promise<string | null> {
+  try {
+    return await realpath(path);
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') return null;
+  }
+  // A link that is there although it does not resolve leads nowhere.
+  if (await lstat(path).then(info => info.isSymbolicLink(), error => errorCode(error) !== 'ENOENT')) return null;
+  const parent = dirname(path) === path ? null : await resolveLinks(dirname(path));
+  return parent && join(parent, basename(path));
+}
+
+/** The plain file a record path leads to, or the place where a first one would go. Null for anything else. */
+async function resolveRecordPath(openedPath: string): Promise<string | null> {
+  const realPath = await resolveLinks(openedPath);
+  const usable = realPath !== null && await lstat(realPath).then(info => info.isFile(), error => errorCode(error) === 'ENOENT');
+  return usable ? realPath : null;
 }
 
 /**
@@ -162,20 +214,19 @@ export function deriveSpendLedgerLockPort(realLedgerPath: string): number {
   return LOCK_PORT_MIN + (digest.readUInt32BE(0) % LOCK_PORT_SPAN);
 }
 
-async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | null> {
-  const port = deriveSpendLedgerLockPort(realLedgerPath);
-  return await new Promise<Server | null>(resolveLock => {
+async function tryLoopbackLock(port: number): Promise<Server | 'in-use' | 'unavailable'> {
+  return await new Promise(resolveLock => {
     const server = createServer(socket => {
       socket.destroy();
     });
-    const onError = () => {
+    const onError = (error: NodeJS.ErrnoException) => {
       server.off('listening', onListening);
       try {
         server.close();
       } catch {
         // Ignore close errors on an unbound listener.
       }
-      resolveLock(null);
+      resolveLock(error.code === 'EADDRINUSE' ? 'in-use' : 'unavailable');
     };
     const onListening = () => {
       server.off('error', onError);
@@ -191,7 +242,54 @@ async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | nul
   });
 }
 
-async function releaseLoopbackLock(server: Server): Promise<void> {
+/** Exported for `scripts/spendTotal`, whose append-only log takes the same kind of lock, on its own path's port. */
+export async function acquireLoopbackLock(realLedgerPath: string): Promise<Server | null> {
+  const attempt = await tryLoopbackLock(deriveSpendLedgerLockPort(realLedgerPath));
+  return typeof attempt === 'string' ? null : attempt;
+}
+
+async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>(resume => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resume();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resume();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Other programs are handed ports from the same range, so a taken port may belong to one of them. That is retried
+ * briefly and then refused: the holder cannot be told apart from an engine, and an older engine excludes this one
+ * only through this port, so writing without holding it could let two engines write one record.
+ * What blocks the bind depends on the system. macOS: only a listener on 127.0.0.1. Linux: also an outgoing loopback
+ * connection, until about a minute after it closes.
+ */
+async function acquireLoopbackLockWithRetry(realLedgerPath: string, deadline: number, signal?: AbortSignal): Promise<Server | null> {
+  const port = deriveSpendLedgerLockPort(realLedgerPath);
+  while (true) {
+    if (signal?.aborted) return null;
+    const attempt = await tryLoopbackLock(port);
+    if (typeof attempt !== 'string') {
+      if (signal?.aborted) {
+        await releaseLoopbackLock(attempt);
+        return null;
+      }
+      return attempt;
+    }
+    if (attempt === 'unavailable' || signal?.aborted || performance.now() >= deadline) return null;
+    const remainingMs = Math.max(1, Math.min(LOCK_RETRY_INTERVAL_MS, Math.ceil(deadline - performance.now())));
+    await sleepAbortable(remainingMs, signal);
+    if (signal?.aborted) return null;
+  }
+}
+
+export async function releaseLoopbackLock(server: Server): Promise<void> {
   await new Promise<void>(resolveClose => {
     if (!server.listening) {
       resolveClose();
@@ -201,20 +299,13 @@ async function releaseLoopbackLock(server: Server): Promise<void> {
   });
 }
 
+// ── 3. Reading and writing the record ──
+
 async function removeLeftoverLockFiles(filePath: string): Promise<void> {
   await Promise.all([
     unlink(`${filePath}.lock`).catch(() => undefined),
     unlink(`${filePath}.lock.recover`).catch(() => undefined),
   ]);
-}
-
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function markerPathFor(filePath: string): string {
@@ -232,7 +323,28 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
     unmatched: [],
     priorSpendUnknown,
     spendCaps: null,
+    capRaises: [],
   };
+}
+
+/** The lowest of each limit, or null when that is the default. */
+function lowestCaps(...limits: readonly Partial<WorkerSpendCaps>[]): WorkerSpendCaps | null {
+  const lowest = (key: keyof WorkerSpendCaps) => Math.min(...limits.map(caps => caps[key] ?? Infinity));
+  const caps = { sessionMicros: lowest('sessionMicros'), dailyMicros: lowest('dailyMicros') };
+  return caps.sessionMicros === DEFAULT_SPEND_CAPS.sessionMicros && caps.dailyMicros === DEFAULT_SPEND_CAPS.dailyMicros ? null : caps;
+}
+
+/**
+ * The limits a damaged record still names. The text is searched, not parsed, because the file is usually damaged somewhere
+ * after its limits; a number cut short only reads lower.
+ */
+function capsInText(raw: string): Partial<WorkerSpendCaps> {
+  const written = /"spendCaps"\s*:\s*\{([^}]*)/.exec(raw)?.[1] ?? '';
+  const limit = (key: keyof WorkerSpendCaps) => {
+    const found = new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(written)?.[1];
+    return found ? { [key]: Number(found) } : {};
+  };
+  return { ...limit('sessionMicros'), ...limit('dailyMicros') };
 }
 
 function parseV1Record(value: unknown): ImageReservationRecord | null {
@@ -309,6 +421,14 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
       dailyMicros: parsed.spendCaps.dailyMicros,
     };
   } else if (parsed.spendCaps !== undefined) return { ok: false };
+  if (parsed.capRaises !== undefined) {
+    if (!Array.isArray(parsed.capRaises)) return { ok: false };
+    for (const item of parsed.capRaises) {
+      const raise = parseSpendCapRaise(item);
+      if (!raise) return { ok: false };
+      state.capRaises.push(raise);
+    }
+  }
   for (const item of parsed.assignments) {
     if (
       !isRecord(item)
@@ -385,15 +505,24 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
   return { ok: true, state, migrated };
 }
 
-async function atomicWriteState(filePath: string, state: LedgerDiskState): Promise<void> {
-  await mkdir(dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
+/** Whole or not at all. `flush` also waits for the disk, so that it holds across a power cut. */
+async function replaceFile(path: string, body: string | Uint8Array, flush = false): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tempPath = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+  await writeFile(tempPath, body, { mode: 0o600, flush });
+  await rename(tempPath, path);
+}
+
+const atomicWriteState = (filePath: string, state: LedgerDiskState, flush = false): Promise<void> => replaceFile(filePath, recordText(state), flush);
+
+function recordText(state: LedgerDiskState): string {
   const ordinaryModels = [...state.modelReservations].some(id => !state.sharedLimits.has(state.records.get(id)!.assignmentId));
   const audited = ordinaryModels || state.imageEscalations.size > 0;
-  const body = JSON.stringify({
+  return JSON.stringify({
     // Older workers must refuse a ledger they cannot enforce.
     version: audited ? AUDITED_LEDGER_VERSION : state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
     ...(state.spendCaps ? { spendCaps: state.spendCaps } : {}),
+    ...(state.capRaises.length ? { capRaises: state.capRaises } : {}),
     ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
     assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({
       assignmentId, allowanceMicros, sharedLimits: state.sharedLimits.get(assignmentId),
@@ -406,18 +535,68 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
     records: [...state.records.values()].map(serializeGeneralImageSpendCallEntry),
     ...(state.unmatched.length > 0 ? { unmatched: state.unmatched.map(serializeGeneralImageSpendUnmatchedReceipt) } : {}),
   });
-  await writeFile(tempPath, body, { encoding: 'utf8', mode: 0o600 });
-  await rename(tempPath, filePath);
 }
 
-async function ensureMarkerFile(filePath: string): Promise<void> {
-  const marker = markerPathFor(filePath);
-  if (await fileExists(marker)) return;
-  await mkdir(dirname(marker), { recursive: true });
-  const tempPath = `${marker}.${randomBytes(6).toString('hex')}.tmp`;
-  await writeFile(tempPath, JSON.stringify({ version: 1, createdAt: Date.now() }), { encoding: 'utf8', mode: 0o600 });
-  await rename(tempPath, marker);
+async function hasMarkerOrUnknown(filePath: string): Promise<boolean> {
+  try {
+    await lstat(markerPathFor(filePath));
+    return true;
+  } catch (error) {
+    return errorCode(error) !== 'ENOENT';
+  }
 }
+
+/**
+ * Writes the marker beside the real file and beside the path as given, where it is missing. It throws when it cannot, and
+ * then the record must not be written or spent from: its loss would read as a first run.
+ */
+async function requireMarkers(...paths: readonly string[]): Promise<void> {
+  for (const path of new Set(paths)) {
+    const marker = markerPathFor(path);
+    if (await lstat(marker).then(() => true, () => false)) continue;
+    await replaceFile(marker, JSON.stringify({ version: 1, createdAt: Date.now() }), true);
+  }
+}
+
+/** For reading and refusing only: a folder that takes no marker must not turn either into a crash. */
+async function markSeen(...paths: readonly string[]): Promise<void> {
+  for (const path of paths) await requireMarkers(path).catch(() => undefined);
+}
+
+type DiskLedgerReadResult =
+  | Readonly<{ state: 'missing'; realPath: string }>
+  | Readonly<{ state: 'ready'; realPath: string; parsed: LedgerDiskState; migrated: boolean }>
+  | Readonly<{ state: 'unreadable'; realPath: string | null }>;
+
+/** The only source of an unreadable read. It leaves a marker, so that the record's loss is never taken for a first run. */
+async function unreadable(realPath: string | null, openedPath: string): Promise<Extract<DiskLedgerReadResult, { state: 'unreadable' }>> {
+  await markSeen(realPath ?? openedPath, openedPath);
+  return { state: 'unreadable', realPath };
+}
+
+/**
+ * The one reader of the record on disk. Whatever it finds, readable or not, gets its marker. The marker is looked for after
+ * the file, so a record that comes and goes in between is not taken for a first run.
+ */
+async function readDiskLedgerAtPath(openedPath: string, transitionHeldToUnconfirmed: boolean): Promise<DiskLedgerReadResult> {
+  const realPath = await resolveRecordPath(openedPath);
+  if (realPath === null) return await unreadable(null, openedPath);
+  let raw: string;
+  try {
+    raw = await readFile(realPath, 'utf8');
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT' || await hasMarkerOrUnknown(realPath) || await hasMarkerOrUnknown(openedPath)) {
+      return await unreadable(realPath, openedPath);
+    }
+    return { state: 'missing', realPath };
+  }
+  const parsed = parseLedgerDiskRaw(raw, transitionHeldToUnconfirmed);
+  if (!parsed.ok) return await unreadable(realPath, openedPath);
+  await markSeen(realPath, openedPath);
+  return { state: 'ready', realPath, parsed: parsed.state, migrated: parsed.migrated };
+}
+
+// ── 4. Spending rules ──
 
 function isValidSettlementMicros(micros: unknown): micros is number {
   return typeof micros === 'number'
@@ -532,6 +711,10 @@ function reservationOutcome(state: LedgerDiskState, assignmentId: string, kind: 
   return spend.shared && categoryLeft + heldForCategory >= amount && spend.totalLeft + spend.heldMicros >= amount ? 'wait' : 'refuse';
 }
 
+function settledChargeAt(record: ImageReservationRecord): number {
+  return Math.max(record.settledAt ?? record.heldAt, ...(record.conflicts ?? []).map(conflict => conflict.recordedAt));
+}
+
 function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number): number {
   const { sessionMicros, dailyMicros } = state.spendCaps ?? DEFAULT_SPEND_CAPS;
   let sessionLeft = sessionMicros;
@@ -544,7 +727,7 @@ function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number):
       dailyLeft -= record.reservedMicros;
     } else if (record.status === 'settled') {
       const charged = effectiveSpendCallChargedMicros(record);
-      const chargedAt = Math.max(record.settledAt ?? record.heldAt, ...(record.conflicts ?? []).map(conflict => conflict.recordedAt));
+      const chargedAt = settledChargeAt(record);
       if (chargedAt >= sessionStartedAt) sessionLeft -= charged;
       if (chargedAt >= dailyStart) dailyLeft -= charged;
     }
@@ -556,59 +739,182 @@ function remainingWorkerSpend(state: LedgerDiskState, sessionStartedAt: number):
   return Math.min(sessionLeft, dailyLeft);
 }
 
+export interface SpendLedgerCall {
+  readonly kind: SpendKind;
+  readonly assignmentId: string;
+  readonly reservedMicros: number;
+  /** Null while the hold is open (held or unconfirmed), which counts in full; 0 when it was released or cleared. */
+  readonly chargedMicros: number | null;
+  readonly at: number;
+}
+export type SpendLedgerFile =
+  | Readonly<{ state: 'missing' | 'unreadable' }>
+  | Readonly<{ state: 'ready'; calls: readonly SpendLedgerCall[]; dailyMicros: number; priorSpendUnknown: boolean }>;
+
+/**
+ * Reads the ledger for a total. It takes no lock and writes nothing but a missing marker, so it is safe while a worker holds the file: writes
+ * are atomic renames. Never open the ledger for this instead: opening turns another process's live holds unconfirmed.
+ */
+export async function readSpendLedgerFile(filePath: string): Promise<SpendLedgerFile> {
+  const read = await readDiskLedgerAtPath(resolve(filePath), false);
+  if (read.state !== 'ready') return { state: read.state };
+  const { records, unmatched, modelReservations, spendCaps, priorSpendUnknown } = read.parsed;
+  const calls = [...records.values()].map((record): SpendLedgerCall => {
+    const open = record.status === 'held' || record.status === 'unconfirmed';
+    return {
+      kind: modelReservations.has(record.reservationId) ? 'model' : 'image',
+      assignmentId: record.assignmentId,
+      reservedMicros: record.reservedMicros,
+      chargedMicros: open ? null : record.status === 'settled' ? effectiveSpendCallChargedMicros(record) : 0,
+      at: open ? record.heldAt : settledChargeAt(record),
+    };
+  });
+  for (const entry of unmatched) {
+    calls.push({ kind: 'image', assignmentId: entry.assignmentId, reservedMicros: 0, chargedMicros: entry.chargedMicros, at: entry.recordedAt });
+  }
+  return { state: 'ready', calls, dailyMicros: (spendCaps ?? DEFAULT_SPEND_CAPS).dailyMicros, priorSpendUnknown };
+}
+
 function addHold(state: LedgerDiskState, record: Readonly<{ reservationId: string; assignmentId: string; taskId: string; reservedMicros: number }>): void {
   state.records.set(record.reservationId, serializeGeneralImageSpendCallEntry({ ...record, heldAt: Date.now(), status: 'held' }));
 }
 
+// ── 5. Opening and the live ledger ──
+
 interface DiskBacking {
   readonly filePath: string;
+  readonly openedPath: string;
   readonly lockServer: Server;
 }
 
-async function loadDiskLedgerAfterLock(
-  filePath: string,
-): Promise<Readonly<{ health: 'ready' | 'unreadable'; state: LedgerDiskState }>> {
-  // Ignore and remove any leftover lock files from the older file-lock scheme.
-  await removeLeftoverLockFiles(filePath);
-  const markerExists = await fileExists(markerPathFor(filePath));
+type OpenDiskLedgerResult =
+  | Readonly<{ state: 'opened'; disk: DiskBacking; health: 'ready' | 'unreadable'; ledger: LedgerDiskState }>
+  | Readonly<{ state: 'unreadable' | 'locked' }>;
 
-  let raw: string | null = null;
-  let readErrorNonEnoent = false;
+/**
+ * Reads the record, which also marks it, before waiting for the lock, and again while holding it. When the path then leads
+ * elsewhere or the record is gone, nothing is opened or written. Everything but an opened record gives the lock back.
+ */
+async function openDiskLedger(filePath: string, signal?: AbortSignal): Promise<OpenDiskLedgerResult> {
+  const openedPath = resolve(filePath);
+  const seen = await readDiskLedgerAtPath(openedPath, false);
+  if (seen.realPath === null) return { state: 'unreadable' };
+  const disk = { filePath: seen.realPath, openedPath };
+  const lockServer = await acquireLoopbackLockWithRetry(disk.filePath, performance.now() + LOCK_RETRY_MS, signal);
+  if (!lockServer) return await resolveRecordPath(openedPath) === null ? await unreadable(null, openedPath) : { state: 'locked' };
+  let opened: OpenDiskLedgerResult | null = null;
   try {
-    raw = await readFile(filePath, 'utf8');
-  } catch (error) {
-    if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) {
-      readErrorNonEnoent = true;
+    // Ignore and remove any leftover lock files from the older file-lock scheme.
+    await removeLeftoverLockFiles(disk.filePath);
+    const read = await readDiskLedgerAtPath(openedPath, true);
+    if (signal?.aborted) return { state: 'locked' };
+    // Another inode at the same path is no loss: every write of an engine replaces the file.
+    if (read.realPath !== disk.filePath || read.state === 'missing' && seen.state !== 'missing') return await unreadable(null, openedPath);
+    // Out of scope: a file or link changed by hand between that read and the writes below.
+    if (read.state === 'ready') {
+      await requireMarkers(disk.filePath, openedPath);
+      if (read.migrated) await atomicWriteState(disk.filePath, read.parsed);
+    } else if (read.state === 'missing') {
+      // Fails if a file exists. The marker comes second: a crash in between leaves an empty record, not one that seems lost.
+      await mkdir(dirname(disk.filePath), { recursive: true });
+      await writeFile(disk.filePath, recordText(emptyState()), { mode: 0o600, flag: 'wx', flush: true });
+      await requireMarkers(disk.filePath, openedPath);
     }
+    opened = {
+      state: 'opened', disk: { ...disk, lockServer },
+      health: read.state === 'unreadable' ? 'unreadable' : 'ready',
+      ledger: read.state === 'ready' ? read.parsed : emptyState(),
+    };
+    return opened;
+  } finally {
+    if (!opened) await releaseLoopbackLock(lockServer);
   }
+}
 
-  if (readErrorNonEnoent) {
-    return { health: 'unreadable', state: emptyState(false) };
+/** What stands in the way of a new record is not the engine's to move. The message tells the person what to do. */
+class SpendRecordBlockedError extends Error {
+  constructor(entry: string, folder: boolean) {
+    const name = entry.length > 300 ? basename(entry).slice(-300) : entry;
+    super(folder
+      ? `${SPEND_RECORD_BLOCKED.folder}"${name}", then start a new spending record.`
+      : `${SPEND_RECORD_BLOCKED.entry}"${name}" somewhere else, then start a new spending record.`);
   }
+}
 
-  if (raw === null) {
-    if (markerExists) {
-      // Ledger file is missing-but-expected: fail closed and never treat as zero spent.
-      return { health: 'unreadable', state: emptyState(false) };
+/** The entry at the record's own path, never what a link there points at. */
+async function recordEntry(openedPath: string): Promise<Readonly<{ path: string; kind: 'link' | 'file' | 'none' }>> {
+  const folder = await resolveLinks(dirname(openedPath));
+  if (folder === null) throw new SpendRecordBlockedError(dirname(openedPath), true);
+  const path = join(folder, basename(openedPath));
+  const info = await lstat(path).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw new SpendRecordBlockedError(folder, true);
+  });
+  if (!info) return { path, kind: 'none' };
+  if (info.isSymbolicLink()) return { path, kind: 'link' };
+  if (!info.isFile()) throw new SpendRecordBlockedError(path, false);
+  return { path: await realpath(path), kind: 'file' };
+}
+
+/**
+ * Starts a new record as a plain file at the record's own path. What was there, a link included, is copied aside first and
+ * then replaced in one step, so a crash leaves the old record or the new one. A record that turns out to be readable keeps
+ * its spending. Null when another program holds a lock, the path changed meanwhile, or the engine is closing.
+ */
+async function startNewRecord(
+  openedPath: string,
+  held: DiskBacking | null,
+  knownCaps: WorkerSpendCaps | null,
+  signal: AbortSignal,
+): Promise<Readonly<{ disk: DiskBacking; state: LedgerDiskState; archivedPath?: string }> | null> {
+  const deadline = performance.now() + LOCK_RETRY_MS;
+  // Marks what is there before any way out below.
+  await readDiskLedgerAtPath(openedPath, false);
+  const entry = await recordEntry(openedPath);
+  const target = await resolveRecordPath(openedPath);
+  const port = deriveSpendLedgerLockPort(entry.path);
+  const locks = new Map<number, Server>();
+  if (held?.lockServer.listening) locks.set(deriveSpendLedgerLockPort(held.filePath), held.lockServer);
+  let kept = held?.lockServer;
+  try {
+    // A link's target too: an engine may be spending through it.
+    for (const path of [entry.path, target ?? entry.path]) {
+      if (locks.has(deriveSpendLedgerLockPort(path))) continue;
+      const server = await acquireLoopbackLockWithRetry(path, deadline, signal);
+      if (!server) return null;
+      locks.set(deriveSpendLedgerLockPort(path), server);
     }
-    // First-ever run with no ledger file and no marker: initialize at zero and write marker beside the ledger.
-    const initial = emptyState(false);
-    await atomicWriteState(filePath, initial);
-    await ensureMarkerFile(filePath);
-    return { health: 'ready', state: initial };
-  }
+    const now = await recordEntry(openedPath);
+    if (now.path !== entry.path || now.kind !== entry.kind || await resolveRecordPath(openedPath) !== target || signal.aborted) {
+      await readDiskLedgerAtPath(openedPath, false);
+      return null;
+    }
 
-  const parsed = parseLedgerDiskRaw(raw, true);
-  if (!parsed.ok) {
-    // Unreadable, truncated, unknown version, or corrupt record: leave the file untouched and fail closed.
-    return { health: 'unreadable', state: emptyState(false) };
+    // Calls this engine still has open stay held; another engine's can no longer be settled by it.
+    const read = await readDiskLedgerAtPath(openedPath, target !== held?.filePath);
+    await requireMarkers(entry.path, openedPath);
+    const text = target === null ? '' : await readFile(target, 'utf8').catch(() => '');
+    const state = read.state === 'ready'
+      ? { ...read.parsed, priorSpendUnknown: true, spendCaps: lowestCaps(knownCaps ?? DEFAULT_SPEND_CAPS, read.parsed.spendCaps ?? DEFAULT_SPEND_CAPS) }
+      : { ...emptyState(true), spendCaps: lowestCaps(DEFAULT_SPEND_CAPS, knownCaps ?? {}, capsInText(text)) };
+    const archivedPath = `${entry.path}.unreadable-${String(Date.now())}-${randomBytes(4).toString('hex')}.bak`;
+    if (entry.kind === 'link') await symlink(await readlink(entry.path), archivedPath);
+    else if (entry.kind === 'file') {
+      const old = await readFile(entry.path).catch(() => { throw new SpendRecordBlockedError(entry.path, false); });
+      await replaceFile(archivedPath, old, true);
+    }
+    await atomicWriteState(entry.path, state, true);
+    kept = locks.get(port)!;
+    return { disk: { filePath: entry.path, openedPath, lockServer: kept }, state, ...(entry.kind === 'none' ? {} : { archivedPath }) };
+  } finally {
+    for (const server of locks.values()) if (server !== kept) await releaseLoopbackLock(server);
   }
+}
 
-  if (parsed.migrated) {
-    await atomicWriteState(filePath, parsed.state);
-  }
-  await ensureMarkerFile(filePath);
-  return { health: 'ready', state: parsed.state };
+interface ActiveLockRetry {
+  readonly promise: Promise<GeneralImageSpendLedgerHealth>;
+  readonly controller: AbortController;
+  waiters: number;
 }
 
 function buildLedger(
@@ -616,6 +922,7 @@ function buildLedger(
   initialState: LedgerDiskState,
   initialDisk: DiskBacking | null,
   lockedFilePath: string | null,
+  observe?: SpendRecordObserver,
 ): ImageReservationLedger {
   const sessionStartedAt = Date.now();
   let healthState: GeneralImageSpendLedgerHealth = initialHealth;
@@ -625,9 +932,13 @@ function buildLedger(
     [...initialState.records.values()].filter(record => record.status === 'unconfirmed'),
   );
   let closed = false;
+  let closing = false;
+  const closeController = new AbortController();
+  let activeRetry: ActiveLockRetry | null = null;
   let opChain: Promise<unknown> = Promise.resolve();
   let changes = new AbortController();
   const dispatchObservers = new Set<() => void>();
+  const decideSpendCaps = createSpendCapGate();
   const notify = () => {
     const previous = changes;
     changes = new AbortController();
@@ -665,30 +976,32 @@ function buildLedger(
           notify();
           return onUnhealthy();
         }
-        let raw: string;
-        try {
-          raw = await readFile(disk.filePath, 'utf8');
-        } catch {
+        // The path must still lead here: once a link leads elsewhere, another engine may hold the record it leads to.
+        const read = await readDiskLedgerAtPath(disk.openedPath, false);
+        if (read.state !== 'ready' || read.realPath !== disk.filePath) {
+          await unreadable(disk.filePath, disk.openedPath);
           healthState = 'unreadable';
           notify();
           return onUnhealthy();
         }
-        const parsed = parseLedgerDiskRaw(raw, false);
-        if (!parsed.ok) {
-          healthState = 'unreadable';
-          notify();
-          return onUnhealthy();
-        }
-        const { changed, result } = apply(parsed.state);
+        const { parsed } = read;
+        const { changed, result } = apply(parsed);
         if (changed) {
-          try { await atomicWriteState(disk.filePath, parsed.state); }
+          try { await requireMarkers(disk.filePath, disk.openedPath); await atomicWriteState(disk.filePath, parsed); }
           catch { healthState = 'unreadable'; notify(); return onUnhealthy(); }
         }
-        cache = parsed.state;
+        cache = parsed;
         if (changed) notify();
         return result;
       }
+      const before = observe ? new Map(cache.records) : null;
       const { changed, result } = apply(cache);
+      if (before && changed) {
+        // Records are replaced, never edited, so identity shows which calls changed. Awaited: a hold is shared before its call.
+        for (const record of [...cache.records.values()].filter(item => before.get(item.reservationId) !== item)) {
+          await observe!(record, before.get(record.reservationId));
+        }
+      }
       if (changed) notify();
       return result;
     });
@@ -698,14 +1011,17 @@ function buildLedger(
     healthMessage,
     priorSpendUnknown: () => cache.priorSpendUnknown,
     spendCaps: () => Object.freeze({ ...(cache.spendCaps ?? DEFAULT_SPEND_CAPS) }),
-    setSpendCaps(caps) {
+    setSpendCaps(caps, confirmation = null) {
       const { sessionMicros, dailyMicros } = caps;
-      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(false);
-      return mutate(
-        () => false,
+      const unavailable = { code: 'spend-caps-unavailable' } as const;
+      if (!isValidSettlementMicros(sessionMicros) || !isValidSettlementMicros(dailyMicros)) return Promise.resolve(unavailable);
+      return mutate<GeneralImageWorkerSpendCapsRefusal | null>(
+        () => unavailable,
         state => {
-          state.spendCaps = { sessionMicros, dailyMicros };
-          return { changed: true, result: true };
+          const next = { sessionMicros, dailyMicros };
+          const refusal = decideSpendCaps(state.spendCaps ?? DEFAULT_SPEND_CAPS, next, confirmation, state.capRaises);
+          if (!refusal) state.spendCaps = next;
+          return { changed: true, result: refusal };
         },
       );
     },
@@ -1110,27 +1426,30 @@ function buildLedger(
 
     async resetUnreadable() {
       return await enqueue<ResetUnreadableResult>(async () => {
-        if (closed || healthState !== 'unreadable') {
+        if (closed || closing || healthState !== 'unreadable') {
           return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
         }
-        let archivedPath: string | undefined;
-        if (disk) {
-          if (!disk.lockServer.listening) {
+        if (lockedFilePath) {
+          let started: Awaited<ReturnType<typeof startNewRecord>>;
+          try {
+            started = await startNewRecord(resolve(lockedFilePath), disk, cache.spendCaps, closeController.signal);
+          } catch (error) {
+            if (!(error instanceof SpendRecordBlockedError)) throw error;
+            return { ok: false, blocked: error.message, priorSpendUnknown: cache.priorSpendUnknown };
+          }
+          if (!started) {
+            // The next paid turn waits for the lock and opens whatever is there by then.
+            if (disk) await releaseLoopbackLock(disk.lockServer);
+            disk = null;
             healthState = 'locked';
             return { ok: false, priorSpendUnknown: cache.priorSpendUnknown };
           }
-          if (await fileExists(disk.filePath)) {
-            archivedPath = `${disk.filePath}.unreadable-${String(Date.now())}-${randomBytes(4).toString('hex')}.bak`;
-            await rename(disk.filePath, archivedPath);
-          }
-          const fresh = emptyState(true);
-          await atomicWriteState(disk.filePath, fresh);
-          await ensureMarkerFile(disk.filePath);
-          cache = fresh;
+          disk = started.disk;
+          cache = started.state;
           healthState = 'ready';
-          return { ok: true, ...(archivedPath ? { archivedPath } : {}), priorSpendUnknown: true };
+          return { ok: true, ...(started.archivedPath ? { archivedPath: started.archivedPath } : {}), priorSpendUnknown: true };
         }
-        cache = emptyState(true);
+        cache = { ...emptyState(true), spendCaps: lowestCaps(DEFAULT_SPEND_CAPS, cache.spendCaps ?? {}) };
         healthState = 'ready';
         return { ok: true, priorSpendUnknown: true };
       });
@@ -1156,27 +1475,90 @@ function buildLedger(
       }
       return total;
     },
-    async retryLock() {
-      return await enqueue<GeneralImageSpendLedgerHealth>(async () => {
-        if (closed || healthState !== 'locked' || !lockedFilePath) return healthState;
-        const realPath = await resolveSpendLedgerRealPath(lockedFilePath);
-        const lockServer = await acquireLoopbackLock(realPath);
-        if (!lockServer) return 'locked';
-        disk = { filePath: lockedFilePath, lockServer };
-        const loaded = await loadDiskLedgerAfterLock(lockedFilePath);
-        cache = loaded.state;
-        startupUnconfirmed = Object.freeze(
-          [...loaded.state.records.values()].filter(record => record.status === 'unconfirmed'),
+    retryLock(signal) {
+      if (closed || closing || healthState !== 'locked' || !lockedFilePath) {
+        return Promise.resolve(healthState);
+      }
+      if (signal?.aborted) {
+        return Promise.resolve(healthState);
+      }
+      // Turns that arrive together share one wait instead of queueing one each; cancelling one caller never cancels the others.
+      let entry = activeRetry;
+      if (!entry || entry.controller.signal.aborted) {
+        const controller = new AbortController();
+        const combinedSignal = AbortSignal.any([closeController.signal, controller.signal]);
+        const currentEntry: ActiveLockRetry = {
+          controller,
+          waiters: 0,
+          promise: enqueue<GeneralImageSpendLedgerHealth>(async () => {
+            if (closed || closing || combinedSignal.aborted || healthState !== 'locked' || !lockedFilePath) {
+              return healthState;
+            }
+            const opened = await openDiskLedger(lockedFilePath, combinedSignal);
+            if (closed || closing || combinedSignal.aborted) {
+              if (opened.state === 'opened') {
+                await releaseLoopbackLock(opened.disk.lockServer);
+              }
+              return healthState;
+            }
+            if (opened.state === 'locked') return 'locked';
+            const { disk: openedDisk, health, ledger } = opened.state === 'opened' ? opened
+              : { disk: null, health: 'unreadable' as const, ledger: emptyState() };
+            disk = openedDisk;
+            // Limits outlive a record that cannot be read, or the next reset would raise them.
+            cache = health === 'ready' ? ledger : { ...ledger, spendCaps: cache.spendCaps };
+            startupUnconfirmed = Object.freeze(
+              [...ledger.records.values()].filter(record => record.status === 'unconfirmed'),
+            );
+            healthState = health;
+            return healthState;
+          }).finally(() => {
+            if (activeRetry === currentEntry) activeRetry = null;
+          }),
+        };
+        activeRetry = currentEntry;
+        entry = currentEntry;
+      }
+
+      const shared = entry;
+      shared.waiters += 1;
+      if (!signal) {
+        return shared.promise.finally(() => {
+          shared.waiters -= 1;
+        });
+      }
+      return new Promise<GeneralImageSpendLedgerHealth>((resolveWait, rejectWait) => {
+        let settled = false;
+        const finish = (outcome: () => void) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          shared.waiters -= 1;
+          outcome();
+        };
+        const onAbort = () => {
+          finish(() => {
+            if (shared.waiters === 0) {
+              shared.controller.abort();
+              if (activeRetry === shared) activeRetry = null;
+            }
+            resolveWait('locked');
+          });
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        shared.promise.then(
+          result => finish(() => resolveWait(result)),
+          error => finish(() => rejectWait(error)),
         );
-        healthState = loaded.health;
-        return healthState;
       });
     },
     async close() {
+      closing = true;
+      closeController.abort();
       await enqueue(async () => {
         if (closed) return;
         closed = true;
-      notify();
+        notify();
         if (disk) {
           await releaseLoopbackLock(disk.lockServer);
         }
@@ -1192,17 +1574,16 @@ function buildLedger(
  * until explicitly reset by the person.
  */
 export async function openImageReservationLedger(filePath: string): Promise<ImageReservationLedger> {
-  const realPath = await resolveSpendLedgerRealPath(filePath);
-  const lockServer = await acquireLoopbackLock(realPath);
-  if (!lockServer) {
-    return buildLedger('locked', emptyState(false), null, filePath);
-  }
-  const disk: DiskBacking = { filePath, lockServer };
-  const loaded = await loadDiskLedgerAfterLock(filePath);
-  return buildLedger(loaded.health, loaded.state, disk, filePath);
+  const opened = await openDiskLedger(filePath);
+  return opened.state === 'opened'
+    ? buildLedger(opened.health, opened.ledger, opened.disk, filePath)
+    : buildLedger(opened.state, emptyState(), null, filePath);
 }
 
-/** Same state machine in memory for tests or workers without a disk path. */
-export function createInMemoryImageReservationLedger(): ImageReservationLedger {
-  return buildLedger('ready', emptyState(false), null, null);
+/** Must not reject: it only reports, and cannot change what the ledger admits. */
+export type SpendRecordObserver = (record: ImageReservationRecord, previous: ImageReservationRecord | undefined) => Promise<void>;
+
+/** Same state machine in memory for tests or workers without a disk path. Nothing is observed unless a caller asks. */
+export function createInMemoryImageReservationLedger(observe?: SpendRecordObserver): ImageReservationLedger {
+  return buildLedger('ready', emptyState(false), null, null, observe);
 }

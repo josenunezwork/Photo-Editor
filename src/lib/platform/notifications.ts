@@ -1,12 +1,14 @@
 import type { Command } from '@/state/history';
-import { whenText } from '@/lib/shell/timeFormat';
 
-export type NotificationTone = 'error' | 'info' | 'success';
+/** The kinds of notice; `NOTICE_KINDS` says how each behaves. */
+export type NotificationTone = 'error' | 'info' | 'refused' | 'success';
 export type NotificationLifetime = 'inline-text-draft' | 'inline-text-locked-draft' | 'annotation-placement' | 'pixel-provenance-placement';
 
 export interface NotificationAction {
   label: string;
   run: () => void;
+  /** One more way out of the same problem, drawn after the first. */
+  readonly second?: { readonly label: string; readonly run: () => void };
 }
 
 export interface NotificationDetail {
@@ -27,7 +29,16 @@ export interface NotificationPolicy {
   readonly subject: NotificationSubject;
   readonly ending: NotificationEnding;
   readonly replaceKey?: string;
+  /**
+   * Of two live notices with one replaceKey, this one keeps its words and actions whichever came first. The card stands
+   * as long as either of them does.
+   */
+  readonly leads?: true;
+  /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
+  readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
+  /** Advice about using this tool (its id): the card leaves when the tool is put down. */
+  readonly tool?: string;
 }
 
 export type ShowNotification = (
@@ -38,12 +49,40 @@ export type ShowNotification = (
   policy?: NotificationLifetime | NotificationPolicy,
 ) => void;
 
+export interface NoticeKind {
+  /** How long its card stays by itself; null when it stays until dismissed. */
+  readonly delayMs: number | null;
+  /** Said with a tool in hand, it leaves when the tool is put down, and the pointer's plate may say it in place of a card. */
+  readonly leavesWithTool: boolean;
+  /** The card's mark and surface. */
+  readonly mark: 'failed' | 'note' | 'done';
+  /** A real failure: read out at once, counted on the bell, and recorded for a bug report. */
+  readonly isFailure: boolean;
+}
+
+/**
+ * How each kind of notice behaves. `refused` is "do this first" (Make a selection first): the person did nothing wrong,
+ * so it leaves by itself. Only `error`, a real failure, stays until dismissed; never send a refusal as `error`.
+ */
+export const NOTICE_KINDS = {
+  error: { delayMs: null, leavesWithTool: false, mark: 'failed', isFailure: true },
+  info: { delayMs: 5200, leavesWithTool: true, mark: 'note', isFailure: false },
+  refused: { delayMs: 5200, leavesWithTool: true, mark: 'note', isFailure: false },
+  success: { delayMs: 4200, leavesWithTool: false, mark: 'done', isFailure: false },
+} as const satisfies Record<NotificationTone, NoticeKind>;
+
 /** Operation outcomes describe an attempt, not a condition that remains true. */
 export function operationNotificationPolicy(documentId: string | null, tone: NotificationTone): NotificationPolicy {
+  const { delayMs } = NOTICE_KINDS[tone];
   return {
     subject: { kind: 'document', documentId },
-    ending: { kind: 'timed', delayMs: tone === 'error' ? 8000 : tone === 'success' ? 4200 : 5200 },
+    ending: delayMs === null ? { kind: 'dismissed' } : { kind: 'timed', delayMs },
   };
+}
+
+/** An outcome the screen already shows, kept so it can be heard and looked up. */
+export function quietNotificationPolicy(documentId: string | null): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'success'), quiet: true };
 }
 
 /** The least time a card with a button stays, so F8 or the pointer can reach it. An undone edit's card still leaves at once. */
@@ -64,6 +103,18 @@ export function conditionNotificationPolicy(documentId: string | null, key: stri
     subject: documentId === null ? { kind: 'application', key } : { kind: 'document', documentId },
     ending: { kind: 'condition', key },
   };
+}
+
+const STORAGE_FULL_REPLACE_KEY = 'storage-full';
+
+/** Crash recovery refused for want of room: it stands until this photo is protected again. */
+export function recoveryStorageFullPolicy(documentId: string): NotificationPolicy {
+  return { ...conditionNotificationPolicy(documentId, 'autosave-protection'), replaceKey: STORAGE_FULL_REPLACE_KEY };
+}
+
+/** A save refused for want of room. It takes the recovery notice's place, so a full device is one notice. */
+export function saveStorageFullPolicy(documentId: string): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'error'), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
 }
 
 export interface EditorNotification extends NotificationPolicy {
@@ -95,7 +146,12 @@ export function appendActiveNotification(
     const subject = JSON.stringify(notification.subject);
     const index = current.findIndex((item) => item.replaceKey === notification.replaceKey
       && JSON.stringify(item.subject) === subject);
-    return index === -1 ? [...current, notification] : current.map((item, position) => position === index ? notification : item);
+    if (index === -1) return [...current, notification];
+    const shown = current[index]!;
+    const lead = shown.leads && !notification.leads ? shown : notification;
+    const standing = lead.leads ? [shown, notification].find((item) => item.ending.kind === 'condition') : undefined;
+    const next = standing ? { ...lead, ending: standing.ending } : lead;
+    return current.map((item, position) => position === index ? next : item);
   }
   const previous = current.find((item) => !item.replaceKey && item.tone === notification.tone
     && item.message === notification.message
@@ -121,8 +177,17 @@ export function retireNotificationCondition(
       : item.subject.kind === 'application' && subject.kind === 'application' && item.subject.key === subject.key)));
 }
 
-export function notificationsForDocument(current: readonly EditorNotification[], documentId: string | null): EditorNotification[] {
-  return current.filter((item) => item.subject.kind === 'application' || item.subject.documentId === documentId);
+/** A notice describing something still true, which only its own observer may withdraw. */
+export function isStandingNotification(notification: EditorNotification, activeIds: ReadonlySet<number>): boolean {
+  return notification.ending.kind === 'condition' && activeIds.has(notification.id);
+}
+
+/** What Clear leaves: a condition that still holds is not history, and its observer raises it only once. */
+export function notificationsAfterClear(
+  items: readonly EditorNotification[], active: readonly EditorNotification[],
+): EditorNotification[] {
+  const activeIds = new Set(active.map((item) => item.id));
+  return items.filter((item) => isStandingNotification(item, activeIds));
 }
 
 export function notificationWasUndone(notification: EditorNotification, redoStack: readonly Command[]): boolean {
@@ -137,24 +202,6 @@ export function notificationWasSuperseded(notification: EditorNotification, undo
   return command === undefined || command !== undoStack.at(-1);
 }
 
-const NOTICE_MS = 2000;
-const READING_MS_PER_CHARACTER = 60;
-
-/**
- * The one rule for how long a toast stays. Its ending sets the least time; a long message stays
- * long enough to read, and one with a button long enough to reach it. Nothing here shortens an ending.
- */
-export function notificationAutoDismissDelay(
-  notification: Pick<EditorNotification, 'action' | 'details' | 'ending' | 'message'>,
-): number | null {
-  if (notification.ending.kind !== 'timed') return null;
-  return Math.max(
-    notification.ending.delayMs,
-    NOTICE_MS + notification.message.length * READING_MS_PER_CHARACTER,
-    notification.action || notification.details?.length ? ACTION_NOTIFICATION_DELAY_MS : 0,
-  );
-}
-
 export function appendNotificationHistory(
   current: readonly EditorNotification[],
   notification: EditorNotification,
@@ -165,6 +212,3 @@ export function appendNotificationHistory(
   return [...current, notification].slice(-safeLimit);
 }
 
-export function notificationAgeLabel(createdAt: number, now = Date.now()): string {
-  return whenText(createdAt, now);
-}

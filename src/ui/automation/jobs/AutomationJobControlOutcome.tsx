@@ -1,13 +1,14 @@
 import { RefreshCw } from 'lucide-react';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import type { AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import {
   AUTOMATION_JOB_CONTROL_OUTCOME_COPY,
   automationJobSavedStateTime,
 } from './automationJobControlOutcomeCopy';
-import { automationJobStatusLabel } from './automationJobsViewModel';
+import { automationJobStatusLabel } from './automationJobsDialogModel';
 
 export function AutomationJobControlOutcome({ outcome, latest = false, pending = false, onCheckSavedState }: {
   readonly outcome: AutomationJobControlOutcomeRecord;
@@ -59,7 +60,7 @@ export function AutomationJobControlOutcome({ outcome, latest = false, pending =
       >
         {inspection?.phase === 'pending' ? <BusyMark />
           : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
-        {inspection?.phase === 'pending' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
+        <SteadyLabel busy={inspection?.phase === 'pending'} rest={AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check} working={AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking} />
       </button> : null}
     </section>
   );

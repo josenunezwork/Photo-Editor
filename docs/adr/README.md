@@ -320,3 +320,111 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0311 | [Draft ADR: one button system, separated by fill](0311-draft-adr-one-button-system-separated-by-fill.md) |
 | 0312 | [Draft ADR: large lettering over a product goes to the paid regional edit](0312-draft-adr-large-lettering-over-a-product-goes-to-the-paid.md) |
 | 0313 | [The accent is graphite, not a choice](0313-the-accent-is-graphite-not-a-choice.md) |
+| 0314 | [A broken part of the editor fails in its own place, not as the whole app](0314-a-broken-part-of-the-editor-fails-in-its-own-place-not-as.md) |
+| 0315 | [Draft ADR — The engine offers its helpers on whatever sandbox image is installed](0315-draft-adr-the-engine-offers-its-helpers-on-whatever-sandbox.md) |
+| 0316 | [ADR — Draft — A look on a light backdrop waits for the product cutout, adds none of the white beside the product, and ends an added face at the product's edges](0316-adr-draft-a-look-on-a-light-backdrop-waits-for-the-product.md) |
+| 0317 | [Ask's object finder asks before it downloads its model](0317-ask-s-object-finder-asks-before-it-downloads-its-model.md) |
+| 0318 | [Flow builds up within one stroke](0318-flow-builds-up-within-one-stroke.md) |
+| 0319 | [The look model downloads only on the person's yes, and its worker holds that rule](0319-the-look-model-downloads-only-on-the-person-s-yes.md) |
+| 0320 | [Draft ADR: sharpening previews are drawn at the photo's size](0320-draft-adr-sharpening-previews-are-drawn-at-the-photo-s-size.md) |
+| 0321 | [Content-Aware Fill runs its long loops natively and searches thin selections sparsely](0321-content-aware-fill-runs-its-long-loops-natively-and-searches.md) |
+| 0322 | [Draft ADR (fin-pasteback): a followed shadow gets its light back, and stays off until nothing in it is lost](0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md) |
+| 0323 | [camera RAW opens in the editor (DNG, NEF, ARW)](0323-camera-raw-opens-in-the-editor-dng-nef-arw.md) |
+| 0324 | [A deleted look goes to Recently deleted](0324-a-deleted-look-goes-to-recently-deleted.md) |
+| 0325 | [An unfinished path takes Undo, and folding a group is not a History step](0325-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
+| 0326 | [Draft ADR: pushes run the related tests, releases rest on the full run](0326-draft-adr-pushes-run-the-related-tests-releases-rest-on-the.md) |
+| 0327 | [a catalogue batch finishes by itself](0327-a-catalogue-batch-finishes-by-itself.md) |
+| 0328 | [the other batch commands continue by themselves too](0328-the-other-batch-commands-continue-by-themselves-too.md) |
+| 0329 | [A brand kit holds a logo and two fonts](0329-a-brand-kit-holds-a-logo-and-two-fonts.md) |
+| 0330 | [Draft ADR: project templates keep references, and the Projects list keeps its view](0330-draft-adr-project-templates-keep-references-and-the-projects.md) |
+| 0340 | [Showing or hiding a layer is not a History step](0340-showing-or-hiding-a-layer-is-not-a-history-step.md) |
+| 0341 | [Free Transform stores a perspective only when it bends the layer](0341-free-transform-stores-a-perspective-only-when-it-bends.md) |
+| 0342 | [A 16-bit photo stays 16-bit in the project file, a duplicate and a recovery copy](0342-a-16-bit-photo-stays-16-bit-in-the-project-file.md) |
+| 0343 | [A project knows its destinations, and what each one has](0343-a-project-knows-its-destinations-and-what-each-one-has.md) |
+| 0344 | [Draft ADR: a project backup carries the project's own decisions, and nothing about the device](0344-draft-adr-a-project-backup-carries-the-project-s-own.md) |
+| 0345 | [Draft ADR: photo crops take ordinary shop photos and supplied marks](0345-draft-adr-photo-crops-take-ordinary-shop-photos-and-supplied.md) |
+| 0346 | [Show stored data this version cannot read, and let a person remove a look or collection of it](0346-show-stored-data-this-version-cannot-read-and-let-a-person.md) |
+| 0347 | [Draft ADR: every command checks a photo file before decoding it](0347-draft-adr-every-command-checks-a-photo-file-before-decoding.md) |
+| 0348 | [Draft: the catalogue fix clears backdrop its first field missed](0348-draft-the-catalogue-fix-clears-backdrop-its-first-field.md) |
+| 0349 | [Draft ADR: hold a damaged photo, and never frame one that could not be cut out](0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md) |
+| 0350 | [Draft ADR: supplied masks, one shape, and no tone change](0350-draft-adr-supplied-masks-one-shape-and-no-tone-change.md) |
+| 2026 | [the sandbox recovers in place, and one large program at a time may use 1 GiB](2026-12-22-the-sandbox-recovers-in-place-and-one-large-program-at-a.md) |
+| 2027 | [Draft ADR: a file from anywhere cannot freeze or exhaust the editor](2027-draft-adr-a-file-from-anywhere-cannot-freeze-or-exhaust-the.md) |
+| 2028 | [Draft ADR — A brand kit's look is optional](2028-draft-adr-a-brand-kit-s-look-is-optional.md) |
+| 2029 | [Draft ADR: one format for what happened in a run](2029-draft-adr-one-format-for-what-happened-in-a-run.md) |
+| 2030 | [Draft ADR: one total of what was spent, counted but not capped](2030-draft-adr-one-total-of-what-was-spent-counted-but-not-capped.md) |
+| 2031 | [Draft ADR: a saved Look run no longer holds the editor lock](2031-draft-adr-a-saved-look-run-no-longer-holds-the-editor-lock.md) |
+| 2032 | [Draft ADR: a run refuses an effect it cannot draw](2032-draft-adr-a-run-refuses-an-effect-it-cannot-draw.md) |
+| 2033 | [Scheduled runs start on any screen, and catch up once](2033-scheduled-runs-start-on-any-screen-and-catch-up-once.md) |
+| 2034 | [Draft ADR: raising a spending limit needs a person's confirmation](2034-draft-adr-raising-a-spending-limit-needs-a-person-s.md) |
+| 2035 | [`method run` retries a lost photo once and continues with the same command](2035-method-run-retries-a-lost-photo-once-and-continues-with-the.md) |
+| 2036 | [Check Consistency measures a project on this device and fixes through set drafts](2036-check-consistency-measures-a-project-on-this-device-and.md) |
+| 2037 | [Set Keep can crop and straighten](2037-set-keep-can-crop-and-straighten.md) |
+| 2038 | [Draft ADR: the marketplace batch measures its own cutouts, and cuts along edges on a plain backdrop](2038-draft-adr-the-marketplace-batch-measures-its-own-cutouts-and.md) |
+| 2039 | [Draft ADR: one shape finds the product itself and continues milder backdrops](2039-draft-adr-one-shape-finds-the-product-itself-and-continues.md) |
+| 2040 | [Saved Looks depend only on the code that can alter their output](2040-saved-looks-depend-only-on-the-code-that-can-alter-their.md) |
+| 2041 | [Draft ADR: a landing checks every build its change can break](2041-draft-adr-a-landing-checks-every-build-its-change-can-break.md) |
+| 2042 | [Draft ADR: a batch run draws the adjustment the editor showed](2042-draft-adr-a-batch-run-draws-the-adjustment-the-editor-showed.md) |
+| 2043 | [Draft ADR: adjustments in a row keep the range the editor keeps](2043-draft-adr-adjustments-in-a-row-keep-the-range-the-editor.md) |
+| 2044 | [Draft ADR: Erase works from a list of every local store, and a deleted project takes its leftovers with it](2044-draft-adr-erase-works-from-a-list-of-every-local-store-and-a.md) |
+| 2045 | [Draft ADR — Five batch commands answer photo by photo in one form, and keep every picture they replace](2045-draft-adr-five-batch-commands-answer-photo-by-photo-in-one.md) |
+| 2046 | [Whitening the backdrop leaves the product alone](2046-whitening-the-backdrop-leaves-the-product-alone.md) |
+| 2047 | [Draft ADR: a background change paints over only what the backdrop reaches](2047-draft-adr-a-background-change-paints-over-only-what-the.md) |
+| 2048 | [Draft: package order, network doors and giant files are held by a check](2048-draft-package-order-network-doors-and-giant-files-are-held.md) |
+| 2049 | [Draft ADR eng-secondtry: a removal's second try goes to whichever call needs it first](2049-draft-adr-eng-secondtry-a-removal-s-second-try-goes-to.md) |
+| 2050 | [Draft ADR: an opening that took a smaller one whole is not surely a gap](2050-draft-adr-an-opening-that-took-a-smaller-one-whole-is-not.md) |
+| 2051 | [Draft ADR mb-er-taughtkeep: "Keep N" takes what a taught step changed once 20 of its results were looked at and none was turned down](2051-draft-adr-mb-er-taughtkeep-keep-n-takes-what-a-taught-step.md) |
+| 2052 | [An unconfirmed charge stops a spending limit, and the person may go on with what is left](2052-an-unconfirmed-charge-stops-a-spending-limit-and-the-person.md) |
+| 2053 | [Draft ADR mb-er-originals: every settled photo goes out, by one rule](2053-draft-adr-mb-er-originals-every-settled-photo-goes-out-by.md) |
+| 2054 | [Draft ADR mb-er-service-settings: saving one engine setting keeps the others](2054-draft-adr-mb-er-service-settings-saving-one-engine-setting.md) |
+| 2055 | [ADR draft mb-er-engine-pick: a draft is no longer replaced because the other one "leaves less mark"](2055-adr-draft-mb-er-engine-pick-a-draft-is-no-longer-replaced.md) |
+| 2056 | [Draft ADR mb-er-projects-seats: Review opens the photos it names, and Quick Look shows the result](2056-draft-adr-mb-er-projects-seats-review-opens-the-photos-it.md) |
+| 2057 | [Draft ADR mb-er-looks-damage: a photo that cuts its own product off asks for a look](2057-draft-adr-mb-er-looks-damage-a-photo-that-cuts-its-own.md) |
+| 2058 | [Draft ADR mb-er-looks-size: one answer finishes the photos of a Look run whose product is too small](2058-draft-adr-mb-er-looks-size-one-answer-finishes-the-photos-of.md) |
+| 2059 | [Draft ADR mb-er-batch-line: a photo's line says the reason, the place and the one next step](2059-draft-adr-mb-er-batch-line-a-photo-s-line-says-the-reason.md) |
+| 2060 | [Draft ADR mb-er-service-rejoin: one press on Connect brings a tab back to the engine](2060-draft-adr-mb-er-service-rejoin-one-press-on-connect-brings-a.md) |
+| 2061 | [Draft ADR mb-er-projects-decide: one writer for a person's answers about held photos](2061-draft-adr-mb-er-projects-decide-one-writer-for-a-person-s.md) |
+| 2062 | [Draft ADR — mb-er-ask-picture: an added image stays with its request, and words that mean one are not sent without it](2062-draft-adr-mb-er-ask-picture-an-added-image-stays-with-its.md) |
+| 2063 | [Draft ADR mb-er-looks-keepdraft: a held photo keeps the picture that was made](2063-draft-adr-mb-er-looks-keepdraft-a-held-photo-keeps-the.md) |
+| 2064 | [Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly](2064-draft-adr-a-batch-run-says-whether-it-lives-and-one-ctrl-c.md) |
+| 2065 | [ADR — Draft — A look said with a crop or turn keeps a white background unless that would leave a seam in the product](2065-adr-draft-a-look-said-with-a-crop-or-turn-keeps-a-white.md) |
+| 2066 | [Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs](2066-draft-adr-ask-wholestop-a-marked-area-request-asks-before.md) |
+| 2067 | [Draft ADR: an adjustment belongs to the area it was made in](2067-draft-adr-an-adjustment-belongs-to-the-area-it-was-made-in.md) |
+| 2068 | [In a follow-up chain, only the person's newest words may ask for a paid picture](2068-in-a-follow-up-chain-only-the-person-s-newest-words-may-ask.md) |
+| 2069 | [Draft ADR — A font counts as there only when the device draws it](2069-draft-adr-a-font-counts-as-there-only-when-the-device-draws.md) |
+| 2070 | [Draft ADR mb-er-desk-files: the desktop app's own page may use the files a person gives it](2070-draft-adr-mb-er-desk-files-the-desktop-app-s-own-page-may.md) |
+| 2071 | [ADR draft (mb-er-paid-outline-look): a picture with a paid outline is a draft, never a release](2071-adr-draft-mb-er-paid-outline-look-a-picture-with-a-paid.md) |
+| 2072 | [Draft ADR — the Mac app gives project work one memory budget from the Mac's real RAM](2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md) |
+| 2073 | [Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product](2073-draft-adr-mb-er-shops-backdrop-a-kept-shadow-is-whole-or.md) |
+| 2074 | [Draft ADR: a long cast shadow does not decide where the product stands](2074-draft-adr-a-long-cast-shadow-does-not-decide-where-the.md) |
+| 2075 | [ADR draft (mb-er-second-outline): a second outline is a draft, never a release](2075-adr-draft-mb-er-second-outline-a-second-outline-is-a-draft.md) |
+| 2076 | [Draft ADR: a named reviewer may answer for stuck batch photos](2076-draft-adr-a-named-reviewer-may-answer-for-stuck-batch-photos.md) |
+| 2077 | [ADR draft (mb-er-quality-choice): one answer per folder or project says whether its photos may be sent](2077-adr-draft-mb-er-quality-choice-one-answer-per-folder-or.md) |
+| 2078 | [Draft: folders Chromium blocks in the Mac app, and Apply after the model question](2078-draft-folders-chromium-blocks-in-the-mac-app-and-apply-after.md) |
+| 2079 | [ADR draft (mb-er-speed-batchstart): batch workers run from built files on a clean checkout](2079-adr-draft-mb-er-speed-batchstart-batch-workers-run-from.md) |
+| 2080 | [Draft ADR: The Mac app runs the command line's folder batch in its own processes](2080-draft-adr-the-mac-app-runs-the-command-line-s-folder-batch.md) |
+| 2081 | [Draft ADR: finding AI command-line tools installed with a version manager](2081-draft-adr-finding-ai-command-line-tools-installed-with-a.md) |
+| 2082 | [Draft ADR: One screen says what drives the Mac app](2082-draft-adr-one-screen-says-what-drives-the-mac-app.md) |
+| 2083 | [Draft ADR: one light may outlast 240 ms](2083-draft-adr-one-light-may-outlast-240-ms.md) |
+| 2084 | [Draft ADR: Image edits through the person's own agy sign-in](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in.md) |
+| 2085 | [Draft ADR: the brush starts at Flow 100%](2085-draft-adr-the-brush-starts-at-flow-100.md) |
+| 2086 | [Draft ADR: Crop starts its frame when it is picked](2086-draft-adr-crop-starts-its-frame-when-it-is-picked.md) |
+| 2087 | [Draft ADR: a handle under the pointer is larger and tinted](2087-draft-adr-a-handle-under-the-pointer-is-larger-and-tinted.md) |
+| 2088 | [Draft ADR: a sheet that changes the photo does not cover it](2088-draft-adr-a-sheet-that-changes-the-photo-does-not-cover-it.md) |
+| 2089 | [Draft ADR: deleting a layer asks nothing and offers Undo](2089-draft-adr-deleting-a-layer-asks-nothing-and-offers-undo.md) |
+| 2090 | [The Mac app says why it will not run a tool, and runs the copy it checked](2090-the-mac-app-says-why-it-will-not-run-a-tool-and-runs-the.md) |
+| 2091 | [Draft ADR: a whole photo goes to Gemini at 2K in its own shape](2091-draft-adr-a-whole-photo-goes-to-gemini-at-2k-in-its-own.md) |
+| 2092 | [Drift correction stops at the darkest tone the surround shows](2092-drift-correction-stops-at-the-darkest-tone-the-surround.md) |
+| 2093 | [Draft ADR: Pictures for the paid image services are resized with a sharper filter](2093-draft-adr-pictures-for-the-paid-image-services-are-resized.md) |
+| 2094 | [Draft ADR: dialogs move, and never blur the photo](2094-draft-adr-dialogs-move-and-never-blur-the-photo.md) |
+| 2095 | [Menus arrive from their edge, filter as you type, and say why a row is off](2095-menus-arrive-from-their-edge-filter-as-you-type-and-say-why.md) |
+| 2096 | [Draft ADR — The first result can be judged and corrected before a second yes sends the rest](2096-draft-adr-the-first-result-can-be-judged-and-corrected.md) |
+| 2097 | [Draft ADR: When agy is full, used up, or too small for an edit](2097-draft-adr-when-agy-is-full-used-up-or-too-small-for-an-edit.md) |
+| 2098 | [Options few people touch rest in More](2098-options-few-people-touch-rest-in-more.md) |
+| 2099 | [Every value is direct: the slider and the number field](2099-every-value-is-direct-the-slider-and-the-number-field.md) |
+| 2100 | [Draft ADR: after a Keep, a request uses the area marked now](2100-draft-adr-after-a-keep-a-request-uses-the-area-marked-now.md) |
+| 2101 | [Filters are set on the photo](2101-filters-are-set-on-the-photo.md) |
+| 2102 | [Draft: the Pro tool rail is one column of shared slots](2102-draft-the-pro-tool-rail-is-one-column-of-shared-slots.md) |
+| 2103 | [The install JavaScript ceiling is 2,650 kB](2103-the-install-javascript-ceiling-is-2-650-kb.md) |
+| 2104 | [The slider is drawn: a capsule, a track that says what it measures, a plate while dragging](2104-the-slider-is-drawn-a-capsule-a-track-that-says-what-it.md) |
+| 2105 | [The giant canvas and menu files are split into named parts](2105-the-giant-canvas-and-menu-files-are-split-into-named-parts.md) |

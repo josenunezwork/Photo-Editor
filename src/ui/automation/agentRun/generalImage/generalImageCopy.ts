@@ -49,6 +49,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   spendLedgerUnreadable: 'The spending record could not be read. Check your provider account before starting another request.',
   spendLedgerLocked: 'The spending record is in use or unavailable. Your photo is unchanged. Check other requests and try again.',
   startNewSpendingRecord: 'Start a new spending record',
+  newSpendingRecordLimits: 'A new record sets each spending limit to $5, or keeps your lower limit if it can still be read. Check Spending limits afterwards.',
   priorSpendUnknown: 'Earlier spending on this allowance is unknown.',
   invalidUsageNotice: 'The service returned an unusable usage figure for an image, so it was settled at the estimated price.',
   failedNoImageEstimateNotice: 'A failed image call returned no image or usage, so it was settled at the published single-image price (estimated).',
@@ -118,6 +119,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   hardChecksPassed: 'Automatic checks passed.',
   hardChecksFailed: 'Automatic checks failed; this result cannot be kept.',
   /** The app's own panel code failed to load (offline, or the app updated under the tab): not an engine fault. */
+  panelLoadRetry: 'Try Again',
   panelLoadFailed: "The image panel didn't load. Check your connection, then try again.",
   unavailable: 'The image engine could not connect. Your photo is unchanged. Check that it is running and the address is correct, then connect again.',
   modelAllowanceRequired: (amount: string) => `Set the spending limit to at least ${amount} before starting.`,

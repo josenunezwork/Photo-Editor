@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_SET_COPY = {
   action: 'Apply to other photos…', title: 'Apply to Other Photos',
-  description: 'Preview this edit on each photo. Keep changes only the ticked photos, one Undo each. Everything stays on this device.',
+  description: 'Preview this edit on each photo. Keep changes only the selected photos, one Undo each. Everything stays on this device.',
   same: 'Same settings', sameMeaning: 'Every photo gets the same edits.',
   match: 'Match this photo', matchMeaning: 'Adjust each photo’s tone and color balance toward this one; creative effects stay.',
   add: 'Add photos…', stop: 'Stop', close: 'Done',
@@ -58,6 +58,38 @@ export const ASK_SET_HEADER_COPY = {
 
 export { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 
+/** The scope line above Ask's box: which photos the request covers, the picker behind it, and the one-photo sample. */
+export const ASK_SET_SCOPE_COPY = {
+  all: (count: number) => count === 1 ? 'The one photo in this project' : `All ${countNoun(count, 'photo')}`,
+  these: (count: number) => count === 1 ? 'This photo' : `These ${countNoun(count, 'photo')}`,
+  openTabs: (count: number) => count === 1 ? 'The open photo' : `The ${countNoun(count, 'open photo')}`,
+  /** Words that name a subject leave out the photos without one; which those are is known only once each is read. */
+  only: { product: 'products only', portrait: 'portraits only', dark: 'only the dark ones', bright: 'only the bright ones', blur: 'only the soft ones' },
+  drafts: (count: number) => count === 1 ? 'This draft' : `These ${countNoun(count, 'draft')}`,
+  /** Words the live drafts do not take start a new set in their place. */
+  replaces: (count: number) => `replaces ${countNoun(count, 'draft')}`,
+  title: 'Photos to Change',
+  show: (label: string) => `${label}. Show or change these photos`,
+  choices: 'Which photos',
+  /** The number the set's drafts carry and words can use ("make #2 cooler"): the photo's place in the request. */
+  photoNumber: (number: number) => `#${number}`,
+  selected: (count: number) => count === 1 ? 'The selected photo' : `The ${countNoun(count, 'selected photo')}`,
+  /** The photos a filter leaves on the grid. */
+  shown: (count: number) => count === 1 ? 'The photo shown' : `The ${countNoun(count, 'photo')} shown`,
+  shownNow: (count: number) => `${count} shown`,
+  needYou: (count: number) => count === 1 ? 'The photo that needs you' : `The ${countNoun(count, 'photo')} that need you`,
+  group: (label: string, count: number) => `${label} (${count})`,
+  fromWords: 'Your words name these photos. Change the words to choose others.',
+  tryOne: 'Try One First',
+  tryOneHint: (name: string, total: number) => `Drafts ${name} only. Then you can do the other ${total - 1}.`,
+  sampleDrafting: (total: number) => `Trying 1 of ${total}…`,
+  sampleShown: (total: number, name: string) => `Tried on 1 of ${total}: ${name}`,
+  sampleKeepFirst: 'Keep this photo first. Its hand-picked product is lost otherwise.',
+  /** One photo is what is left when the others were removed from the project: there is no rest to do. */
+  sampleReply: (total: number) => total === 1 ? 'Drafted the one photo left.' : `Drafted 1 of ${countNoun(total, 'photo')}. Look right? Do the rest below.`,
+  rest: (total: number) => total === 2 ? 'Do the Other Photo' : `Do the Other ${total - 1}`,
+};
+
 /** The set words Ask's own thread and host say (scope hints, the saved-photos row); the review's words live in askSetReviewCopy. */
 export const ASK_SET_REVIEW_THREAD_COPY = {
   projectScopeHint: (projectName: string, count: number) => `Ready for “${projectName}” (${countNoun(count, 'photo')}). Ask for an edit across the set.`,
@@ -69,6 +101,13 @@ export const ASK_SET_REVIEW_THREAD_COPY = {
   savedPhotoUnavailable: 'Saved photo unavailable',
   savedPhotosMeaning: 'Open a saved photo to review its versions. Restore a version there to change it.',
   replyRepeatSet: 'The set already has its own drafts. Use the photo checkboxes to choose which edits to keep.',
+  /** Words for the photos that look one way: they are measured first, on this device. */
+  measuringLooks: 'Checking these photos on this device…',
+  /** The check was replaced by another request or closed before it answered. */
+  measuringEnded: 'The check ended before it finished.',
+  /** Whether a reply is the review's `replyAdjustedTiles`: the turn changed drafts another request made. */
+  isAdjustedTiles: (line: string) => /^Updated #\d/u.test(line),
+  nothingToRepeat: 'No earlier change to a set of photos here to repeat. Say what to change.',
   replySetNotUnderstood: 'Not sure what to change on this set. Try “skip #2”, “make #3 warmer”, or “keep all”.',
 };
 
@@ -106,14 +145,6 @@ export const ASK_SET_COMPARE_COPY = {
   couldntRead: "Couldn't be read",
 } as const;
 
-/** Ask opened on a set, before any request: the photos it covers and its starting points. */
-export const ASK_SET_START_COPY = {
-  photos: 'Photos in this set',
-  morePhotos: (count: number) => `+${count.toString()}`,
-  morePhotosLabel: (count: number) => `and ${countNoun(count, 'more photo')}`,
-  consistentMinimum: 'Select at least three photos to try a look on samples before applying it to the set.',
-};
-
 /** Project Ask rest state: one status sentence and at most three next steps from the band's stage. */
 export const ASK_PROJECT_REST_COPY = {
   empty: 'No photos in this project yet.',
@@ -150,7 +181,7 @@ export const ASK_PROJECT_REST_COPY = {
   /** Before the change chips, in their wrapping row: the primary above uses the look as it is. */
   lookChangesCaption: 'Change it first:',
   nextStepsLabel: 'Next steps',
-  lookChangeLightGrey: 'Light grey instead',
+  lookChangeLightGrey: 'Light gray instead',
   lookChangeWhite: 'White instead',
   lookChangeMoreRoom: 'More room',
   lookChangeLessRoom: 'Less room',
@@ -162,7 +193,7 @@ export const ASK_PROJECT_REST_COPY = {
    * because the look-request route reads those words.
    */
   lookChangeChip: {
-    lightGrey: 'Light Grey', white: 'White', moreRoom: 'More Room', lessRoom: 'Less Room',
+    lightGrey: 'Light Gray', white: 'White', moreRoom: 'More Room', lessRoom: 'Less Room',
     softShadow: 'Soft Shadow', noShadow: 'No Shadow', square2000: 'Square 2000',
   },
 } as const;

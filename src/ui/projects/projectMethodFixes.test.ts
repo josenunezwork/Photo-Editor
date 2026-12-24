@@ -4,8 +4,9 @@ import { validFixedPhotoIds } from '@/lib/automation/project/jobs/projectMethodF
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   MAX_PROJECT_METHOD_FIXES, MAX_PROJECT_METHOD_FIXES_CHARS,
-  clearFix, clearFixes, loadFixes, parseProjectMethodFixes, recordFix, recordFixesReplacing, subscribeFixes,
+  loadFixes, parseProjectMethodFixes, subscribeFixes,
 } from './projectMethodFixes';
+import { recordFix, recordFixesReplacing, clearFix, clearFixes } from './projectMethodFixRecords';
 
 const project = { id: 'p', createdAt: 10 };
 const key = 'gimpshop.projectMethodFixes.v1:p:10';
@@ -113,7 +114,7 @@ describe('project method fix ledger', () => {
     storage.values.set(key, full);
     const write = () => recordFixesReplacing(project, [{ fix: { jobId: 'job', ordinal: 0, kind: 'ask', recordedHead: runHead }, photo: photo('a', 'kept-head') }], storage, 7)!;
     const written = write();
-    expect(written.evicted).toEqual({ records: [old(0)], savedAs: storage.values.get(key) });
+    expect(written.evicted).toEqual({ records: [old(0)], order: expect.any(Array), savedAs: storage.values.get(key) });
     expect(clearFixes(project, 'job', [{ ordinal: 0, kind: 'ask', decidedAt: 7 }], storage, written.evicted)).toBe(true);
     expect(storage.values.get(key)).toBe(full);
     // A write since (here a clear and a new record elsewhere) means an empty slot may be a person's clear: nothing returns.

@@ -18,7 +18,7 @@ import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { projectMethodImportBusy } from '@/ui/projects/projectMethodsRequest';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 import { projectMethodRowsFromItems, projectMethodRunSubmission } from './projectMethodFlow';
-import { readSavedProjectMethods, type SavedProjectMethod } from './projectMethodSavedLooks';
+import { readSavedProjectMethods, savedLookDeleted, type SavedProjectMethod } from './projectMethodSavedLooks';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 type Submit = AutomationJobCoordinatorContextValue['submitProjectMethod'];
@@ -128,6 +128,7 @@ async function runLook(project: LibraryProject, request: ProjectLookRequests['ru
     if (!current || current.createdAt !== project.createdAt) throw new Error(PROJECT_MANAGEMENT_COPY.lookProjectReplaced);
     if (current.deletedAt !== undefined) throw new Error(PROJECT_MANAGEMENT_COPY.projectDeleted);
     requireRunnableProject(current);
+    if (await savedLookDeleted(project.id, entry.version.methodId)) throw new Error(COPY.retryUnavailable);
     const receipt = await submit(submission);
     if (receipt.status === 'conflict') throw new Error(PROJECT_MANAGEMENT_COPY.lookStartConflict);
     return { projectId: project.id, methodId: entry.version.methodId, version: entry.version.version,
@@ -170,7 +171,8 @@ export async function automationProjectLooks(command: ProjectLookCommand, submit
   const lookIds = new Set(saved.methods.map(look => look.methodId));
   const jobs = lookIds.size ? projectMethodJobs((await database.list()).jobs, project).filter(job => lookIds.has(job.plan.recipeId)) : [];
   const results = await readLookResults(project, jobs, database, false);
-  return { projectId: project.id, looks: saved.methods.map(look => ({
+  const unreadableLooks = (saved.unavailableCount ?? 0) + (saved.unreadableMethodIds?.length ?? 0);
+  return { projectId: project.id, ...(unreadableLooks ? { unreadableLooks } : {}), looks: saved.methods.map(look => ({
     methodId: look.methodId, name: look.name,
     versions: look.versions.flatMap(({ version, stale }) => {
       const { definition } = version;

@@ -1,29 +1,30 @@
-import { memo, useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
-import { Columns2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Columns2, Map as MapIcon, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
-import {
-  canvasHudZoomActionLabel,
-  canvasHudZoomActionTooltip,
-  canvasHudZoomInputMeta,
-} from '@/lib/shell/canvasHud';
 import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
-import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
 import { useShallow } from 'zustand/react/shallow';
+import { fillViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 
 import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE, VIEW_BAR_WIDTH_VARIABLE } from './canvasCornerSeats';
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
+import { useCanvasNavigator } from './useCanvasNavigator';
+import { useZoomScrub } from './useZoomScrub';
 
 /**
- * The canvas's bottom-right view bar: zoom out, the zoom field, zoom in, Fit,
+ * The canvas's bottom-right view bar: the navigator, zoom out, the zoom figure and its presets, zoom in, Fit,
  * 100 %, Compare and Guides. Rulers and the pixel grid live in the View menu.
  *
  * View values arrive through store selectors. `useViewportZoomDraft` owns
@@ -90,14 +91,19 @@ const ViewBarButton = memo(function ViewBarButton({
   tooltip: ReactNode;
 }) {
   return (
-    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} letterKeys onClick={onClick} side="bottom" size="sm" tooltip={tooltip}>
+    <TooltipIconButton active={active} aria-keyshortcuts={keyShortcut} className={className} disabled={disabled} label={label} letterKeys onClick={onClick} side="top" size="sm" tooltip={tooltip}>
       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
     </TooltipIconButton>
   );
 });
 
-/** Actual size: the literal `100%` (see the note at its seat in the bar). */
-const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled, keyShortcut, label, onClick, tooltip }: {
+/**
+ * The two zooms worth a press of their own, as words: an icon for Fit read as full screen, and `100%` needs no guess.
+ * The one the photo is at now carries the strong ink.
+ */
+const ViewBarZoomButton = memo(function ViewBarZoomButton({ children, current, disabled, keyShortcut, label, onClick, tooltip }: {
+  children: string;
+  current: boolean;
   disabled: boolean;
   keyShortcut?: string;
   label: string;
@@ -107,50 +113,85 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
   // A disabled native button opens no tooltip (no pointer events, no focus), so the unavailable
   // state is aria-disabled on the same focusable button, as Guides does beside it.
   return (
-    <Tooltip content={tooltip} side="bottom">
+    <Tooltip content={tooltip} side="top">
       <button
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={keyShortcut}
         aria-label={label}
         className={clsx(
-          'focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-11',
-          disabled && 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]',
+          'btn btn-ghost focus-ring mo-press numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium [@media(pointer:coarse)]:h-11 transition-colors duration-150 ease-pro',
+          disabled ? 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]'
+            : 'hover:bg-button-fill hover:text-primary',
+          !disabled && (current ? 'text-primary' : 'text-secondary'),
         )}
         onClick={disabled ? undefined : onClick}
         type="button"
       >
-        100%
+        {children}
       </button>
     </Tooltip>
   );
 });
 
-/** Fit: the word `Fit`, set exactly as its sibling `100%` so the pair reads as two text zoom presets (an icon here read as full screen). */
-const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut, label, onClick, tooltip }: {
-  disabled: boolean;
-  keyShortcut?: string;
-  label: string;
-  onClick: () => void;
-  tooltip: ReactNode;
-}) {
-  return (
-    <Tooltip content={tooltip} side="bottom">
-      <button
-        aria-disabled={disabled || undefined}
-        aria-keyshortcuts={keyShortcut}
-        aria-label={label}
-        className={clsx(
-          'focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-11',
-          disabled && 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]',
-        )}
-        onClick={disabled ? undefined : onClick}
-        type="button"
-      >
-        Fit
-      </button>
-    </Tooltip>
-  );
-});
+const ZOOM_PRESETS_LABEL = 'Zoom presets';
+
+function fillCanvas() {
+  const { canvasSize, document, setViewport } = useEditorStore.getState();
+  if (document && hasMeasuredCanvas(canvasSize)) setViewport(fillViewport(document, canvasSize));
+}
+
+function glideTo(change: () => unknown) {
+  return () => glideViewportChange(useEditorStore.getState, change);
+}
+
+function zoomToSelection() {
+  const { canvasSize, document, setViewport } = useEditorStore.getState();
+  const bounds = document?.selection?.bounds;
+  const next = document && bounds
+    ? navigatorFitRectViewport(bounds, document.width, document.height, canvasSize.width, canvasSize.height) : null;
+  if (next) setViewport(next);
+}
+
+/** Which named zoom the photo is at: Fit while the view follows the window, Fill, or a whole percent. */
+function zoomMark({ canvasSize, document, viewport, viewportFollowsCanvas }: ReturnType<typeof useEditorStore.getState>): string {
+  if (!document) return '';
+  if (viewportFollowsCanvas) return 'Fit';
+  if (hasMeasuredCanvas(canvasSize) && Math.abs(fillViewport(document, canvasSize).zoom / viewport.zoom - 1) < 0.001) return 'Fill';
+  return `${formatZoomPercent(viewport.zoom)}%`;
+}
+
+/** The names and chords are the ones the bar and the View menu already use for the same views. */
+function zoomPresetItems(mark: string, hasSelection: boolean): DropdownItem[] {
+  return [
+    { label: 'Fit', checked: mark === 'Fit', shortcut: SHORTCUTS.fit, onSelect: glideTo(() => useEditorStore.getState().fitToWindow()) },
+    { label: 'Fill', checked: mark === 'Fill', onSelect: glideTo(fillCanvas) },
+    { label: 'Selection', disabled: !hasSelection, disabledReason: 'Make a selection first', onSelect: glideTo(zoomToSelection) },
+    { label: '-' },
+    ...[25, 50, 100, 200, 400].map((percent): DropdownItem => {
+      const label = `${percent.toString()}%`;
+      return {
+        label,
+        checked: mark === label,
+        ...(percent === 100
+          ? { shortcut: SHORTCUTS.actualSize, onSelect: glideTo(() => useEditorStore.getState().actualSize()) }
+          : { onSelect: glideTo(() => zoomViewportAtCenter(useEditorStore.getState, percent / 100)) }),
+      };
+    }),
+  ];
+}
+
+const ZOOM_PRESETS_TRIGGER = (
+  <button
+    aria-label={ZOOM_PRESETS_LABEL}
+    className="btn btn-ghost focus-ring mo-press -ml-0.5 grid h-7 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-button-fill data-[state=open]:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+    type="button"
+  >
+    <ChevronDown aria-hidden="true" className="h-3 w-3" />
+  </button>
+);
+
+/** The map appears only when asked for, so its code waits for the first press too. */
+const CanvasNavigatorCard = lazy(() => import('./CanvasNavigatorCard'));
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
@@ -159,6 +200,9 @@ const CANVAS_VIEW_BAR_COPY = {
   /** The camera's limits: the step button that can go no further says so instead of doing nothing. */
   smallestZoom: `Smallest zoom (${ZOOM_PERCENT_MIN.toString()}%)`,
   largestZoom: `Largest zoom (${ZOOM_PERCENT_MAX.toString()}%)`,
+  zoomFigure: 'Drag to zoom, click to type, double-click to fit',
+  showNavigator: 'Show the navigator',
+  hideNavigator: 'Hide the navigator',
   peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
 } as const;
@@ -180,8 +224,12 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
-    stepViewportZoomAtCenter(useEditorStore.getState, direction);
+    glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, direction));
   }, []);
+  const mark = useEditorStore(zoomMark);
+  const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
+  const presets = useMemo(() => zoomPresetItems(mark, hasSelection), [mark, hasSelection]);
+  const navigator = useCanvasNavigator();
   const zoomDraft = useViewportZoomDraft({
     disabled: !hasDocument,
     currentValue: formatZoomPercent(zoom),
@@ -190,10 +238,11 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     onStep: stepViewportZoom,
   });
 
+  const scrub = useZoomScrub(zoomDraft.inputRef);
   const buttons = useStableHandlers({
-    actualSize: () => {
-      actualSize();
-    },
+    navigator: navigator.toggle,
+    actualSize: () => glideViewportChange(useEditorStore.getState, actualSize),
+    fit: () => glideViewportChange(useEditorStore.getState, fitToWindow),
     compare: () => {
       if (compareEffectsPeek) {
         setCompareEffectsPeek(false);
@@ -208,16 +257,16 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
   const atSmallestZoom = hasDocument && zoom <= VIEWPORT_ZOOM_MIN;
   const atLargestZoom = hasDocument && zoom >= VIEWPORT_ZOOM_MAX;
   const zoomOutMeta = {
-    label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: atSmallestZoom ? CANVAS_VIEW_BAR_COPY.smallestZoom : canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+    label: viewportZoomActionLabel('zoom-out', hasDocument),
+    tooltip: atSmallestZoom ? CANVAS_VIEW_BAR_COPY.smallestZoom : viewportZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
   };
   const zoomInMeta = {
-    label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: atLargestZoom ? CANVAS_VIEW_BAR_COPY.largestZoom : canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+    label: viewportZoomActionLabel('zoom-in', hasDocument),
+    tooltip: atLargestZoom ? CANVAS_VIEW_BAR_COPY.largestZoom : viewportZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const fitMeta = {
-    label: canvasHudZoomActionLabel('fit', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
+    label: viewportZoomActionLabel('fit', hasDocument),
+    tooltip: viewportZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
   };
   const actualSizeMeta = {
     // WCAG 2.5.3: this control's only visible text is `100%`, so the shared
@@ -225,9 +274,9 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     // name stays on the meta because rule 12's exemption compares the signals
     // the name reads against the signals the tooltip reads.
     label: viewportActualSizeButtonLabel(hasDocument),
-    tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
+    tooltip: viewportZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
-  const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
+  const zoomInputMeta = viewportZoomInputMeta(hasDocument);
 
   return (
     <>
@@ -258,21 +307,33 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       onWheel={(event) => event.stopPropagation()}
       style={VIEW_BAR_BOTTOM_INSET_STYLE}
     >
-      <ViewBarButton className={'ml-auto ' + COARSE_BUTTON_CLASS} disabled={!hasDocument || atSmallestZoom} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
-      <Tooltip content={zoomInputMeta.tooltip} side="bottom">
+      <ViewBarButton
+        active={navigator.shown}
+        className={clsx('ml-auto', COARSE_BUTTON_CLASS, navigator.shown && PRESSED_VIEW_TOGGLE_CLASS)}
+        disabled={!hasDocument}
+        icon={MapIcon}
+        label={navigator.shown ? CANVAS_VIEW_BAR_COPY.hideNavigator : CANVAS_VIEW_BAR_COPY.showNavigator}
+        onClick={buttons.navigator}
+        tooltip={navigator.shown ? CANVAS_VIEW_BAR_COPY.hideNavigator : CANVAS_VIEW_BAR_COPY.showNavigator}
+      />
+      <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+      <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atSmallestZoom} icon={ZoomOut} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomOut) : undefined} label={zoomOutMeta.label} onClick={buttons.zoomOut} tooltip={zoomOutMeta.tooltip} />
+      <Tooltip content={hasDocument ? CANVAS_VIEW_BAR_COPY.zoomFigure : zoomInputMeta.tooltip} side="top">
         <div
           aria-disabled={!hasDocument || undefined}
           aria-label={!hasDocument ? zoomInputMeta.ariaLabel : undefined}
           aria-valuetext={!hasDocument ? '--' : undefined}
-          className="focus-ring relative h-7 w-[58px] shrink-0 rounded [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:ring-1 [@media(pointer:coarse)]:ring-inset [@media(pointer:coarse)]:ring-border"
+          className="focus-ring group/zoom relative h-7 w-[54px] shrink-0 rounded [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:border-0 [@media(pointer:coarse)]:ring-1 [@media(pointer:coarse)]:ring-inset [@media(pointer:coarse)]:ring-border"
+          data-scrubbing={scrub.scrubbing || undefined}
           role={!hasDocument ? 'spinbutton' : undefined}
           tabIndex={!hasDocument ? 0 : undefined}
+          {...(hasDocument ? scrub.handlers : {})}
         >
           <input
             aria-label={zoomInputMeta.ariaLabel}
             aria-keyshortcuts={hasDocument ? 'ArrowUp ArrowDown' : undefined}
             aria-describedby={zoomDraft.notice ? zoomDraft.noticeId : undefined}
-            className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent"
+            className="focus-ring numeric h-full w-full rounded bg-transparent pl-1 pr-[18px] text-right text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill group-data-[scrubbing]/zoom:bg-button-fill-hover cursor-ew-resize focus:cursor-text disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent"
             disabled={!hasDocument}
             inputMode="decimal"
             onBlur={zoomDraft.onBlur}
@@ -291,18 +352,11 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           </span>
         </div>
       </Tooltip>
+      {hasDocument ? <Dropdown align="end" items={presets} side="top" trigger={ZOOM_PRESETS_TRIGGER} triggerTooltip={ZOOM_PRESETS_LABEL} triggerTooltipSide="top" /> : null}
       <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atLargestZoom} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={fitToWindow} tooltip={fitMeta.tooltip} />
-      {/*
-        Actual size wears the Navigator's treatment — the literal `100%` — and
-        not an icon. `Scan` already means "fit the selection in view" both in
-        the selection HUD a few pixels away and in the Navigator's own
-        Selection button, so an icon here made one glyph carry two opposite
-        meanings inside one viewport. The percentage is a label no one has
-        to guess.
-      */}
-      <ViewBarActualSizeButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip} />
+      <ViewBarZoomButton current={mark === 'Fit'} disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={buttons.fit} tooltip={fitMeta.tooltip}>Fit</ViewBarZoomButton>
+      <ViewBarZoomButton current={mark === '100%'} disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip}>100%</ViewBarZoomButton>
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       {/* A photo with no effect has nothing to compare: the dead button waits until one exists. */}
       {hasDocument && comparisonDisabled ? null : (
@@ -319,6 +373,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       )}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>
+    {navigator.shown ? <Suspense fallback={null}><CanvasNavigatorCard /></Suspense> : null}
     {zoomDraft.notice ? <p className={VIEW_BAR_NOTE_CLASS} id={zoomDraft.noticeId} role="status" style={VIEW_BAR_NOTE_STYLE}>{zoomDraft.notice}</p> : null}
     </>
   );

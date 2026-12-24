@@ -81,6 +81,16 @@ describe('resolveGroupOnPage', () => {
   });
 });
 
+it('resolveGroupOnPage gives the entry the evidence its caller watches', async () => {
+  const resolve = vi.fn(async (_input: { subjectEvidence?: unknown }) => ({ promoted: 0, stillNeedsCheck: 1, total: 1 }));
+  const evidence = vi.fn() as unknown as NonNullable<PageResolvePorts['subjectEvidence']>, watched = vi.fn() as unknown as typeof evidence;
+  const ports: PageResolvePorts = { ...fakePorts([], [], resolve as unknown as PageResolvePorts['resolve']), subjectEvidence: evidence };
+  const watchSubject = vi.fn(() => watched);
+  await resolveGroupOnPage({ project, jobId: 'job-1', choice: 'keep-size', ordinals: [1], watchSubject }, ports);
+  expect(watchSubject).toHaveBeenCalledWith(evidence);
+  expect(resolve.mock.calls[0]![0].subjectEvidence).toBe(watched);
+});
+
 describe('resolveGroupOnPage when the entry stops part way', () => {
   for (const error of [new Error('gone'), new DOMException('Aborted', 'AbortError')]) {
     it(`counts the drafts made before a ${error.name} as made`, async () => {
@@ -96,10 +106,9 @@ describe('resolveGroupOnPage when the entry stops part way', () => {
   }
 });
 
-async function smallSource(identity: string, productHeight: number): Promise<LocalMethodSource> {
+async function smallSource(identity: string, productHeight: number, w = 32, h = 32): Promise<LocalMethodSource> {
   // The made look targets 32x32 with a 0.1 margin: an 18 px product fills 70% of its band (keep-size eligible),
   // a 10 px product 39% (not eligible).
-  const w = 32, h = 32;
   const rgba = new Uint8Array(w * h * 4);
   const pw = Math.max(8, Math.round(productHeight * 0.75));
   const x0 = Math.floor((w - pw) / 2), y0 = Math.floor((h - productHeight) / 2);
@@ -156,5 +165,22 @@ describe('Review closed', () => {
     expect(s.project).toEqual(before);
     expect(s.commands()).toBe(0);
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it('says why Smaller Result left a photo: its product is too small for the smaller frame too', async () => {
+    // Offered from the photo's size alone (24 x 22 under a 32 x 32 look); only the run knows the product's own size.
+    const s = await methodJobTestSetup(undefined, false, [await smallSource('tiny-product', 10, 24, 22)]);
+    expect(await s.coordinator.runNext()).toMatchObject({ status: 'ran' });
+    const rows = await projectMethodResultRows(s.database, 'method-job');
+    const ordinals = pageChoiceOrdinals(rows, 'smaller-result', s.version.definition);
+    const press = (readSource: PageResolvePorts['readSource'], of: LibraryProject) => resolveGroupOnPage(
+      { project: of, jobId: 'method-job', choice: 'smaller-result', ordinals },
+      { resolve: resolveNeedCheckGroupInReview, database: s.database, readSource, listItems: id => s.database.listItems(id), refresh: async () => undefined },
+    );
+    expect(ordinals).toHaveLength(1);
+    const left = { requested: 1, promoted: [], stillNeedYou: 1 };
+    expect(await press(s.publication.readSource, s.project)).toEqual({ ...left, why: [['source-enlargement-required']] });
+    expect(await press(async () => { throw new Error('gone'); }, s.project)).toEqual({ ...left, why: ['photo-unreadable'] });
+    expect(await press(s.publication.readSource, { ...s.project, documents: [] })).toEqual({ ...left, why: ['photo-changed'] });
   });
 });

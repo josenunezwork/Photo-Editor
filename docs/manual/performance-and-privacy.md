@@ -86,7 +86,7 @@ From Search Commands (`Cmd/Ctrl+K`), the starter chip **Benchmark** runs the que
 `benchmark`; the HUD command also answers searches for `fps`, `performance`, `frame timing`,
 `profiler`, and `overlay`.
 
-The overlay's own close button is labelled **Hide performance HUD**.
+The overlay's own close button is labeled **Hide performance HUD**.
 
 ### The rows
 
@@ -168,19 +168,18 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 
 | Cap | Value | What it governs |
 | --- | --- | --- |
-| Undo-history memory | **512 MB** | Retained GPU snapshots in one document's history. |
-| Undo-history depth | **120 states** | Maximum entries before the oldest is trimmed. |
+| Undo-history memory | **256 MiB to 4 GiB**, sized from your device; **1 GiB** when the browser does not say | Retained GPU snapshots in one document's history. |
+| Undo-history depth | **2,000 steps** | Maximum entries before the oldest is trimmed. |
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
-
 | Open document tabs | **24** | Maximum simultaneously live documents. |
 | Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |
-| Byte-admission ceiling | **1 GB** | Growth gate on geometry/creation gestures (see below). |
+| Byte-admission ceiling | **1 GB** in a browser; in the desktop app one eighth of the Mac's memory, from 1 to 3 GB | Growth gate on geometry/creation gestures (see below). |
 
 Inactive tabs are kept in this browser's local storage rather than in memory, so there is no fixed
 memory limit per tab or across tabs.
 
 The history thumbnail cache competes only for history's *remaining* headroom: its effective
-ceiling is the lower of 32 MiB and whatever is left under the 512 MB history limit. It never
+ceiling is the lower of 32 MiB and whatever is left under the history limit. It never
 changes which commands are admitted.
 
 ### The History panel's memory meter
@@ -198,10 +197,10 @@ allocation, not after. The guarded entry points are **Scale Image**, **Content-A
 **Canvas Size**, **New Canvas**, **Add Layer**, **Duplicate Layer**, **Add Layer Mask**, and
 placing an image into an open document.
 
-If the after-state would exceed the 1 GB ceiling, the gesture does nothing at all — no texture, no
+If the after-state would exceed the ceiling, the gesture does nothing at all — no texture, no
 history entry, no document change — and you get:
 
-> This change would grow the document to about {size}, above the 1.0GB in-session safety limit.
+> This change would grow the document to about {size}, above the {limit} in-session safety limit.
 > Reduce the target size, or remove layers, masks, or history first.
 
 If the growth cannot be estimated safely:
@@ -216,7 +215,7 @@ Two deliberate properties of this gate:
 - **Opening your own files is not refused here.** Image and project open, undo, redo, session
   recovery, and close paths never go through this gate.
 
-For practical scale: one 11,585 × 11,585 single-layer document (≈1 GB) is the largest admissible
+For practical scale in a browser: one 11,585 × 11,585 single-layer document (≈1 GB) is the largest admissible
 square; a 16,384 × 16,384 single-layer document is refused.
 
 ### When an edit is too large for history
@@ -253,51 +252,68 @@ silently sweeps these stores.
 | `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
 | `gimpshop-recovery` | Crash-recovery copies for dirty tabs. | No — deleted. |
 | `gimpshop-tile-checkpoints` | The 256 px tile store backing those copies. | No — deleted. |
-| `gimpshop-automation-jobs` | Durable automation **Jobs** receipts and plans. | No — deleted. |
+| `gimpshop-automation-jobs` | Runs with their prepared photos, and **Activity**. A run is deleted with its project. | No — deleted. |
+| `gimpshop-batch-result-previews` | Before and after previews of batch runs. | No — deleted. |
+| `gimpshop-project-prep` | Cutouts, brand marks and measurements worked out from project photos. | No — deleted; made again when needed. |
+| `gimpshop-library-grid-derivatives` | Larger previews of project photos. | No — deleted; made again when needed. |
+| `gimpshop-undo-spill`, `gimpshop-resource-pages-…` | Pixels of open photos and their undo steps, moved out of memory. | No — deleted, except those of another open tab. |
+| `gimpshop-creative-studio`, `gimpshop-creative-studio-integrity` | Creative sessions and the key that signs them. | No — deleted. |
 | `gimpshop-automation-memory` | Automation working memory. | No — deleted. |
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
+| `gimpshop-brand-kits` | Brand kit logos, one PNG each (up to 2048 pixels and 2 MB). | No — deleted. |
+| `gimpshop-project-deliveries` | Each project's **Destinations**: their names and export settings, which version of each photo was last exported to them and when, and photos you left out. No file names, folder names or pictures. | No — deleted. |
+| `gimpshop-project-consistency` | Check Consistency measurements (numbers and a background color per photo) and what you chose to leave alone. No pixels or file names. Deleted with the project. | No — deleted. |
+
+### Private files and caches
+
+| Place | Contents | Survives an account erase? |
+| --- | --- | --- |
+| `gimpshop-imported-originals` | Original photo files copied in when an agent imported them. | Those a saved project uses, **yes**. The rest are deleted. |
+| `gimpshop-photo-pages`, `gimpshop-undo-spill` | Pixels of open photos and their undo steps. | No — deleted, except those of another open tab. |
+| `batch-export-zips`, `recorded-export-staging` | Exported photos on their way into a ZIP. | No — deleted. |
+| Cache `gimpshop-local-models-v1` | Downloaded on-device models. | **Yes** — nothing in it is yours. |
+| Cache `gimpshop-shell:…` | The app's own files for offline use. | **Yes** — nothing in it is yours. |
 
 ### Library budgets
 
-- Project metadata: **4 MB** serialized per project.
+- Project metadata: **16 MB** serialized per project.
 - Per-document thumbnail: **48 KB**.
 - Project notes: **10,000 characters**.
 - Recent assets: **24**, oldest evicted.
-- Saved versions per document: **5**, oldest evicted.
+- Saved versions per document: **20**, oldest evicted. Versions you pin are kept and do not count.
 
 ### Crash-recovery budgets
 
-- Per recovery record: **256 MB**.
-- All recovery records combined: **512 MB**.
-- Recovery metadata: **4 MB**.
-- The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
+- Number and total size of recovery copies: no fixed limit; free browser storage is the limit.
+- Recovery metadata: **4 MB** per copy.
 
 ### localStorage keys
 
-Representative small preference and preset values, prefixed `gimpshop:` or `gimpshop.`:
+Representative small preference and preset values, prefixed `gimpshop:`, `gimpshop.` or `gimpshop-`:
 
 `gimpshop:appearance`, `gimpshop:experienceMode`, `gimpshop:panelDockWidth`,
 `gimpshop:panelDockLayout`, `gimpshop:proPanelDockSplit`, `gimpshop:inspectorDisclosure`,
 `gimpshop:automationPanelCollapsed`, `gimpshop:agentWorkspaceWidth`,
 `gimpshop:agentWorkspaceLedgerOpen`, `gimpshop:agentOperationPolicy`, `gimpshop:agentBriefInbox`,
-`gimpshop:customPresets`,
+`gimpshop:customPresets`, `gimpshop:favoriteLooks`,
 `gimpshop:customLayerStylePresets`, `gimpshop:customTextStylePresets`,
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
+`gimpshop.recentColors.v1`, `gimpshop.brandKits.v1` (brand kits: names, colors, fonts and looks),
 `gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
 
 ### The device-storage meter
 
-Open a project and look under its photos: **Details** lists **GIMPshop storage** as `{used} of
-{quota}`. When 80% or more is used, a bar shows it outside **Details** too. It reads `navigator.storage.estimate()`, which reports the whole origin's
+Open a project and look under its photos: **Project Info** lists **GIMPshop storage** (**GIMPshop on this Mac** in the
+desktop app) as `{used} of {quota}`. When 80% or more is used, a bar shows it outside **Project Info** too. It reads `navigator.storage.estimate()`, which reports the whole origin's
 IndexedDB and Cache Storage usage against the browser's quota — not just this project.
 
 If the browser does not expose the API, the meter is hidden rather than showing a misleading zero.
 
-**Details** also shows device-local counts such as **Layers** and **Megapixels**, and the line above it
+**Project Info** also shows device-local counts such as **Layers** and **Megapixels**, and the line above it
 gives the photo count and size. These are computed locally and never uploaded.
 
 **Browser storage is not a guarantee.** `docs/CAPABILITY_MATRIX.md` lists under "Unsupported Or Not
@@ -306,7 +322,7 @@ or disables storage. Private-browsing modes, aggressive eviction, and "clear sit
 it. Save or export anything you need to keep.
 
 The first time you save a project or a photo, the app asks the browser to keep this site's storage
-(`navigator.storage.persist()`); the icon in the Projects header asks too. Opening the app never
+(`navigator.storage.persist()`); **Keep on This Device** under the Storage icon in the Projects header asks too. Opening the app never
 asks, and a browser that shows a prompt is asked only once. The browser decides, and it may refuse.
 The project page then says *Your browser may clear saved projects when space runs low.*
 
@@ -324,7 +340,8 @@ removed.
 > Restore a recovery copy to continue a document from an earlier session. A restore brings back visible
 > pixels, masks and the active selection.
 
-The pixels come back at 8 bits. Undo history and full float precision do not.
+A photo opened in 16 bits comes back in 16; any other photo's pixels come back at 8 bits. When storage has no room for the
+16-bit copy, the 8-bit one is kept and the restore says so. Undo history does not come back.
 
 On load, eligible recovery copies are announced by a one-line Hub notice ("Unsaved work on …
 from an earlier session.") with **Review…** and **Not Now** (×) (or **Restore** and **Review…** on a single-copy notice), never by a dialog over the app; **Review…** opens
@@ -364,7 +381,7 @@ and Pro) and stays until protection returns:
 | Badge | Tooltip |
 | --- | --- |
 | **Not protected** | This browser is blocking storage, often because the window is private, so no crash-recovery copy can be saved — save the project to keep your work |
-| **Storage full** | This browser is out of storage, so the crash-recovery copy could not be saved — check the storage meter, export projects you need to keep, then free space and edit again to retry |
+| **Storage full** | This browser is out of storage, so the crash-recovery copy could not be saved — delete old copies in File → Review Recovery Copies… and it tries again by itself, or check the storage meter, export projects you need to keep and free space, then edit again to retry |
 | **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery copy could not be saved, so unsaved work may not survive a crash — save the project to keep your work |
 
@@ -395,11 +412,14 @@ Crash recovery is a safety net, not a substitute for **Save Project**.
 The default (non-hosted) build ships a web manifest and a service worker, so a supporting browser
 offers an **Install** action from its own interface. Installed, GIMPshop Web launches in its own
 `standalone` window and runs with no network connection.
+In Chrome and Edge on a desktop computer the installed app also appears in Finder's and File
+Explorer's **Open With** (see [Opening files and folders](project-hub.md#opening-files-and-folders)).
+Those files are read on your device like any other opened file.
 
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
 requests. On install it stores everything that protects your work and the small tools used every
 day: autosave and crash recovery, saving, opening and export, the selection outline, the Magic Wand,
-the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
+Quick Selection, the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
 worker downloads the larger everyday parts in the background: Ask, opening HEIC and Photoshop files,
 project looks and every optional dialog. It skips this under data saver or on a 2G connection. A
 download that is cut off or does not match the build is not kept, and is asked for again when the
@@ -422,10 +442,10 @@ Deliberate details worth knowing:
 
 ### On-device models use several cores where they can
 
-Cutting out a product and enlarging a photo run on this device. On a page that is cross-origin isolated, and on a
-device with more than 4 GB of memory, they use up to four cores and leave at least half for the page. Anywhere else, or
-when several cores cannot be started, they use one. The result is the same either way; only the wait differs. The app
-does not isolate its page yet, so for now they use one core; the hosted build with sign-in always will.
+Cutting out a product and enlarging a photo run on this device. On a host that sends the app's own headers, and on a
+device with more than 4 GB of memory, they use up to four cores and leave at least half for the page. Anywhere else, or when
+several cores cannot be started, they use one. The result is the same either way; only the wait differs. The hosted
+build with sign-in always uses one.
 
 ### Optional payloads are fetched on first use, not at install
 
@@ -434,15 +454,16 @@ parts are fetched the first time you use them and then kept:
 
 | Fetched once, on first use | What needs it |
 | --- | --- |
-| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** marks |
+| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, looks that cut out the product, and Ask's **Point** and **Brush** marks. The looks' model and the marks' model are fetched only after you press **Download** |
 | The upscaling model | Enlarging a photo on this device |
 | The performance panel | The **Performance HUD** |
 
 Practical consequence: open the app online once and let the background download finish. After that,
-editing, autosave, recovery, saving and export work offline. Use Select Subject, Point and enlarging
-once while online if you plan to rely on them offline. Offline, before its model is stored, Point
-shows *Finding what you clicked (first time only)*, and **Select Subject** and the other subject cutouts wait on
-*Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
+editing, autosave, recovery, saving and export work offline. Use Select Subject, a look that cuts out
+the product, Point and enlarging once while online if you plan to rely on them offline. Point also asks before it downloads its model; until that
+model is stored, it marks with a less exact outline. Offline, a subject cutout whose model is not stored yet says
+*This feature needs to load once while you’re online. Try again when this device has a connection; after the first use
+it works offline.* Opening a HEIC photo offline before the background
 download has finished says it needs an internet connection the first time.
 
 ### The "new version available" notice
@@ -454,8 +475,8 @@ against a new cache. Instead of swapping silently, a notification appears:
 > A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.  **[Reload]**
 
 **The app never reloads your tab on its own.** The reload happens only when you press the button. The app saves a
-recovery copy first, and asks before reloading if it could not, or if an Ask run or a batch job is still
-running. Dismissing the notification puts it away for the rest of this browser session; the update
+recovery copy first, and asks before reloading if it could not, or if an Ask run or a batch run is still
+in progress. Dismissing the notification puts it away for the rest of this browser session; the update
 still applies the next time you reload normally. A first-time install produces no notice — there is no
 stale bundle to reconcile.
 
@@ -487,10 +508,24 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 ### Default standalone build: nothing
 
 The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and two
-pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** marks
-(about 97 MB). Each is fetched on first use, carries no photo or project data, and is verified and cached on
-the device. See
-[ADR 0157](../adr/0157-on-device-object-segmentation.md).
+pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** and
+**Brush** marks (about 97 MB). Each is fetched only after you press **Download** for that model, or on an earlier yes
+to it you have not taken back; a yes to one is not a yes to the other. Each request carries no photo or project data,
+and the file is verified and cached on the device. See [ADR 0157](../adr/0157-on-device-object-segmentation.md),
+[ADR 0319](../adr/0319-the-look-model-downloads-only-on-the-person-s-yes.md) and
+[ADR 0317](../adr/0317-ask-s-object-finder-asks-before-it-downloads-its-model.md).
+
+The model behind Point and Brush is downloaded only after you press **Download**. The first mark that needs it asks:
+*To outline the object you mark, Ask needs a one-time 97 MB download. It runs on this device.* **Not Now** leaves you
+marking without it: outlines are less exact, and brushing over the part still works. Your yes is remembered on this
+device; **Not Now** or **Cancel** takes it back. While an object you clicked waits for that answer, the first press of
+Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The same
+holds while the object is still being found: *Your mark is still being found, so it is not included yet. Wait a
+moment, or press Send again to send without it.* Nothing is sent when the mark arrives, and a request sent without it
+uses no earlier mark in its place. If that leaves out an earlier mark and the request goes to the image engine, it
+stops at the Send card first. The
+request for the model is a plain file download from `huggingface.co`, which passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
+network address, your browser's name and the site the app runs on.
 
 The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
 `Permissions-Policy` disables camera, geolocation, microphone, payment, and USB.
@@ -543,20 +578,24 @@ you do not accept that risk. Retrying a surface does not require accepting that 
 
 ### Ask provider routes
 
-Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. See [Ask](ask.md).
+Ask's **On This Device** route uses no provider. In the separate `agentic` artifact, **Use a Model** can use an explicitly selected, user-supplied OpenAI or Gemini key after the person reviews the exact recipient and sharing card. Saving a key does not authorize a request or enable Cloud backup. The key is not written to a project, recipe, receipt, export or Cloud backup. Standalone and hosted artifacts compile these direct browser transports out. The optional image engine has its own disclosed service and spending choices. Paid images start switched on when a service is available; nothing goes to that service until you send a request. See [Ask](ask.md).
+
+The image engine runs on this computer. If you shared previews earlier in this tab, opening the engine panel gives the current photo to the engine on this
+computer, so it is ready when you send. Nothing goes to an online service until you press **Send**. The engine keeps
+the photo in memory until newer photos replace it or the engine stops.
 
 ### The diagnostic log
 
 Uncaught errors, unhandled promise rejections, error-boundary catches, error-tone notifications, and
 failed module preloads are captured into an in-memory ring buffer of the **50** most recent entries. Its privacy contract is explicit: each entry
 stores only a closed diagnostic kind, code, and summary, a timestamp, the page's HTTP(S) scheme
-(never a hostname, path, or query string), a recognised error family when present (such as
+(never a hostname, path, or query string), a recognized error family when present (such as
 `TypeError`), and the build identity. Free-form messages and stacks are discarded before an entry is
 retained, and it must never contain document pixels, layer contents, or the paths of files you opened.
 
 Nothing is sent anywhere. The buffer only feeds the **Copy diagnostics** button in the
-notification centre (the bell above the zoom bar), which copies the JSON to the clipboard or falls
-back to downloading `gimpshop-diagnostics.json` locally. The envelope adds only a recognised browser
+notification center (the bell above the zoom bar), which copies the JSON to the clipboard or falls
+back to downloading `gimpshop-diagnostics.json` locally. The envelope adds only a recognized browser
 family and major version when available, rather than the raw user-agent string.
 
 ---
@@ -564,22 +603,22 @@ family and major version when available, rather than the raw user-agent string.
 ## Clearing local data
 
 - **One document or project.** Use the Project Hub's per-document **Remove** and per-project
-  delete actions. These are the only commands that delete saved Library projects.
+  delete actions. These are the only commands that delete saved Library projects. Deleting a project
+  permanently also deletes its runs with their prepared photos and previews, its cutouts and measurements, its imported
+  originals that no other project uses, and what Ask and the project page remember about it. If the tab closes before that
+  is done, it is finished the next time the app opens. Removing one photo keeps its imported original until the
+  project is deleted permanently or you erase the workspace.
 - **Everything a session left behind (hosted builds).** Signing out opens **Sign Out of This Browser?** with a shared-browser warning — *"keeping the local workspace means the next person
   who signs in on this browser can see open documents and crash-recovery snapshots"* — and two
   choices: **Keep local workspace and sign out**, or **Erase local workspace and sign out**.
 
-  Erase removes, in the app's own words: "the in-memory editor, recovery snapshots, automation
-  history, presets, recents (including their thumbnails and remembered file access), and GIMPshop
-  preferences from this browser. Saved Library projects are kept — delete those from the Library if
-  you also want them gone. Export anything you need first; this cannot be undone."
+  Erase deletes every store marked *deleted* above and keeps your saved projects with the original files they use,
+  downloaded models and the app's own files. [Hosted access](hosted-access.md) quotes the dialog.
 
   It targets only GIMPshop-owned keys and named databases. It never enumerates and deletes other
   applications' data that happens to share the origin.
 
-  If a database cannot be removed (usually another GIMPshop tab holds it open) you get: *"Signed
-  out, but this browser could not erase every local database. Close other GIMPshop tabs and clear
-  this site's browser data before sharing the device."*
+  If anything is left, usually because another GIMPshop tab is open, the message after signing out names it.
 - **Absolutely everything.** Use your browser's own "clear site data" for this origin. That also
   removes saved Library projects and the service-worker cache.
 
@@ -587,7 +626,7 @@ family and major version when available, rather than the raw user-agent string.
 
 ## What can go wrong
 
-**"This change would grow the document to about {size}, above the 1.0GB in-session safety limit."**
+**"This change would grow the document to about {size}, above the {limit} in-session safety limit."**
 The gesture was refused *before* allocating anything — your document is untouched. Reduce the
 target size, remove layers or masks, or clear history and try again. Shrinking gestures are always
 allowed.
@@ -604,9 +643,9 @@ your GPU's actual maximum.
 **A red "Storage full" / "Not protected" / "Recovery limit" / "Autosave failed" badge in the status
 bar.** Recovery copies for affected tabs are not being written. Editing continues normally;
 an older copy may remain, so recent unsaved work may not survive a crash. Save the project
-in each affected tab. If the badge says **Storage full**, check the
-storage meter and export any projects you need to keep, then free space (deleting old copies in
-**Review Recovery Copies** helps) and edit again to retry.
+in each affected tab. If the badge says **Storage full**, delete
+old copies in **File ▸ Review Recovery Copies…** and saving tries again by itself. Or check the storage meter, export
+any projects you need to keep, free space, then edit again to retry.
 Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
 storage, so clearing it destroys exactly the work the badge is warning you about.
 
@@ -619,8 +658,7 @@ keeps the red frame and leads with **Reload**. On restore you may see
 "The display is back. Checking whether the editor can resume with all your edits…". If it cannot:
 
 > The photo display returned, but the editor could not resume this session. Your saved files are
-> unchanged. Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo
-> history.
+> unchanged. Reload to check for a recovery copy. Restored tabs start with no Undo history.
 
 **A blank or broken editor after a deploy.** A chunk failed to download. The error boundary
 distinguishes this from an application crash and offers **Reload**; the diagnostic log records
@@ -629,8 +667,8 @@ distinguishes this from an application crash and offers **Reload**; the diagnost
 **A notice says a new version is available.** Your tab is running an older bundle against a newer
 cache. Press **Reload** at a safe moment, or dismiss the notice until your next reload. Nothing reloads without your click.
 
-**An offline install cannot open Local Region Treatment or Ask.** Those segments are fetched
-on first use rather than at install. Open each once while online.
+**An offline install cannot open Ask.** Ask downloads in the background after your first online visit. Go online, wait
+for that to finish, then try again.
 
 **Creative Studio is still loading.** While its code is downloading, the loading screen offers
 **Cancel opening Creative Studio** and answers **Escape**, so a slow or failed download never
@@ -663,7 +701,7 @@ this version." It never does this silently.
 | Copy a benchmark for a report | The copy icon beside the result |
 | See history memory use | **History** panel ▸ **Memory** meter |
 | See document memory use | Pro status bar ▸ `Mem` (wide windows only) |
-| See origin storage use | Project detail ▸ **Details** ▸ **GIMPshop storage** |
+| See origin storage use | Project detail ▸ **Project Info** ▸ **GIMPshop storage** |
 | Check crash-recovery health | Status bar badge beside the save state |
 | Install as an app | Your browser's own Install action (default build only) |
 | Update to a new build | The **Reload** button in the update notice (**✕** dismisses it for this session) |

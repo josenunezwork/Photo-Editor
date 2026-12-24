@@ -10,7 +10,7 @@ import { launchDriveBrowser, seedFileFrom, type DriveBrowser } from './browser';
 import { refuseHeldOutPath, refuseOutDir } from './guards';
 import { emptyRunEvents, runScenario, type RunRecord, type SeedFile } from './runner';
 import { SAMPLE_FILE, parseScenario, type DriveScenario } from './scenario';
-import { startDevServer, type DevServer } from './server';
+import { freeLoopbackPort, startDevServer, type DevServer } from './server';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const SCENARIO_DIR = join(REPO_ROOT, 'scripts/drive/scenarios');
@@ -68,8 +68,15 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
 
   let server = null as DevServer | null;
   let browser = null as DriveBrowser | null;
+  let engine = null as { readonly link: string; close(): Promise<void> } | null;
+  const stopEngine = async (): Promise<void> => {
+    const running = engine;
+    engine = null;
+    await running?.close();
+  };
   const cleanup = async (): Promise<void> => {
     await browser?.close().catch(() => undefined);
+    await stopEngine().catch(() => undefined);
     await server?.stop().catch(() => undefined);
   };
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -79,15 +86,24 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
   process.once('SIGINT', onSignal);
   process.once('SIGTERM', onSignal);
   try {
-    if (options.serve === 'dev') server = await startDevServer(REPO_ROOT, log);
+    if (scenario.engine && options.serve !== 'dev') throw new Error('A scenario with an engine needs --serve dev: the app must be built for the port of the engine this run starts.');
+    const enginePort = scenario.engine ? await freeLoopbackPort() : null;
+    if (options.serve === 'dev') {
+      server = await startDevServer(REPO_ROOT, log, enginePort === null ? {} : { VITE_AGENTIC_BUILD: 'true', VITE_GENERAL_IMAGE_WORKER_PORT: enginePort.toString() });
+    }
     const url = server?.url ?? options.url!;
+    if (enginePort !== null) {
+      // Loaded only here: the stand-in brings the engine service with it, which most takes do not need.
+      const [{ startStandinEngine }, { loadStandinScenario }] = await Promise.all([import('../../standin/backend'), import('../../standin/scenario')]);
+      engine = await startStandinEngine({ scenario: loadStandinScenario('default'), origin: new URL(url).origin, port: enginePort, journalPath: join(outDir, 'engine.jsonl') });
+    }
     const sha = await buildSha(url);
-    const events = emptyRunEvents();
-    browser = await launchDriveBrowser(options, events, new URL(url).origin, log);
-    await browser.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    const events = emptyRunEvents([...(scenario.allowHosts ?? []), ...options.allowHosts]);
+    browser = await launchDriveBrowser({ ...options, ...(scenario.limits ? { limits: scenario.limits } : {}), stopEngine }, events, new URL(url).origin, log);
+    await browser.page.goto(engine?.link ?? url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     // The driver installs after the app mounts; give it the time a cold dev server needs.
     await browser.page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: 60_000 }).catch(() => undefined);
-    const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log });
+    const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log, settle: browser.close });
     const runJson = {
       ...record,
       startedAt: startedAt.toISOString(),

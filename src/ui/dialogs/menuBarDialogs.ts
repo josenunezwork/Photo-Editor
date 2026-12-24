@@ -11,13 +11,14 @@
  * boundary moves parse/execute off the boot path without making any dialog
  * feel lazy in the user-visible sense. `ExportDialog` is deliberately NOT
  * here: it has carried its own lazy boundary since IMP13 Lane B and keeps it.
- * See `.codex/imp19-f-boot-set-tuning.md` (F2) and the `EditorChrome.tsx`
+ * See `.codex/imp19-f-boot-set-tuning.md` (F2) and the `lazyEditorSurfaces.ts`
  * exemplar this barrel copies.
  *
  * u-raredialogs: About, Preferences and the handoff fallback are NOT here either. No offline path needs them, and
  * this chunk is install-precached and idle-warmed, so MenuBar imports each directly from the first-use
  * `menu-rare-dialogs` chunk (`menu-rare-lazy/`, never precached). Recent Files stays: it reopens photos offline.
  */
+export { CanvasSizeDialog } from '@/ui/dialogs/CanvasSizeDialog';
 export { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
 export { DuplicateLayerDialog } from '@/ui/dialogs/DuplicateLayerDialog';
 export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
@@ -32,3 +33,5 @@ export { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 export { ShortcutsDialog } from '@/ui/dialogs/ShortcutsDialog';
 export { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 export { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
+export { RotateImageDialog } from '@/ui/dialogs/RotateImageDialog';
+export { TrimDialog } from '@/ui/dialogs/TrimDialog';

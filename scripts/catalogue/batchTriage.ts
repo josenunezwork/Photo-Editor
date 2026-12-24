@@ -8,11 +8,12 @@ import type { Rect, Size } from '@/lib/marketplace/types';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { batchInput, batchJson, batchRead, batchWrite, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
+import { RELEASE_DECISIONS_SCHEMA, REVIEW_PAGE } from './releaseDecisions';
 import type { ExceptionRow } from './report';
 import { directory, inside } from './storage';
 import { LIFESTYLE_SOURCE_HOLD, LIFESTYLE_SOURCE_TITLE, lifestyleSourceGroup } from './lifestyleSource';
 
-export type TriageStatus = 'failed' | 'needs-clean-source' | 'review' | 'abstained' | 'completed';
+export type TriageStatus = 'failed' | 'needs-clean-source' | 'review' | 'rejected' | 'abstained' | 'completed';
 export interface TriageDetail {
   box: Rect;
   size: Size;
@@ -32,6 +33,17 @@ export interface TriageVariant {
   dimensions: Size;
   issues: readonly (Pick<ExceptionRow, 'stage' | 'reason' | 'blocking'> & { evidenceReason?: string })[];
   candidate?: { path: string; sha256: string; detail?: TriageDetail };
+  /** A finished picture that was not released. */
+  draft?: true;
+}
+
+/** Puts Accept and Reject on a card. The answer names the exact pictures the card shows. */
+export interface TriageAnswer {
+  source: string;
+  sourceSha256: string | null;
+  pictures: readonly string[];
+  /** The answer already saved for these pictures. */
+  saved?: { decision: 'accept' | 'reject'; decidedAt: string };
 }
 
 export interface TriagePhoto {
@@ -54,12 +66,14 @@ export interface TriagePhoto {
   severity: readonly number[];
   durationMs?: number;
   timingsMs?: Readonly<Record<string, number>>;
+  answer?: TriageAnswer;
 }
 
 const STATUS: { status: TriageStatus; name: string }[] = [
   { status: 'failed', name: 'Failed' },
   { status: 'needs-clean-source', name: 'Request clean original (needs-clean-source)' },
   { status: 'review', name: 'Needs review' },
+  { status: 'rejected', name: 'Rejected by you' },
   { status: 'abstained', name: 'Skipped corrections' },
   { status: 'completed', name: 'Completed' },
 ];
@@ -319,6 +333,7 @@ async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => 
       if (!after) {
         after = candidate.path;
         overviewAfter = preview.overview;
+        if (variant.draft) afterLabel = 'Draft, not released';
         if (variants.length > 1) afterLabel += ' · ' + variant.size;
       }
       if (detail && preview.detail) evidence = await detailPair(detail, candidate.path, preview.detail, variant.size);
@@ -333,7 +348,7 @@ async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => 
     const label = `${size} · ${dimensionText(dimensions.width, dimensions.height)}`;
     const heading = path && candidate
       ? `<a href="${escape(path)}" title="SHA-256 ${escape(candidate.sha256)}">${escape(label)}</a>` : `<strong>${escape(label)}</strong>`;
-    const status = variantHeld(variant) ? 'Held' : candidate ? 'Prepared' : '';
+    const status = variantHeld(variant) ? 'Held' : variant.draft ? 'Draft, not released' : candidate ? 'Prepared' : '';
     const availability = !candidate ? 'No candidate' : evidence?.artifactStatus === 'digest-mismatch' ? 'SHA-256 mismatch'
       : evidence?.artifactStatus === 'unavailable' ? 'Candidate unavailable' : '';
     const notes = [status, availability].filter(Boolean).join(' · ');
@@ -351,13 +366,17 @@ async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => 
   const tierHtml = photo.tierVerdicts
     ? `<p class="tiers" aria-label="Qualification tiers"><span class="tier tier-${photo.tierVerdicts.marketplaceCard}">Marketplace card: ${photo.tierVerdicts.marketplaceCard === 'pass' ? 'Pass' : 'Held'}</span> <span class="tier tier-${photo.tierVerdicts.strictNative}">Strict native: ${photo.tierVerdicts.strictNative === 'pass' ? 'Pass' : 'Held'}</span></p>`
     : '';
+  // Only pictures this page has verified can be answered about.
+  const answerable = photo.answer && variants.length > 0 && variants.every(variant => rendered.get(variant)?.artifactStatus === 'verified');
+  const answerHtml = answerable
+    ? `<div class="answer" role="group" aria-label="${escape('Your answer for ' + photo.photo)}" data-answer="${escape(JSON.stringify(photo.answer))}"><button type="button" data-decision="accept" aria-pressed="false">Accept</button><button type="button" data-decision="reject" aria-pressed="false">Reject</button><span class="answer-state"></span></div>` : '';
   const { variants: _variants, occlusionCrop: _occlusionCrop, ...row } = photo;
   const rowReasons = photo.rowReasons ?? photo.reasons;
   return {
     html: `<article><h3 title="${escape(photo.photo)}">${escape(photo.photo)}</h3>
 ${listingMetaHtml}<div class="pair">${figure('Before', photo.before, overviewBefore)}${figure(afterLabel, after, overviewAfter)}</div>
 ${occlusionHtml}${tierHtml}<p>${escape(photo.action)}</p>${variantList.length ? `<ul class="variants" aria-label="Output sizes">${variantList.map(item => item.html).join('')}</ul>` : ''}
-${rowReasons.length ? `<ul>${rowReasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}</article>`,
+${rowReasons.length ? `<ul>${rowReasons.map(reason => `<li>${escape(reason)}</li>`).join('')}</ul>` : ''}${answerHtml}</article>`,
     metadata: { ...row, before: photo.before && localLink(root, photo.before), after: after && localLink(root, after),
       ...(occlusionMetadata ? { occlusionCrop: occlusionMetadata } : {}),
       variants: photo.variants && variantList.map(item => item.metadata) },
@@ -381,6 +400,71 @@ function stageTimes(rows: readonly TriagePhoto[]) {
   }));
 }
 
+const ANSWER_STYLE = `.answer{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px}.answer button{margin:0;padding:6px 14px;font-weight:600}
+.answer button[aria-pressed=true]{background:#15605a;border-color:#114b47;color:#fff}.answer button[data-decision=reject][aria-pressed=true]{background:#8a3324;border-color:#6d281c}
+.answer-state{font-size:13px;color:#394f4d}#answers{position:sticky;top:0;z-index:1;margin:0 0 12px;padding:10px 12px;background:#fff;border:1px solid #8ba6a3;border-radius:6px}
+#answers p{margin:0 0 6px}#answers code{display:block;margin:6px 0;padding:8px;background:#f1f5f4;border-radius:4px;overflow-wrap:anywhere;user-select:all}
+`;
+const ANSWER_BAR = `<section id="answers" aria-label="Your answers" hidden><p id="answers-count" aria-live="polite"></p><button type="button" class="export-action" id="save-answers">Save answers</button><div id="answers-next" hidden><p>Your answers are in your downloads. To record them, run:</p><code id="answers-command"></code></div></section>
+`;
+/** The page cannot write into the release folder, so it hands over a file, and keeps a copy in the browser until the sheet is made again. */
+const ANSWER_SCRIPT = `const answerKey = 'release-answers:' + location.pathname;
+const answerCards = [...document.querySelectorAll('[data-answer]')].map(element => ({ element, about: JSON.parse(element.dataset.answer) }));
+const answers = new Map();
+// An unsaved answer lists the answers it was given over. When the recorded one is not among them, the photo was answered
+// another way since, or this answer was recorded, and it is dropped. Comparing times would trust another computer's clock.
+const answerId = answer => answer ? answer.decision + ' ' + answer.decidedAt : '';
+// Every answer the person has had in view here for a photo, also one taken back: an earlier download may still record it.
+const inView = new Map();
+let answersKept = true;
+try {
+  for (const kept of JSON.parse(localStorage.getItem(answerKey) || '[]')) {
+    const card = answerCards.find(({ about }) => about.source === kept.source && about.sourceSha256 === kept.sourceSha256 && about.pictures.join() === kept.pictures.join());
+    if (card && kept.over && kept.over.includes(answerId(card.about.saved))) {
+      answers.set(kept.source, kept);
+      inView.set(kept.source, [...kept.over, answerId(kept)]);
+    }
+  }
+} catch { answersKept = false; }
+function showAnswers() {
+  for (const { element, about } of answerCards) {
+    const fresh = answers.get(about.source);
+    const decision = fresh ? fresh.decision : about.saved && about.saved.decision;
+    element.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.decision === decision)));
+    element.querySelector('.answer-state').textContent = fresh ? 'Not recorded yet' : decision ? 'Recorded' : '';
+  }
+  document.querySelector('#answers').hidden = answers.size === 0;
+  document.querySelector('#answers-count').textContent = answers.size + (answers.size === 1 ? ' answer' : ' answers') + ' not recorded yet.';
+}
+answerCards.forEach(({ element, about }) => element.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
+  const { decision } = button.dataset, fresh = answers.get(about.source);
+  if (fresh && fresh.decision === decision) answers.delete(about.source);
+  else {
+    const over = inView.get(about.source) || [answerId(about.saved)];
+    const answer = { source: about.source, decision, sourceSha256: about.sourceSha256, pictures: about.pictures, decidedAt: new Date().toISOString(), over };
+    answers.set(about.source, answer);
+    inView.set(about.source, [...over, answerId(answer)]);
+  }
+  document.querySelector('#answers-next').hidden = true;
+  try { localStorage.setItem(answerKey, JSON.stringify([...answers.values()])); answersKept = true; } catch { answersKept = false; }
+  showAnswers();
+})));
+addEventListener('beforeunload', event => { if (answers.size && !answersKept) event.preventDefault(); });
+document.querySelector('#save-answers').addEventListener('click', () => {
+  // A name of its own each time, so an older file is never recorded by mistake.
+  const name = 'release-answers-' + new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 17) + '.json';
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ schema: '${RELEASE_DECISIONS_SCHEMA}', savedBy: '${REVIEW_PAGE}', decisions: [...answers.values()] }, null, 2)], { type: 'application/json' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  const folder = decodeURIComponent(location.pathname).replace(/[/][^/]*$/, '');
+  document.querySelector('#answers-command').textContent = "npm run catalogue:review -- --release '" + folder.split("'").join("'" + String.fromCharCode(92) + "''") + "' --answers ~/Downloads/" + name;
+  document.querySelector('#answers-next').hidden = false;
+});
+showAnswers();
+`;
+
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[],
   // `fileStem` names the page and its JSON (`triage` unless a caller asks otherwise); it is never part of the metadata.
   { omitHostPeakRss = false, fileStem = 'triage', ...accounting }:
@@ -388,7 +472,10 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
     = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
   if (!/^[a-z][a-z0-9-]*$/u.test(fileStem)) throw new Error('Invalid triage file name: ' + fileStem);
   await directory(join(root, '.batch-thumbnails'));
-  const statusGroups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
+  const statusGroups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }))
+    // Only a sheet that takes answers has this group, so every other sheet stays as it was.
+    .filter(group => group.status !== 'rejected' || group.rows.length);
+  const answers = rows.some(row => row.answer);
   const cleanSourceRows = statusGroups.find(group => group.status === 'needs-clean-source')!.rows;
   const cleanSourceCsv = cleanSourceRows.length ? formatCleanSourceRequestsCsv(cleanSourceRows) : null;
   const lifestyleRows = rows.filter(row => row.holdReason === LIFESTYLE_SOURCE_HOLD).sort(rank);
@@ -474,11 +561,11 @@ ul{padding-left:17px;margin:5px 0 0;font-size:13px;color:#394f4d}button{font:inh
 .export-action{display:inline-block;font:inherit;font-size:14px;font-weight:600;padding:7px 12px;margin:0;background:#15605a;color:#fff;border:1px solid #114b47;border-radius:5px;text-decoration:none;cursor:pointer}
 .export-action:hover{background:#114b47}.export-status{font-size:13px;color:#23413e}
 .copy-fallback{width:100%;min-height:96px;margin:0 0 10px;padding:8px;font:12px/1.4 ui-monospace,monospace;border:1px solid #8ba6a3;border-radius:5px;background:#fff;color:#14272b}
-</style>
+${answers ? ANSWER_STYLE : ''}</style>
 <main><header><div><h1>${escape(title)}</h1><p>${rows.length} photos · Worst first within each group</p></div><label>Find a photo or issue<input id="search" type="search" placeholder="Filename, SKU, or reason"></label></header>
 <nav aria-label="Result groups">${groups.filter(group => group.rows.length).map(group => `<a href="#${group.status}">${group.name} <strong>${group.rows.length}</strong></a>`).join('')}${cleanSourceCsv !== null ? `<a href="./clean-source-requests.csv" download="clean-source-requests.csv">Vendor re-shoot CSV</a>` : ''}<a href="./${fileStem}.json">Download JSON</a></nav>
 <p id="count" aria-live="polite"></p>
-${sections.join('')}
+${answers ? ANSWER_BAR : ''}${sections.join('')}
 </main>
 <script>
 const search = document.querySelector('#search');
@@ -533,8 +620,9 @@ if (copyButton && typeof cleanSourceCsv === 'string') {
     if (status) status.textContent = 'Vendor re-shoot CSV ready to copy (' + count + ' ' + (count === 1 ? 'item' : 'items') + ')';
   });
 }
-</script></html>`;
-  await batchJson(root, fileStem + '.json', metadata);
+${answers ? ANSWER_SCRIPT : ''}</script></html>`;
   if (cleanSourceCsv !== null) await batchWrite(root, 'clean-source-requests.csv', cleanSourceCsv);
   await batchWrite(root, fileStem + '.html', html);
+  // Last: an answer typed by name trusts this file to say which picture the page showed, so it must never be newer than the page.
+  await batchJson(root, fileStem + '.json', metadata);
 }

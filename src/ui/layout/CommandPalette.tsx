@@ -14,6 +14,8 @@ import {
   commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
   commandPaletteHiddenReasonLine,
+  commandPaletteRefusalLine,
+  commandPaletteRowPlace,
   commandPaletteSharedNeed,
   commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
@@ -47,7 +49,7 @@ import {
 import { commandPaletteHomeSection, searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
 import { loadCommandPaletteRequestProbe, type CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
 import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskOfferIndex, commandPaletteAskRequestMatch } from './commandPaletteAgentOffer';
-import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { MAX_CONTEXTUAL_COMMANDS, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
   isFavoriteCommand,
@@ -60,6 +62,7 @@ import { Tooltip } from '@/ui/primitives';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
+import { BUTTON_CHIP, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
 interface CommandPaletteProps {
@@ -74,6 +77,8 @@ interface CommandPaletteProps {
   onReturnFocus?: () => void;
   previousSearch?: CommandPaletteSearchSnapshot | null;
   onSearchSnapshotChange?: (snapshot: CommandPaletteSearchSnapshot | null) => void;
+  /** What was typed while this surface was still loading. Stable, so it never restarts a search. */
+  typedAhead?: () => string;
 }
 
 const LIST_ID = 'command-palette-list';
@@ -162,12 +167,7 @@ function CommandChip({ ariaLabel, command, onRun, ...buttonProps }: CommandChipP
         {...buttonProps}
         aria-disabled={!command.enabled}
         aria-label={ariaLabel}
-        className={clsx(
-          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
-          command.enabled
-            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
-        )}
+        className={`${BUTTON_CHIP} max-w-full gap-1.5`}
         onClick={() => onRun(command)}
         type="button"
       >
@@ -192,6 +192,7 @@ export function CommandPalette({
   onReturnFocus,
   previousSearch: retainedSearch = null,
   onSearchSnapshotChange,
+  typedAhead,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [navigation, setNavigation] = useState(initialCommandPaletteNavigation);
@@ -199,6 +200,8 @@ export function CommandPalette({
   const [previousSearch, setPreviousSearch] = useState(retainedSearch);
   const [resumedSearch, setResumedSearch] = useState(false);
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
+  /** The unavailable command last pressed; the count makes a second press on it read out again. */
+  const [refused, setRefused] = useState<{ command: PaletteCommand; presses: number } | null>(null);
   const [requestProbe, setRequestProbe] = useState<CommandPaletteRequestProbe | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [storedRecentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
@@ -382,6 +385,12 @@ export function CommandPalette({
     : missingGroup ? emptyState?.title ?? '' : (correctedQuery !== null ? commandPaletteCorrectedLine(correctedQuery) + '. ' : '')
       + commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
 
+  // Gone once another row is chosen, the words change, or the command can run.
+  const refusal = refused && activeMatchId === refused.command.id && activeMatch?.command.enabled === false
+    || refused && !hasQuery && navigation.commandId === null ? refused : null;
+  const refusalLine = refusal ? commandPaletteRefusalLine(refusal.command) : null;
+  // A live region repeats itself only when its text changes, so every second press ends in a no-break space.
+  const spokenText = refusal ? refusalLine + (refusal.presses % 2 === 0 ? '\u00a0' : '') : announcementText;
   const inspectedCommandId = reconciledNavigation.navigation.commandId;
   const captureSearch = (commandId = inspectedCommandId): CommandPaletteSearchSnapshot | null => (
     query.length > 2_048 ? null : {
@@ -406,11 +415,12 @@ export function CommandPalette({
     }
   }, []);
 
-  useEffect(() => {
+  // Before the first frame: run later, this cleared the letters already typed into the new field.
+  useLayoutEffect(() => {
     if (open) {
       composingRef.current = false;
       managedFocusOnCloseRef.current = false;
-      setQuery('');
+      setQuery(typedAhead?.() ?? '');
       setGroupFilter(null);
       setNavigation(initialCommandPaletteNavigation());
       setResumedSearch(false);
@@ -421,7 +431,7 @@ export function CommandPalette({
       setRecentCommandIds(loadRecentCommands());
       setFavoriteCommandIds(loadFavoriteCommands());
     }
-  }, [open]);
+  }, [open, typedAhead]);
 
   const mayBeRequest = agentOffer !== null || (hasQuery && (correctedQuery !== null || !scopedMatches.some((match) => match.ranges.length > 0)));
   const wantsRequestProbe = open && agentOpenCommand?.enabled === true && !missingGroup && mayBeRequest;
@@ -437,10 +447,10 @@ export function CommandPalette({
   }, [requestProbe, wantsRequestProbe]);
 
   useEffect(() => {
-    const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
+    const settle = window.setTimeout(() => setAnnouncement(spokenText), ANNOUNCEMENT_SETTLE_MS);
 
     return () => window.clearTimeout(settle);
-  }, [announcementText]);
+  }, [spokenText]);
 
   useEffect(() => {
     if (activeIndex < 0) {
@@ -452,6 +462,7 @@ export function CommandPalette({
 
   const runCommand = (command: PaletteCommand) => {
     if (!command.enabled) {
+      setRefused((last) => ({ command, presses: last?.command.id === command.id ? last.presses + 1 : 1 }));
       return;
     }
     if (beforeRun?.(command) === false) {
@@ -538,6 +549,7 @@ export function CommandPalette({
   const resetSearchNavigation = () => {
     searchIntentRef.current = true;
     setResumedSearch(false);
+    setRefused(null);
     setNavigation(initialCommandPaletteNavigation());
   };
 
@@ -629,7 +641,7 @@ export function CommandPalette({
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
           aria-label={ASK_ENTRY_COPY.searchTitle}
-          className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
+          className="fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           data-gimpshop-focus-layer="true"
           onEscapeKeyDown={(event) => {
             if (event.isComposing || composingRef.current || event.keyCode === 229) {
@@ -703,7 +715,7 @@ export function CommandPalette({
                 aria-hidden={hasQuery ? undefined : true}
                 aria-label={hasQuery ? clearMeta.ariaLabel : undefined}
                 className={clsx(
-                  'focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+                  BUTTON_ICON,
                   !hasQuery && 'invisible pointer-events-none',
                 )}
                 onClick={() => {
@@ -781,7 +793,7 @@ export function CommandPalette({
               <Tooltip content={COMMAND_PALETTE_CONTINUITY_COPY.forget} side="bottom">
                 <button
                   aria-label={COMMAND_PALETTE_CONTINUITY_COPY.forgetLabel}
-                  className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                  className={BUTTON_ICON_SMALL}
                   onClick={() => {
                     inputRef.current?.focus();
                     setPreviousSearch(null);
@@ -816,7 +828,7 @@ export function CommandPalette({
                     {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
                   </div>
                   <div className="grid gap-2 sm:grid-cols-3">
-                    {contextualSuggestions.map((suggestion) => (
+                    {contextualSuggestions.slice(0, MAX_CONTEXTUAL_COMMANDS).map((suggestion) => (
                       <button
                         aria-label={'Run suggested action ' + commandPaletteDisplayTitle(suggestion.command) + '. ' + suggestion.rationale}
                         className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-floating bg-control-fill p-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
@@ -911,7 +923,7 @@ export function CommandPalette({
               {suggestedQueries.map((item) => (
                 <button
                   aria-label={item.ariaLabel}
-                  className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                  className={`${BUTTON_CHIP} gap-1.5`}
                   data-command-palette-suggested-query={item.query}
                   key={item.query}
                   onClick={() => {
@@ -941,10 +953,10 @@ export function CommandPalette({
                     aria-pressed={item.active}
                     className={clsx(
                       // Without a sideways scroll, six long chips (All, four groups, the active one) shrink to fit 616 px.
-                      'focus-ring inline-flex h-6 min-w-0 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
+                      'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-0 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none font-medium transition-colors duration-150 ease-pro',
                       item.active
-                        ? 'bg-accent-surface text-primary'
-                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+                        ? 'bg-accent-surface-strong text-primary'
+                        : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
                     )}
                     data-command-palette-filter-chip={item.group ?? 'all'}
                     key={item.group ?? 'all'}
@@ -966,11 +978,11 @@ export function CommandPalette({
 
           {showContextualHome ? null : !listRendered && emptyState ? (
             <DialogEmptyState
-              icon={Search}
+              spot="searchMiss"
               message={emptyState.title}
               action={(
                 <>
-                  <p className="mx-auto -mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
+                  <p className="mx-auto -mt-1 max-w-[34ch] text-[12px] text-secondary [text-wrap:balance]">{emptyState.body}</p>
                   <button
                     className={DIALOG_CANCEL_BUTTON_CLASS}
                     onClick={() => {
@@ -1000,6 +1012,7 @@ export function CommandPalette({
                 // The menu's name is already on screen: over the row, or on the chosen chip.
                 const groupNamed = command.menuLocation === undefined
                   && (activeGroupFilter !== null || (browsing && commandPaletteHomeSection(match) === command.group));
+                const place = commandPaletteRowPlace(command, groupNamed);
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
@@ -1119,10 +1132,10 @@ export function CommandPalette({
                       )}
                     >
                       <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
+                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-dim')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
                         {keywordCue ? (
                           // Shrinks to nothing before the title gives up a letter.
-                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>
+                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')}>
                             matches “{keywordCue}”
                           </span>
                         ) : null}
@@ -1141,8 +1154,8 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        {groupNamed ? null : <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>}
-                        {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
+                        {place === null ? null : <span className={clsx('max-w-[180px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')} data-command-palette-place="true">{place}</span>}
+                        {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-dim')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
                   </li>
@@ -1167,7 +1180,7 @@ export function CommandPalette({
                       aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
                       className={clsx(
-                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100',
+                        'btn btn-ghost focus-ring mo-press grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary hover:opacity-100 focus-visible:opacity-100',
                         // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too). A Tabbed-to star shows itself.
                         favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-70' : 'text-muted opacity-0',
                       )}
@@ -1240,12 +1253,12 @@ export function CommandPalette({
           <div className="flex h-8 flex-nowrap items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-3 text-[11px] text-secondary">
             <span className="flex min-w-0 flex-1 items-center gap-1">
               {!selectionMissing && !showContextualHome && activeMatch?.command.enabled ? <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" /> : null}
-              <span className="min-w-0 flex-1 truncate">
-                {selectionMissing ? missingSelectionHint : showContextualHome
+              <span className={clsx('min-w-0 flex-1 truncate', refusalLine && 'font-medium text-primary')} data-command-palette-refusal={refusalLine ? 'true' : undefined} title={refusalLine ?? undefined}>
+                {refusalLine ?? (selectionMissing ? missingSelectionHint : showContextualHome
                   ? 'Arrow keys to choose, Enter to run'
                   : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
                     ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
-                    : footerMeta.runHint}
+                    : scopedMatches.length === 0 ? null : footerMeta.runHint)}
               </span>
             </span>
             {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
@@ -1253,7 +1266,7 @@ export function CommandPalette({
                 aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(activeMatch.command)}
                 aria-pressed={activeMatchFavorite}
                 className={clsx(
-                  'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+                  'btn btn-ghost focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
                   activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
                 )}
                 data-command-palette-active-favorite-toggle={activeMatch.command.id}

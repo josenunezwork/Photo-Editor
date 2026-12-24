@@ -21,6 +21,7 @@ import type { Command } from '@/state/history';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
+import type { AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import type { SubjectBackgroundStatus } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 
 /** Local result carrying the native command that this Keep published. */
@@ -36,11 +37,15 @@ export interface CreativePartnerRegionReviewV1 {
 export interface CreativePartnerSubjectBackgroundControls {
   /** Latest typed-request limitation; no mask or execution authority leaves the host. */
   getFailure?(): string | null;
+  /** What stopped a request answered with plain `unsupported`, when known. It only words the answer. */
+  getRefusalCause?(): AskRefusalCause | null;
   hasDraft?(): boolean;
   /** Schedules local inference; never accepts a region or changes the document. */
   prepare(): Promise<SubjectBackgroundStatus>;
   /** Warms the private working cutout concurrently with source admission without publishing a region. */
   warmWorking?(): Promise<void>;
+  /** True while a request on a light backdrop has waited over a second for the product cutout. */
+  readonly findingProduct?: Readonly<{ get(): boolean; subscribe(listener: () => void): () => void }>;
   /** Stages the computed coverage in the existing visible region review. */
   propose(target: 'subject' | 'background'): Promise<Readonly<{ code: 'proposed'; review: CreativePartnerRegionReviewV1 }>
     | Readonly<{ code: 'refused'; message: string; reason: 'no-subject' | 'too-large' | 'unsupported' | 'unavailable' | 'needs-draft' | 'stale-source' }>>;
@@ -210,12 +215,14 @@ export interface CreativePartnerSelectedAreaControlsV1 {
 
 /**
  * MAGIC1 T — why the photo, not the request, was refused. `translucent`: transparent pixels the
- * on-device proof cannot cover. `layered`: more than the one or two plain raster layers Ask's quick
+ * on-device proof cannot cover. `nothing-visible`: several layers whose picture is empty, such as a multiply layer over
+ * nothing. `layered`: more than the one or two plain raster layers Ask's quick
  * edits can add a change to; `editableLayers` counts the text, vector, adjustment, group and smart
  * layers a flatten would destroy, and `layerReason` is the first unsupported part found.
  */
 export type CreativePartnerSourceRefusalDetailV1 =
   | Readonly<{ source: 'translucent' }>
+  | Readonly<{ source: 'nothing-visible' }>
   | Readonly<{ source: 'layered'; layers: number; editableLayers: number;
     layerReason: 'layer-count' | 'layer-topology' | 'geometry' | 'base-coverage' | 'effect-count' | 'effect-type' | 'effect-parameters' }>;
 
@@ -295,6 +302,8 @@ export interface CreativePartnerCanvasSessionV1 {
   readKeptLookEffects?(): readonly import('@/model/AdjustmentNode').AdjustmentNode[] | null;
   /** Repositions the active whole-photo crop draft while keeping its dimensions and aspect ratio. */
   repositionCrop?(position: Readonly<{ x: number; y: number }>): boolean;
+  /** The graph these words would leave the open draft with, read on this device; it changes nothing. See the coordinator's port. */
+  previewLocalWords?(text: string): CreativeAssignmentGraphV1 | null;
   /** The available alternative for the current checked square draft, using source-bound product bounds. */
   peekSquareCropChoice?(): SquareCropChoiceV1 | null;
   /** See the assignment controller's `refersToKeep`, `peekRestorableKeep` and `restoreUndoneKeep`. */

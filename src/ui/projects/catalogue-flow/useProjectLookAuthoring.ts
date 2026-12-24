@@ -18,7 +18,7 @@ import { HAND_BUILT_DEFAULTS, HAND_BUILT_MARGIN_TEXT_DEFAULT, HAND_BUILT_MAX_ENL
   handBuiltSettingsOf, handBuiltSizeIssue, validHandBuiltBackground, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { projectMethodSettingsName, projectMethodSettingsSummary } from '@/ui/projects/project-methods-lazy/ProjectMethodRequest';
-import { createProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
+import { createProjectMethodLivePreview, type ProjectMethodLivePreview } from '@/ui/projects/project-methods-lazy/projectMethodLivePreview';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
 import { shouldWarmLookObjectModel, warmLookObjectModel } from '@/ui/projects/project-methods-lazy/projectMethodSampleTrialClient';
 import type { prepareProjectLookReproof } from '@/ui/projects/project-methods-lazy/projectMethodReproof';
@@ -27,6 +27,7 @@ import { preferModalSizeProjectMethodOptions, projectMethodDefaults, projectMeth
   representativeProjectMethodSize, sameProjectMethodSize, withinProjectMethodSizeGroup, type ProjectMethodSizeGroup,
   type ProjectMethodSizingFix } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 import { UNASSESSED_PROJECT_SAMPLE, type ProjectSampleSubject } from '@/ui/projects/project-methods-lazy/projectMethodSampleSubject';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { projectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodSamConnection';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { useProjectSampleSubjectChecks } from '@/ui/projects/project-methods-lazy/useProjectSampleSubjectChecks';
@@ -225,7 +226,7 @@ export interface ProjectLookAuthoringHost {
   readonly setView: (step: 'samples' | 'request' | 'proof') => void;
   /** Must be stable (a state setter): the proof effect lists it as a dependency. */
   readonly setMessage: (message: string | null) => void;
-  readonly rereadSaved: (passive: boolean) => Promise<{ readonly methods: readonly SavedProjectMethod[] } | null | undefined>;
+  readonly rereadSaved: (passive: boolean) => Promise<{ readonly methods: readonly SavedProjectMethod[]; readonly unreadableMethodIds?: readonly string[]; readonly unavailableCount?: number } | null | undefined>;
   readonly onLookSaved: (saved: ProjectLookSaved) => void;
   /**
    * The host tries the suggested samples on its own once they are chosen (the project page's proposal), so its first
@@ -412,8 +413,20 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     return markSet.templates.length > 0 || (markSet.overlayTemplates?.length ?? 0) > 0 ? markSet : null;
   }, [markSet]);
   // Live previews never prompt for folder access and never learn marks; they reuse a complete mark set when one is held.
-  const livePreview = useMemo(() => createProjectMethodLivePreview(project, readSourceWithoutPrompt, browserProjectMethodSubjectEvidence,
-    markSet && !markSet.unreadablePhotos ? markSet : null), [project, markSet]);
+  const previewNeed = useObjectModelNeed();
+  const { watch: watchPreview, start: startPreview, finish: finishPreview } = previewNeed;
+  const livePreview = useMemo(() => {
+    const preview = createProjectMethodLivePreview(project, readSourceWithoutPrompt, watchPreview(browserProjectMethodSubjectEvidence),
+      markSet && !markSet.unreadablePhotos ? markSet : null);
+    const watched: ProjectMethodLivePreview = async (settings, refId, signal) => {
+      const token = startPreview();
+      const trial = await preview(settings, refId, signal);
+      if (!signal.aborted) finishPreview(token);
+      return trial;
+    };
+    return watched;
+  }, [project, markSet, watchPreview, startPreview, finishPreview]);
+  const trialNeed = useObjectModelNeed();
   const hasUserSelection = !fixedScope && !reproof && selectedRunIds.length >= 3;
   const markScopeIsUserSelection = hasUserSelection && (sizeChoice === null || scopeIds.length === baseScopeIds.length);
   const markScopeLabel = useMemo(() => {
@@ -570,7 +583,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     logos: automaticSettings && !logosEdited && (markSet?.templates.length ?? 0) > 0 ? { policy: 'remove' } : settingsDraft.logos,
   };
   const size = settings.size ?? HAND_BUILT_DEFAULTS.size;
-  const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setQuotaBlocked(false); setMessage(null); setEngineSpend(null); setReplacing(null); };
+  const resetProof = () => { setTrials([]); setPreviousTrials([]); setDecisions(new Map()); setProof(null); setProofMarkScope(null); setQuotaBlocked(false); setMessage(null); setEngineSpend(null); setReplacing(null); trialNeed.clear(); };
   const acceptedCount = samples.filter(id => decisions.get(id) === 'accepted').length;
   // A sample that failed its checks is left out of the proof and shows under Needs a check after the run; the Look is
   // proved on the accepted samples alone, which must still be at least 3. A sample the person rejected still blocks.
@@ -596,7 +609,8 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const tryVersion = async (next: GeneralImageMethodVersion, ids: readonly string[], reader: ProjectMethodSourceReader = readSource,
     spend: ProjectMethodAuthoringSpend | null = null, kept: readonly ProjectSampleTrial[] = [], previous: readonly string[] = previousTrials) => {
     if (!live.current) return;
-    if (kept.length) { setProof(null); setQuotaBlocked(false); setMessage(null); setReplacing(null); } else resetProof();
+    if (kept.length) { setProof(null); setQuotaBlocked(false); setMessage(null); setReplacing(null); trialNeed.clear(); } else resetProof();
+    const needToken = trialNeed.start();
     setPreviousTrials(previous.filter(id => kept.some(t => t.refId === id) && ids.includes(id)));
     sampleTrial.current?.abort();
     const runId = ++trialRun.current;
@@ -617,7 +631,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
       await tryProjectMethodOnSamples(project, next, {}, ids.filter(id => !kept.some(t => t.refId === id)), reader, (_done, trial) => {
         if (signal.aborted || !live.current || trialRun.current !== runId) return;
         arrived.push(trial); setTrials(inOrder()); setTrialProgress(arrived.length);
-      }, signal, fixedScope ? undefined : reproof || next.provenance.model === 'on-device' ? browserProjectMethodSubjectEvidence : projectMethodSubjectEvidence, reusableMarkSet, learningDocs, learned => {
+      }, signal, fixedScope ? undefined : trialNeed.watch(reproof || next.provenance.model === 'on-device' ? browserProjectMethodSubjectEvidence : projectMethodSubjectEvidence), reusableMarkSet, learningDocs, learned => {
         if (signal.aborted || trialRun.current !== runId) return;
         learnedForProof = learned;
       });
@@ -631,7 +645,7 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     } catch (error) {
       if (!signal.aborted && live.current && trialRun.current === runId) setMessage(error instanceof Error && error.message === COPY.staleLook ? COPY.editorUpdatedLook : COPY.saveRefused);
     } finally {
-      if (!signal.aborted && live.current && trialRun.current === runId) setTrialProgress(null);
+      if (!signal.aborted && live.current && trialRun.current === runId) { setTrialProgress(null); trialNeed.finish(needToken); }
     }
   };
   const cancelPendingTrial = () => {
@@ -808,6 +822,12 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
   const tryNewSamples = () => {
     if (version) void tryVersion(version, samples, readSource, engineSpend, keptTrials);
   };
+  /** Once the look model is here: tries again the samples that did not pass, and keeps the others' results. */
+  const tryWithModel = () => {
+    if (version && trialProgress === null && !acceptingNow.current && !savingNow.current) {
+      void tryVersion(version, samples, readSource, engineSpend, trials.filter(t => t.trial?.result.status === 'checks-passed'));
+    }
+  };
   const save = async () => {
     const name = lookName.trim();
     if (!version || !proof || proof.version !== version || !allAccepted || !name || acceptingNow.current || savingNow.current) return;
@@ -856,7 +876,13 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
       if (!live.current) return;
       if (outcome !== 'saved' || !named) {
         if (outcome === 'quota') setQuotaBlocked(true);
-        setMessage(outcome === 'quota' ? COPY.saveQuota : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
+        // Save refuses for good while a version of this same look is unreadable, so trying again is not the advice then.
+        const blocked = outcome === 'failed' && Boolean((await rereadSaved(true))?.unreadableMethodIds?.includes(named?.context.version.methodId ?? ''));
+        // Only a new look meets the project's limit, where a look that cannot be read holds a place too.
+        const kept = outcome === 'quota' && named?.context.version.version === 1 ? await rereadSaved(true) : null;
+        const unreadable = (kept?.unreadableMethodIds?.length ?? 0) + (kept?.unavailableCount ?? 0);
+        if (!live.current) return;
+        setMessage(outcome === 'quota' ? unreadable > 0 ? COPY.saveLimitWithUnreadable(unreadable) : COPY.saveQuota : blocked ? COPY.saveBlockedByUnreadable : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
         if (outcome === 'stale' && base && !reproof) {
           const latest = (await rereadSaved(true))?.methods.find(method => method.methodId === base.methodId);
           if (latest && live.current) setBase(latest);
@@ -957,6 +983,9 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
     brandMarksLearning,
     markSet,
     livePreview,
+    previewNeed,
+    trialNeed,
+    tryWithModel,
     markScopeLabel,
     samplesScopeText,
     sampleSizeMix,

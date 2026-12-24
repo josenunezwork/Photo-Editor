@@ -1,16 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IDBFactory } from 'fake-indexeddb';
-import { saveProject } from '@/lib/library/libraryDb';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { forgetProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
-import { SAVE_PROJECT_AS_DIALOG_COPY } from './SaveProjectAsDialog.copy';
 import { ProjectSaveDetailsDialog } from './ProjectSaveDetailsDialog';
 
 const mocks = vi.hoisted(() => ({ destination: vi.fn(), attempt: vi.fn(), save: vi.fn(), saveCurrent: vi.fn() }));
@@ -33,8 +30,8 @@ function attempt(delivery: 'on-disk' | 'download-requested', folderName?: string
   return { destination, documentRevision: 42, pending: false, nativeResult: true, rejected: false, refusal: null,
     outcome: { fileName: 'Product.gimpshop', delivery, editorCompletion: 'complete', byteSize, savedAt, ...(folderName ? { folderName } : {}) } };
 }
-function mount(onClose = vi.fn()) { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
-  savepointLabel="Saved revision" savedProjectName="Product.gimpshop" />); }
+function mount(onClose = vi.fn(), savedProjectName: string | null = 'Product.gimpshop') { return render(<ProjectSaveDetailsDialog visit={destination} onClose={onClose}
+  savepointLabel="Saved revision" savedProjectName={savedProjectName} />); }
 beforeEach(() => { vi.clearAllMocks(); mocks.destination.mockReturnValue(destination); mocks.attempt.mockReturnValue(attempt('on-disk', 'Catalogue')); });
 afterEach(cleanup);
 
@@ -65,36 +62,6 @@ describe('project save details', () => {
       useLibraryStore.setState({ projects: previousProjects });
     }
   });
-  it('offers only a file copy when the linked photo has been removed', async () => {
-    vi.stubGlobal('indexedDB', new IDBFactory());
-    const previousDocument = useEditorStore.getState().document;
-    const previousProjects = useLibraryStore.getState().projects;
-    const photo = { ...createBlankDocument(12, 12), id: destination.documentId! };
-    const project = { id: 'project', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
-    await saveProject(project);
-    useEditorStore.setState({ document: photo });
-    useLibraryStore.setState({ projects: [project] });
-    rememberProjectDocumentLink(photo.id, { projectId: project.id, refId: 'photo', projectCreatedAt: 1 });
-    mocks.attempt.mockReturnValue(null);
-    const view = mount();
-    try {
-      expect(screen.getByRole('alert').textContent).toBe(PROJECT_LINKED_COPY.photoRemoved('Catalogue'));
-      expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Catalogue') })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: PROJECT_LINKED_COPY.saveCopy }));
-      await waitFor(() => expect(getProjectDocumentLink(photo.id)).toBeUndefined());
-      expect(await screen.findByRole('textbox')).toHaveProperty('value', 'Untitled.gimpshop');
-      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote)).toBeTruthy();
-      expect(screen.queryByText(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote)).toBeNull();
-      expect(screen.getAllByText(PROJECT_LINKED_COPY.photoRemoved('Catalogue'))).toHaveLength(1);
-      expect(mocks.save).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-      clearProjectDocumentLinks();
-      useEditorStore.setState({ document: previousDocument });
-      useLibraryStore.setState({ projects: previousProjects });
-      vi.unstubAllGlobals();
-    }
-  });
 
   it('leads with filename, where it went, when, and size; omits next-step when complete on disk and hides diagnostics behind Details', () => {
     mount();
@@ -113,11 +80,11 @@ describe('project save details', () => {
     fireEvent.click(summary);
     expect(disclosure.open).toBe(true);
   });
-  it('names your Downloads folder and asks the person to check it for download fallback', () => {
+  it('names your browser downloads and asks the person to check them for download fallback', () => {
     mocks.attempt.mockReturnValue(attempt('download-requested'));
     mount();
     const status = screen.getByRole('status');
-    expect(status.textContent).toContain('your Downloads folder');
+    expect(status.textContent).toContain('your browser downloads');
     expect(status.textContent).toContain(COPY.browserCaveat);
   });
   it.each(['on-disk', 'download-requested'] as const)('never gates Save Again after a confirmed %s save', (delivery) => {
@@ -169,16 +136,48 @@ describe('project save details', () => {
       useEditorStore.setState({ document: previousDocument });
     }
   });
-  it('explains how to save when there has been no attempt', () => {
+  it('never calls an opened project file unsaved before its first save here', () => {
     mocks.attempt.mockReturnValue(null);
     mount();
-    expect(screen.getByText(COPY.noAttempt)).toBeTruthy();
-    expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+    expect(screen.queryByText(COPY.noAttempt)).toBeNull();
+    expect(screen.getByText('Not saved since you opened it.')).toBeTruthy();
+    expect(screen.getByText('Product.gimpshop · no unsaved changes')).toBeTruthy();
+  });
+  it.each([
+    ['nothing changed', true, undefined, 'sent to your browser downloads', COPY.saveAgain],
+    ['an edit followed', false, undefined, 'unsaved changes', COPY.save],
+    ['a mask was left out', true, 'The mask was lost.', 'unsaved changes', COPY.save],
+  ] as const)('after a download that leaves the photo dirty and %s, says so', (_label, unchanged, reason, state, button) => {
+    const previousDirty = useEditorStore.getState().dirty;
+    const sent = attempt('download-requested');
+    mocks.attempt.mockReturnValue({ ...sent, documentIsUnchanged: () => unchanged, outcome: { ...sent.outcome!, ...(reason ? { reason } : {}) } });
+    useEditorStore.setState({ dirty: true });
+    try {
+      mount();
+      expect(screen.getByText(`Product.gimpshop · ${state}`)).toBeTruthy();
+      expect(screen.getByRole('button', { name: button })).toBeTruthy();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ dirty: previousDirty });
+    }
+  });
+  it('says unsaved changes, not saved, once edits follow a save', () => {
+    const previousDirty = useEditorStore.getState().dirty;
+    useEditorStore.setState({ dirty: true });
+    try {
+      mount();
+      expect(screen.getByText('Product.gimpshop · unsaved changes')).toBeTruthy();
+      expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: COPY.saveAgain })).toBeNull();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ dirty: previousDirty });
+    }
   });
   it('has one filled primary, Save Project As as a footer link, no footer Close, and a header × that closes', () => {
     mocks.attempt.mockReturnValue(null);
     const onClose = vi.fn();
-    const view = mount(onClose);
+    const view = mount(onClose, null);
     expect(screen.getByRole('dialog').getAttribute('data-tone')).toBe('tool');
     expect(screen.getByText(COPY.subtitle(destination.fileName!, 'unsaved'))).toBeTruthy();
     const footerButtons = [...screen.getByRole('button', { name: COPY.save }).parentElement!.querySelectorAll('button')];

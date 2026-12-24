@@ -3,12 +3,15 @@ import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { reportAutosaveOutcome } from '@/lib/platform/autosaveStatus';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import type { RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
+import { recoveryCopyIsHeld } from '@/lib/platform/recoveryHold';
 import {
   clearRecoverySession, confirmUnchangedRecoveryCheckpoint, saveTiledRecoverySession, type SaveTiledRecoverySessionOptions,
   type TiledRecoverySaveStatus,
 } from '@/lib/platform/sessionRecovery';
+import { storedAdjustmentAreas } from '@/model/AdjustmentArea';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
+import { viewportToSave } from '@/state/slices/viewportSlice';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { settleMissingMasks, type LayerMaskStore, type SettledMasks } from './missingLayerMasks';
 import { recoveryProjectLinkCopy } from './recoveryProjectLink';
@@ -17,6 +20,7 @@ type Pixels = Pick<
   SaveTiledRecoverySessionOptions,
   | 'readLayerPixels'
   | 'readLayerPixelsRegion'
+  | 'readLayerDeepPixels'
   | 'readMaskPixels'
   | 'readLayerPixelRevision'
   | 'readLayerDirtyRect'
@@ -36,6 +40,10 @@ export function checkpointPixels(compositor: Compositor): Omit<Pixels, 'onLostMa
   return {
     readLayerPixels: layer => compositor.readLayerPixelsSrgbAsync(layer),
     readLayerPixelsRegion: (layer, rect) => compositor.readLayerRegionPixelsSrgbAsync(layer, rect),
+    ...(compositor.caps?.colorBufferFloat ? { readLayerDeepPixels: async (layer, rect) => {
+      const half = await compositor.readLayerHalfPixelsAsync(layer, rect);
+      return half && { width: half.width * 2, height: half.height, data: new Uint8Array(half.data.buffer, half.data.byteOffset, half.data.byteLength) };
+    } } satisfies Pick<Pixels, 'readLayerDeepPixels'> : {}),
     readMaskPixels: layer => compositor.readMaskPixelsSrgbAsync(layer),
     readLayerPixelRevision: layer => compositor.getLayerPixelRevisionToken(layer.id),
     readLayerDirtyRect: (layer, previousRevision) => compositor.getLayerDirtyRectSince(layer.id, previousRevision),
@@ -63,7 +71,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
   const session = tab.session;
   // Project Keep can expose a tentative document while its Library write is pending.
   if (useEditorStore.getState().automationDocumentIsolationActive) return { tab, saved: false, current: () => false };
-  if (!session?.document || !session.dirty) {
+  // A held tab counts as saved, but its file may be about to lose its contents.
+  if (!session?.document || !(session.dirty || recoveryCopyIsHeld(tab.id))) {
     void clearRecoverySession(tab.id);
     return { tab, saved: false, current: () => !readSession(tab.id)?.dirty };
   }
@@ -75,7 +84,7 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
   const current = () => {
     const latest = readSession(tab.id);
     return !useEditorStore.getState().automationDocumentIsolationActive
-      && latest?.dirty === true && latest.document === document && selections() === savedSelections
+      && (latest?.dirty === true || recoveryCopyIsHeld(tab.id)) && latest?.document === document && selections() === savedSelections
       && getProjectDocumentLink(document.id) === link;
   };
   const projectLink = recoveryProjectLinkCopy(link);
@@ -91,8 +100,8 @@ async function writeTab(tab: DocumentTabSession, readSession: ReadSession, { mas
     const stored = await settleMissingMasks({ document, tabId: tab.id, masks, isCurrent: current });
     if (current()) onLostMasks(stored);
     const result = await saveTiledRecoverySession({
-      document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: session.viewport,
-      projectLink, ...pixels,
+      document, storedDocument: stored.document, unreadMaskLayers: stored.unreadable, savedSelections, isCurrent: current, tabId: tab.id, viewport: viewportToSave(session),
+      projectLink, ...storedAdjustmentAreas(stored.document), ...pixels,
     });
     return settled(result.status);
   } catch (error) {

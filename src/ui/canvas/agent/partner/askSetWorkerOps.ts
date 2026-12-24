@@ -15,6 +15,9 @@ import {
   upsampleAlpha8Bilinear,
 } from '@/lib/selection/subjectMattePreparation';
 
+import { subjectBoundsFromAlphaMaskV1, subjectBoundsFromRgbaAlphaV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
+import { withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
+import { askSetFrame, cutAskSetFrame } from './askSetFrame';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 export { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
@@ -38,6 +41,8 @@ export interface AskSetTileAnalyzeInput {
   readonly needsCutout?: boolean;
   readonly frameSubjectRequested?: boolean;
   readonly previewMaxEdge?: number;
+  /** The set crops or straightens: also find the product to center on and the photo's lean. */
+  readonly measureGeometry?: boolean;
 }
 
 export interface AskSetTileAnalyzeOutput {
@@ -56,6 +61,11 @@ export interface AskSetTileAnalyzeOutput {
   readonly beforePng: Uint8Array;
   /** The frame border is one plain backdrop, the only scene where a click can confirm a single product. */
   readonly plainBackdrop: boolean;
+  /** Asked for by `measureGeometry`. Bounds are fractions of the photo, null where no product stands out for certain. */
+  readonly geometry?: {
+    readonly subject: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+    readonly straighten: { readonly confident: true; readonly angleMillidegrees: number } | { readonly confident: false };
+  };
 }
 
 export interface AskSetTileRenderInput {
@@ -72,6 +82,8 @@ export interface AskSetTileRenderInput {
   readonly backgroundFill?: AskSetBackgroundFillIntent | null;
   readonly toneAdjustment?: ImageToneAdjustment | null;
   readonly operations: readonly CreativeAssignmentOperationValueV1[];
+  /** The full size the crop and straighten in `operations` were written in; the given pixels' own size when left out. */
+  readonly geometrySize?: { readonly width: number; readonly height: number };
   readonly previewMaxEdge?: number;
 }
 
@@ -246,6 +258,25 @@ function priorRemainderStacksOnGuided(prior: Uint8Array, guided: Uint8Array, wid
     }
   }
   return priorArea > 0 && kept / priorArea < 0.5 && droppedInColumns >= dropped * 0.5;
+}
+
+/**
+ * What a set crop or straighten needs of a photo, found without a model: the product by the photo's own transparency or
+ * a plain backdrop, and the lean by the one-photo reading. A busy scene has no certain product, so its crop is centered.
+ */
+async function measureTileGeometry(rgba: Uint8Array, width: number, height: number): Promise<NonNullable<AskSetTileAnalyzeOutput['geometry']>> {
+  const [{ plainBackgroundCutout }, { proposeStraighten }] = await Promise.all([
+    import('@/lib/marketplace/plainBackgroundCutout'),
+    import('@/tools/autoStraighten'),
+  ]);
+  const sample = { width, height, data: rgba };
+  const bounds = subjectBoundsFromRgbaAlphaV1(sample, sample)
+    ?? subjectBoundsFromAlphaMaskV1(plainBackgroundCutout(sample), width, height, width, height);
+  const line = proposeStraighten(downsampleRgbaBox(rgba, width, height, 384));
+  return {
+    subject: bounds && { x: bounds.x / width, y: bounds.y / height, width: bounds.width / width, height: bounds.height / height },
+    straighten: line ? { confident: true, angleMillidegrees: Math.round(((line.angle * 180_000) / Math.PI) / 250) * 250 } : { confident: false },
+  };
 }
 
 export async function analyzeSetTileInWorker(
@@ -439,6 +470,8 @@ export async function analyzeSetTileInWorker(
     toneSample,
     beforePng,
     plainBackdrop,
+    // Every set of adjustments is measured, for a crop asked for later: a photo that cannot be is still drafted, its crop centered.
+    ...(input.measureGeometry ? { geometry: await measureTileGeometry(rgba, width, height).catch(() => ({ subject: null, straighten: { confident: false } as const })) } : {}),
   };
 }
 
@@ -446,6 +479,14 @@ export async function renderSetTilePreviewInWorker(
   input: AskSetTileRenderInput,
 ): Promise<AskSetTileRenderOutput> {
   const previewMaxEdge = input.previewMaxEdge ?? 320;
+  const frame = askSetFrame(input, input.operations, input.geometrySize);
+  if (frame) {
+    // The cut comes first, from the larger pixels, then the adjustments on what is left: the order Keep commits.
+    const cut = cutAskSetFrame(input.rgba, input, frame);
+    const small = downsampleRgbaBox(cut.data, cut.width, cut.height, previewMaxEdge);
+    return encodeSetTilePreview(applySetPreviewOperationsRgba(small.data, small.width, small.height, withoutSetGeometry(input.operations)),
+      small.width, small.height);
+  }
   const thumb = downsampleRgbaBox(input.rgba, input.width, input.height, previewMaxEdge);
   const pw = thumb.width, ph = thumb.height;
 

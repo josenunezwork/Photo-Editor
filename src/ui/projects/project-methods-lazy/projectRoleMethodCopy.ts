@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 const REASONS: Readonly<Record<string, string>> = {
   'people-unchecked': 'This device could not check for people.',
@@ -24,10 +24,14 @@ const METRICS: Readonly<Record<string, string>> = {
   backgroundResidualRms: 'Background variation', exposureLog2: 'Brightness', cornerMarkResidual: 'Corner detail',
 };
 
+const withSamples = (samples: number) => samples ? `, including your ${samples === 1 ? 'sample' : `${samples} samples`}` : '';
+
 export const PROJECT_ROLE_METHOD_COPY = {
   heading: 'Run Automation',
   open: 'Run Automation…',
-  description: 'Try it on samples, check the rest on this device, then export.',
+  description: 'Try it on samples, check your photos on this device, then export.',
+  /** An automation that needs no approved samples: one photo stands in for them. */
+  recipeDescription: 'Try it on one photo, run the rest on this device, then export.',
   loading: 'Loading automations…',
   empty: 'Keep an edit in this project, or record an automation, to run it on other photos.',
   noMatch: 'This automation cannot run on this project’s photos on this device.',
@@ -35,6 +39,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   samples: 'Choose up to three sample photos.',
   samplesPeopleHint: 'Pick product-only photos: a photo with a person in it is held for you to check, not used as a sample.',
   reviewSamples: 'Preview Samples',
+  previewing: (index: number, total: number) => (total === 1 ? 'Previewing the sample…' : `Previewing sample ${index} of ${total}…`),
   before: 'Before',
   after: 'After',
   approve: 'Looks right',
@@ -43,17 +48,32 @@ export const PROJECT_ROLE_METHOD_COPY = {
   noResult: 'No result',
   save: 'Save for This Project',
   replace: 'Approve New Samples',
-  run: 'Check Other Photos',
+  run: 'Check Photos',
+  runAgain: 'Check Again',
   continueRun: (left: number) => `Continue (${left} left)`,
   startOver: 'Start Over',
   saveHint: 'Approve at least one sample to save.',
   pickAnother: 'Pick Another Photo',
   more: 'More',
   chooseFewer: 'Select up to 300 photos in the project to check a batch.',
-  checking: (done: number, total: number) => `Checking photo ${done} of ${total}…`,
-  stoppedAfter: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
-  summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
-  batchScope: (count: number) => `Checking ${countNoun(count, 'photo')} in this project, not counting the samples.`,
+  checking: (done: number, total: number) => `Checked ${countText(done)} of ${countNoun(total, 'photo')}…`,
+  stoppedAfter: (done: number, total: number) => `Stopped after ${countText(done)} of ${countNoun(total, 'photo')}.`,
+  summary: (ready: number, held: number) => `${countText(ready)} of ${countText(ready + held)} ready${held ? ` · ${countText(held)} held for review` : ''}`,
+  /** The approved samples are checked and exported with the rest, and the line says so. */
+  batchScope: (count: number, samples: number) => `Checks ${countNoun(count, 'photo')} in this project${withSamples(samples)}.`,
+  /** The same, when photos were selected in the project first. */
+  batchScopeSelected: (count: number, samples: number) => `Checks ${countNoun(count, 'selected photo')}${withSamples(samples)}.`,
+  /** With brightness matched to the set, an approved sample is matched too: its result is not the preview approved. */
+  samplesMatched: 'Brightness is matched across the set, so a sample can look different from the preview you approved.',
+  inspect: (name: string) => `Inspect ${name}`,
+  inspectUnavailable: 'This result can’t be shown at full size. The photo may have changed since it was checked.',
+  inspectLabels: {
+    close: 'Back to results',
+    backTip: 'Back to the results. Esc also closes this view.',
+    help: 'Drag or use the arrow keys to move around the photo. J and K page through the results, F switches Fit and 100%, B switches Before and After (hold it to peek). Inspecting changes nothing.',
+  },
+  /** Why Check Photos is off: an empty project, or a selection of photos that can’t be read. */
+  batchNone: 'There are no photos to check.',
   ready: 'Ready to Export',
   held: 'Held for Review',
   method: (name: string, version: number) => (version > 1 ? `${name} · Version ${version}` : name),

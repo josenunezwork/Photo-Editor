@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/guards';
+import { listJsonKeepingUnreadable } from '@/lib/library/unreadableStoredRows';
 import { createId, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 
 export interface LayerStylePreset {
@@ -110,7 +112,24 @@ export function instantiateStylePreset(preset: LayerStylePreset): LayerStyle[] {
   return preset.styles.map((style) => ({ id: createId('style'), type: style.type, enabled: style.enabled ?? true, params: { ...style.params } }));
 }
 
+const PIXEL_PARAMS = ['width', 'distance', 'size'];
+
+/** The preset with its pixel sizes multiplied, in whole pixels and never thinner than one. */
+export function scaleLayerStylePreset(preset: LayerStylePreset, scale: number): LayerStylePreset {
+  if (scale === 1) return preset;
+  return { ...preset, styles: preset.styles.map((style) => ({ ...style, params: Object.fromEntries(Object.entries(style.params)
+    .map(([key, value]) => [key, typeof value === 'number' && value > 0 && PIXEL_PARAMS.includes(key) ? Math.max(1, Math.round(value * scale)) : value])) })) };
+}
+
 const CUSTOM_LAYER_STYLE_PRESETS_KEY = 'gimpshop:customLayerStylePresets';
+
+/** Every style is checked too: applying or drawing a preset reads each one's `type` and spreads its `params`. */
+function isStoredLayerStylePreset(value: unknown): value is LayerStylePreset {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.label === 'string' && Array.isArray(value.styles)
+    && value.styles.every(style => isRecord(style) && typeof style.type === 'string' && isRecord(style.params)
+      && Object.values(style.params).every(param => typeof param === 'number' ? Number.isFinite(param) : typeof param === 'string' || typeof param === 'boolean')
+      && (style.enabled === undefined || typeof style.enabled === 'boolean'));
+}
 
 export function loadCustomLayerStylePresets(): LayerStylePreset[] {
   try {
@@ -126,13 +145,7 @@ export function loadCustomLayerStylePresets(): LayerStylePreset[] {
       return [];
     }
 
-    return parsed.filter(
-      (preset): preset is LayerStylePreset =>
-        Boolean(preset) &&
-        typeof (preset as LayerStylePreset).id === 'string' &&
-        typeof (preset as LayerStylePreset).label === 'string' &&
-        Array.isArray((preset as LayerStylePreset).styles),
-    );
+    return parsed.filter(isStoredLayerStylePreset);
   } catch {
     return [];
   }
@@ -144,7 +157,8 @@ export type LayerStylePresetStorageResult = Readonly<{ code: 'stored' }>
 export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): LayerStylePresetStorageResult {
   try {
     if (typeof localStorage === 'undefined') return { code: 'refused', reason: 'storage-unavailable' };
-    localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, JSON.stringify(presets));
+    localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, listJsonKeepingUnreadable(
+      presets, localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY), row => (isStoredLayerStylePreset(row) ? row : null)));
     return { code: 'stored' };
   } catch {
     return { code: 'refused', reason: 'storage-write-failed' };

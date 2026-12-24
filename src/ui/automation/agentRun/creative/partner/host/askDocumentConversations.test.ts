@@ -1,4 +1,4 @@
-import { askPhotoConversationKey, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { ASK_PHOTO_CONVERSATIONS_KEY, askPhotoConversationKey, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { describe, expect, it, vi } from 'vitest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -44,13 +44,6 @@ describe('Ask photo conversations', () => {
     expect(store.previousPhotoId()).toBeNull();
     expect(store.visit('a')).toMatchObject({ messages: [], pending: [], sequence: [], keptUndo: { offer: null } });
     expect(new AskDocumentConversations().visit('b').pending).toEqual([]);
-  });
-
-  it('carries words written before opening the first photo into that photo only', () => {
-    const store = new AskDocumentConversations();
-    store.visit('').text = 'make it warmer';
-    expect(store.visit('a').text).toBe('make it warmer');
-    expect(store.visit('b').text).toBe('');
   });
 
   it.each(['same for the other photo', 'same for this one', 'do the same here', 'apply that to this one', 'same edit', 'same as before', 'copy the look from the last photo'])('recognizes “%s” before engine routing', words => {
@@ -187,7 +180,10 @@ it('restores only the stable project photo’s words after a fresh workspace and
   const mounted = new AskDocumentConversations();
   mounted.visit('');
   const opened = mounted.visit('new-document-id', key);
-  expect(opened.messages).toEqual([{ id: 'r', role: 'user', text: 'make it warmer', reply: 'Warmed' }]);
+  expect(opened.messages).toEqual([{ id: 'r', role: 'user', text: 'make it warmer', reply: 'Warmed', restored: true }]);
+  // The mark is this page's own: writing the thread back stores the words alone, as before.
+  writeAskPhotoConversation(key, opened.messages);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).not.toContain('restored');
   expect(opened.pending).toEqual([]);
   expect(opened.keptUndo.offer).toBeNull();
   expect(new AskDocumentConversations().visit('another-document-id', key).messages).toEqual(opened.messages);

@@ -14,6 +14,62 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Two days of changes across the app (2026-12-20 to 2026-12-22)
+
+#### Ask
+- When **Ask** opens the image engine because it cannot make a change on this device, it always stops at the Send card and says why.
+- The line under the box names the image service that paid images go to, with the most it may spend.
+- **Send** waits for an object you just marked. Pressing it again sends without the mark.
+- Keeping one photo of a set leaves you in the review, and a Send card you closed comes back with your edited words and references.
+- On a set, **Try One First** names the photo it will draft, photo numbers match the drafts, and **Esc** asks before dropping drafts you have not kept.
+- On a set, Ask can crop and straighten, brighten only the dark ones, repeat your last request, and answer which photos are too dark. A photo that could not be drafted keeps its place with **Try Again**.
+- Keeping a set leaves the project page in view, with **Stop** beside the count.
+- A late second click no longer starts, sends, keeps or undoes something that has just appeared under the pointer.
+
+#### Projects
+- **Undo** and **Redo** work on the project page for ratings, flags, names, product details and groups.
+- Select photos with a dragged box, arrow keys and **Shift**, find one with **/**, and open **Photo Info** with **I**.
+- A saved look can be deleted from **Saved Looks ▸ More ▸ Delete…**, after a question that says how many photos were made with it.
+- **Check Consistency** finds the photos that do not match the rest in light, color, background or framing, and drafts a fix for each on this device.
+- **Run Automation** includes the samples you approved, and its results open full size.
+- Selecting or filtering photos no longer moves the grid, and **Activity** sits in the project list's side rail.
+- The project page shows how far along the photos are: chosen, edited, checked and delivered, with what needs you and what happened while you were away.
+- **Products** shows a project as a table with codes, colors and shots. Import a product list, set a shot list, see what is missing, and rename photos from product details.
+- **Destinations…** remembers each place a project is exported to, its settings, and which photos it still needs.
+- **Save as Template…** and duplicating a setup start the next project the same way. The Projects page can show a list as well as tiles.
+- **Back Up Project…** now carries product groups and details, instructions, saved decisions and saved looks, and lists what it holds first.
+- A brand kit holds a logo and two fonts, and **Place Logo** puts the logo on the open photo.
+- **Quick Look** takes rating and flag keys, and large projects scroll and mark photos faster.
+- **Run Automation…** can try one photo first, and **Stop** keeps the finished ones.
+- The desktop app's **Watch Folder…** and **Schedule…** buttons say what each is doing.
+- After you replace, add or remove photos, `catalogue:release` makes only those photos again. A finished release with no changes returns in seconds, and answers about a replaced photo no longer count.
+
+#### Editor
+- **Canvas Size** has margins, shapes, fills and units. **Trim** and **Revert to Saved** are new.
+- Style only the letters you select, with **Cmd/Ctrl+B** and **Cmd/Ctrl+I**. The color picker keeps recent colors, and **Esc** puts the old color back.
+- Moving, aligning and transforming go by the visible artwork. Filter dialogs show an area at 100%.
+- Flipping a painted layer keeps the paint where it is, and restyling part of a text line no longer moves the line.
+- **Effect Presets** in the editor are now called **Looks**.
+- Showing or hiding a layer is no longer an **Undo** step, and it no longer clears **Redo**.
+- **Undo** and **Redo** step an unfinished text edit from the menu and the **History** panel as well as the keys. Undo buttons elsewhere ask you to finish the text first.
+- A 16-bit photo stays 16-bit in the project file, in a duplicate and in a recovery copy.
+- **Image Size** takes a resolution and print size in inches or centimeters, and can keep hard edges. **Rotate Image by Angle** and **Reveal All** are new.
+- **Merge Layers**, **Merge Group** and **Merge Visible** join **Merge Down**, and **Cmd/Ctrl+E** follows the selection.
+- **Free Transform** snaps to guides, edges and equal spaces, and works on several selected layers from the Inspector too.
+- **View ▸ Two Up** shows another open tab beside the canvas, with its own zoom.
+- Document tabs have a menu: **Close Others**, **Close to the Right**, **Close Saved**, **Duplicate** and **Show in** its project.
+- **Film Grain** no longer repeats as a visible pattern. Photos that already use it look the same.
+- Dragging opacity or a layer in a deep stack is smoother on large photos.
+- A file over the size limits can be opened as a reduced copy, and a save that could not be opened again is refused before it replaces anything.
+
+#### Look and feel
+- US spelling, icons, cursors and button styles match across the app. Fewer notices interrupt, and recent ones stay in a list.
+
+#### Privacy and consent
+- Both large on-device models, the one looks use to find the product and the one behind Ask's marks, ask before they download. After **Not Now**, photos that need the first one wait for a check.
+- **Photo Info** says which exports carry a photo's location.
+- When storage is full, the crash-recovery notice says what to delete, then saving tries again by itself.
+
 ### Added
 - **Save as Project Look…** turns a compatible framing kept in **Ask** into a reusable Project Look after you review and accept three passing samples.
 - In look review, **Need a check** supports J/K navigation, exports the held photos and reasons as CSV, and lets you retry a cutout on one photo by marking the product.
@@ -61,6 +117,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **Flow** builds up within one stroke: going back and forth over a spot without lifting keeps adding toward **Opacity**. Before, a stroke stopped at the Flow, so at the default 35% it could never cover. Flow 100% paints as before.
+- **Gradient** paints as you drag, then leaves its line and color stops on the canvas to adjust by mouse or arrow keys. It all stays one History step. **Bucket Fill** outlines the area a click would fill.
 - **Content-Aware Fill** and **Smooth Fill** work at full size and match the light, colour and grain around the selection, blending a feathered edge by its own strength. Before, both filled a small copy and enlarged it, so a large fill came back as a soft patch with a hard outline. Both work offline from the first use. A large fill on a large photo takes a few seconds, with progress and **Cancel**; where several things meet, the fill can still invent odd shapes.
 - **Sharpen** (Filter ▸ Sharpen), **Clarity** (Image ▸ Tone) and Ask's “sharper” and “clarity” no longer draw coloured outlines or glowing edges: they change lightness only, within the range of the neighbouring pixels. Before, dark grey print could turn black or navy and coloured edges changed hue. Edits made before this, built-in looks and saved recipes keep their earlier look. **Unsharp Mask** is unchanged.
 - **Denoise…** (Image ▸ Repair & Detail) cleans the full-size photo and sets its strength from the noise it measures, so a clean photo hardly changes. Before, it cleaned a 1024 px copy and enlarged it, which on a large photo lost more detail than the noise did. It now stays inside the selection, as its dialog said; before, it changed the whole layer. **Ask**'s noise reduction uses the same filter. Saved recipes keep their earlier result.
@@ -146,6 +204,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
+- **Pen** draws the Fill and Stroke its options show, on open and closed paths.
+- **Esc** closes the image engine's Send card; nothing leaves this computer. It also puts the keyboard back where it was.
 - Paid image-engine removals of an object with its shadow, such as “the cable and its shadow”, are no longer cut off in a straight line across the shadow with a dark block at the edge. The far end of a long shadow can still be left behind. What is sent and what it costs are unchanged.
 - The installed app works offline after one online visit. Before, a photo edited offline could not autosave or recover, draw the selection outline, use the Magic Wand or save to a project, because those parts were fetched only on first use. They are now stored at install. Larger everyday parts, such as Ask and opening HEIC and Photoshop files, download in the background once the page is idle, but not under data saver or on a 2G connection. The cut-out, Point and enlarging models still need a connection the first time you use them. An update downloads only the files that changed and keeps what you already downloaded.
 - Crash recovery keeps saving after 24 copies. Before, autosave stopped storing new copies once 24 were kept, counting earlier crashes and other windows, so the newest work had none. Free storage is now the only limit, and when it is full the notice says you can delete old copies in **Review Recovery Checkpoints**. Two windows saving at the same moment no longer make a save fail.

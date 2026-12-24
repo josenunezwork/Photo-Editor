@@ -25,9 +25,9 @@ already clicked a section yourself.
 
 If the previous session left unsaved tabs, a one-line notice under the header says "Unsaved work
 on 3 documents from an earlier session." (or names the one document and its age) with **Restore**,
-**Review…** (when a single recovery copy is available), and **Dismiss**. It never opens over the Hub
+**Review…** (when a single recovery copy is available), and **Not Now**. It never opens over the Hub
 or takes focus. **Restore** opens **Review Recovery Copies** when there are several, or restores a
-single copy directly (**Review…** opens the dialog for that one). **Dismiss** hides the notice for
+single copy directly (**Review…** opens the dialog for that one). **Not Now** hides the notice for
 this session and leaves the recovery copies in place. **File ▸ Review Recovery Copies…** also
 opens the dialog at any time from the Hub menu bar. A list that could not be read is stated there
 too, with **Review…**. While the notice shows it stands in for the **Recovery Copies…** button in the left rail; afterwards
@@ -91,51 +91,58 @@ sections and carry focus with them, **Home** / **End** jump to the first / last 
 and movement wraps at the ends. When the hub opens, focus lands on the active rail item.
 
 **Header.** The section's title and **Ask** sit on the left; on the right are the search field
-(*"Search projects and photos"*, once a project or recent file exists) and **Find an open document**, which lists every open document tab to switch to. To start something new, use **Start** or the File menu.
+(*"Search projects and photos"*, once a project or recent file exists) and, while a document is open, **Find an open document**, which lists every open document tab to switch to. On a new device **Ask** also waits for your first photo or project. To start something new, use **Start** or the File menu.
 
 **Continue editing.** With documents open, a strip under the header lists each open document once.
 When two open documents share a name (open the sample twice and you have two), each card adds its tab
 number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
 **Recovery copies.** At startup, waiting recovery copies are told by the one-line notice under the
-header (**Restore** · **Dismiss**). Otherwise, when a recovery copy is waiting for a tab that is not open,
+header (**Restore** · **Not Now**). Otherwise, when a recovery copy is waiting for a tab that is not open,
 a **Recovery Copies…** button appears at the bottom of the left rail. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with copies still waiting.
 
-**Start.** Start leads with *Drop photos here* and **Choose Photos…**, with **Import Folder…** beside it
+**Start.** Until you have a project or a recent file, one line says what the app is for: *Edit one photo, or give a whole set the same look.* Below it Start leads with *Drop photos here* and **Choose Photos…**, with **Import Folder…** beside it
 on browsers with a directory picker. Import Folder adds up to 5,000 supported files from six folder
 levels to one project, without opening each photo in a tab.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
-photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
+photos, or a folder of them, to start a project. Photos picked with **Choose Photos…** each open in their
+own tab instead. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
 draws six product photos on this device and makes them into a project, so you can try the project
-flow without your own photos. Once you have it, the same tile opens it again.
+flow without your own photos. Once you have it, the same tile opens it again. When you have recent files
+of your own, a **Recent** row with your three newest takes this place (**Show All** opens Recents) and
+the two samples move under **More ways to start**. With no recent files, a **Recent projects** row with the
+three projects you last worked in stands there instead.
 
-**More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
-Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
-picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
-Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
-whether you left it open on this device.
+The sample project's suggested look works without downloading the look model, because its six photos have plain
+backgrounds. Two short tips show on it, one after the drafts are ready (**See Them Together** opens Review with the most
+different first) and one after the export. Each goes away for good once you use or dismiss it.
+
+**More ways to start** is the **…** menu at the end of the drop area's buttons. It holds **New Project…**,
+**Import from Photos…** (desktop app only), **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
+picker), **Blank Canvas** (**Quick Canvas** and the preset sizes), **Make Marketplace-Ready Images…**, **Prepare
+Image Sizes…** and **Open Sample Document**, a layered demo.
 
 **Search.** A search box sits in the header and appears only once your library has content
 — at least one project or one recent file. Below 640 px it collapses to a magnifier icon
 that expands the field when tapped. See *Searching your library* below.
 
 **Continue editing.** Whenever at least one document tab is open, a **Continue editing**
-strip appears above the active section with one card per open document — its title and, if unsaved, a dot. The exact active tab is marked **Current**. Clicking a card activates that tab and
+strip appears above the active section with one card per open document — its title and, if unsaved, a dot. With more than one card, the active tab is marked **Current**. Clicking a card activates that tab and
 returns you to the editor. The strip is deliberately text-only, not a gallery.
 
 Your current section is remembered while you move in and out of the editor during a
 session. It is not persisted across reloads, and neither is the project grid's sort order
-or colour filter.
+or color filter.
 
 ### Activity and project review
 
 **Activity** appears while work is running or has stopped. Choose **Open Project** to return to the
-project or **Review Results** to inspect a job's results. A project card and its page show the next
+project or **Review Results** to inspect a run's results. A project card and its page show the next
 thing waiting, such as photos ready to keep, photos that need a check, or new photos that could use
 a saved look. Select that line to jump to the relevant section. Use **Keep** in the review to apply
 a prepared look to a photo.
@@ -143,16 +150,17 @@ a prepared look to a photo.
 ## Recents
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
-shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
-or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
+shows a thumbnail when one was captured, the file name, its kind when it is not a photo (**Project**
+or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. It lists
+files: opening a project, or a photo from its saved copy, adds nothing here. A
 card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
 file use **File > Open…**.
-With nothing to show, the empty state reads *"No recent files yet"* and offers
-**Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
+With nothing to show, the empty state reads *"No recent files yet"* with *"Files you open, save or export appear here."*, and offers
+**Choose Photos…**, which opens the file picker, and **Go to Projects** when you have some. A card whose file must be picked again shows
 *"Choose again to open"* under its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
-behaviour to expect:
+behavior to expect:
 
 - **Chromium browsers (Chrome, Edge, and other Chromium-based browsers)** capture a
   re-openable file handle the first time you open a file, so the card reads **Reopen
@@ -171,14 +179,13 @@ never uploaded, in any build.
 
 **Supported formats.** Direct open, place, and folder ingest accept PNG, JPEG, WebP, GIF, BMP, AVIF, TIFF and HEIC, plus
 the layered formats `.gimpshop`, `.ora` (OpenRaster), and `.psd` / `.psb`. A `.gimpshoproj`
-file is recognised too, but it is a *project* archive and is routed into the Library rather
+file is recognized too, but it is a *project* archive and is routed into the Library rather
 than a document tab (see *Portable project archives*).
 
-Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. A decoder
-was technically qualified, but it is not included until its modified LibRaw
-binary has a distribution-cleared corresponding-source build. Project pickers and folder
-scans do not admit RAW files, and the app never opens an embedded preview while claiming
-the RAW itself was decoded.
+Camera RAW opens and imports as **DNG**, Nikon **NEF** and Sony **ARW**; see
+[Camera RAW](documents-and-files.md#camera-raw) for which files that covers. Other RAW formats, such as CR2 and CR3,
+are not imported, and the app never opens an embedded preview while claiming the RAW itself was decoded. Unread
+RAW files dropped on Start beside two or more photos are left out and named; the photos still become a project.
 
 **Open** accepts more than one file at once; each supported image opens in its own tab,
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
@@ -194,6 +201,11 @@ so you can select the images yourself. If a chosen folder holds nothing openable
 **Drag and drop** any supported files onto the window to open them; on Chromium the drop
 also captures a re-openable handle.
 
+**From Finder or File Explorer.** Once the app is installed from Chrome or Edge 102 or later on a
+desktop computer, **Open With** offers it for every format above. Each file opens in its own tab and
+the tabs already open stay as they are. The browser asks for your permission the first time. Safari,
+Firefox and phones do not offer this.
+
 **Close Document** (File menu, `editor.file.close-document`) closes the active document.
 Closing the last one returns the hub.
 
@@ -201,10 +213,10 @@ Closing the last one returns the hub.
 
 The **Projects** section is a full-content view of every project and every document inside
 it. It is available in both the Essentials and Pro workspaces — creating, renaming,
-deleting, notes, colour tags, ratings, analytics, culling, archives, and opening documents
+deleting, notes, color tags, ratings, analytics, culling, archives, and opening documents
 need no workspace switch. The Pro-only extras are the dockable **Project** panel described at
 the end of this chapter, its **Export all photos** batch, and the Automation panel's
-project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-jobs)).
+project-batch tooling (see [Automation recipes](automation-recipes.md#project-batch-automation-queue-to-activity)).
 
 From **Start**, **More ways to start ▸ New Project…** brings you here too.
 
@@ -212,31 +224,52 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the colour-tag filter chips, a **Sort** control (named *Sort projects* for screen readers), **New Project…**,
-**Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
-Once a colour filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
-account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
-This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
-Library storage; pressing it asks the browser, and says what the browser answered.
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort projects** menu once there are two projects, **Brand Kits**, **Storage**, in a hosted build with a signed-in account a **Refresh cloud projects** button, then **New Project…** and
+**Import Folder…** (the one filled button). All but the last are icons; rest the pointer on one to read its name.
+Once a color filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
+account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). The
+**Storage** drive icon just after **Brand Kits** shows how much this app has stored here and about how much is left,
+the five largest projects, and the way to **Recently deleted**. When this browser has not agreed to keep your Library
+storage it also holds **Keep on This Device**, which asks the browser and says what it answered.
 
-**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Name**, **Date created**, and **Stored size**. Last edited
-and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
+### Brand Kits
+
+A brand kit keeps what a shop reuses: a logo, up to eight colors, a heading font and a body font, and, if you
+like, one saved look to start a set from. Only a name is needed to save one. Open it from **Brand Kits** in the Projects toolbar, from a project's
+options menu, or from **File ▸ Brand Kits…** (also in Search Commands) anywhere in the app.
+
+- **Logo** and **Logo for Dark Backgrounds** take a PNG, JPEG, WebP or SVG, dropped or chosen. Files up to
+  20 MB and 8192 pixels are accepted (an SVG up to 1 MB); the kit keeps a PNG no larger than 2048 pixels and
+  2 MB, without the file's name or metadata. An SVG is kept as a picture.
+- **Heading Font** and **Body Font** come from the Text tool's list, and then come first in it.
+- With a photo open, **Place Logo** puts the logo on it as its own layer, in the middle at up to 40% of the
+  photo's width or height. A kit with both logos asks which one.
+
+Kits stay on this device: project backups, cloud backup and Ask never include them. **Save to File…** writes the
+name, colors, fonts and look to a `.brand-kit.json` file and leaves the logo out. Deleting a kit deletes its
+logos; a logo already placed on a photo is that photo's layer and stays.
+
+**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Last opened**, **Name**, **Date created**, **Most photos**, and **Stored size**. Last edited,
+Last opened and Date created sort newest first, and a project whose photos were never opened comes after the opened ones; Name is case-insensitive A→Z, with *Shoot 2* before *Shoot 10*. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
-known sorts after measured projects rather than pretending it is zero bytes. While sorted by Date
-created or Stored size, each card's line shows that value in place of when it was last edited.
+known sorts after measured projects rather than pretending it is zero bytes. While sorted by Last
+opened, Date created or Stored size, each card's line shows that value in place of when it was last edited.
 
-**Colour filter chips** render only the colours actually in use across your projects, after the
-status chips and a thin divider. Picking colours narrows the grid
-to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour
+Press **/** on any Hub page to go to the search field; on a project's page it goes to that project's photo search instead,
+and in a long **Archived** or **Recently deleted** list to that list's own field.
+
+**Color filter chips** render only the colors actually in use across your projects, after the
+status chips and a thin divider; with three projects or fewer, a single color shows only on its card. Picking colors narrows the grid
+to projects carrying those tags, ANDed with whatever the header search matches; a pressed color
 toggles off on a second click, and **Show All Projects** at the end of the row clears the status
-and colour filters together. When a filter matches nothing you get *"No projects match the red color label."* (or the wording for several filters), with **Show All Projects** to clear the filter.
-If a selected colour is no longer used by any project, it is removed from the filter; any remaining
-valid colours stay selected. On a narrow window the toolbar wraps gracefully:
-the count stays on one line, the colour chips wrap first, and **New Project** never truncates.
+and color filters together. When a filter matches nothing you get *"No projects match the red color label."* (or the wording for several filters), with **Show All Projects** to clear the filter.
+If a selected color is no longer used by any project, it is removed from the filter; any remaining
+valid colors stay selected. On a narrow window the toolbar wraps gracefully:
+the count stays on one line, the color chips wrap first, and **New Project** never truncates.
 
 **Each card** shows a cover thumbnail — the most-recently-added document that has one, or a
-folder glyph when none do — the colour dot, the project name, a photo count, and "Edited *relative time*". In a hosted, signed-in build a backup-enabled project also shows
+folder glyph when none do — the color dot, the project name, a photo count, and "Edited *relative time*". In a hosted, signed-in build a backup-enabled project also shows
 its cloud state badge here.
 
 **Card menu.** The “…” button offers **Rename…**, **Duplicate**, **Color Label**, **Archive** and **Delete…**. **Duplicate** makes one copy.
@@ -264,11 +297,11 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — A project is a set of product photos you edit together. Drop a folder here to start one."*
+With nothing at all: *"No projects yet — Drop a folder of photos here to edit them as a set."*
 with two buttons: a solid **Import Folder…** and a quiet **Try a Sample Project** (without a folder picker, **New Project…** takes the solid place). The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
-what happened. With browser storage switched off: *Library snapshot storage is unavailable in this browser.* — with no **Try Again** button, because retrying calls the same
+what happened. With browser storage switched off: *Projects can’t save in this browser. Use Save Project As… to keep a file.* — with no **Try Again** button, because retrying calls the same
 missing API. With another GIMPshop Web tab holding the database open: *Another GIMPshop Web tab has
 the library database open. Close that tab, then try again.* — with **Try Again**. For anything
 else: *Reload the page, then choose Try Again.* — with **Try Again**. Except when browser storage
@@ -282,22 +315,58 @@ yet present here appear in a separate **In cloud** group of dimmed cards with
 
 [![Scene Study project with three local sample documents, a blue tag, and rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
 
-<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · saved blue colour checked under Project options → Color Label · one four-star image, one pick, and one reject · the notes and the **Instructions for Ask** sit below the fold · click for full resolution</sub>
+<sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · saved blue color checked under Project options → Color Label · one four-star image, one pick, and one reject · the notes and the **Instructions for Ask** sit below the fold · click for full resolution</sub>
 
 Click a card to open the detail view. **Esc**, or the **All Projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
 out top to bottom as: header, documents, the on-device summary line, Cloud backup
-(hosted and signed-in only), **Instructions for Ask**, and **Notes**. Documents lead, so the photos
+(hosted and signed-in only), **Saved Look** (when there is one), **Instructions for Ask**, and **Notes**. Documents lead, so the photos
 are the subject.
 
-**Instructions for Ask.** Ask follows these for every photo in this project. While closed, the section
-shows a short preview of them, **Decisions only**, or **None yet**. Open it to write a **Goal** and
-one-item-per-line lists for **Keep**, **Avoid**, and **Final Checks**. Valid content saves by itself to
-the project on this device. Text that is too long, or that contains links, file paths, identifiers or
-credentials, stays visible with an error but is not saved or handed off. **Clear Instructions**
-empties the section, with **Undo Clear**.
+**Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
+open **Looks…**.
+To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It moves the look, with every version,
+to **Recently deleted**, and the question says how many photos in this project were made with it. Kept photos stay as they
+are, Undo works on them as before, and drafts can still be kept. While a run uses the look it cannot be deleted. A
+deleted look is not listed and cannot run, also not in a watched folder or a scheduled run. **Undo** on the line above the
+list brings it back. Later, open **Recently deleted** under the saved looks and choose **Restore**, which brings back every
+version, or **Delete Permanently…**, which cannot be undone. Deleted looks stay until you delete them permanently, up to 20
+in each project; at 20, the next one cannot be deleted until you restore or permanently delete one. If the same look was
+saved to the project again meanwhile, Restore says so and keeps both. Under **Show Versions**, **Delete…** removes one
+version for good; on a look's only version it deletes the look.
 
-**Saved Decisions** keeps your own notes of what you kept or undid; **Record Decision** adds one. This section saves valid project context on this device; it does not itself start work or grant sharing authority.
+**Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
+**Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
+**Avoid** and **Final Checks**. Two kinds of line are protected: label or text colors that must not change
+(for example *Keep label colors unchanged*), and a white background (*Keep the background white*). **What
+Ask Does with These** lists the lines it protects as you type. Each kind you have not protected yet has a
+button there that adds its line to **Keep**. Ask refuses a draft it makes on this device
+when it would break a protected line; it shows every other line as a note and does not check it. Looks and
+engine results are not held to these lines.
+
+Valid instructions save on this device as you type, with **Saving…** and then **Saved** beside **Clear
+Instructions**. Text that is too long or looks like a link, a file path or a credential stays visible with
+the reason and is not saved; the closed row then says **Unsaved changes**, and the browser asks before the
+tab closes. If a save fails, choose **Save Again**. **Clear Instructions** becomes **Undo Clear** until the
+next edit. Editing instructions does not send a model request or change a photo.
+In a project that has instructions, Ask shows them at the top of the conversation; **Edit** there opens this
+section.
+
+**Saved Decisions** keeps your own notes, on this device, of what you kept or undid; **Record Decision** adds one. Ask does not act on them. This section does not itself start work or grant sharing authority.
+
+**Products.** **Products**, beside **View** above the photos, shows the project as a table with one row per product: its
+name, code, color, the shots it has, its number of photos and what it still needs. The rows are the groups **By
+Product** shows, plus products from your list that have no photos yet. Click a name, code or color to change it. Open a
+row to see its photos; press 1 to 9 or use the menu under a photo to set its shot, 0 to clear it, or drag it onto a shot
+or another product. A dashed shot is only a guess from the file name until you set it or choose **Use These Shots**.
+
+- **Import List…** takes a table pasted from a spreadsheet, or a CSV or TSV file. You say which column is which. Photos whose
+  file name holds a product's code or whole name join it; the ones that could be several products wait for your answer.
+- **Shot List…** sets the shots every product should have. **Missing Shots…** lists what is left to take, to print or save as CSV.
+- **Rename Photos…** names the products shown from their code, name, color, shot and a number. Files on disk keep their names.
+- **Save Product List…** saves the table as CSV with the photo file names.
+
+Product details and shots stay on this device. Every change here is one step of the project's Undo.
 
 **Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
@@ -322,7 +391,7 @@ now says why in its tooltip:
 | **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
 | **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |
 | **Rename** | Puts the cursor in the title field (no dialog opens). |
-| **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
+| **Color Label** | A submenu of the eight colors and **No Color Label**; the current one is checked. |
 | **Archive Project** | Moves the project to the Archived view on this device. |
 | **Delete Project…** | Opens the confirmation described below. |
 
@@ -341,26 +410,63 @@ uncertainty. “This project could not be found” means it may have been delete
 recreate it. Leaving the view
 retires this feedback while an admitted rename can still finish.
 
-**Deleting a project.** **Delete Project** asks first, then moves the project to **Recently deleted**:
-*Move “*name*” to Recently deleted? You can restore it from there. Original files on disk and Cloud
-backups stay where they are.* Its photos and saved versions are kept until you delete it for good.
+**Deleting a project.** **Delete Project** moves the project to **Recently deleted**. Its photos, edits
+and saved versions stay there, and you can restore it, until you delete it permanently. Photo files and
+exports on your computer and Cloud backups stay where they are.
 
-**Active**, **Archived** and **Recently deleted** switch the grid between the three groups. In
-**Archived**, choose **Unarchive** to bring a project back. In **Recently deleted**, choose
-**Restore**, or **Delete Permanently…**, which removes the project with its stored photos and saved
-versions and cannot be undone. Original files on disk stay where they are. To delete a Cloud backup,
-see [Cloud backup](#cloud-backup-hosted-builds-only).
+**Archived and Recently deleted.** Once a project has been archived or deleted, a switch above the list
+offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
+stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
+it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
+everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone.
+Its runs go too, even one still working, with their prepared photos. Original files an agent imported into it go too, unless another project uses them. Photo files and exports
+on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
-**Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
+**Looks…** opens the Saved Looks and catalog consistency workflow (needs at least 3 photos). To
 queue a deterministic recipe or run a recorded automation across the project, open **Project options
 ▸ Apply Recorded Steps…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
+**Run Automation…** lists your saved automations with their step counts; one that cannot run on a project
+says so on its row. The next screen names the automation, opens its steps, and says how many photos it
+runs on. **Try on One Photo** (where offered) shows one photo before and after; **Run on the Other N** then runs the
+rest. While it runs the one button is **Stop**, which keeps the finished photos, and closing the window
+stops the run. When every photo has a result, **Export Ready Photos…** is the main button. Nothing is
+saved until you export, and closing the window clears the results.
+
 **An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and GIMPshop
 suggests one look for all of them. Your files stay where they are."* with one solid Add Photos… button and quiet text buttons for a folder or Photos;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
-above the grid reads *"Add 2 more photos to get a suggested look (one background, size and framing for all)."* (or *"Add 1 more photo…"*) followed
+above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
+
+### The suggested look
+
+With 3 or more photos and no look yet, the page can offer a **Suggested look**. **Use This Look on All N** makes drafts
+first; your photos change only when you press **Keep** on the results. **Adjust** and **Describe a Change in Ask**
+change the look before you use it, and **Not Now** puts the offer away.
+
+Finding the product in a photo can need a one-time 176 MB download that then runs on this device. The page asks first,
+with **Download** and **Not Now**. After **Not Now** you can still apply the look: photos that need the download wait for a
+check, and are never skipped or marked done. The line that counts them has **Download…**, which asks again. When it says
+*Download finished. Apply the look again to do the photos that were waiting.*, apply the look once more. Your **Not Now**
+lasts until you press **Download…** or leave the page. The download carries no photo or project data.
+
+### Watch a folder, and schedule a run (desktop app)
+
+These two are only in the desktop app. Open them from **Project options**; while one is on, its button also sits in the
+project's header.
+
+- **Watch Folder…** adds the photos in a folder you choose, and any you put there later, to this project. It works
+  while the app is open, even with this project closed. After the app closes nothing is watched until you press
+  **Start Watching** again. Originals are never changed; results you keep are saved in a folder inside the watched one,
+  which you make first. Photos stay on this device. A tick lets the look run by itself when photos arrive: it makes
+  drafts only, and nothing is kept, sent or paid for without you.
+- **Schedule…** runs a saved look at a time you set, on photos that don’t have the look yet. You tick a box that lets the
+  run start by itself; without it, nothing can be scheduled. It makes drafts only, and nothing is kept, sent or paid
+  for without you. A run starts only while the app is open, on any screen; **Run when the app next opens if missed**
+  covers the rest. If several runs of one look were missed in one project, the look runs once and the others say *Missed*.
+  **Cancel Run** removes it.
 
 ## Adding files to a project
 
@@ -463,8 +569,18 @@ The tile's action row offers:
   remain unavailable here until their source is provided; they do not have an archive to download.
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
+- **Photo Info** (or **I** on the photo, and in its right-click menu) — the file's name, type, size and date, the
+  camera, where the photo is stored, its marks in the project and its saved versions, each with its own copy button.
+  It reads a linked file only when access is already granted. Location is never read or shown; the last line says
+  which exports leave it out and which copy the linked file unchanged.
 - **Versions (N)** — snapshot documents only; see *Version history*.
-- **Remove from project** — asks first: *"Remove “*photo*” from “*project*”? This can’t be undone. Photo files on your computer are not deleted."* A saved copy held only in the project is deleted with it.
+- **Remove from project** — asks first. For a photo stored in the project: *"The copy stored in this project is deleted, with its
+  edits and saved versions."* For a linked photo: *"The linked file stays on your device. Any edits and saved versions
+  this project has of it are deleted."* For a photo on another device, or several at once: *"Any saved copy in this project
+  is deleted, with the edits and saved versions. Original files stay, linked or imported."* An imported original stays
+  until the project is deleted permanently. Each ends *"This can’t be undone. Photo files and exports on your
+  computer are not deleted."* While Cloud backup is on
+  for the project, it adds *"The next Cloud backup makes the same removal in your account."*
 
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
@@ -515,7 +631,12 @@ the criteria while keeping sort order. **Sort documents** orders by:
 | **Rating** | Highest first; unrated documents last |
 | **Name** | Case-insensitive A→Z |
 
-An empty result says that no documents match the filters. Unrated and unflagged describe stored
+The quick filters at the top of the drawer (**Needs you**, **Ready**, **Kept**, **Picks**, **Rejects** and
+more) each show how many photos the grid holds with that one on. Every filter that is on stays named under the
+filter row, with the drawer open or closed; click its × to end just that one.
+
+An empty result names the filters that are on. With several on, it also names the one hiding the most
+photos and offers to clear only that one, beside **Clear Filters**. Unrated and unflagged describe stored
 metadata; they do not establish whether a photo has been reviewed.
 
 Within **Saved Sources**, combine three more choices:
@@ -534,32 +655,62 @@ check it. Choices remain selected even when nothing matches. **Clear Filters** a
 also clear these criteria while keeping sort order. Filters preserve the complete selected set,
 including hidden members; **Recover Sources** still reviews the whole project.
 
-**Batch actions.** While a filter is narrowing the grid, a bar appears with two actions:
+**Export Photos.** Under **Photos to include**, one line says what the export is before it starts: how many
+photos go out, how many are left out, and why (*"38 photos · 4 left out: still need you"*). **Show** lists
+their names. A photo you settled with **Use the Original** goes out as it is, and the line counts it (*"36 photos: 30
+results and 6 originals"*). A photo you settled with **Leave Out**, here or in Full Review, stays out of this sheet, the
+one-click **Export** and every destination, even under **All photos**. Undo either choice and the photo waits for you
+again, unless an answer you gave about it in another run still stands. After an earlier export, **Changed or new since
+last export** is one of the choices. The finished export's receipt repeats what was left out.
+
+Some other ways out do not read **Use the Original** or **Leave Out** yet, and can still send a photo you left out:
+
+- **Project options ▸ Run Automation…**, with **Export Ready Photos…** or **Export Copy**
+- **Project options ▸ Apply Recorded Steps…**, when the steps include an export
+- an export you type into Ask
+- **Export all photos** in the editor's Project panel
+- **Make Marketplace-Ready Images…** with a project added
+- **Export** on the photo's own tile
+
+**Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page
+with one or two actions, so the photos never move:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
-  downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files
+  downloads the filtered set, without photos you left out, one file each. Stored snapshots become PNG; linked files
   keep their original bytes and a final filename suffix of 1–16 ASCII letters or digits, or `.bin`
   when that suffix is absent or unsafe. Planned stem collisions get ` (2)`, ` (3)` ordinals.
-  The result is summarised, for example *"3 photos exported · 2 not exported."* A failed batch also names its first failed document
+  The result is summarized, for example *"3 photos exported · 2 not exported."* A failed batch also names its first failed document
   with a short title and explains known read-permission or unavailable-pixel refusals. Other
   failures ask you to check that document and browser downloads before trying again. Long titles
   are shortened in the middle, so use the Library title to identify the full name; duplicate
   titles remain possible. File arrival on disk remains unconfirmed.
-- **Remove All Project Rejects** — targets every
-  reject-flagged document in the project, whether or not the current filter shows it, and
-  the confirmation names that count. It confirms first (*"This can’t be undone. Photo files on your computer are not deleted."*), then removes them one at a time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
+- **Remove All Rejected from Project** — targets every
+  rejected document in the project, whether or not the current filter shows it, and
+  the confirmation names that count. It confirms first, with the same consequences as
+  **Remove from project** above, then removes them in batches; **Stop** ends it between batches. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
   current project before trying again; a failed update can follow a completed removal.
 
-Ratings and flags are editorial metadata. Like notes and colour tags they **do** travel
+Ratings and flags are editorial metadata. Like notes and color tags they **do** travel
 with a portable `.gimpshoproj` archive and with Cloud backup.
 
 ### Work with a chosen set
 
-Choose **Select**, then use tile checkboxes or **Select Shown**. Sorting and filtering
-retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
+Choose **Select**, then use tile checkboxes or **Select All** on the selection bar. While filters hide some
+photos the button reads **Select Shown** and takes only the ones on the page. Sorting and filtering
+retain the chosen set, and a suggested look above the grid stays in place. With one photo selected the bar also
+offers **Open**, the same as double-clicking it, and while a look is suggested it offers **Leave Alone**, which keeps the
+selected photos out of that look. The count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
+
+Photos select as files do on the desktop. A click selects one, **Shift-click** a range, and **Cmd/Ctrl-click** adds or
+removes one. Drag from empty space to draw a box around photos: a plain box replaces the selection, **Shift** adds to
+it, and **Cmd/Ctrl** flips the photos it touches; the page scrolls when the box reaches an edge, and **Esc** puts back
+what was selected. A click on empty space clears the selection, except while **Select** is on. The arrow keys move
+the selection and **Shift** with an arrow extends it; **Cmd/Ctrl+A** selects everything shown, **Shift+Cmd/Ctrl+I**
+inverts, and **Esc** clears. **Space** opens Quick Look; with several photos selected its arrows step through those.
+The rating and flag keys work there too, on the photo you are looking at, and **Z** or a click shows it at actual size.
 
 The count on the selection bar (**20 selected**, named **Selected Photos**) opens a list of the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
@@ -624,6 +775,21 @@ separate from failures, and retry remains an explicit choice over the original f
 Selection is local to this project visit and does not narrow whole-project archives, automation or
 Cloud backup.
 
+## Undo on the project page
+
+**Cmd/Ctrl+Z** takes back the last light change you made on this page, one step at a time, and
+**Shift+Cmd/Ctrl+Z** makes it again. **Edit** shows both with the change they act on, such as *Undo Rating*.
+They cover ratings, flags, photo names, the project's name, product details, product groups, and
+**Use the Original** or **Leave Out** pressed on this page or in Full Review, which also has its own Undo. A change to a whole selection is one step.
+Taking one of those two back also takes it out of the choices the page offers to remember.
+
+- Undo never replaces something newer. A photo changed since, in another tab or on another device, is left
+  as it is and the page says so. Redo works on every photo of the step or on none.
+- The steps last until you leave the project. Opening one of its photos in the editor keeps them.
+- Keep, saved versions, notes, the project color, archive and delete have their own way back and are not
+  part of this. Removed photos and exports cannot be undone.
+- In a text field, a dialog, Ask, or the editor, the same keys belong to that place.
+
 ## Find saved sources
 
 Expand **Filters** and use **Saved Sources** to combine source type, snapshot structure and
@@ -647,7 +813,8 @@ the 12 documents shown one by one: pick, reject or rate*. A document removed
 while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
-document's title, the picks and rejects so far, five click-to-set rating stars, **Pick** and
+document's title, the picks and rejects so far, the photos to go through (**All Photos**, **Unflagged**,
+**Picks**, **Rejects** or **Unrated**, taken as they stand when you choose), five click-to-set rating stars, **Pick** and
 **Reject** buttons, **Compare** and **Keep 100%** on wider windows, the full key list (**?**) and a
 **Close** button. The main keys also stand in one line under the photo. When Cull reopens where you
 left it, that line says which photo it picked up at until you press a key.
@@ -687,14 +854,19 @@ Keys:
 | **U** | Clear the flag (stay here) |
 | **Cmd/Ctrl+Z** | Undo the last rating or flag mark |
 | **Z** | Zoom to 100%, or back to fit |
-| **C** | Compare side by side |
+| **C** | Compare side by side; zoom and pan then move both photos together |
+| **↑** / **↓** | In Compare, choose the other photo |
+| **S** | In Compare, swap the two photos, which pins the one on the right |
 | **L** | Keep 100% between photos |
+| **F** | Choose which photos to go through: all, unflagged, picks, rejects or unrated |
+| **I** | Photo Info |
 | **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
 reaching for the mouse; clearing deliberately stays put so you can re-judge. After a keyboard
 rating or pick/reject on the final photo, Cull shows its result: the picks, rejects and unflagged
-photos, with **Show Rejects in Grid**, **Show Picks in Grid** and **Done**. Press **←** to go back
+photos, with **Go to Unflagged** when some were passed by, **Show Rejects in Grid**, **Show Picks in Grid** and
+**Done**. Moving past the last photo with **→** or **Space** shows the same result. Press **←** to go back
 to the last photo and change it.
 Clicking **Pick**
 or **Reject** advances in the same way, except in Compare; clicking a flag again clears it and
@@ -770,11 +942,12 @@ Ask can offer **Do the rest like this** for an eligible kept edit. Review the ex
 ## On this device: the project summary
 
 Below the documents grid, a line sums up the photo count, the project's size here and when it was
-last edited. Open **Project Info** for **Layers**, **Megapixels**, **Created**, **Last opened**, and
+last edited. The size counts only what is stored in the project, so linked photos are named beside it: *"5 photos ·
+linked, 2.3 KB stored"*, or *"2 linked, …"* when only some are. Open **Project Info** for **Layers**, **Megapixels**, **Created**, **Last opened**, and
 **Times opened**. The three timestamps show a relative label; hover or focus one to see
 the absolute date. **Times opened** reads *"Never"* until the project has been opened.
 Where the browser exposes a storage estimate, a **GIMPshop storage** meter follows (**GIMPshop on this Mac** in the desktop app), showing
-used against quota; its bar changes colour as it passes 70% and again at 90%.
+used against quota. From 80% used, a bar shows it under the photos too.
 
 Every number here is computed on your device from data the app already stores — the
 project's document list, each snapshot's stored byte estimate, and the document revision
@@ -835,21 +1008,44 @@ sessions.
 
 ## Portable project archives (.gimpshoproj)
 
-Open a saved-look CLI review archive with **File > Open…**, then choose **Open Local Project**.
+Open a saved-look CLI review archive with **File > Open…**, then choose **Done**.
 It can contain editable results, held drafts, and originals for holds without drafts. Filter document
 titles for `Needs check`, then open **Cull** to review the filtered photos with the keyboard.
 See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
 
 **Project options ▸ Back Up Project…** in the detail header writes a single portable `.gimpshoproj` file you
-can move between devices or browsers with no account and no cloud. It contains:
+can move between devices or browsers with no account and no cloud. It first opens a dialog that lists what the
+file holds and what it leaves out; press **Back Up** to make it. The dialog shows how many photos are done, and
+**Stop** ends the work without saving anything. The file contains:
 
-- the project's metadata — name, notes, colour tag, timestamps;
+- the project's metadata — name, notes, color tag, timestamps;
 - per-document metadata **including each document's rating and flag**;
+- each photo's **product group** and its details from a product list (SKU, web handle, title, image position);
+- **products** with their codes, notes and shots;
+- the **Instructions for Ask** and **Saved Decisions**;
+- the settings of **saved looks**, as the same text a look file holds: no sample photos, photo names or proof;
+- how the photo grid is shown: sort order, photo size, square photos and Group by Product;
 - a full-fidelity `.gimpshop` archive for each readable snapshot document;
-- the original bytes for each readable File-backed document.
+- the original bytes for each readable File-backed document, with the camera and location details inside them.
+
+Anyone who opens the file can read all of it.
 
 Deliberately excluded: per-document **version history** (history-class data that stays
-local), device-local analytics such as stored bytes and open counts, the Instructions for Ask and Saved Decisions, and documents whose bytes are not on this device.
+local); Ask conversations, drafts and past runs; accounts, keys, spending and answers about sending photos; links to
+files and folders on this device, watched folders and schedules; export history, export presets and brand kits; photos
+left out of looks and remembered choices; looks with steps the engine wrote, and details only a newer version of the
+app knows (the result says so); the date a photo saved in the project was taken; device-local analytics such as stored bytes and open
+counts; and documents whose bytes are not on this device.
+
+### Move a project to another Mac
+
+1. On this Mac, choose **Project options ▸ Back Up Project…** and press **Back Up**.
+2. Copy the `.gimpshoproj` file to the other Mac, for example with AirDrop or a USB drive.
+3. On the other Mac, choose **File > Open…** and pick the file. It opens as a new project; nothing already there changes.
+4. To use one of its looks, open **Looks**. Under **From your project backup**, pick the look and try it on three
+   photos. A look cannot run on the other Mac until it has passed there.
+
+The project stays on the first Mac too. The two copies are separate: later changes to one do not reach the other.
 
 This is a portable transfer, not an unconditional complete-backup guarantee. If any
 document has to be skipped — a denied or missing file, a document that lives on another
@@ -883,15 +1079,23 @@ document that would breach a limit fails the export rather than being silently o
 **To import**, open or drag-and-drop a `.gimpshoproj` file the same way you open an image.
 It is brought in as a **fresh Local project** — never a document tab — with fresh ids for
 the project and every document, so re-importing is safe. If the name already exists it is
-de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project.
+de-collided with a ` (2)`, ` (3)`… suffix. The hub then jumps to the imported project. A **Restoring Project** dialog
+counts the photos; **Hide** closes it and the restore goes on.
 
 The result is reported honestly:
 
-- **Import Complete** (or **Import Completed With Skips**) lists what was added and what was
-  skipped, with **Open Local Project** to dismiss.
-- **Import Added No Documents** appears when nothing could be materialised. The empty Local
+- **Import Complete** (or **Import Completed With Skips**) says how many photos came back and lists what was
+  skipped, with **Done** to dismiss. **Also restored** names the product groups, instructions, decisions
+  and looks that came back, and **Not restored** says what could not be read or saved. A damaged part is left out by
+  itself; the rest still comes back.
+- **Import Added No Documents** appears when nothing could be materialized. The empty Local
   project is preserved so you can inspect its metadata or recover the sources; you can
   **Open Empty Project** or **Delete Empty Project** (which asks to confirm).
+
+A backup made by an older version still opens, and the result says that it never held product groups, instructions,
+decisions or looks. An older version also opens a newer backup, without those parts.
+
+If the file came from someone else, read its Instructions for Ask before you use Ask in the restored project.
 
 A `.gimpshoproj` archive and Cloud backup cover different material, and neither is a strict
 superset of the other: a portable archive can carry readable File-backed originals that
@@ -912,7 +1116,7 @@ deliberately "backup", not "sync": conflicts resolve last-write-wins at project
 granularity, so the honest promise is a restorable copy, not live multi-device merging.
 
 **Turning it on.** In a project's detail view, the **Cloud backup** section carries a
-switch labelled *"Back up this project to your account."* While it is off, the section
+switch labeled *"Back up this project to your account."* While it is off, the section
 reads *"Off — this project stays on this device only. Turn on backup to keep a copy in your
 account and restore it on any device."* Turning it on runs a backup immediately.
 
@@ -937,7 +1141,7 @@ backup unavailable."* If initialization fails, it settles on an error rather tha
 indefinitely. **Retry checking Cloud backup** starts a fresh account-bound check; Cloud actions stay
 unavailable until that exact check succeeds.
 
-**What uploads, per opted-in project:** the project's metadata (name, notes, colour tag,
+**What uploads, per opted-in project:** the project's metadata (name, notes, color tag,
 timestamps, and each document's metadata including its small thumbnail), plus one lossless
 `.gimpshop` archive per **snapshot** document. Each document archive is capped at **50
 MiB**. The backup preflight completes for every included snapshot before it starts a Cloud write;
@@ -959,8 +1163,10 @@ lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened
   uploads off and leaves an account-bound local management state; **Delete cloud copy** is available
   only while that state still matches the signed-in account. A failed deletion stays available as
   **Retry deleting cloud copy**.
-- Deleting a project on this device leaves its Cloud backup in place. Turn off backup with **Delete
-  cloud copy** first if you want both gone.
+- Deleting a project on this device, even permanently, leaves its cloud copy. To delete that too, turn
+  backup off and choose **Delete cloud copy** first, or use the delete button on its **In cloud** card
+  after deleting the project permanently.
+- Removing a photo from a project with backup on also removes it from the cloud copy at the next backup.
 - **Delete from Cloud** on a remote card is a real deletion, confirmed by a dialog that
   states it "removes the stored copy and its files from your account. Copies already on
   other devices are untouched."
@@ -1019,17 +1225,18 @@ corrupt."** Opening stops with an error instead of pretending the document is ed
 silently flattening it. Snapshot headers are checked before any large raster allocation, so
 a damaged record fails safely.
 
-**"This editable snapshot is too large for this device. Choose Save Flattened to continue."** The app offers
-**Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get *"This snapshot exceeds this device’s available Library storage
-budget."* Free some space or make the document smaller. If the browser has no storage available:
-*"Library snapshot storage is unavailable in this browser."*
+**"This photo is too large to save with its layers on this device. Choose Save Flattened to continue."** The app offers
+**Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get a message that says how much more room
+is needed, or *"This photo is too large to save as a version on this device. Use Save Project As to keep it as a file."* If the browser has no storage available:
+*Projects can’t save in this browser. Use Save Project As… to keep a file.*
+In the desktop app: *Projects can’t save on this device right now. Restart the app and try again.*
 
 **"The photo changed before you confirmed, so nothing was added. Review it and try again."** A flattened
 capture is bound to the exact document revision it was assessed against. Review the
 document and try again.
 
 **"Projects could not be loaded."** The library database could not be read, and the pane says
-which failure it hit. *"Library snapshot storage is unavailable in this browser"* means this browser exposes no local
+which failure it hit. *Projects can’t save in this browser. Use Save Project As… to keep a file.* means this browser exposes no local
 database at all — private browsing, or storage switched off — and no retry is offered, because
 none can succeed; enable browser storage and reload. *"Another GIMPshop Web tab has the library
 database open"* means an older tab is holding the database against an upgrade; close it and
@@ -1056,15 +1263,17 @@ system wrote the files; confirm them yourself.
 ## Boundaries
 
 - Project data — metadata, thumbnails, snapshots, versions, ratings, notes, analytics, and
-  captured file handles — stays in this browser on this device. The only thing that can
-  leave is a project you opt into **Cloud backup** in a hosted build, and even then only its
-  metadata and snapshot documents.
+  captured file handles — stays in this browser on this device. A project leaves
+  only when you opt it into **Cloud backup** in a hosted build, and even then only its
+  metadata and snapshot documents. In the `agentic` build, photos you choose to send with Ask's model or the image
+  engine go to the service named before you send.
 - **Cloud backup is absent from standalone builds** and off by default in hosted builds. It
   is backup, not conflict-free sync: last-write-wins, no live merging, and multi-user
   collaboration is not offered.
 - A portable archive is **not guaranteed** to contain remote-only, unreadable,
   permission-denied, or intentionally excluded documents. Inspect the result dialog before
   treating the file as a complete backup.
-- Camera RAW is unsupported until a distribution-cleared decoder ships.
+- Camera RAW other than DNG, NEF and ARW is not supported. For a RAW in a project, culling's large preview, version
+  review and photo measurements show nothing; open the photo to see it at full size.
 - Survival of browser-managed IndexedDB is not guaranteed if the browser clears site data or
   disables storage.

@@ -149,7 +149,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectPanel } from './ProjectPanel';
 import { APPLY_PROJECT_LOOK_LABEL, APPLY_PROJECT_LOOK_UNSAVED, takeProjectMethodsRequest } from '@/ui/projects/projectMethodsRequest';
 import { PROJECT_CREATE_COPY } from '@/ui/projects/projectCreateCopy';
-import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_RENAME_COPY } from '@/ui/projects/projectRenameCopy';
 import { installPlatformHost, webPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 
@@ -369,19 +369,6 @@ describe('ProjectPanel', () => {
     expect(actions.showToast).not.toHaveBeenCalled();
   });
 
-  it('hydrates from the loading empty state and replaces it with actionable empty copy', () => {
-    useLibraryStore.setState({ hydrated: false, hydrationStatus: 'loading', projects: [] });
-    render(<ProjectPanel />);
-
-    expect(screen.getByText('Loading projects…')).not.toBeNull();
-    expect(hydrateLibrary).toHaveBeenCalledTimes(1);
-
-    act(() => useLibraryStore.setState({ hydrated: true, hydrationStatus: 'ready' }));
-
-    expect(screen.queryByText('Loading projects…')).toBeNull();
-    expect(screen.getByText('No projects yet. Create one to group related documents.')).not.toBeNull();
-  });
-
   it('validates and trims create/rename names and dispatches browser and delete actions', async () => {
     const campaign = project();
     useLibraryStore.setState({ projects: [campaign] });
@@ -461,15 +448,16 @@ describe('ProjectPanel', () => {
     expect(screen.getByRole('button', { name: 'Open Remote concept — ' + PROJECT_PLACEHOLDER_REFUSAL }).getAttribute('aria-disabled')).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
-    const removeSnapshot = screen.getByRole('alertdialog', { name: 'Remove Document' });
-    expect(removeSnapshot.textContent).toContain('Remove “Hero retouch.psd” from Campaign? Its stored snapshot will be deleted.');
-    await user.click(within(removeSnapshot).getByRole('button', { name: 'Remove Document' }));
+    const removeSnapshot = screen.getByRole('alertdialog', { name: 'Remove Photo' });
+    expect(removeSnapshot.textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(snapshot, { name: 'Campaign' }));
+    await user.click(within(removeSnapshot).getByRole('button', { name: 'Remove Photo' }));
     expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
     await user.click(screen.getByRole('button', { name: 'Remove Linked source.png from Campaign' }));
-    const removeHandle = screen.getByRole('alertdialog', { name: 'Remove Document' });
-    expect(removeHandle.textContent).toContain('Remove “Linked source.png” from Campaign? The linked file stays on your device.');
-    await user.click(within(removeHandle).getByRole('button', { name: 'Remove Document' }));
+    const removeHandle = screen.getByRole('alertdialog', { name: 'Remove Photo' });
+    expect(removeHandle.textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(handle, { name: 'Campaign' }));
+    expect(removeHandle.textContent).toContain('The linked file stays on your device.');
+    await user.click(within(removeHandle).getByRole('button', { name: 'Remove Photo' }));
     expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'handle-ref');
   });
 
@@ -555,7 +543,7 @@ describe('ProjectPanel', () => {
     const view = render(<ProjectPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
-    expect(cappedActions.showToast).toHaveBeenCalledWith(documentTabLimitMessage(), 'error');
+    expect(cappedActions.showToast).toHaveBeenCalledWith(documentTabLimitMessage(), 'refused');
     expect(cappedActions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
 
     const openedDocument = createBlankDocument(800, 600, 'Original camera filename');

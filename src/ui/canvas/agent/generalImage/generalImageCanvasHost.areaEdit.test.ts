@@ -1,3 +1,4 @@
+import { renderGeneralImageAreaPreviewPatch } from './generalImageLivePreview';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as areaEditModule from '@/lib/automation/generalImage/areaEdit';
 import {
@@ -5,11 +6,13 @@ import {
   measureOutsideFeatherMaxDelta,
   sliceRgbaRect,
 } from '@/lib/automation/generalImage/areaEdit';
+import { capturedPhotoShare } from '@/lib/automation/generalImage/capturedPhotoShare';
+import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { createGeneralImageCanvasPort, renderGeneralImageAreaPreviewPatch } from './generalImageCanvasHost';
+import { createGeneralImageCanvasPort, } from './generalImageCanvasHost';
 
 function createStatefulRasterTestHost(width: number, height: number, basePixels: Uint8Array) {
   const layerBuffers = new Map<string, { width: number; height: number; data: Uint8Array }>();
@@ -83,6 +86,27 @@ beforeEach(() => {
 });
 
 describe('generalImageCanvasHost area edits', () => {
+  it.each([[true, 'the photo'], [false, 'an unknown photo, so all of it']])('measures the crop against the photo on a wider canvas (sample available: %s): %s', async known => {
+    // The photo is the left half of the canvas, so a crop shows twice the share of the photo that it is of the canvas.
+    const width = 1600, height = 600;
+    const basePixels = Uint8Array.from({ length: width * height * 4 }, (_, at) => Math.floor(at / 4) % width < width / 2 ? 255 : 0);
+    const host = createStatefulRasterTestHost(width, height, basePixels);
+    const captureCompositeSample = vi.fn((doc: { width: number; height: number; layers: readonly Layer[] }) => host.renderComposite(doc));
+    useEditorStore.getState().setDocument(createDocument({
+      id: 'half-empty', name: 'Half empty', width, height, layers: [createRasterLayer({ id: 'base', name: 'Background', width, height })], activeLayerId: 'base',
+    }));
+    useEditorStore.setState({ resourceBridge: host.bridge });
+    const mask = Float32Array.from({ length: width * height }, (_, at) => at % width >= 40 && at % width < 100 && at >= 40 * width && at < 100 * width ? 1 : 0);
+    const compositor = { ...host.compositor, ...(known ? { captureCompositeSample } : {}) };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const capture = await port.capture(new AbortController().signal, {
+      selection: 'editable', areaMask: ensureFeatheredAreaMask(mask, width, height, { featherRadiusPx: 4 }), providerTarget: { provider: 'openai' }, areaEdit: true,
+    });
+    const { cropRect } = capture!.areaEdit!;
+    expect(cropRect.x + cropRect.width).toBeLessThanOrEqual(width / 2);
+    expect(capturedPhotoShare(capture!.asset)).toBeCloseTo(known ? 2 * cropRect.width * cropRect.height / (width * height) : 1, 5);
+  });
+
   it('preserves bit-identity outside the feathered mask after Keep and restores the exact original on Undo', async () => {
     const width = 320;
     const height = 240;
@@ -133,6 +157,7 @@ describe('generalImageCanvasHost area edits', () => {
     expect(capture!.areaEdit).toBeDefined();
     expect(capture!.areaEdit!.cropRect.width).toBeLessThan(width);
     expect(capture!.selectionMask?.role).toBe('mask');
+    expect(generalImageInspectionCapture(capture!.asset)).toBe(capture);
     const { cropRect } = capture!.areaEdit!;
     const local = { x: 5, y: 7, width: 9, height: 11 };
     const docRect = { ...local, x: cropRect.x + local.x, y: cropRect.y + local.y };

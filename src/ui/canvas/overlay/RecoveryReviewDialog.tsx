@@ -1,7 +1,9 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useId, useLayoutEffect, useRef } from 'react';
-import { FileImage, History, Trash2, TriangleAlert } from 'lucide-react';
+import { FileImage, History, TriangleAlert } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { Checkbox, Dialog } from '@/ui/primitives';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
@@ -88,14 +90,19 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const canConfirm = deletion?.rows.some(canRetryRecoveryDeletion) ?? false;
   // A successful read is the expected case; its limit is an About recovery fact, not news.
   const status = phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'deleting' ? deleteCopy.pending : notice === copy.inventoryRead ? null : notice;
+  // Delete and Restore share the footer's last seat: the late second click of one must not do the other.
+  const seatHeld = useHeldAfterSwap(!open ? null : deletion ? 'delete' : restoreBatch?.settled && nothingOffered ? 'done' : 'restore');
   const footer = deletion ? <>
     <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
-    <button aria-disabled={busy || !canConfirm} className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm(deletion.rows.filter(canRetryRecoveryDeletion).length)}</button>
-  </> : <>
+    <button aria-disabled={busy || !canConfirm || Boolean(seatHeld)} data-swap-held={seatHeld && !busy && canConfirm ? 'true' : undefined} className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => { if (!busy && canConfirm && !seatHeld) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm(deletion.rows.filter(canRetryRecoveryDeletion).length)}</button>
+  </> : restoreBatch?.settled && nothingOffered ? (
+    // Every copy is back: nothing is left to restore, delete or put off.
+    <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={onClose} type="button">{copy.done}</button>
+  ) : <>
     {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
     <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass + ' mr-auto'} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
-    <button aria-disabled={!actionable} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
+    <button aria-disabled={!actionable || Boolean(seatHeld)} data-swap-held={seatHeld && actionable ? 'true' : undefined} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered || seatHeld) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
   </>;
   // Neutral on purpose: the accent marks the checked rows and Restore, not every document.
   const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-panel text-secondary"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
@@ -186,7 +193,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               </ul>
             </>
           ) : phase === 'loading' ? <WaitRows local className="p-1" name="your recovery copies" rows={4} status={copy.loading} />
-            : actionable ? <DialogEmptyState icon={History} message={copy.empty} /> : null}
+            : actionable ? <DialogEmptyState spot="setDone" message={copy.empty} /> : null}
         </div>
         <DialogDetails summary={copy.about}>
           <div className="space-y-2 text-[12px] leading-5">

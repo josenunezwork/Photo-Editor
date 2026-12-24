@@ -9,11 +9,12 @@ differently enough that it is worth getting the distinction straight before you 
   and the **Image** / **Filter** menus; **3D LUT** is the 62nd, and a new LUT asset is chosen with
   **Import 3D LUT…** at the top of the Add popover. These editable nodes render on the GPU every
   frame, never touch the layer's stored pixels, can be re-ordered, disabled, faded, or deleted at
-  any time, and are clipped by the active selection.
-- **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that process the whole
-  active raster layer and bake one undoable pixel change. **Content-Aware Fill** instead writes only
+  any time, and keep the area that was selected when you added them.
+- **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that read the whole
+  active raster layer and bake one undoable pixel change; twelve of them change only the selected
+  part when something is selected. **Content-Aware Fill** instead writes only
   inside a required selection, while **Extract palette from image** reads the composite and changes
-  no pixels. Twenty-one parameterized actions open a dialog titled with that action's name; it shows
+  no pixels. Twenty-one parameterized actions open a dialog titled with its menu name; it shows
   the adjustable values and a live preview of the layer in the dialog, not on the canvas. Twenty-three
   actions live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
@@ -57,7 +58,7 @@ Any of these work:
   it to the selected layer's effect stack. These items are disabled unless a layer is selected and
   it is not a group.
 - **Adjust ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
-  picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search adjustments…* covers the other 61 operations. A counter to the right of the field shows
+  picker for a user-selected `.cube` LUT. Beneath it, a search field labeled *Search adjustments…* covers the other 61 operations. A counter to the right of the field shows
   `visible/total`. Type to filter by operation name, category, description text, parameter label, or
   curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
@@ -100,19 +101,18 @@ buttons, or dragged to a new position. The stack header has:
 
 ### Effects and selections
 
-A live selection clips effects. The compositor mixes `original → adjusted` per pixel by the
-selection's coverage value, so a feathered selection gives a feathered filter edge and a partially
-selected pixel gets a partial amount of the effect.
+An effect added while something is selected changes only that area, and keeps it: selecting
+something else or choosing **Select ▸ None** afterwards leaves it as it is. A feathered selection
+gives a feathered filter edge, and a partly selected pixel gets a partial amount of the effect.
 
-This is evaluated against the document's **current** selection every frame — it is not captured
-when you add the node. If you add a Gaussian Blur while a circle is selected and then choose
-**Select ▸ None**, the blur immediately applies to the whole layer. To make a filter permanently
-local to a region, use a layer mask instead of a selection.
+To see or change the area later, use **Select This Area**, **Use Current Selection** and **Cover
+Whole Layer** in the effect's **Adjustment actions** menu. See
+[An adjustment keeps the area it was made in](adjustments.md#an-adjustment-keeps-the-area-it-was-made-in).
 
 ### The 62-operation catalog
 
 For the 61 searchable operations, descriptions below are the text the app itself shows under each
-entry in the **Add** popover. The 3D LUT sentence is its `opSearch.ts` metadata; the popover exposes
+entry in the **Add** popover. The 3D LUT sentence is its `adjustmentSearch.ts` metadata; the popover exposes
 that node through **Import 3D LUT…** rather than a search row. Parameter names are the labels in the
 node editor; the value in parentheses is the default.
 
@@ -144,7 +144,7 @@ node editor; the value in parentheses is the default.
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (0), Tint (0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds (0.4), Yellows (0.6), Greens (0.4), Cyans (0.6), Blues (0.2), Magentas (0.8) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | A 3×3 grid of Red/Green/Blue ← Red/Green/Blue, Monochrome (off) |
-| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered colour, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered color, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
 | 3D LUT | Apply a locally imported 3D color lookup table non-destructively in the linear working space. | Local Iridas `.cube` asset (`LUT_3D_SIZE` 2…32; picker limit 1 byte–2 MiB). Use the node's Fade control for overall strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33), Midtones (#9c5f86), Highlights (#f4dbaa), Amount (1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (1) |
@@ -184,8 +184,8 @@ instead of guessing a replacement; import the LUT again to create a new reversib
 | Sharpen | Apply direct detail sharpening with radius, strength, and threshold. | Radius (0.75, 0.24…4), Strength (0.6, 0…3), Threshold (0) |
 | High Pass | Isolate high-frequency detail for sharpening and texture workflows. | Radius (10, 1…50) |
 
-**Sharpen** and **Clarity** change lightness only and stay within the range of the neighbouring
-pixels, so they draw no coloured outlines or glowing edges, and highlights and shadows roll off
+**Sharpen** and **Clarity** change lightness only and stay within the range of the neighboring
+pixels, so they draw no colored outlines or glowing edges, and highlights and shadows roll off
 instead of clipping. Clarity leaves strong edges alone and adds texture and local contrast. Print and
 graphics get less punch than before. A node made before this change, a built-in look and a saved
 recipe keep the earlier rendering; replace the node to get the new one. **Unsharp Mask** stays GIMP's
@@ -199,6 +199,9 @@ per-channel filter.
 | HSV Noise | Perturb hue, saturation, and value for colorful texture and variation. | Dulling (2), Hue (3), Saturation (0.04), Value (0.04), Seed |
 | Spread | Randomly displace each pixel within a radius to scatter and roughen detail. | Amount X (5 px), Amount Y (5 px) |
 | Film Grain | Layer realistic grain with size, intensity, and monochrome controls. | Intensity (0.15), Size (1), Monochrome (on) |
+
+**Film Grain** used to repeat its pattern every few pixels, which showed as faint vertical lines. A newly
+added Film Grain does not. Grain already stored in a document, look or recipe keeps its older pattern.
 
 Procedural operations — **Film Grain**, **Clouds**, **Glitch**, **Spread**, and anything that
 exposes a Seed parameter — get a fresh random seed each time you add a new instance, so two grain
@@ -216,7 +219,7 @@ applied result match exactly.
 | Operation | What it does | Parameters |
 | --- | --- | --- |
 | Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−0.5), Midpoint (0.5), Roundness (0.5), Feather (0.4) |
-| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (135°), Elevation (45°), Depth (2) |
+| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Light angle (135°), Light height (45°), Depth (2) |
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (1.5, 0.1…6) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (8), Strength (0.7), Threshold (0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (8 px), Angle (45°) |
@@ -227,8 +230,8 @@ applied result match exactly.
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (3, 2…8) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (0.7), Position Y (0.3), Intensity (1), Size (1), Color (#fff0cc) |
 | Light Leak | Wash the frame with an angled analog color leak. | Angle (45°), Intensity (1), Coverage (0.5), Color (#ff7a3c) |
-| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (8), Detail (6), Amount (1), Low Color (#10131c), High Color (#e8eefc) |
-| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0.5), Block Size (24), RGB Shift (8) |
+| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (8), Detail (6), Amount (1), Low color (#10131c), High color (#e8eefc) |
+| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0.5), Block size (24), RGB shift (8) |
 
 #### Distort (9) — Filter ▸ Distort
 
@@ -238,16 +241,16 @@ applied result match exactly.
 | Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. | Amplitude (10 px), Wavelength (40 px), Orientation (Horizontal / Vertical / Both) |
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (10 px), Wavelength (40 px), Phase (0), Center X (0.5), Center Y (0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (0.5, −1…1), Radius (0.6) |
-| Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main (0), Edge (0), Zoom (0), each −1…1 |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (each −100…100), Red Fringe, Blue Fringe (each −10…10) |
+| Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Curvature (0), Edge curvature (0), Zoom (0), each −1…1 |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (each −100…100), Red fringe, Blue fringe (each −10…10) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
-| Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (6 px), Mode (Radial / Linear), Angle (0°) |
+| Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (6 px), Mode (Radial / Linear), Angle (0°, Linear only) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (6, 3…24), Angle (0°) |
 
 **Lens Distortion vs Lens Correction.** They are deliberately different operations. *Lens
-Distortion* is the creative one with three normalised −1…1 knobs. *Lens Correction* is the faithful
-GEGL port: pixel-space remap, a movable optical centre (X/Y Shift), vignette correction (Brighten),
-and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), using GEGL's own ranges.
+Distortion* is the creative one with three normalized −1…1 knobs. *Lens Correction* is the faithful
+GEGL port: pixel-space remap, a movable optical center (X / Y shift), vignette correction (Brighten),
+and per-channel chromatic-aberration correction (Red fringe / Blue fringe), using GEGL's own ranges.
 
 ## Part 2 — Photo actions
 
@@ -255,7 +258,8 @@ and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), usin
 
 A photo action reads the active raster layer back from the GPU, runs a pure CPU algorithm on those
 pixels, and writes the result back as **one** history command named after the action. Twenty-three
-of the 25 process the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill**, which is not one of the 25 — process only the selected region, and **Extract palette
+of the 25 read the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill**,
+which is not one of the 25 — process only the selected region, and **Extract palette
 from image** reads the composite and writes no pixels at all.
 
 Practical consequences:
@@ -274,27 +278,29 @@ Practical consequences:
   commands also require a selection, but neither is one of the 25 photo actions. **Extract palette
   from image** reads the composite and writes no pixels.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
-  layer is a group, an adjustment layer, or is locked. Text and shape layers are raster layers
-  carrying a live text or vector sidecar, so photo actions *are* enabled on them. Among the photo
+  layer is a group, an adjustment layer, or is locked, and on a text, shape or smart object layer, whose
+  pixels are redrawn from its source; the row says why. The Filter menu works on all of these. Among the photo
   actions, **Match Color to Layer Below** additionally requires a raster layer below it in the same
   parent, **Content-Aware Fill** additionally requires a selection, and **Extract palette** only
   requires an open document. The separate **Smooth Fill** and **Remove Red-eye** commands require an
   unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
   own controls, seeded with the shipped defaults (or what you last applied this session), a
-  **Reset** button, and a live preview with a **Before** button (click to compare, hold to peek). Applying at the defaults produces exactly the result
+  **Reset** button, and a live preview with a **Before** button (click to compare, hold to peek). `Enter` applies, from a slider too. Applying at the defaults produces exactly the result
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
   **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.
-- **The History entry names what you changed.** At defaults it reads `Denoise (Non-Local Means)`;
-  move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
+- **Filter ▸ Repeat (`Cmd/Ctrl+F`) runs the last one again** on the current layer, with the same settings and
+  without the dialog.
+- **The History entry names what you changed.** At defaults it reads `Denoise`;
+  move a value and it reads `Denoise (Strength 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
   was decided.
-- **It runs off the main thread, and you can cancel it.** A centred spinner appears over the
+- **It runs off the main thread, and you can cancel it.** A centered spinner appears over the
   canvas reading the action's name followed by an ellipsis — for example
   `Denoise…` — with a **Cancel** button beside it. The pixel computation happens on
   a background thread, so the tab keeps responding while it runs: the spinner animates, the window
-  scrolls, and Cancel takes effect immediately rather than after the work finishes. Cancelling
+  scrolls, and Cancel takes effect immediately rather than after the work finishes. Canceling
   leaves the layer exactly as it was and adds nothing to History. Long-running actions are still
   bounded by a working-resolution cap; see *Working-resolution caps* below.
 
@@ -305,15 +311,15 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 
 | Menu item | Algorithm | Default settings |
 | --- | --- | --- |
-| Image ▸ Repair & Detail ▸ Local Contrast… *(also found as Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | 8 × 8 tiles, clip limit 2.5 |
+| Image ▸ Repair & Detail ▸ Local Contrast… *(also found as Adaptive Equalize (CLAHE))* | Contrast-Limited Adaptive Histogram Equalization (Zuiderveld 1994), applied to luma so hue and saturation do not shift | contrast limit 2.5, 8 × 8 tiles |
 | Image ▸ Repair & Detail ▸ Equalize | Global per-channel histogram equalization via the cumulative histogram; transparent pixels are excluded and left untouched | none |
 | Image ▸ Repair & Detail ▸ Dehaze… | Dark Channel Prior haze removal (He, Sun & Tang 2009) | patch radius 7, haze retention 0.95, smoothing radius 12 |
-| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Colour Restoration (Jobson et al. 1997) plus a simplest-colour-balance tail clip; lifts shadow detail and neutralises casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
-| Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and colour noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
-| Image ▸ Repair & Detail ▸ Flatten Noise… *(also found as Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | lambda 14, 40 iterations |
+| Image ▸ Repair & Detail ▸ Even Out Lighting… *(also found as Retinex (MSRCR))* | Multi-Scale Retinex with Color Restoration (Jobson et al. 1997) plus a simplest-color-balance tail clip; lifts shadow detail and neutralizes casts | scales 15/80/250, alpha 125, beta 46, clip 1 |
+| Image ▸ Repair & Detail ▸ Denoise… *(also found as Denoise (Non-Local Means))* | Patch-similarity denoising (Buades et al. 2005) on the full-size pixels. Its strength follows the noise measured in the photo, and color noise is cleaned harder than lightness, so a photo without noise hardly changes | patch radius 2, search radius 5, Strength 32 (as much as was measured) |
+| Image ▸ Repair & Detail ▸ Flatten Noise… *(also found as Total Variation Denoise)* | ROF variational denoising via Chambolle's projection; flattens noise while keeping edges, giving a faintly cartoon finish | strength 14, 40 passes |
 | Image ▸ Repair & Detail ▸ Remove Specks… *(also found as Median Filter)* | Classic order-statistic rank filter; removes salt-and-pepper / impulse noise and dust that averaging denoisers smear | radius 1 (3 × 3 window) |
 | Image ▸ Repair & Detail ▸ Surface Blur… | Bilateral filter (Tomasi & Manduchi 1998); smooths texture and noise while keeping strong edges crisp | spatial radius 4, range sigma 30 |
-| Image ▸ Repair & Detail ▸ Edge-Preserving Smooth… *(also found as Edge-Preserving Smooth (Anisotropic))* | Perona–Malik anisotropic diffusion; diffusion stops at edges | 15 iterations, kappa 20, lambda 0.2 |
+| Image ▸ Repair & Detail ▸ Edge-Preserving Smooth… *(also found as Edge-Preserving Smooth (Anisotropic))* | Perona–Malik anisotropic diffusion; diffusion stops at edges | edge threshold 20, step size 0.2, 15 passes |
 
 ### Stylize and artistic
 
@@ -322,14 +328,14 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Image ▸ Artistic ▸ Painterly… *(also found as Painterly (Anisotropic Kuwahara))* | Anisotropic Kuwahara (Kyprianidis et al. 2009): elliptical, structure-tensor-oriented sectors, so brush strokes bend around contours | radius 6, tensor radius 2, anisotropy 2 |
 | Image ▸ Artistic ▸ Ink Sketch… *(also found as Ink Sketch (XDoG))* | eXtended difference-of-Gaussians with a soft `tanh` threshold; hand-drawn ink / charcoal line art | sigma 1.2, k 1.6, sharpen 18, epsilon 0.5, phi 12 |
 | Image ▸ Artistic ▸ Crosshatch Sketch… | Tonal pen-and-ink crosshatching; darkness is built from the density of overlaid hatch sets at engraving angles | spacing 5 px, line width 1.2 px |
-| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 0.05, 6 iterations, dot radius 1.4 |
+| Image ▸ Artistic ▸ Stipple… *(also found as Stipple (Weighted Voronoi))* | Weighted Voronoi stippling (Secord 2002) with Lloyd relaxation; dots render onto white "paper" | internal working edge 360 px, density 5%, dot size 1.4 px, 6 passes |
 | Image ▸ Artistic ▸ CMYK Halftone… | Four process-ink dot screens at the classic offset angles (C 15°, M 75°, Y 0°, K 45°), composited subtractively on white. **A look, not a separation** — the result is RGB and the app has no CMYK output. | cell size 6 px |
 | Image ▸ Artistic ▸ Low Poly… | Bowyer–Watson Delaunay triangulation of a jittered grid plus edge points, each triangle flat-filled from its centroid | cell size 40, jitter 0.5, 1 edge point per cell, seed 1 |
-| Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recoloured by region average — a stained-glass abstraction | region size 28, compactness 12, 10 iterations |
+| Image ▸ Artistic ▸ Cell Mosaic… *(also found as Superpixel Mosaic)* | SLIC superpixels (Achanta et al. 2012) recolored by region average — a stained-glass abstraction | cell size 28 px, compactness 12, 10 passes |
 | Image ▸ Artistic ▸ Pixel Sort… | Glitch-art luminance-span sorting; mid-tones melt into streaks while bright/dark structure anchors | horizontal, luma band 60–200, ascending |
-| Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbour upscale | 128-cell long edge, 24 colours |
-| Image ▸ Artistic ▸ Reduce Colors… *(also found as Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colours |
-| Search Commands: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colours |
+| Image ▸ Artistic ▸ Pixel Art… | Box-downscale to a small grid, median-cut adaptive palette, nearest-neighbor upscale | 128-cell long edge, 24 colors |
+| Image ▸ Artistic ▸ Reduce Colors… *(also found as Quantize Colors)* | Median-cut adaptive-palette quantization (Heckbert 1982 — the GIF algorithm), full resolution | 16 colors |
+| Search Commands: Dither (Floyd–Steinberg) | Error-diffusion dithering (7/3/5/1 ÷16 kernel) onto a median-cut adaptive palette (palette-only; **Filter ▸ Stylize ▸ Dither** is the menu Dither row) | 16 colors |
 
 ### Analysis and technical
 
@@ -345,11 +351,11 @@ searchable in **Search Commands** (`Cmd/Ctrl+K`).
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | Coarse-to-fine PatchMatch (Barnes et al. 2009): structure is found on a small copy, then real full-size pixels are copied and evened out at the edge. It looks at the selection plus a margin of 0.8 × its longest edge, from 64 to 768 px, seed 1. |
 | Edit ▸ Smooth Fill | An unlocked raster layer **and** a selection | Harmonic / Laplace fill at full size — the smoothest surface matching the surrounding boundary — with the grain of the photo around it. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
 | Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
-| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers colour statistics from a chosen reference photo or document. |
-| Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical colour transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
-| Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colours from the flattened composite. Review the selected subset, resulting Saved order and displaced colours, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
+| Image ▸ Repair & Detail ▸ Match Color to Reference… | An unlocked raster layer and a reference photo or open tab | Transfers color statistics from a chosen reference photo or document. |
+| Image ▸ Repair & Detail ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical color transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
+| Color panel ▸ **Extract palette from image** | An open document | Median-cut captures up to 8 colors from the flattened composite. Review the selected subset, resulting Saved order and displaced colors, then choose **Add Selected Colors**. Cancel writes nothing. It does not change document pixels. |
 
-`Extract palette from image` is the icon button in the Color panel's saved-colour row; its tooltip
+`Extract palette from image` is the icon button in the Color panel's saved-color row; its tooltip
 reads *Extract image colors to review before adding them to Saved*.
 
 ### Working-resolution caps
@@ -361,11 +367,11 @@ untouched.
 
 | Action | Working long-edge cap |
 | --- | --- |
-| Total Variation Denoise | 1024 px |
-| Painterly (Anisotropic Kuwahara) | 1200 px |
+| Flatten Noise | 1024 px |
+| Painterly | 1200 px |
 | Surface Blur | 1600 px |
-| Superpixel Mosaic | 2048 px |
-| Edge-Preserving Smooth (Anisotropic) | 2048 px |
+| Cell Mosaic | 2048 px |
+| Edge-Preserving Smooth | 2048 px |
 
 Two things follow from this, and both are deliberate:
 
@@ -378,10 +384,17 @@ Two things follow from this, and both are deliberate:
 
 Every other photo action runs at full resolution.
 
-**Denoise** runs at full resolution too. Its dialog preview works on a smaller copy, where shrinking
-has already averaged away much of the noise, so the preview shows less of the benefit than the
-result. Fine lightness noise on strong texture, such as leather or weave, is kept rather than risk the
-texture. A saved recipe's Denoise step keeps its earlier result, made on a 1024 px copy.
+**The dialog's 100% view.** The main preview is a smaller copy, where shrinking has already hidden
+fine noise and detail. **Denoise**, **Remove Specks**, **Surface Blur**, **Edge-Preserving Smooth**,
+**Flatten Noise**, **Ink Sketch** and **Normal Map** therefore also show a small area at 100%: the
+photo's own pixels, filtered exactly as **Apply Filter** writes them. It opens on the most detailed
+part. Click or drag on the main preview to choose another, or focus it and use the arrow keys (hold
+`Shift` for bigger steps). **Before** switches both views. **Flatten Noise** cannot show an area that
+holds clear pixels. The other photo actions depend on the whole photo, so they have only the main preview.
+
+**Denoise** runs at full resolution too. Fine lightness noise on strong texture, such as leather or
+weave, is kept rather than risk the texture. A saved recipe's Denoise step keeps its earlier result,
+made on a 1024 px copy.
 
 ## Choosing between similar-sounding entries
 
@@ -391,9 +404,9 @@ Several names appear in both halves of the catalog. They are different implement
 | --- | --- | --- |
 | A painterly look | **Filter ▸ Stylize ▸ Oil Paint** — axis-aligned Kuwahara, Radius 1–6 | **Image ▸ Artistic ▸ Painterly…** — oriented elliptical sectors that follow contours |
 | Print dots | **Filter ▸ Stylize ▸ Halftone** — single-channel angled dots, dot size and angle | **Image ▸ Artistic ▸ CMYK Halftone…** — four rotated process-ink screens with rosette |
-| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Search Commands) — error diffusion onto a 16-colour adaptive palette |
+| Dithering | **Filter ▸ Stylize ▸ Dither** — ordered dither into 2–8 levels | **Dither (Floyd–Steinberg)** (Search Commands) — error diffusion onto a 16-color adaptive palette |
 | Edge outlines | **Filter ▸ Stylize ▸ Edge Detect** — Sobel-magnitude strength knob | **Image ▸ Canny Edges…** — thinned, connected, hysteresis-linked single-pixel contours |
-| Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full colour range | **Image ▸ Artistic ▸ Pixel Art…** — coarse grid *and* a 24-colour palette; **Image ▸ Artistic ▸ Reduce Colors…** — palette only, full resolution |
+| Blocky pixels | **Filter ▸ Pixelize** — blocks, keeps the full color range | **Image ▸ Artistic ▸ Pixel Art…** — coarse grid *and* a 24-color palette; **Image ▸ Artistic ▸ Reduce Colors…** — palette only, full resolution |
 | Contrast lift | (**Image ▸ Auto Levels** / **Auto Contrast**, which append an editable Levels node) | **Image ▸ Repair & Detail ▸ Equalize** — global CDF remap; **Image ▸ Repair & Detail ▸ Local Contrast…** — per-tile, contrast-limited |
 | Noise reduction | **Filter ▸ Blur ▸ Gaussian Blur** / **Box Blur** — smooth everything | **Surface Blur…** (edge-aware, fast), **Edge-Preserving Smooth…** (Perona–Malik), **Denoise…** (patch similarity, best on texture), **Flatten Noise…** (flattens toward cartoon), **Remove Specks…** (impulse noise only) |
 | Sharpening | **Unsharp Mask**, **Sharpen**, **High Pass**, **Clarity** (local midtone contrast) | — |
@@ -416,7 +429,7 @@ per-node reset — applies to them too.
 ## Seeing what a filter did
 
 - **Before/After effects.** Press `Y`, use the split-view button in the canvas controls, or choose
-  **View ▸ Before and After**. The left side is labelled **Before** and the right
+  **View ▸ Before and After**. The left side is labeled **Before** and the right
   **After**. Hold `\` for a full-canvas Before peek, or hold `Shift+\` to peek without the
   selected adjustment. This bypasses live effect stacks,
   adjustment layers, and layer styles only — baked photo actions are on *both* sides, because they
@@ -451,7 +464,7 @@ id, not by menu label.
 - The automation bridge exposes `gimpshop.apply_photo_action` for one-step requests, taking a single
   `action` id.
 - The reusable-recipe lane is opened from a saved Library project in the Project Hub through
-  **Project options ▸ Apply Recorded Steps…**, which queues a durable local job to **Jobs** (and the
+  **Project options ▸ Apply Recorded Steps…**, which queues a durable local run to **Activity** (and the
   editor's Pro dock has the **Automation** panel for recipe JSON and the Agent Command inbox).
   Choosing Essentials or Pro changes what the editor discloses, not what is possible:
   Essentials reaches the same filter and photo-action commands through menus, shortcuts, and the
@@ -480,7 +493,7 @@ These are the app's real messages and what they mean.
   *…to halftone*, *…for edge detection*, *…for the normal map*, *…to sketch*, *…to filter*,
   *…for pixel art*). The selected layer is missing, is not a raster layer, or is locked. Select a
   raster layer and unlock it.
-- *No raster layer below to match colour from.* **Match Color to Layer Below** found no raster
+- *No raster layer below to match color from.* **Match Color to Layer Below** found no raster
   sibling underneath the active layer inside the same group.
 - *Open an image to extract a palette.* No document is open.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
@@ -537,18 +550,18 @@ Two more things worth knowing:
   running action's name, and its **Cancel** button stops the work rather than waiting for it. The
   reading and writing of the layer's pixels still happen on the main thread, so a very large
   document can produce a brief pause at the start and at the end of the action; the computation in
-  between does not block. The six capped actions are bounded on top of that, and the uncapped ones
+  between does not block. The five capped actions are bounded on top of that, and the uncapped ones
   are linear in pixel count.
 
 ## Boundaries
 
 Stated plainly, so you are not surprised:
 
-- **21 photo actions are parameterised; four are not.** **Content-Aware Fill**, **Match Color to
+- **21 photo actions are parameterized; four are not.** **Content-Aware Fill**, **Match Color to
   Layer Below**, **Extract palette**, and **Equalize** run with fixed settings; Equalize has nothing
   to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. There is
   still no on-canvas *preview* of a photo action before you
-  apply it — the preview is a smaller copy inside the dialog — so to dial a result back,
+  apply it — the preview stays inside the dialog — so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
   exists.
 - **Parameter ranges are a work budget, not a taste budget.** A parameter that multiplies the
@@ -556,17 +569,16 @@ Stated plainly, so you are not surprised:
   *size* of the image. The tab stays usable and Cancel still works — the computation is on a
   background thread — but a filter you have to cancel is not a filter you can use. So the ranges
   are chosen such that the most expensive legal combination stays within roughly twice the
-  default's cost. That is why Non-Local Means denoise stops at `searchRadius 6`, and why the Median
-  Filter — which has no resolution cap and therefore runs at full size — stops at `radius 2`. For
+  default's cost. That is why **Denoise** stops at **Search radius** 6, and why **Remove
+  Specks** — which has no resolution cap and therefore runs at full size — stops at **Radius** 2. For
   heavier impulse removal, run it twice: two undoable steps rather than one long wait.
-- The 23 whole-layer photo actions **ignore the active selection**; **Content-Aware Fill** is the
-  photo action that requires one. **Smooth Fill** and **Remove Red-eye** are separate selection-bound
-  Edit commands. If you need an ordinary filter confined to a region, add an effect node with a
-  selection active, or use a layer mask.
-- Effect-node selection clipping is **live**, not captured. Deselecting expands the effect to the
-  whole layer.
+- Eleven of the 23 whole-layer photo actions **ignore the active selection**; the twelve listed
+  under *What a photo action does* stay inside it, and **Content-Aware Fill** requires one.
+  **Smooth Fill** and **Remove Red-eye** are separate selection-bound Edit commands. To confine one
+  of the eleven to a region, run it on a duplicate layer and mask that layer.
+- An effect node keeps the area that was selected when it was added. Deselecting does not change it.
 - **Regional blur used for privacy is cosmetic, not redaction.** The local region treatment lane's
-  Regional Blur is explicitly documented as not secure redaction — details may remain recognisable
+  Regional Blur is explicitly documented as not secure redaction — details may remain recognizable
   or recoverable. Use Opaque Cover for sensitive information.
 - There is **no generated-image filter**. Image generation and image-to-image editing are not
   offered in the product UI or the editor. Applying every effect and photo action in this chapter

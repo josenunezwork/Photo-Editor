@@ -9,6 +9,18 @@ import { FullscreenQuad } from './gl/quad';
 import { Texture } from './gl/texture';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 
+let asyncTextureReadback = null as typeof import('./asyncTextureReadback') | null;
+
+/**
+ * Load the async reader ahead of a read. Once it is here, {@link CompositorReadback.readTextureSrgbAsync} submits the
+ * whole read before it returns to its caller; until then even an already fetched `import()` takes a task, in which an
+ * edit or Undo can redraw or recycle the texture just drawn.
+ */
+export async function loadAsyncTextureReadback(): Promise<typeof import('./asyncTextureReadback') | null> {
+  asyncTextureReadback ??= await import('./asyncTextureReadback').catch(() => null);
+  return asyncTextureReadback;
+}
+
 export interface ReadbackPixels {
   width: number;
   height: number;
@@ -344,7 +356,7 @@ export class CompositorReadback {
     signal?: AbortSignal,
     linearDownsample = false,
   ): Promise<ReadbackPixels | null> {
-    const readback = await import('./asyncTextureReadback').catch(() => null);
+    const readback = asyncTextureReadback ?? await loadAsyncTextureReadback();
     if (!readback || this.disposed) return null;
     return readback.readTextureSrgbAsync(this.asyncReadbackPorts(), texture, width, height, maskOnly, signal, linearDownsample);
   }

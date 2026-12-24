@@ -16,6 +16,8 @@ import {
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 
 function StatRow({ label, value }: { label: string; value: string }) {
   return (
@@ -152,13 +154,13 @@ export function PerfHud() {
   };
 
   return (
-    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded-floating border border-border bg-panel p-3 text-[12px] shadow-xl shadow-black/30 backdrop-blur">
+    <div className="pointer-events-auto absolute left-2 top-2 z-page w-52 select-none rounded-floating border border-border bg-panel p-3 text-[12px] shadow-xl shadow-black/30 backdrop-blur">
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[12px] font-medium text-primary">Performance</span>
         <Tooltip content="Hide performance" side="bottom">
           <button
             aria-label="Hide performance HUD"
-            className="focus-ring grid h-6 w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className={BUTTON_ICON_SMALL}
             onClick={togglePerfHud}
             type="button"
           >
@@ -186,7 +188,7 @@ export function PerfHud() {
         title="Measures sustained GPU composite throughput over 60 frames (GPU-synchronized). The live readout above is CPU-submit time only. The UI briefly freezes while it runs."
         type="button"
       >
-        {running ? 'Running…' : 'Run benchmark (60×)'}
+        <SteadyLabel busy={running} rest="Run benchmark (60×)" working="Running…" />
       </button>
       {currentBenchmark ? (
         <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">

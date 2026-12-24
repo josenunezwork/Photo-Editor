@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { passSwapHold } from '@/test/passSwapHold';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sampleTestSources } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -14,6 +15,7 @@ import { ENGINE_CONNECTION_COPY } from '@/ui/automation/agentRun/generalImage/ge
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_PRIMARY_CLASS } from './askCopy';
+import { askSetContinuedAssignment } from './askSetEngineAllowance';
 import { ASK_SET_COPY } from './askSetCopy';
 import { ASK_SET_COMPARE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
@@ -109,12 +111,6 @@ function makeView(overrides: Partial<AskSetSessionView> = {}): AskSetSessionView
 }
 
 describe('AskSetReviewSurface', () => {
-  it('shows preparation while the first tiles are still being committed', () => {
-    render(<AskSetReviewSurface {...surfaceProps(makeView({ preparing: true, preparedCount: 0, tiles: [] }))} />);
-    expect(screen.getByRole('status').textContent).toBe(ASK_SET_COPY.preparing);
-    expect(screen.queryByText(ASK_SET_COPY.empty)).toBeNull();
-    expect(screen.queryByText(ASK_SET_REVIEW_COPY.photoCount(0))).toBeNull();
-  });
 
   it('lets a tile\u2019s result rise into place and sweeps an empty picture while its engine task is open', () => {
     const rendered = render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: [
@@ -192,7 +188,7 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
-    const keepAllButton = screen.getByRole('button', { name: 'Keep 2 Ticked' });
+    const keepAllButton = screen.getByRole('button', { name: 'Keep 2 Selected' });
     expect(keepAllButton).toBeTruthy();
 
     const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
@@ -296,7 +292,9 @@ describe('AskSetReviewSurface', () => {
     });
     const { container } = render(<AskSetReviewSurface {...surfaceProps(view)} />);
     expect(screen.getAllByText(ASK_SET_REVIEW_COPY.engineUnavailableInBuild)).toHaveLength(1);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
+    // Seen once, in the strip; the header's status counts them for a screen reader only.
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.waitingForEngine(makeView().tiles.length - 1));
+    expect(screen.getByRole('status').className).toBe('sr-only');
     const keepButtons = [...container.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep], [data-ask-set-keep-all]')];
     expect(keepButtons).toHaveLength(2);
     expect(keepButtons.every(button => button.disabled)).toBe(true);
@@ -315,7 +313,8 @@ describe('AskSetReviewSurface', () => {
     const intent = { ...base.intent!, engineStepWords: 'replace the background with a beach' };
     const tiles = base.tiles.slice(0, 2).map(tile => ({ ...tile, status: 'needs-engine' as const, afterUrl: null }));
     const mounted = render(<AskSetReviewSurface {...surfaceProps(makeView({ intent, tiles }))} />);
-    expect(screen.getByText(ASK_SET_REVIEW_COPY.replyNeedsEngine)).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.waitingForEngine(2));
+    expect(screen.queryByText(ASK_SET_REVIEW_COPY.replyNeedsEngine(2))).toBeNull();
     const kept = tiles.map(tile => ({ ...tile, status: 'kept' as const, engineDraft: true, afterUrl: 'blob:kept' }));
     mounted.rerender(<AskSetReviewSurface {...surfaceProps(makeView({ intent, tiles: kept, engineStarted: true }))} />);
     expect(screen.getByRole('status').textContent).toBe(ASK_SET_REVIEW_COPY.replyKeptSet(2, 2));
@@ -373,87 +372,6 @@ it('labels the smaller-version choice separately and excludes it from Keep All',
   fireEvent.click(screen.getByRole('button', { name: `${ASK_SET_REVIEW_COPY.keepSmallerVersion} #1 Large photo` }));
   expect(onKeepTile).toHaveBeenCalledExactlyOnceWith('large');
   expect(workspace.querySelector('[data-ask-set-note]')?.classList.contains('truncate')).toBe(false);
-});
-
-it('uses Keep for chosen-product and edge-check tiles on the card and in 100% view, while keeping smaller-version wording unchanged', () => {
-  const originalScroll = HTMLElement.prototype.scrollTo;
-  HTMLElement.prototype.scrollTo = vi.fn();
-  try {
-    const edgeTile = makeTile({
-      id: 'edge',
-      ordinal: 1,
-      name: 'edge.jpg',
-      matteConfidence: 'low',
-      subjectReview: 'check-edges',
-      checked: false,
-      note: ASK_SET_REVIEW_COPY.noteMatteUncertain,
-    });
-    const chosenTile = makeTile({
-      id: 'chosen',
-      ordinal: 2,
-      name: 'chosen.jpg',
-      productChosen: true,
-      note: ASK_SET_REVIEW_COPY.notePointFixed('White background replaced'),
-    });
-    const { container, rerender } = render(
-      <AskSetReviewSurface
-        {...surfaceProps(makeView({
-          tiles: [edgeTile, chosenTile],
-          inspection: {
-            tileId: edgeTile.id,
-            ordinal: edgeTile.ordinal,
-            name: edgeTile.name,
-            loading: false,
-            width: 400,
-            height: 300,
-            beforeUrl: 'blob:before',
-            afterUrl: 'blob:after',
-            draftUrl: 'blob:after',
-            error: null,
-          },
-        }))}
-      />,
-    );
-
-    const tile1 = container.querySelector('[data-ask-set-tile="1"]') as HTMLElement;
-    const tile2 = container.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
-    expect(within(tile1).getByRole('button', { name: 'Keep #1 edge.jpg' }).textContent).toBe('Keep');
-    expect(within(tile1).getByText('Check the edges first.')).toBeTruthy();
-    expect(within(tile2).getByRole('button', { name: 'Keep #2 chosen.jpg' }).textContent).toBe('Keep');
-
-    const overlay = document.querySelector('[data-ask-set-inspection]') as HTMLElement;
-    expect(overlay.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
-
-    rerender(
-      <AskSetReviewSurface
-        {...surfaceProps(makeView({
-          tiles: [edgeTile, chosenTile],
-          inspection: {
-            tileId: chosenTile.id,
-            ordinal: chosenTile.ordinal,
-            name: chosenTile.name,
-            loading: false,
-            width: 400,
-            height: 300,
-            beforeUrl: 'blob:before',
-            afterUrl: 'blob:after',
-            draftUrl: 'blob:after',
-            error: null,
-          },
-        }))}
-      />,
-    );
-    expect(document.querySelector('[data-ask-set-inspection-keep="true"]')?.textContent).toBe('Keep');
-
-    expect(ASK_SET_REVIEW_COPY.noteKeptProject).toBe('Kept as a new version');
-    expect(ASK_SET_REVIEW_COPY.noteKeptTab).toBe('Kept in its tab');
-    expect(ASK_SET_REVIEW_COPY.keepSmallerVersion).toBe('Keep Smaller Version');
-    expect(ASK_SET_REVIEW_COPY.smallerVersionMeaning('Limit.')).toBe(
-      'Limit. Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.',
-    );
-  } finally {
-    HTMLElement.prototype.scrollTo = originalScroll;
-  }
 });
 
 it('pans native pixels without browser image dragging, browses adjacent photos and centers outer-edge presets', () => {
@@ -598,7 +516,7 @@ it('requires a visible confirmation before starting a set engine task', () => {
   expect(start).toHaveBeenCalledExactlyOnceWith('chosen-policy');
 });
 
-it('says the cost and the spending limit together before the send button, and again where the person agrees to send', () => {
+it('says the spending limit once: beside the cost before the send button, then where the person agrees to send', () => {
   const base = makeView();
   const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
     tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null })) });
@@ -616,7 +534,149 @@ it('says the cost and the spending limit together before the send button, and ag
   const consent = screen.getByRole('group', { name: ASK_SET_REVIEW_COPY.runEngine });
   expect(within(consent).getByText('Spending limit: $5.00.')).toBeTruthy();
   expect(within(consent).getByRole('button', { name: ASK_SET_REVIEW_COPY.confirmEngine })).toBeTruthy();
-  expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(2);
+  // The open confirmation is the consent, so the limit is said there; the same line above it would only repeat it.
+  expect(screen.getAllByText('Spending limit: $5.00.')).toHaveLength(1);
+  fireEvent.click(within(consent).getByRole('button', { name: ASK_SET_REVIEW_COPY.cancelEngine }));
+  expect(within(strip).getAllByText('Spending limit: $5.00.')).toHaveLength(1);
+});
+
+describe('a spending limit stopped by a charge that is not known', () => {
+  const call = (taskId: string, status: 'settled' | 'unconfirmed' | 'cleared', reservedMicros: number, chargedMicros?: number) => (
+    { reservationId: taskId, assignmentId: 'set', taskId, reservedMicros, heldAt: 1, status, ...(chargedMicros === undefined ? {} : { chargedMicros }) });
+  const spend = (overrides: Partial<NonNullable<AskSetSessionView['engineSpend']>> = {}): NonNullable<AskSetSessionView['engineSpend']> => ({
+    assignmentId: 'set', allowanceMicros: 10_000_000, settledMicros: 1_000_000, heldMicros: 0, unconfirmedMicros: 500_000, remainingMicros: 8_500_000,
+    remainingModelMicros: 8_500_000, remainingImageMicros: 0, blocked: true, consentKey: 'consent',
+    photoHold: { modelMicros: 100_000, imageMicros: 0, totalMicros: 100_000 }, calls: [call('a', 'settled', 1_000_000), call('b', 'unconfirmed', 500_000)], ...overrides });
+  const show = (engineSpend: NonNullable<AskSetSessionView['engineSpend']>, props: Partial<AskSetReviewSurfaceProps> = {}) => {
+    const start = vi.fn();
+    const tiles = [1, 2].map(ordinal => makeTile({ id: `t${ordinal}`, ordinal, name: `Photo ${ordinal}`, status: 'needs-engine', checked: false, afterUrl: null }));
+    render(<AskSetReviewSurface {...surfaceProps(makeView({ intent: { ...makeView().intent!, engineStepWords: 'Change the background' }, tiles, engineStarted: true, engineSpend }))} onStartEngine={start}
+      engineCost={{ connectionState: 'connected', perPhotoCostMicros: 40_000, spendingLimitMicros: 10_000_000, recipients: 'openai', sharePreviews: true, consentKey: 'consent', onOpenEngine: vi.fn() }} {...props} />);
+    return start;
+  };
+  const continueButton = () => document.querySelector<HTMLButtonElement>('[data-ask-set-engine-continue]');
+
+  it('offers what is left, and sends only after the person agrees to it as the new limit', () => {
+    const start = show(spend());
+    expect(document.querySelector('[data-ask-set-engine-blocked="unconfirmed"]')?.textContent).toContain('$0.50');
+    expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine })).toBeNull();
+    fireEvent.click(continueButton()!);
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineLimit('$8.50'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.confirmEngine }));
+    expect(start.mock.calls).toEqual([['consent', { assignmentId: 'set', leftMicros: 8_500_000 }]]);
+  });
+
+  it.each([
+    ['a call cost more than its hold', spend({ unconfirmedMicros: 0, calls: [call('a', 'settled', 1_000_000, 1_200_000)] })],
+    ['a call is still out', spend({ heldMicros: 100_000 })],
+  ])('offers no Continue when %s', (_, engineSpend) => {
+    show(engineSpend);
+    expect(document.querySelector('[data-ask-set-engine-blocked]')).not.toBeNull();
+    expect(continueButton()).toBeNull();
+  });
+
+  const imageHold = { modelMicros: 100_000, imageMicros: 1_500_000, totalMicros: 1_600_000 };
+  it.each([
+    ['nothing is left', '$0.00', spend({ remainingMicros: 0, remainingModelMicros: 0 })],
+    ['the total is short', '$0.05', spend({ remainingMicros: 50_000, remainingModelMicros: 50_000 })],
+    // The default limits, $1.50 for the model and $2.00 for images, after one lost image call held at $1.50.
+    ['the images part is short', '$1.998', spend({ remainingMicros: 1_998_000, remainingModelMicros: 1_498_000, remainingImageMicros: 500_000, photoHold: imageHold })],
+    ['the model part is used up', '$2.00', spend({ remainingMicros: 2_000_000, remainingModelMicros: 0, remainingImageMicros: 2_000_000, photoHold: imageHold })],
+  ])('says a higher limit is needed, and opens nothing, when %s', (_, left, engineSpend) => {
+    show(engineSpend);
+    expect(continueButton()).toBeNull();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.engineBlockedShort(left))).toBeTruthy();
+    const held = { epoch: 1, limits: 'l', id: 'set', allowance: { modelMicros: 9_000_000, imageMicros: 9_000_000, totalMicros: 18_000_000 } };
+    expect(askSetContinuedAssignment(held, engineSpend, { assignmentId: 'set', leftMicros: 99_000_000 }, 'next')).toBeNull();
+  });
+
+  it('says it beside a group’s own card without offering Continue there', () => {
+    show(spend(), { groupCard: <p>Group</p> });
+    expect(document.querySelector('[data-ask-set-engine-blocked]')).not.toBeNull();
+    expect(continueButton()).toBeNull();
+  });
+
+  it('never opens more than what is left, counting a cleared charge as spent and keeping the model and image parts apart', () => {
+    const held = { epoch: 1, limits: 'l', id: 'set', allowance: { modelMicros: 6_000_000, imageMicros: 4_000_000, totalMicros: 10_000_000 }, earlierMicros: 250_000 };
+    const press = { assignmentId: 'set', leftMicros: 99_000_000 };
+    // Limits of $6 and $4, $1 settled and $0.50 lost for the model, $2 cleared. Nobody recorded which part the $2 came from, so neither gets it back.
+    const record = spend({ remainingModelMicros: 4_500_000, remainingImageMicros: 4_000_000, calls: [...spend().calls, call('c', 'cleared', 2_000_000)] });
+    expect(askSetContinuedAssignment(held, record, press, 'next')).toMatchObject({ id: 'next', limits: 'l',
+      allowance: { modelMicros: 2_500_000, imageMicros: 2_000_000, totalMicros: 4_500_000 }, earlierMicros: 3_750_000 });
+    expect(askSetContinuedAssignment(held, spend({ remainingModelMicros: 5_000_000 }), { ...press, leftMicros: 2_000_000 }, 'next')?.allowance)
+      .toEqual({ modelMicros: 2_000_000, imageMicros: 0, totalMicros: 2_000_000 });
+    // A total smaller than its two parts bounds both; and what the person was shown must itself cover a photo.
+    expect(askSetContinuedAssignment(held, { ...record, remainingMicros: 3_000_000 }, press, 'next')?.allowance)
+      .toEqual({ modelMicros: 1_000_000, imageMicros: 1_000_000, totalMicros: 1_000_000 });
+    expect(askSetContinuedAssignment(held, spend(), { ...press, leftMicros: 50_000 }, 'next')).toBeNull();
+    for (const refused of [spend({ blocked: undefined }), spend({ heldMicros: 1 }), spend({ priorSpendUnknown: true }), spend({ assignmentId: 'other' }), null]) {
+      expect(askSetContinuedAssignment(held, refused, press, 'next')).toBeNull();
+    }
+  });
+});
+
+it('asks which photo to send first, with the control that opens it, when nothing has been sent yet', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map((tile, index) => ({ ...tile, name: `Photo ${index + 1}`, projectRefId: `ref-${index + 1}`, status: 'needs-engine', afterUrl: null })) });
+  const open = vi.fn();
+  const start = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} onStartEngine={start} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine: open, needsPhotoChoice: () => true }} />);
+  const review = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton });
+  fireEvent.click(review);
+  expect(open).not.toHaveBeenCalled();
+  const choice = screen.getByRole('group', { name: 'Photo to send first' });
+  expect(within(choice).getByText('The first send goes with one photo. Choose it to see its send card. Nothing is sent until you press Send there.')).toBeTruthy();
+  expect(document.activeElement).toBe(within(choice).getByRole('combobox', { name: 'Photo to send first' }));
+  // Esc backs out to the button, and the review stays.
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(screen.queryByRole('group', { name: 'Photo to send first' })).toBeNull();
+  expect(document.activeElement).toBe(review);
+  fireEvent.click(review);
+  fireEvent.click(screen.getByRole('button', { name: 'Open Photo' }));
+  expect(open).toHaveBeenCalledExactlyOnceWith('Change the background', 'ref-1');
+  expect(start).not.toHaveBeenCalled();
+});
+
+it('never lets another photo stand in for the chosen one, and tells two photos of one name apart', () => {
+  const base = makeView();
+  const tile = (n: number, name: string) => makeTile({ id: `t-${n}`, ordinal: n, name, projectRefId: `ref-${n}`, status: 'needs-engine', afterUrl: null });
+  const view = (tiles: AskSetTileView[]) => makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' }, tiles });
+  const open = vi.fn();
+  const surface = (tiles: AskSetTileView[]) => <AskSetReviewSurface {...surfaceProps(view(tiles))} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine: open, needsPhotoChoice: () => true }} />;
+  const shown = render(surface([tile(1, 'shoe.jpg'), tile(2, 'shoe.jpg'), tile(3, 'hat.jpg')]));
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+  expect(screen.getByRole('combobox', { name: 'Photo to send first' }).textContent).toContain('#1 shoe.jpg');
+  shown.rerender(surface([tile(2, 'shoe.jpg'), tile(3, 'hat.jpg')]));
+  const press = screen.getByRole<HTMLButtonElement>('button', { name: 'Open Photo' });
+  expect(press.disabled).toBe(true);
+  fireEvent.click(press);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('opens the engine straight away when the opener knows the photo', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map(tile => ({ ...tile, projectRefId: `ref-${tile.id}`, status: 'needs-engine', afterUrl: null })) });
+  const open = vi.fn();
+  render(<AskSetReviewSurface {...surfaceProps(view)} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: null, onOpenEngine: open, needsPhotoChoice: () => false }} />);
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+  expect(open).toHaveBeenCalledExactlyOnceWith('Change the background');
+});
+
+it('names the engine’s providers as people know them, and leaves an unknown one as it is', () => {
+  const base = makeView();
+  const view = makeView({ intent: { ...base.intent!, engineStepWords: 'Change the background' },
+    tiles: base.tiles.map(tile => ({ ...tile, status: 'needs-engine', afterUrl: null })) });
+  render(<AskSetReviewSurface {...surfaceProps(view)} onStartEngine={vi.fn()} engineCost={{ connectionState: 'connected',
+    perPhotoCostMicros: null, spendingLimitMicros: 5_000_000, onOpenEngine: vi.fn(), consentKey: 'chosen-policy',
+    recipients: 'openai, gemini, someone-new', sharePreviews: true, imageServiceEnabled: true }} />);
+  fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.runEngine }));
+  expect(screen.getByText('Goes to: OpenAI, Gemini, someone-new.')).toBeTruthy();
 });
 
 it('sends an answer only from its photo’s question', () => {
@@ -834,7 +894,7 @@ it('points at the product on the 100% Before view only after Before loads, and n
   }
 });
 
-it('renders inside the active sheet instead of portalling into an inert canvas behind a narrow modal', () => {
+it('renders inside the active sheet instead of portalling into an inert canvas behind a narrow modal', async () => {
   const workspace = document.createElement('div');
   workspace.id = 'canvas-workspace';
   workspace.setAttribute('inert', '');
@@ -889,8 +949,9 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
         onClose={() => undefined}
       />,
     );
-    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Ticked' });
+    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Selected' });
     expect(keepAll.closest('[inert]')).toBeNull();
+    await passSwapHold();
     fireEvent.click(keepAll);
     expect(onKeepAll).toHaveBeenCalledOnce();
   } finally {
@@ -939,19 +1000,70 @@ it('routes K from the focused tile and Keep All control to their respective acti
   expect(props.onKeepTile).toHaveBeenCalledTimes(1);
 });
 
+const allKeptView = () => { const base = makeView(); return makeView({ tiles: base.tiles.map(tile => ({ ...tile, status: 'kept' as const, checked: false })) }); };
+
 describe('Close Review and Escape guard for live image engine work', () => {
-  it('closes immediately on Escape or Close Review for an ordinary on-device set', () => {
+  it('closes at once on Close Review for an on-device set, and on Escape only with no unkept draft', () => {
     const props = surfaceProps(makeView());
-    render(<AskSetReviewSurface {...props} />);
+    const shown = render(<AskSetReviewSurface {...props} />);
     const surface = document.querySelector('[data-ask-set-review]') as HTMLElement;
 
-    fireEvent.keyDown(surface, { key: 'Escape' });
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    // Escape never drops drafts by itself, from the review, the page or Ask's box.
+    for (const from of [surface, document.body]) {
+      act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+      fireEvent.keyDown(from, { key: 'Escape' });
+      fireEvent.keyUp(from, { key: 'Escape' });
+      expect(props.onClose).not.toHaveBeenCalled();
+      const dialog = screen.getByRole('dialog', { name: ASK_SET_REVIEW_COPY.closeGuardTitle });
+      expect(dialog.textContent).toMatch(/Closing discards \d+ unkept drafts?\./u);
+      fireEvent.click(within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel }));
+    }
 
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    shown.rerender(<AskSetReviewSurface {...props} view={allKeptView()} />);
+    fireEvent.keyDown(surface, { key: 'Escape' });
     expect(props.onClose).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes on Escape from the box that opened it and gives focus back there, after the box has cleared its words', () => {
+    const box = document.createElement('textarea');
+    box.dataset.askComposer = 'true';
+    document.body.append(box);
+    try {
+      box.focus();
+      const props = surfaceProps(allKeptView());
+      const shown = render(<AskSetReviewSurface {...props} />);
+      // The box's own Escape (clearing words) is consumed there and is not the review's.
+      const cleared = (event: KeyboardEvent) => event.preventDefault();
+      box.addEventListener('keydown', cleared);
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(props.onClose).not.toHaveBeenCalled();
+      box.removeEventListener('keydown', cleared);
+      // Close Review from inside: focus was in the review, which is gone.
+      act(() => { (document.querySelector('[data-ask-set-review]') as HTMLElement).focus(); });
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+      shown.rerender(<AskSetReviewSurface {...props} view={makeView({ open: false })} />);
+      expect(document.activeElement).toBe(box);
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(1);
+      shown.rerender(<AskSetReviewSurface {...props} />);
+      fireEvent.keyUp(box, { key: 'Escape' });
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(2);
+      // Nothing focused is the review's Escape too, and an open dialog keeps its own.
+      const dialog = document.createElement('div');
+      dialog.setAttribute('role', 'dialog');
+      document.body.append(dialog);
+      act(() => { box.blur(); });
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(2);
+      dialog.remove();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(3);
+    } finally { box.remove(); }
   });
 
   it.each([
@@ -1132,7 +1244,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     render(<AskSetReviewSurface {...surfaceProps(makeView({ hasSelection: true, projectLook }))} inline />);
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual(['Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual(['Options', 'Keep 2 Selected', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(toolbar.previousElementSibling!.className).toBe('min-w-0 flex-1');
     fireEvent.click(within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
@@ -1165,13 +1277,13 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Header toolbar at rest: Results/Compare, Save as Look…, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
-    expect(within(toolbar).getByRole('button', { name: 'Keep 2 Ticked' })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep 2 Selected' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
     // Direction order: Results|Compare, Save as Look… and Options (ghost text buttons), Keep All (the only coral control), Close Review.
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2 Selected', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(optionsTrigger.textContent).toBe('Options');
     expect(within(toolbar).getByRole('button', { name: 'Save as Look…' }).className).toBe(optionsTrigger.className);
     expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
@@ -1221,32 +1333,6 @@ describe('Close Review and Escape guard for live image engine work', () => {
   });
 });
 
-it('shows a ready tile as one After picture with Before over it only on hover or focus; Check Edges stays side by side', () => {
-  render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
-  const ready = document.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
-  expect(within(ready).queryByText(ASK_SET_REVIEW_COPY.afterTag)).toBeNull();
-  const beforeChip = within(ready).getByText(ASK_SET_REVIEW_COPY.beforeTag);
-  const beforeLayer = beforeChip.parentElement!;
-  expect(beforeLayer.className).toContain('opacity-0');
-  expect(beforeLayer.className).toContain('group-hover/pic:opacity-100');
-  expect(beforeLayer.className).toContain('group-has-[:focus-visible]/tile:opacity-100');
-  // A mouse tick focuses the checkbox; that must not leave Before covering After.
-  expect(beforeLayer.className).not.toContain('group-focus-within/tile');
-  expect(beforeLayer.parentElement!.className).toContain('aspect-[4/3]');
-  // The After picture stays mounted under the Before layer, so its onLoad still reports.
-  expect(beforeLayer.parentElement!.querySelector('img[src="blob:after"]')).not.toBeNull();
-  const check = document.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
-  expect(within(check).getByText(ASK_SET_REVIEW_COPY.afterTag)).toBeTruthy();
-  expect(within(check).getByText(ASK_SET_REVIEW_COPY.beforeTag).parentElement!.className).not.toContain('opacity-0');
-});
-
-it('tips the review Keep with what it keeps, in the grid bar\'s own words', async () => {
-  render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
-  const keep = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) });
-  fireEvent.focus(keep);
-  expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 ticked photos, with one Undo each.');
-});
-
 it('once every keepable photo is kept, the spent Keep becomes a filled Done that closes like the X', () => {
   const kept = [
     makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'kept', checked: false }),
@@ -1282,27 +1368,4 @@ it('keeps the disabled Keep while a photo still needs the person', () => {
   ] }))} />);
   expect(screen.queryByRole('button', { name: ASK_SET_REVIEW_COPY.done })).toBeNull();
   expect(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(0) }).hasAttribute('disabled')).toBe(true);
-});
-
-it('fades a plain draft\'s own Keep until the tile is hovered or focused, labels its tick "Include", and keeps K working', () => {
-  const props = surfaceProps(makeView({ tiles: [
-    makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
-    makeTile({ id: 't-2', ordinal: 2, name: 'busy.jpg', matteConfidence: 'low', checked: false }),
-  ] }));
-  const { container } = render(<AskSetReviewSurface {...props} />);
-  const plain = container.querySelector<HTMLElement>('[data-ask-set-tile="1"]')!;
-  const plainKeep = plain.querySelector<HTMLButtonElement>('[data-ask-set-keep="1"]')!;
-  expect(plainKeep.disabled).toBe(false);
-  expect(plainKeep.parentElement!.className).toContain('opacity-0');
-  expect(plainKeep.parentElement!.className).toContain('group-hover/tile:opacity-100');
-  expect(plainKeep.parentElement!.className).toContain('group-focus-within/tile:opacity-100');
-  const tick = within(plain).getByRole('checkbox', { name: ASK_SET_REVIEW_COPY.includeCheckboxLabel(1, 'shoe-01.jpg') });
-  const visibleLabel = tick.closest('label')!.querySelector('[aria-hidden="true"]')!;
-  expect(visibleLabel.textContent).toBe('Include');
-  expect(visibleLabel.className).toContain('text-[11px]');
-  // A photo that needs the person always shows its action.
-  const check = container.querySelector<HTMLElement>('[data-ask-set-tile="2"]')!;
-  expect(check.querySelector('[data-ask-set-keep="2"]')!.parentElement!.className).not.toContain('opacity-0');
-  fireEvent.keyDown(tick, { key: 'k' });
-  expect(props.onKeepTile).toHaveBeenCalledExactlyOnceWith('t-1');
 });

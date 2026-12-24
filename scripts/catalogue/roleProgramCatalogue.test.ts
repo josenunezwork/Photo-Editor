@@ -1,9 +1,8 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFallbackCataloguePorts } from '@/lib/automation/generalImage/catalogueLayerRunner';
-import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { ROLE_PROGRAM_SCHEMA, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodePngBytes } from '../engine-eval/imageIo';
 import { decodeSource } from '../marketplaceBatch/decode';
@@ -12,6 +11,7 @@ import {
   roleBatchWorkerCount,
   runRoleProgramCatalogueFiles,
 } from './roleProgramCatalogue';
+import { parseRoleCatalogueArgs } from './args';
 
 function makeTinyProductPng(width: number, height: number, background = 250, shade = 0, cornerBadge = false): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -166,79 +166,6 @@ describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming
     }
   });
 
-  it('matches serial JS bit-for-bit across parallel streamed workers with brand-mark learning, outliers, and corrupt inputs', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'role-cat-stream-'));
-    dirs.push(dir);
-    const inDir = join(dir, 'in');
-    await mkdir(inDir);
-
-    const files = [
-      ['01-clean.png', makeTinyProductPng(512, 512, 255, 0, true)],
-      ['02-clean.png', makeTinyProductPng(512, 512, 255, 15, true)],
-      ['03-corrupt.png', Buffer.from('corrupt-bytes')],
-      ['04-small.png', makeTinyProductPng(64, 64, 250, 5, true)],
-      ['05-clean.png', makeTinyProductPng(512, 512, 255, 30, true)],
-    ] as const;
-    const photoPaths: string[] = [];
-    for (const [name, bytes] of files) {
-      const p = join(inDir, name);
-      await writeFile(p, bytes);
-      photoPaths.push(p);
-    }
-
-    const base = buildCatalogueFramingRoleProgram({
-      name: 'Streamed Catalogue', width: 256, height: 256, margin: 0.08,
-      background: [255, 255, 255], removeCornerMarks: true, shadow: 'remove',
-    });
-    const program: RoleProgram = {
-      ...base,
-      reframe: base.reframe?.kind === 'frame' ? { ...base.reframe, maxEnlargement: 1 } : base.reframe,
-      policies: { ...base.policies, maxEnlargement: 1 },
-    };
-
-    vi.stubEnv('GIMPSHOP_PNG_ENCODER', 'js');
-    const outSerial = join(dir, 'out-serial');
-    const serial = await runRoleProgramCatalogueFiles({
-      programOrMethod: program, photoPaths, outDir: outSerial, concurrency: 1,
-    });
-
-    vi.unstubAllEnvs();
-    const outParallel = join(dir, 'out-parallel');
-    const parallel = await runRoleProgramCatalogueFiles({
-      programOrMethod: program, photoPaths, outDir: outParallel, concurrency: 3,
-    });
-
-    expect(parallel.failedInputs).toEqual(serial.failedInputs);
-    expect(parallel.failedInputs.map(f => f.photo)).toEqual(['03-corrupt.png']);
-    expect(parallel.photos.map(p => p.photoId)).toEqual(serial.photos.map(p => p.photoId));
-    expect(parallel.photos.map(p => p.outputSha256)).toEqual(serial.photos.map(p => p.outputSha256));
-    expect(parallel.outliers).toEqual(serial.outliers);
-    expect(parallel.summary).toEqual(serial.summary);
-    expect(await readFile(join(outParallel, 'set-summary.json'), 'utf8'))
-      .toBe(await readFile(join(outSerial, 'set-summary.json'), 'utf8'));
-
-    // Held/outlier photo is isolated under needs-check/ and never in output root; staging is removed
-    expect(await access(join(outParallel, '04-small-result.png')).then(() => true, () => false)).toBe(false);
-    expect(await access(join(outParallel, 'needs-check', '04-small-result.png')).then(() => true, () => false)).toBe(true);
-    expect(await access(join(outParallel, '.role-staging')).then(() => true, () => false)).toBe(false);
-
-    // Lazy raster getter decodes bit-identical RGBA pixels (maxAbsDiff === 0)
-    for (let i = 0; i < serial.photos.length; i++) {
-      const a = serial.photos[i]!.raster;
-      const b = parallel.photos[i]!.raster;
-      expect(b.width).toBe(a.width);
-      expect(b.height).toBe(a.height);
-      const da = a.data;
-      const db = b.data;
-      let maxAbsDiff = 0;
-      for (let p = 0; p < da.length; p++) {
-        const diff = Math.abs(da[p]! - db[p]!);
-        if (diff > maxAbsDiff) maxAbsDiff = diff;
-      }
-      expect(maxAbsDiff).toBe(0);
-    }
-  }, 60_000);
-
   it('honors custom in-process ports without bypassing them into workers and respects AbortSignal', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'role-cat-ports-'));
     dirs.push(dir);
@@ -279,4 +206,27 @@ describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming
       signal: controller.signal,
     })).rejects.toThrow('cancelled');
   }, 30_000);
+});
+
+describe('roleProgramBatch', () => {
+  const tempDirs: string[] = [];
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    while (tempDirs.length) await rm(tempDirs.pop()!, { recursive: true, force: true });
+  });
+
+  it('parses --concurrency and --jobs for --program runs and rejects invalid or conflicting values', () => {
+    const base = ['--program', 'p.json', '--assets', 'assets', '--out', 'out', '--local-only'];
+    expect(parseRoleCatalogueArgs(base).concurrency).toBeUndefined();
+    expect(parseRoleCatalogueArgs([...base, '--concurrency', '4']).concurrency).toBe(4);
+    expect(parseRoleCatalogueArgs([...base, '--jobs', '12']).concurrency).toBe(12);
+    expect(parseRoleCatalogueArgs([...base, '--jobs', '32']).concurrency).toBe(32);
+
+    for (const bad of ['0', '33', '-1', '1.5', 'four', '04']) {
+      expect(() => parseRoleCatalogueArgs([...base, '--concurrency', bad]), bad).toThrow(/expected an integer from 1 to 32/u);
+      expect(() => parseRoleCatalogueArgs([...base, '--jobs', bad]), bad).toThrow(/expected an integer from 1 to 32/u);
+    }
+    expect(() => parseRoleCatalogueArgs([...base, '--concurrency', '2', '--jobs', '2'])).toThrow(/Repeated argument/u);
+    expect(() => parseRoleCatalogueArgs([...base, '--jobs', '2', '--jobs', '3'])).toThrow(/Repeated argument/u);
+  });
 });

@@ -26,7 +26,19 @@ import type {
 import type { SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import { SyncArchiveTooLargeError } from '@/lib/library/syncArchive';
 import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
-import { loadProject, saveProject } from '@/lib/library/libraryDb';
+import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
+import {
+  adoptRemoteProjectIfCurrentV1,
+  appendProjectDocument,
+  beginProjectSyncConsentV1,
+  claimTileDeletion,
+  commitProjectSyncMetaIfCurrentV1,
+  loadProject,
+  loadProjects,
+  loadTileMaintenanceRecords,
+  readProjectSyncAuthorityV1,
+  saveProject,
+} from '@/lib/library/libraryDb';
 import type {
   LibraryDocumentRef,
   LibraryProject,
@@ -534,6 +546,7 @@ function createFakeSnapshots(opts: { missingTileIds?: Set<string>; savedFidelity
 
 function createFakeCodec(opts: {
   encodingFailureTileIds?: Set<string>;
+  unwritableTileIds?: Set<string>;
   oversizedTileIds?: Set<string>;
 } = {}) {
   const codec: SyncEngineCodec = {
@@ -542,6 +555,7 @@ function createFakeCodec(opts: {
       if (opts.oversizedTileIds?.has(id)) {
         throw new SyncArchiveTooLargeError(60 * 1024 * 1024, 50 * 1024 * 1024);
       }
+      if (opts.unwritableTileIds?.has(id)) throw new DocumentFileRefusal('size', 'Nothing was saved.');
       if (opts.encodingFailureTileIds?.has(id)) throw new Error('corrupt pixels');
       return new TextEncoder().encode(`archive:${id}`);
     },
@@ -560,6 +574,7 @@ interface HarnessOverrides {
   rows?: RemoteProjectRow[];
   oversizedTileIds?: Set<string>;
   encodingFailureTileIds?: Set<string>;
+  unwritableTileIds?: Set<string>;
   missingTileIds?: Set<string>;
   savedFidelity?: 'editable' | 'flattened';
   debounceMs?: number;
@@ -574,6 +589,7 @@ function createHarness(overrides: HarnessOverrides = {}) {
   });
   const codec = createFakeCodec({
     encodingFailureTileIds: overrides.encodingFailureTileIds,
+    unwritableTileIds: overrides.unwritableTileIds,
     oversizedTileIds: overrides.oversizedTileIds,
   });
   const engine = createSyncEngine({
@@ -672,7 +688,7 @@ describe('createSyncEngine — refresh', () => {
     // Kept the local snapshot source; adopted the remote title.
     expect(merged.documents[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-d1' });
     expect(merged.documents[0].title).toBe('new title');
-    expect(merged.sync).toEqual({ enabled: true, syncedAt: NOW, remoteRev: 4, lastError: null, replacedRemoteAt: null });
+    expect(merged.sync).toMatchObject({ enabled: true, syncedAt: NOW, remoteRev: 4, lastError: null, replacedRemoteAt: null });
     expect(state.remoteProjects).toEqual([]);
   });
 
@@ -1289,6 +1305,17 @@ describe('createSyncEngine — backupNow', () => {
     });
   });
 
+  it('says a photo no file could hold is too large, and uploads nothing', async () => {
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('huge')] });
+    const { engine, state, calls } = createHarness({ projects: [local], rows: [], unwritableTileIds: new Set(['tile-huge']) });
+
+    await engine.backupNow('p1');
+
+    expect(calls.begin).toEqual([]);
+    expect(calls.upload).toEqual([]);
+    expect(last(state.metaUpdates)?.[1]).toMatchObject({ lastError: '“huge.png” is too large to back up.' });
+  });
+
   it('keeps unknown archive encoding failures generic', async () => {
     const local = makeProject({
       id: 'p1', sync: enabledSync({ remoteRev: null }), documents: [snapshotRef('corrupt')],
@@ -1358,7 +1385,9 @@ describe('createSyncEngine — document reconcile', () => {
   });
 
   it('drops a local snapshot ref absent remotely without directly deleting tiles', async () => {
-    const local = makeProject({ id: 'p1', updatedAt: 2_000, sync: enabledSync(), documents: [snapshotRef('keep'), snapshotRef('gone')] });
+    const local = makeProject({ id: 'p1', updatedAt: 2_000, sync: enabledSync({
+      acknowledgedDocuments: [{ id: 'keep', tileDocumentId: 'tile-keep' }, { id: 'gone', tileDocumentId: 'tile-gone' }],
+    }), documents: [snapshotRef('keep'), snapshotRef('gone')] });
     const row = makeRow({ id: 'p1', updatedAtMs: 9_000, rev: 2, documents: [remoteDoc('keep')] });
     const { engine, state, snapshots } = createHarness({ projects: [local], rows: [row] });
 
@@ -1389,6 +1418,7 @@ describe('createSyncEngine — enable/disable', () => {
       remoteRev: 1,
       lastError: null,
       replacedRemoteAt: null,
+      acknowledgedDocuments: [{ id: 'd1', tileDocumentId: 'tile-d1' }],
     }]);
     expect(calls.upsert).toHaveLength(1);
   });
@@ -1927,5 +1957,383 @@ describe('createSyncEngine — watchStore', () => {
 
     expect(unsubscribed).toBe(true);
     expect(calls.upsert).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two devices, one cloud copy: what a sync may and may not take away
+// ---------------------------------------------------------------------------
+
+describe('createSyncEngine — photos only one device has', () => {
+  /** Two signed-in devices holding project p1 (photos 1–5), backed up and in agreement. */
+  async function twoDevices() {
+    const clock = { now: 10_000 };
+    const cloud = createFakeApi();
+    const device = (name: string, projects: LibraryProject[] = []) => {
+      const { store, state } = createFakeStore(projects);
+      const snapshotsFake = createFakeSnapshots();
+      let saves = 0;
+      const snapshots: SyncEngineSnapshots = {
+        ...snapshotsFake.snapshots,
+        saveProjectDocumentSnapshotDetailed: async () => {
+          saves += 1;
+          return { tileDocumentId: `${name}-saved-${saves.toString()}`, estimatedBytes: 1 };
+        },
+      };
+      const engine = createSyncEngine({
+        accountId: ACCOUNT_ID, api: cloud.api, store, codec: createFakeCodec(), snapshots, now: () => clock.now,
+      });
+      const project = () => state.projects.find((candidate) => candidate.id === 'p1')!;
+      return {
+        engine,
+        store,
+        state,
+        project,
+        ids: () => project().documents.map((document) => document.id).sort(),
+        tile: (id: string) => {
+          const source = project().documents.find((document) => document.id === id)?.source;
+          return source?.kind === 'snapshot' ? source.tileDocumentId : source?.kind;
+        },
+        /** One local edit, stamped like every Library write. */
+        edit: (change: (project: LibraryProject) => Partial<LibraryProject>) => {
+          clock.now += 1_000;
+          state.projects = state.projects.map((candidate) => candidate.id === 'p1'
+            ? { ...candidate, ...change(candidate), updatedAt: clock.now } : candidate);
+        },
+      };
+    };
+    const a = device('a', [makeProject({
+      documents: ['1', '2', '3', '4', '5'].map((id) => snapshotRef(id, { source: { kind: 'snapshot', tileDocumentId: `a-${id}` } })),
+    })]);
+    const b = device('b');
+    await a.engine.enableBackup('p1');
+    await b.engine.downloadRemoteProject('p1');
+    await b.engine.enableBackup('p1');
+    await a.engine.refresh();
+    const cloudIds = () => cloud.rows.get('p1')!.documents.map((document) => document.id).sort();
+    const cloudPixels = (id: string) => {
+      const path = cloud.rows.get('p1')!.documents.find((document) => document.id === id)?.archive?.path;
+      const bytes = path === undefined ? undefined : cloud.objects.get(path);
+      return bytes && new TextDecoder().decode(bytes);
+    };
+    return { a, b, clock, cloud, cloudIds, cloudPixels };
+  }
+  const added = (id: string, tileDocumentId: string) => (project: LibraryProject) => ({
+    documents: [...project.documents, snapshotRef(id, { source: { kind: 'snapshot', tileDocumentId } })],
+  });
+  const without = (id: string) => (project: LibraryProject) => ({
+    documents: project.documents.filter((document) => document.id !== id),
+  });
+  const repainted = (id: string, tileDocumentId: string) => (project: LibraryProject) => ({
+    documents: project.documents.map((document) => document.id === id
+      ? { ...document, source: { kind: 'snapshot' as const, tileDocumentId } } : document),
+  });
+
+  it('keeps and uploads a photo added here while the cloud copy moved on elsewhere', async () => {
+    const { a, b, cloudIds, cloudPixels } = await twoDevices();
+    b.edit(added('6', 'b-6'));
+    a.edit((project) => ({ ...added('7', 'a-7')(project), name: 'Renamed on A' }));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.project().name).toBe('Renamed on A');
+    expect(b.ids()).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(b.tile('6')).toBe('b-6');
+    expect(cloudIds()).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(cloudPixels('6')).toBe('archive:b-6');
+
+    await a.engine.refresh();
+    expect(a.ids()).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(a.tile('7')).toBe('a-7');
+  });
+
+  it('does not erase a photo another device backed up when this device has the later edit', async () => {
+    const { a, b, cloudIds, cloudPixels } = await twoDevices();
+    a.edit(added('7', 'a-7'));
+    await a.engine.backupNow('p1');
+    b.edit(() => ({ name: 'Renamed on B' }));
+
+    await b.engine.backupNow('p1');
+    await a.engine.refresh();
+
+    expect(cloudIds()).toContain('7');
+    expect(cloudPixels('7')).toBe('archive:a-7');
+    expect(a.tile('7')).toBe('a-7');
+    expect(a.project().name).toBe('Renamed on B');
+  });
+
+  it('keeps edits made to different photos on two devices', async () => {
+    const { a, b, cloudPixels } = await twoDevices();
+    b.edit(repainted('3', 'b-3-edit'));
+    a.edit(repainted('4', 'a-4-edit'));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+    expect(b.tile('3')).toBe('b-3-edit');
+    await a.engine.refresh();
+
+    expect(cloudPixels('3')).toBe('archive:b-3-edit');
+    expect(cloudPixels('4')).toBe('archive:a-4-edit');
+    expect(a.tile('4')).toBe('a-4-edit');
+  });
+
+  it('applies a real delete made on another device, unless the photo was edited here since', async () => {
+    const { a, b, cloudIds } = await twoDevices();
+    b.edit(repainted('3', 'b-3-edit'));
+    a.edit((project) => ({ documents: project.documents.filter((document) => !['2', '3'].includes(document.id)) }));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.ids()).toEqual(['1', '3', '4', '5']);
+    expect(b.tile('3')).toBe('b-3-edit');
+    expect(cloudIds()).toEqual(['1', '3', '4', '5']);
+  });
+
+  it('applies a delete made here to the cloud and the other device', async () => {
+    const { a, b, cloudIds } = await twoDevices();
+    a.edit(() => ({ name: 'Renamed on A' }));
+    await a.engine.backupNow('p1');
+    b.edit(without('2'));
+
+    await b.engine.backupNow('p1');
+    await a.engine.refresh();
+
+    expect(cloudIds()).toEqual(['1', '3', '4', '5']);
+    expect(a.ids()).toEqual(['1', '3', '4', '5']);
+  });
+
+  it('keeps every photo here when the cloud project was deleted on another device', async () => {
+    const { a, b } = await twoDevices();
+    b.edit(added('6', 'b-6'));
+    await a.engine.deleteLocalAndCloudProject('p1');
+
+    await b.engine.refresh();
+
+    expect(b.ids()).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(b.tile('6')).toBe('b-6');
+    expect(b.project().sync).toMatchObject({ enabled: false, lastError: 'Cloud backup removed on another device' });
+  });
+
+  it('keeps a photo whose upload was interrupted before the cloud copy moved on', async () => {
+    const { a, b, cloud, cloudIds, cloudPixels } = await twoDevices();
+    b.edit(added('6', 'b-6'));
+    const upload = cloud.api.mutations!.uploadPreparedArchive;
+    const download = cloud.api.downloadDocumentArchive;
+    cloud.api.mutations!.uploadPreparedArchive = async () => { throw new Error('offline'); };
+    cloud.api.downloadDocumentArchive = async () => { throw new Error('offline'); };
+    await b.engine.backupNow('p1');
+    expect(b.project().sync?.lastError).toBe('offline');
+    cloud.api.mutations!.uploadPreparedArchive = upload;
+    cloud.api.downloadDocumentArchive = download;
+    a.edit(() => ({ name: 'Renamed on A' }));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.tile('6')).toBe('b-6');
+    expect(cloudIds()).toContain('6');
+    expect(cloudPixels('6')).toBe('archive:b-6');
+  });
+
+  it('keeps photos when an older build left no record of what the cloud copy held', async () => {
+    const { a, b, cloudIds } = await twoDevices();
+    b.edit((project) => ({ ...added('6', 'b-6')(project), sync: enabledSync({ remoteRev: project.sync!.remoteRev }) }));
+    a.edit(() => ({ name: 'Renamed on A' }));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.tile('6')).toBe('b-6');
+    expect(cloudIds()).toContain('6');
+  });
+
+  it('keeps an edit made after an older build’s record was first filled in', async () => {
+    const { a, b, cloudIds } = await twoDevices();
+    b.state.projects = b.state.projects.map((project) => ({ ...project, sync: enabledSync({ remoteRev: project.sync!.remoteRev }) }));
+    await b.engine.refresh();
+    b.edit(repainted('3', 'b-3-edit'));
+    a.edit(without('3'));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.tile('3')).toBe('b-3-edit');
+    expect(cloudIds()).toContain('3');
+
+    // It came back once; deleting it again is final.
+    await a.engine.refresh();
+    a.edit(without('3'));
+    await a.engine.backupNow('p1');
+    await b.engine.refresh();
+    await a.engine.refresh();
+    expect([a.ids(), b.ids(), cloudIds()]).toEqual(Array(3).fill(['1', '2', '4', '5']));
+  });
+
+  it.each(['before this device sees it', 'after it'])('keeps the cloud pixels of a photo that was a file on the other device (%s)', async (order) => {
+    const { a, b, cloud, cloudPixels } = await twoDevices();
+    a.edit((project) => ({ documents: [...project.documents, handleRef('8')] }));
+    await a.engine.backupNow('p1');
+    await b.engine.refresh();
+    expect(b.tile('8')).toBe('placeholder');
+    a.edit((project) => ({ documents: project.documents.map((document) => document.id === '8'
+      ? { ...document, width: 60, source: { kind: 'snapshot' as const, tileDocumentId: 'a-8-edit' } } : document) }));
+    await a.engine.backupNow('p1');
+    if (order === 'after it') await b.engine.refresh();
+    b.edit(() => ({ name: 'Renamed on B' }));
+
+    await b.engine.backupNow('p1');
+
+    expect(cloud.rows.get('p1')!.name).toBe('Renamed on B');
+    expect(cloudPixels('8')).toBe('archive:a-8-edit');
+    expect(cloud.rows.get('p1')!.documents.find((document) => document.id === '8')).toMatchObject({ kind: 'snapshot', width: 60 });
+  });
+
+  it('does not bring back a photo deleted here while its own upload was finishing', async () => {
+    const { b, cloud, cloudIds } = await twoDevices();
+    b.edit(added('6', 'b-6'));
+    const commit = cloud.api.mutations!.commitWrite;
+    cloud.api.mutations!.commitWrite = async (operationId, write) => {
+      cloud.api.mutations!.commitWrite = commit;
+      const committed = await commit(operationId, write);
+      b.edit(without('6'));
+      return committed;
+    };
+
+    await b.engine.backupNow('p1');
+
+    expect(b.ids()).toEqual(['1', '2', '3', '4', '5']);
+    expect(cloudIds()).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('queues only the really deleted photo’s pixels for deletion in the stored Library', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    try {
+      await saveProject(makeProject({ documents: ['1', '2'].map((id) => snapshotRef(id)) }));
+      await beginProjectSyncConsentV1(ACCOUNT_ID, 'p1');
+      const cloud = createFakeApi();
+      let cached = await loadProjects();
+      const engine = createSyncEngine({
+        accountId: ACCOUNT_ID,
+        api: cloud.api,
+        store: {
+          ...createFakeStore().store,
+          getProjects: () => cached,
+          readAuthority: (projectId) => readProjectSyncAuthorityV1(ACCOUNT_ID, projectId),
+          commitSyncMeta: commitProjectSyncMetaIfCurrentV1,
+          adoptRemote: adoptRemoteProjectIfCurrentV1,
+        },
+        codec: createFakeCodec(),
+        snapshots: createFakeSnapshots().snapshots,
+        now: () => NOW,
+      });
+      await engine.backupNow('p1');
+      await appendProjectDocument('p1', snapshotRef('6'), 3_000);
+      cached = await loadProjects();
+      const row = cloud.rows.get('p1')!;
+      cloud.rows.set('p1', {
+        ...row, documents: row.documents.filter((document) => document.id !== '2'), updatedAtMs: 4_000, rev: row.rev + 1,
+      });
+
+      await engine.refresh();
+
+      const stored = await loadProject('p1');
+      expect(stored?.documents.map((document) => document.source)).toEqual([
+        { kind: 'snapshot', tileDocumentId: 'tile-1' }, { kind: 'snapshot', tileDocumentId: 'tile-6' },
+      ]);
+      expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toEqual(['tile-2']);
+      expect((await claimTileDeletion('test', Date.now() + 120_000))?.tileDocumentId).toBe('tile-2');
+      expect(await claimTileDeletion('test', Date.now() + 120_000)).toBeNull();
+      expect(cloud.rows.get('p1')!.documents.map((document) => document.id)).toEqual(['1', '6']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('backs up an edit to a linked file’s photo after the cloud copy moved on elsewhere', async () => {
+    const { a, b, cloudPixels } = await twoDevices();
+    b.edit((project) => ({ documents: [...project.documents, handleRef('8')] }));
+    await b.engine.backupNow('p1');
+    await a.engine.refresh();
+    b.edit((project) => ({ documents: project.documents.map((document) => document.id === '8'
+      ? { ...document, source: { kind: 'snapshot' as const, tileDocumentId: 'b-8-edit' } } : document) }));
+    a.edit(() => ({ name: 'Renamed on A' }));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.tile('8')).toBe('b-8-edit');
+    expect(cloudPixels('8')).toBe('archive:b-8-edit');
+  });
+
+  it('leaves a stored project with a photo this version cannot read alone, here and in the cloud', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    try {
+      await saveProject(makeProject({ documents: ['1', '2'].map((id) => snapshotRef(id)) }));
+      await beginProjectSyncConsentV1(ACCOUNT_ID, 'p1');
+      const cloud = createFakeApi();
+      const engine = createSyncEngine({
+        accountId: ACCOUNT_ID,
+        api: cloud.api,
+        store: {
+          ...createFakeStore().store,
+          getProjects: () => cached,
+          readAuthority: (projectId) => readProjectSyncAuthorityV1(ACCOUNT_ID, projectId),
+          commitSyncMeta: commitProjectSyncMetaIfCurrentV1,
+          adoptRemote: adoptRemoteProjectIfCurrentV1,
+        },
+        codec: createFakeCodec(),
+        snapshots: createFakeSnapshots().snapshots,
+        now: () => NOW,
+      });
+      let cached = await loadProjects();
+      await engine.backupNow('p1');
+      const raw = <T>(work: (store: IDBObjectStore) => IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+        const open = indexedDB.open('gimpshop-library');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('projects', 'readwrite');
+          const request = work(tx.objectStore('projects'));
+          tx.oncomplete = () => { open.result.close(); resolve(request.result); };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+      const stored = await raw<{ documents: object[]; sync: LibraryProjectSyncMeta }>((store) => store.get('p1'));
+      expect(stored.sync.acknowledgedDocuments).toHaveLength(2);
+      stored.documents[1] = { ...stored.documents[1], source: { kind: 'cloud-v9', tileDocumentId: 'tile-2' } };
+      await raw((store) => store.put(stored));
+      cached = await loadProjects();
+      expect(cached[0]?.documents.map((document) => document.id)).toEqual(['1']);
+      const row = { ...cloud.rows.get('p1')!, documents: [], updatedAtMs: 4_000, rev: 9 };
+      cloud.rows.set('p1', row);
+      const writes = cloud.calls.begin.length;
+
+      await engine.refresh();
+      await engine.backupNow('p1');
+
+      expect(await raw((store) => store.get('p1'))).toEqual(stored);
+      expect(cloud.rows.get('p1')).toEqual(row);
+      expect(cloud.calls.begin).toHaveLength(writes);
+      expect(await claimTileDeletion('test', Date.now() + 120_000)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('treats a downloaded photo as the cloud’s own, so a delete elsewhere still applies', async () => {
+    const { a, b, cloudIds } = await twoDevices();
+    a.edit(added('7', 'a-7'));
+    await a.engine.backupNow('p1');
+    await b.engine.refresh();
+    await b.engine.downloadRemoteDocument('p1', '7');
+    expect(b.tile('7')).toMatch(/^b-saved-/);
+    a.edit(without('7'));
+    await a.engine.backupNow('p1');
+
+    await b.engine.refresh();
+
+    expect(b.ids()).toEqual(['1', '2', '3', '4', '5']);
+    expect(cloudIds()).toEqual(['1', '2', '3', '4', '5']);
   });
 });

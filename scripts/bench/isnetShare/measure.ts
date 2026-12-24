@@ -109,12 +109,15 @@ export function stripTimings(value: unknown): unknown {
   return value;
 }
 
-/** sha256 of every output file under `root`: PNG bytes as written, JSON receipts without timings. */
+/**
+ * sha256 of every output file under `root`: PNG bytes as written, JSON receipts without timings. The `run-v1` record is left out: it names
+ * the run and times each photo, so two runs of the same work never share its bytes. */
 export function digestOutputs(root: string): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
       const path = join(dir, name);
+      if (dir === root && name === 'run-v1') continue;
       if (statSync(path).isDirectory()) { walk(path); continue; }
       const bytes = readFileSync(path);
       const body = name.endsWith('.json') ? JSON.stringify(stripTimings(JSON.parse(bytes.toString('utf8')))) : bytes;

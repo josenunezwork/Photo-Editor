@@ -6,12 +6,13 @@ import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/
 import { ProjectMethodInspectorReferencePair, ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide, type InspectorViewportCandidate } from './ProjectMethodInspectorViewport';
 import { ProjectMethodInspectorDraft, type ProjectMethodInspectorDraftReader } from './ProjectMethodInspectorDraft';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
-import { ChevronLeft, ChevronRight, CircleMinus } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleMinus } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { useBeforeKeyPeek } from '@/ui/hooks/useBeforePress';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { BUSY_FULL, KEY_CAP } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_HEADER_PRIMARY, PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
@@ -103,7 +104,7 @@ const ShortcutsDialog = retryableSurface(
 export function ProjectMethodInspector(props: InspectorProps) {
   const {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
-    held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
+    held = false, holdDisabled = false, onHold, keepDisabled: keepUnavailable = false, keeping = false, onKeep,
     onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
     reference = null, labels, position, onShown, keyHelp = false, notice = null,
   } = props;
@@ -119,9 +120,19 @@ export function ProjectMethodInspector(props: InspectorProps) {
     || identity.refresh !== refresh || identity.revision !== revision || identity.valid !== valid)) {
     setIdentity({ jobId, ordinal, rasters, refresh, revision, valid, sequence: identity.sequence + 1 });
   }
+  // A Keep that lands moves on to the next photo by itself, so that photo's Keep arrives under the same press: the second
+  // click of a double click, or a second Enter, must not keep a result nobody has looked at. Paging is off while a Keep
+  // runs, so a photo that changes straight from keeping is that move; Previous and Next hold nothing.
+  const [seen, setSeen] = useState({ ordinal, keeping, movedOn: 0 });
+  if (seen.ordinal !== ordinal || seen.keeping !== keeping) {
+    setSeen({ ordinal, keeping, movedOn: seen.keeping && seen.ordinal !== ordinal ? seen.movedOn + 1 : seen.movedOn });
+  }
+  const keepHeld = useHeldAfterSwap(`keep-after-${seen.movedOn}`);
+  const keepDisabled = keepUnavailable || keepHeld;
   // Fit and Before/After belong to the inspector, not to one photo, so they survive Previous and Next.
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
+  const [splitShare, setSplitShare] = useState(0.5);
   const beginBeforePeek = useBeforeKeyPeek();
   const [showGuides, setShowGuides] = useState(false);
   // Reference: the pinned result beside this one. Swapping outlives Previous and Next, like the side itself.
@@ -193,12 +204,12 @@ export function ProjectMethodInspector(props: InspectorProps) {
   const keys = labels ? labels.keys
     : keyHelp ? COPY.keys.filter(({ cap }) => cap === 'Enter' ? Boolean(onKeep) : cap === 'H' ? Boolean(onHold) : true) : undefined;
   const pixels = <InspectorPixels key={identity.sequence} jobId={jobId} ordinal={ordinal} rasters={valid ? rasters : null}
-    keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} guides={showGuides ? guides : null}
+    keeping={keeping} mode={mode} side={shownSide} reference={referenceView} controlsSlot={controlsSlot} onMode={setMode} onSide={setSide} splitShare={splitShare} onSplitShare={setSplitShare} guides={showGuides ? guides : null}
     nextOrdinal={nextOrdinal} previousOrdinal={previousOrdinal} prefetch={prefetch} readDraft={readDraft} onShown={onShown} />;
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
-      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
+      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-dialog flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
         data-gimpshop-focus-layer="true"
         ref={content}
         onOpenAutoFocus={event => {
@@ -240,7 +251,8 @@ export function ProjectMethodInspector(props: InspectorProps) {
             if (!onKeep || keepDisabled || event.target.closest(INTERACTIVE)) return;
             event.preventDefault();
             event.stopPropagation();
-            onKeep(ordinal);
+            // Held down, Enter would keep photo after photo.
+            if (!event.repeat) onKeep(ordinal);
             return;
           }
           if (key === 'h') {
@@ -271,17 +283,17 @@ export function ProjectMethodInspector(props: InspectorProps) {
           <div className="flex min-w-0 items-center gap-1">
             <Tooltip content={COPY.backTip} side="bottom">
               <button aria-label={COPY.close} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} onClick={onClose} type="button">
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                <ArrowLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             </Tooltip>
             <Dialog.Title className="min-w-0 truncate text-[13px] font-semibold">{COPY.title(title)}</Dialog.Title>
-            {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
-            {/* Previous and Next sit by the position counter they move; icon-only at 28 px, named by aria-label and tooltip. */}
+            {/* Previous and Next stand either side of the position counter they move; icon-only at 28 px, named by aria-label and tooltip. */}
             <Tooltip content={COPY.previous} side="bottom">
               <button {...busyRefusal(!previous, previous)} aria-label={COPY.previous} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
                 <ChevronLeft aria-hidden="true" className="h-4 w-4" />
               </button>
             </Tooltip>
+            {position ? <span className="shrink-0 tabular-nums text-[12px] text-secondary" data-inspector-position>{position}</span> : null}
             <Tooltip content={COPY.next} side="bottom">
               <button {...busyRefusal(!next, next)} aria-label={COPY.next} className={`${PROJECT_TOOLBAR_GHOST} px-1.5`} type="button">
                 <ChevronRight aria-hidden="true" className="h-4 w-4" />
@@ -334,7 +346,7 @@ function ArrivingResult({ children }: { readonly children: ReactNode }) {
   return <div className="flex min-h-0 flex-1 flex-col" data-inspector-arriving ref={layer}>{children}</div>;
 }
 
-function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, guides, nextOrdinal, previousOrdinal, prefetch, readDraft, onShown }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft' | 'onShown'> & {
+function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, reference, controlsSlot, onMode, onSide, splitShare, onSplitShare, guides, nextOrdinal, previousOrdinal, prefetch, readDraft, onShown }: Pick<InspectorProps, 'jobId' | 'ordinal' | 'rasters' | 'nextOrdinal' | 'previousOrdinal' | 'prefetch' | 'readDraft' | 'onShown'> & {
   readonly guides: ProjectMethodGuides | null;
   readonly reference: ReferenceView | null;
   readonly keeping: boolean;
@@ -343,6 +355,8 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   readonly controlsSlot: HTMLElement | null;
   readonly onMode: (mode: InspectorMode) => void;
   readonly onSide: (side: InspectorSide) => void;
+  readonly splitShare: number;
+  readonly onSplitShare: (share: number) => void;
 }) {
   const [load, setLoad] = useState<ProjectMethodInspection | null | undefined>(undefined);
   useEffect(() => {
@@ -379,7 +393,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
     return value;
   } : readDraft;
   if (drawsDraft) return <ProjectMethodInspectorDraft ordinal={ordinal} read={read} mode={mode} side={side === 'reference' ? 'after' : side}
-    controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
+    controlsSlot={controlsSlot} onMode={onMode} onSide={onSide} splitShare={splitShare} onSplitShare={onSplitShare} guides={guides} reference={reference ? { disabledReason: COPY.referenceDraft } : null} />;
   if (!result) return <p className="wait-quiet p-4 text-[13px]" role="status">{COPY.loading}</p>;
   if (result.kind === 'needs-check') return <p className="p-4 text-[13px]" role="status">{COPY.failed(result.receipt.failures, {
     subjectRoute: result.receipt.subject?.route,
@@ -406,7 +420,7 @@ function InspectorPixels({ jobId, ordinal, rasters, keeping, mode, side, referen
   }
   return <>
     {controls}
-    <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} side={side} />
+    <ProjectMethodInspectorViewport candidate={result.record.candidate} centerOnProduct guides={guides} mode={mode} onSplitShare={onSplitShare} side={side} splitShare={splitShare} />
   </>;
 }
 

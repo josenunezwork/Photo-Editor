@@ -3,7 +3,8 @@ import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/
 import { shiftGuidesForCanvas } from '@/lib/shell/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
-import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model/Document';
+import { addAdjustments, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMap, UNIT_FLIP_HORIZONTAL, UNIT_FLIP_VERTICAL, UNIT_TURN_CLOCKWISE, UNIT_TURN_COUNTERCLOCKWISE } from '@/model/AdjustmentArea';
+import { bumpRevision, replaceLayers, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraph';
@@ -23,11 +24,21 @@ function unbumped(document: Document, revision: number): Document {
   return { ...document, revision };
 }
 
+/**
+ * Whether a look or a group has a mask. That mask is stored at the size of the canvas, and `buildResizedCanvasDocumentV1`
+ * changes only the document, so the mask would be drawn stretched. Its callers refuse instead.
+ */
+export function hasCanvasSizedMaskV1(document: Document): boolean {
+  return document.layers.some(layer => layer.type !== 'raster' && layer.hasMask);
+}
+
 /** Pure canonical resize used by both the legacy command and Agent transaction. */
 export function buildResizedCanvasDocumentV1(document: Document, width: number, height: number, anchor: CanvasAnchor): Document {
   if (document.width === width && document.height === height) return document;
   const factors = ANCHOR_FACTORS[anchor];
   const offset = { x: Math.round((width - document.width) * factors[0]), y: Math.round((height - document.height) * factors[1]) };
+  // A group's and an adjustment layer's areas stay on the picture while the canvas around it changes.
+  const areas = (layer: Layer) => rebaseAdjustmentAreas(layer.effects, unitRectMap(offset.x, offset.y, document.width, document.height), unitRectMap(0, 0, width, height));
   return {
     ...document,
     width,
@@ -40,9 +51,9 @@ export function buildResizedCanvasDocumentV1(document: Document, width: number, 
     }),
     layoutFrames: shiftLayoutFramesForCanvas(document.layoutFrames, offset, { w: width, h: height }),
     layers: document.layers.map((layer) => layer.type === 'group'
-      ? { ...layer, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
+      ? { ...layer, sourceSize: { w: width, h: height }, size: { w: width, h: height }, effects: areas(layer) }
       : layer.type === 'adjustment'
-        ? { ...layer, offset: { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height } }
+        ? { ...layer, offset: { x: 0, y: 0 }, sourceSize: { w: width, h: height }, size: { w: width, h: height }, effects: areas(layer) }
         : {
           ...layer,
           offset: { x: layer.offset.x + offset.x, y: layer.offset.y + offset.y },
@@ -66,6 +77,7 @@ export function buildDocumentGeometryDocumentV1(document: Document, operation: A
           ? { ...layer.offset, x: document.width - layer.offset.x - layer.size.w }
           : { ...layer.offset, y: document.height - layer.offset.y - layer.size.h },
         rotation: -layer.rotation,
+        effects: remapAdjustmentAreas(layer.effects, horizontal ? UNIT_FLIP_HORIZONTAL : UNIT_FLIP_VERTICAL),
       }, operation)),
     };
   }
@@ -80,6 +92,7 @@ export function buildDocumentGeometryDocumentV1(document: Document, operation: A
       ...layer,
       sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
       size: { w: layer.size.h, h: layer.size.w },
+      effects: remapAdjustmentAreas(layer.effects, clockwise ? UNIT_TURN_CLOCKWISE : UNIT_TURN_COUNTERCLOCKWISE),
       offset: clockwise
         ? { x: document.height - layer.offset.y - layer.size.h, y: layer.offset.x }
         : { x: layer.offset.y, y: document.width - layer.offset.x - layer.size.w },
@@ -97,7 +110,8 @@ export function buildPortableLookDocumentV1(document: Document, layer: Layer, sn
   };
   const nodes = instantiateOpPresetNodes(preset, opPresetInstanceKey(document.id, document.revision, layer.id, preset.id));
   if (nodes.length === 0) return null;
-  return unbumped(updateLayer(document, layer.id, (current) => ({ ...current, effects: [...current.effects, ...nodes] })), document.revision);
+  const added = addAdjustments(document, layer.id, nodes);
+  return added.ok ? unbumped(added.document, document.revision) : null;
 }
 
 export function buildAgentTextLayerV1(document: Document, action: AgentAddTextLayerV1, parentId: string | null): Layer {

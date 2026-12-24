@@ -1,4 +1,4 @@
-import { Ungroup } from 'lucide-react';
+import { Ungroup } from '@/ui/icons/moreIcons';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -10,8 +10,9 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { LAYER_UNGROUP_COPY as COPY } from './layerUngroupCopy';
-import { closeLayerUngroupReview, confirmLayerUngroupReview, requestLayerUngroupReview, ungroupFocusPublicationIsCurrent,
+import { closeLayerUngroupReview, requestLayerUngroupReview, 
   useLayerUngroupReviewStore, type UngroupOrigin } from './layerUngroupReviewStore';
+import { confirmLayerUngroupReview, ungroupFocusPublicationIsCurrent } from './layerUngroupReviewConfirm';
 
 interface FocusClaim {
   readonly origin: UngroupOrigin;

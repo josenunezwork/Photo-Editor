@@ -1,20 +1,29 @@
+import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
+
 export const PREFERENCES_COPY = Object.freeze({
   title: 'Preferences',
-  modeHeading: 'Workspace',
-  /** Ends both workspace descriptions elsewhere; here it is one fixed line, so switching changes only the line above. */
+  generalHeading: 'General',
+  workspace: 'Workspace',
+  /** Ends both workspace descriptions elsewhere; here it is only each option's spoken description, so the row keeps one line. */
   modeParity: 'Your photos, history and shortcuts are the same in both.',
-  appearanceHeading: 'Appearance',
-  theme: 'Theme',
+  /** The same name as View ▸ Appearance. */
+  appearance: 'Appearance',
   themes: Object.freeze({ dark: 'Dark', light: 'Light', system: 'System' } as const),
   themeFollowing: (resolved: 'dark' | 'light') =>
     resolved === 'dark' ? 'Following your system (Dark).' : 'Following your system (Light).',
+  themeFixed: Object.freeze({ dark: 'Always dark.', light: 'Always light, with a gray room round the photo.' } as const),
   askHeading: 'Ask',
-  workspaceHeading: 'Editor',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
+  storageHeading: 'This device',
+  storage: LIBRARY_STORAGE_COPY.used,
+  storageDescription: LIBRARY_STORAGE_COPY.usedDescription,
+  /** Same words as the storage line in a project's footer. */
+  storageUsage: LIBRARY_STORAGE_COPY.usage,
   /** Names the row Reset Workspace sits in: it resets panels, rulers and view options, not the Essentials/Pro choice. */
   layout: 'Panels and view',
   resetWorkspace: 'Reset Workspace',
+  resetWorkspaceHelp: 'Puts panels, rulers, guides and the pixel grid back to their defaults.',
   /** Why Reset Workspace is off, shown under the row's name rather than left to a hover. */
   resetWorkspaceReason: 'Already the default layout.',
 });
@@ -25,7 +34,7 @@ export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({
-  /** What lives behind Accounts…, said beside the button on the same row. */
-  description: 'The AI that Ask plans with, AI tools and API keys.',
-  open: 'Accounts…',
+  /** What lives behind Power…, said beside the button on the same row. */
+  description: 'What does the thinking, what makes pictures, and your accounts.',
+  open: 'Power…',
 });

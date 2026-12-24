@@ -1,0 +1,26 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-storage-full",
+  "description": "A changed project photo saved on a device with no room left: the save and crash recovery both refuse.",
+  "steps": [
+    { "step": "seed", "seed": "sampleProject" },
+    { "step": "goto", "screen": "project" },
+    { "step": "wait", "anchor": "project-detail" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "goto", "screen": "editor", "openPhoto": true, "ask": "closed" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "fault", "fault": "storage-full" },
+    { "step": "click", "role": "menuitem", "name": "Image", "exact": false },
+    { "step": "click", "role": "menuitem", "name": "Flip Horizontal", "exact": false },
+    { "step": "pause", "ms": 1200 },
+    { "step": "key", "key": "Meta+s" },
+    { "step": "wait", "text": "There isn’t room on this device", "timeoutMs": 30000 },
+    { "step": "pause", "ms": 1500 },
+    { "step": "views", "name": "storage-full" },
+    { "step": "click", "role": "button", "name": "Save a Copy as File…" },
+    { "step": "pause", "ms": 800 },
+    { "step": "shot", "name": "save-copy" }
+  ]
+}

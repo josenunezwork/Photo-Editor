@@ -1,7 +1,8 @@
 export interface RulerTick {
   value: number;
   position: number;
-  major: boolean;
+  /** `major` carries the number; `middle` is the round value halfway to counting the minors. */
+  rank: 'major' | 'middle' | 'minor';
   label?: string;
 }
 
@@ -11,7 +12,6 @@ export interface RulerTickOptions {
   viewportStart: number;
   zoom: number;
   minMajorSpacing?: number;
-  subdivisions?: number;
 }
 
 const EPSILON = 1e-6;
@@ -30,6 +30,15 @@ export function niceRulerStep(minDocumentUnits: number): number {
   return magnitude * 10;
 }
 
+/**
+ * How many minor ticks fill a major step, and how many of them make a middle one, always at round values:
+ * 100 is cut by 10s with a middle at 50, 200 by 20s at 100, 500 by 50s at 100. Never a tick inside a single photo pixel.
+ */
+function rulerSubdivisions(majorStep: number): { minors: number; middle: number } {
+  if (majorStep < 10) return { minors: Math.max(1, Math.round(majorStep)), middle: Infinity };
+  return { minors: 10, middle: majorStep.toExponential().startsWith('5') ? 2 : 5 };
+}
+
 export function formatRulerValue(value: number): string {
   if (Math.abs(value) >= 100 || Math.abs(value - Math.round(value)) < EPSILON) {
     return Math.round(value).toString();
@@ -41,7 +50,6 @@ export function formatRulerValue(value: number): string {
 export function buildRulerTicks({
   documentLength,
   minMajorSpacing = 72,
-  subdivisions = 4,
   viewportLength,
   viewportStart,
   zoom,
@@ -58,8 +66,10 @@ export function buildRulerTicks({
     return [];
   }
 
-  const majorStep = niceRulerStep(minMajorSpacing / zoom);
-  const minorStep = majorStep / Math.max(1, Math.round(subdivisions));
+  // The smallest thing on the ruler is a photo pixel, so no label falls between two.
+  const majorStep = Math.max(1, niceRulerStep(minMajorSpacing / zoom));
+  const { middle, minors } = rulerSubdivisions(majorStep);
+  const minorStep = majorStep / minors;
   const firstVisibleDocumentValue = Math.max(0, -viewportStart / zoom);
   const lastVisibleDocumentValue = Math.min(documentLength, (viewportLength - viewportStart) / zoom);
 
@@ -73,13 +83,14 @@ export function buildRulerTicks({
 
   for (let value = firstTick; value <= lastTick + EPSILON; value += minorStep) {
     const snappedValue = Math.abs(value) < EPSILON ? 0 : Number(value.toFixed(6));
-    const major = Math.abs(snappedValue / majorStep - Math.round(snappedValue / majorStep)) < EPSILON;
+    const step = Math.round(snappedValue / minorStep);
+    const rank = step % minors === 0 ? 'major' : step % middle === 0 ? 'middle' : 'minor';
 
     ticks.push({
       value: snappedValue,
       position: viewportStart + snappedValue * zoom,
-      major,
-      label: major ? formatRulerValue(snappedValue) : undefined,
+      rank,
+      label: rank === 'major' ? formatRulerValue(snappedValue) : undefined,
     });
   }
 

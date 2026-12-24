@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Sha256Hex } from '@/lib/automation/core/digest';
 import { lookResultId } from '@/lib/automation/project/record/lookEvidenceAdapter';
 import type { NewRecordEvent } from '@/lib/automation/project/record/recordEvents';
-import { putResultBack, setAsideIds, setResultAside, type SetAsidePorts } from './setAside';
+import { putResultBack, setAsideIds, setResultAside, subscribeSetAsideRecorded, type SetAsidePorts } from './setAside';
 
 const project = { id: 'project', createdAt: 7 };
 const digest = 'a'.repeat(64) as Sha256Hex;
@@ -48,6 +48,17 @@ describe('setResultAside', () => {
     // Nothing clears the hold after a failed write.
     expect(fake.setHold).toHaveBeenCalledTimes(1);
   });
+});
+
+it('tells a reader once when one press sets many aside', async () => {
+  const read = vi.fn();
+  const stop = subscribeSetAsideRecorded(read);
+  const fake = ports(true);
+  for (const ordinal of [0, 1, 2]) setResultAside(fake.ports, { project, jobId: 'run', ordinal, documentRefId: `photo-${ordinal.toString()}`, outputDigest: null });
+  await flush();
+  expect(fake.record).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(1);
+  stop();
 });
 
 describe('putResultBack', () => {

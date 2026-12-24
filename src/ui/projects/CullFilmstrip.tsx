@@ -6,16 +6,18 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentFlag, documentRating } from './browserModel';
 import { cullPhotoIdentity } from './cullModeCopy';
 import { LibraryThumbnailImage } from './LibraryThumbnailImage';
-import { ProjectFlagBadge } from './ProjectFlagBadge';
+import { ProjectFlagBadge, rejectDimClass } from './ProjectFlagBadge';
 
 const PHOTO_WIDTH = 96;
 const PHOTO_GAP = 6;
 const PHOTO_STRIDE = PHOTO_WIDTH + PHOTO_GAP;
 const OVERSCAN = 3;
 
-export function CullFilmstrip({ documents, currentIndex, interactionBlocked, persistencePending, selectIndex }: {
+export function CullFilmstrip({ documents, currentIndex, comparedId, interactionBlocked, persistencePending, selectIndex }: {
   documents: readonly LibraryDocumentRef[];
   currentIndex: number;
+  /** In Compare, the photo on the other side. */
+  comparedId?: string;
   interactionBlocked: boolean;
   persistencePending: boolean;
   selectIndex: (index: number) => void;
@@ -67,6 +69,12 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
       className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2"
       data-cull-film="true"
       onScroll={syncViewport}
+      // A plain mouse wheel only turns vertically, and the strip only scrolls sideways.
+      onWheel={(event) => {
+        if (event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+        const step = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? PHOTO_STRIDE / 3 : 1;
+        event.currentTarget.scrollLeft += event.deltaY * step;
+      }}
       ref={stripRef}
       role="listbox"
     >
@@ -83,10 +91,11 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
               aria-selected={isCurrent}
               aria-setsize={documents.length}
               className={
-                'focus-ring focus-ring-overlay group absolute top-0 h-full overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
-                (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
+                'focus-ring focus-ring-overlay group absolute top-0 h-full overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-dim ' +
+                (isCurrent ? 'border-accent ring-2 ring-accent' : ref.id === comparedId ? 'border-accent' : 'border-border hover:border-secondary')
               }
               data-cull-film-current={isCurrent ? 'true' : undefined}
+              data-cull-film-compared={ref.id === comparedId ? 'true' : undefined}
               data-cull-film-item={ref.id}
               aria-disabled={interactionBlocked}
               data-cull-persistence-disabled={interactionBlocked ? 'true' : undefined}
@@ -108,6 +117,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
                   </div>
                 )}
                 value={ref.thumbnail}
+                wrapperClassName={'block ' + rejectDimClass(flag, isCurrent)}
               />
               {flag ? <ProjectFlagBadge flag={flag} label={flag === 'pick' ? 'Pick' : 'Reject'} /> : null}
               {rating !== null ? (

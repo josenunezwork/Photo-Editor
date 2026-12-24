@@ -1,0 +1,61 @@
+/*
+ * The slider's drawing. Two inks (`data-slider-base` quiet, `data-slider-range` strong) lie on top of each other over the
+ * whole track; the strong one is clipped to the value, and `data-slider-art` cuts both to the shape of the kind. So the
+ * shape never moves with the value, and a kind is one mask.
+ *
+ * Unlayered on purpose, like motion.css: a caller's `.tinted-track` rule still wins by specificity.
+ */
+.slider-root{--slider-dot:9px;--slider-dot-shift:15px;--slider-dot-height:16px}
+@media (pointer:coarse){.slider-root{--slider-dot:14px;--slider-dot-shift:10px;--slider-dot-height:24px}}
+
+.slider-art{position:absolute;inset-inline:0;top:50%;height:4px;translate:0 -50%;border-radius:2px;overflow:hidden}
+.slider-ink{position:absolute;inset:0;background-color:var(--slider-track)}
+.slider-fill{position:absolute;inset:0;background-color:var(--accent);opacity:.75}
+.slider-root:is(:hover,:active,:focus-within) .slider-fill{opacity:1}
+
+/* Size: a wedge. The points round its blunt end; the thin end is 2px. */
+.slider-art[data-kind=size]{height:8px;border-radius:0;clip-path:polygon(0 3.4px,.6px 3px,calc(100% - 3px) 0,calc(100% - 1.5px) .4px,calc(100% - .4px) 1.5px,100% 3px,100% 5px,calc(100% - .4px) 6.5px,calc(100% - 1.5px) 7.6px,calc(100% - 3px) 8px,.6px 5px,0 4.6px)}
+/* Opacity: only the fill is drawn, a faint transparency checker that is solid well before it reaches the value. */
+.slider-art[data-kind=opacity]{height:6px;border-radius:3px}
+.slider-art[data-kind=opacity] .slider-fill{--slider-see-through:linear-gradient(90deg,rgb(0 0 0/.3),#000 calc(var(--slider-at)*.6)),repeating-conic-gradient(rgb(0 0 0/.32) 0 25%,transparent 0 50%) 0 0/6px 6px;-webkit-mask:var(--slider-see-through);mask:var(--slider-see-through)}
+/* Hardness: a bar that comes out of nothing and ends in a square cut. Feather is the reverse. The long edges stay crisp. */
+.slider-art[data-kind=hardness]{border-radius:0;-webkit-mask:linear-gradient(90deg,transparent,#000 75%);mask:linear-gradient(90deg,transparent,#000 75%)}
+.slider-art[data-kind=feather]{border-radius:0;-webkit-mask:linear-gradient(270deg,transparent,#000 75%);mask:linear-gradient(270deg,transparent,#000 75%)}
+
+/* Colour ramps carry no fill: the colours are the scale. Data colours, held to one lightness so none shouts. */
+.slider-art[data-ramp]{height:6px;border-radius:3px}
+.slider-art[data-ramp] .slider-ink{background:var(--slider-ramp);opacity:.8}
+.slider-root:is(:hover,:active,:focus-within) .slider-art[data-ramp] .slider-ink{opacity:1}
+.slider-art[data-kind=temperature]{--slider-ramp:linear-gradient(90deg in oklab,oklch(.62 .14 255),oklch(.74 .015 255) 50%,oklch(.77 .15 70))}
+.slider-art[data-kind=tint]{--slider-ramp:linear-gradient(90deg in oklab,oklch(.66 .14 150),oklch(.74 .01 150) 50%,oklch(.64 .17 340))}
+.slider-art[data-kind=hue]{--slider-ramp:linear-gradient(90deg,oklch(.7 .13 200),oklch(.65 .14 260),oklch(.65 .16 320),oklch(.66 .17 20),oklch(.75 .14 80),oklch(.72 .15 140),oklch(.7 .13 200))}
+.slider-art[data-kind=saturation]{--slider-ramp:linear-gradient(90deg,oklch(.62 0 0) 25%,oklch(.62 0 0/.6) 60%,transparent),linear-gradient(90deg,oklch(.66 .15 260),oklch(.66 .17 330) 60%,oklch(.72 .17 50))}
+.slider-art[data-kind=exposure]{--slider-ramp:linear-gradient(90deg,oklch(.2 0 0),oklch(.6 0 0) 50%,oklch(.97 0 0));box-shadow:inset 0 0 0 1px var(--slider-track)}
+
+/* The default. The gap either side keeps it readable on any ramp. */
+.slider-tick{position:absolute;top:50%;width:1px;height:10px;translate:-50% -50%;background:var(--text-secondary);box-shadow:0 0 0 1px var(--bg-panel);pointer-events:none}
+
+/* Reduced motion gives every element a hair-long transition; on these it would let the plate measure where the thumb was. */
+.slider-root>span,.slider-dot,.slider-plate{transition-property:none}
+.slider-dot{position:relative;display:block;width:var(--slider-dot);height:var(--slider-dot-height);border-radius:99px;pointer-events:none}
+.slider-thumb{position:relative;display:block;width:100%;height:100%;border-radius:99px;box-shadow:var(--thumb-shadow);background:color-mix(in srgb,white 88%,black);transition:scale var(--mo-press) var(--ease-out),background-color var(--mo-hover)}
+.slider-root:is(:hover,:active,:focus-within) .slider-thumb{background-color:white}
+.slider-grip{fill:black;fill-opacity:.42;transform-box:fill-box;transform-origin:center;transition:transform var(--mo-press) var(--ease-out),opacity var(--mo-press)}
+.slider-mark{fill:black;fill-opacity:.8;transform-box:fill-box;transform-origin:center;opacity:0;transform:scale(.4);transition:transform var(--mo-press) var(--ease-out),opacity var(--mo-press)}
+.slider-dot[data-at-default] .slider-grip{transform:scaleY(.2);opacity:0}
+.slider-dot[data-at-default] .slider-mark{transform:none;opacity:1}
+/* Taking hold: the capsule closes on its line, and the line, which is the value, runs its whole height. */
+.slider-root[data-held] .slider-thumb{scale:.78 1.12}
+.slider-root[data-held] .slider-grip{fill-opacity:.85;transform:scale(1.28,1.25)}
+.slider-root[data-held] .slider-mark{transform:scale(1.28,.9)}
+.slider-root [role=slider]:focus-visible .slider-dot,[data-mo-keys] .slider-root [role=slider]:focus .slider-dot{box-shadow:0 0 0 2px var(--bg-panel),0 0 0 4px var(--accent-hover)}
+.slider-catch{position:absolute;inset:-4px -5px;border-radius:99px;background:color-mix(in srgb,var(--accent) 55%,transparent);opacity:0;animation:mo-glow var(--mo-glow) var(--ease-out)}
+
+.slider-plate{position:fixed;left:0;top:0;z-index:var(--z-over-studio);pointer-events:none}
+.slider-plate-body{position:relative;translate:-50% -100%;padding:2px 7px;min-width:28px;border-radius:6px;background:var(--text-primary);color:var(--bg-panel);font-size:11px;font-weight:500;line-height:16px;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;animation:slider-plate-in var(--mo-enter) var(--ease-out)}
+.slider-plate-tail{position:absolute;left:50%;top:100%;width:9px;height:4px;translate:-50% -.5px;fill:var(--text-primary)}
+.slider-plate[data-still] .slider-plate-body{animation:none}
+.slider-plate[data-leaving] .slider-plate-body{animation:slider-plate-out var(--mo-exit) var(--ease-in) forwards}
+@keyframes slider-plate-in{from{opacity:0;transform:translateY(var(--mo-rise))}}
+@keyframes slider-plate-out{to{opacity:0}}
+@media (forced-colors:active){.slider-ink,.slider-tick{background-color:CanvasText}.slider-fill{background-color:Highlight}}

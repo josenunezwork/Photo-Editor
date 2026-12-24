@@ -15,12 +15,12 @@ import type { OpPreset } from '@/engine/ops/presets';
 import { automationRecipeStepLabel } from './recipeStats';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
 import { bindAutomationRecipeParameters } from './recipeVariables';
+import { builtInStyleScale, fitBuiltInRecipe } from './builtInRecipeFit';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE, automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep, STEP_DOES_NOT_FIT_COPY, StepDoesNotFitPhotoError } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipeValidation';
 import type {
-  ProjectLookExecutableRecipeV1,
   ProjectLookTargetBindingV1,
   ProjectLookVersionCommitV1,
   ProjectLookVersionPreparationV1,
@@ -37,16 +37,18 @@ import {
   materializeLookPresetSnapshotV1,
   type LookPresetSnapshotV1,
 } from '@/lib/automation/project/lookPresetSnapshots';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 export interface AutomationEditorAdapter {
   addTextLayer: (request: AutomationTextLayerStep, authority?: AutomationDocumentMutationAuthority) => void;
-  applyLayerStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
+  /** `scale` multiplies the preset's pixel sizes; omitted: as the preset states them. */
+  applyLayerStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority, scale?: number) => void;
   applyLookPreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
   /** Applies an immutable job snapshot without resolving a mutable preset ID. */
   applyCapturedLookPreset?: (preset: OpPreset, authority?: AutomationDocumentMutationAuthority) => void;
   applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
   getDocumentName: () => string | null;
+  /** Canvas pixels, for sizing a built-in recipe's text to the photo. */
+  getDocumentSize?: () => { width: number; height: number } | null;
   /** Stable identity plus revision for proving synchronous store mutations. */
   getDocumentWitness?: () => { documentId: string; revision: number } | null;
   hasDocument: () => boolean;
@@ -123,7 +125,8 @@ export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
   fitToWindow: () => void;
   /** @deprecated Batch execution uses withTransientImageDocument. */
   openImageFile?: (file: File, mode?: 'open' | 'place') => Promise<void>;
-  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  /** A promise when the resize finishes later: the next step waits for it. */
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
   showToast?: AutomationCanvasActions['showToast'];
   withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
   withTransientImageDocument?: AutomationCanvasActions['withTransientImageDocument'];
@@ -473,6 +476,10 @@ function observeCanvasOwnedMutation(
     return undefined;
   }
   mutate();
+  return canvasMutationOutcome(runtime, historyLabel, before);
+}
+
+function canvasMutationOutcome(runtime: AutomationRuntime, historyLabel: string, before: AutomationDocumentWitness): CanvasActionOutcome {
   const after = runtime.editor.getDocumentWitness?.();
   if (!after || after.documentId !== before.documentId) {
     return { documentRevisionAfter: after?.revision ?? null, documentRevisionBefore: before.revision, historyLabel, reason: 'Treatment mutation changed the active document.', sideEffect: 'document', status: 'no-op' };
@@ -499,6 +506,7 @@ async function runAutomationStep(
   failClosedOnWitnessedMutationNoop = false,
   guard?: AutomationRunGuard,
   mutationAuthority?: AutomationDocumentMutationAuthority,
+  styleScale = 1,
 ): Promise<AutomationStepRunResult> {
   let outcome: CanvasActionOutcome | undefined;
   const mutationStep = step.type === 'isolate-subject' || step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas' || isAutomationMintedRecipeStep(step);
@@ -540,7 +548,8 @@ async function runAutomationStep(
   } else if (step.type === 'apply-photo-action') {
     outcome = await runAutomationPhotoAction(step.action, runtime, guard, mutationAuthority);
   } else if (step.type === 'apply-layer-style-preset') {
-    runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority);
+    if (styleScale === 1) runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority);
+    else runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority, styleScale);
   } else if (step.type === 'apply-text-style-preset') {
     runtime.editor.applyTextStylePreset(step.presetId, mutationAuthority);
   } else if (step.type === 'add-text-layer') {
@@ -562,7 +571,18 @@ async function runAutomationStep(
     if (!runtime.actions) {
       throw new Error('Canvas actions are not ready.');
     }
-    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority }));
+    let pending = undefined as void | Promise<unknown>;
+    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => {
+      pending = runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority });
+    });
+    if (pending) {
+      // The open photo's resize finishes later. A step run before then changes the document, and the resize refuses.
+      await pending;
+      guard?.assertActive();
+      const size = runtime.editor.getDocumentSize?.();
+      if (size && (size.width !== step.width || size.height !== step.height)) throw new Error('The canvas size couldn’t be changed, so the recipe stopped.');
+      if (documentWitnessBefore) outcome = canvasMutationOutcome(runtime, 'Resize canvas', documentWitnessBefore);
+    }
   } else if (isAutomationMintedRecipeStep(step)) {
     // ADR 0030: minted steps replay frozen reviewed values through the same
     // exact store command path the agent lane uses; the runtime already holds
@@ -688,7 +708,8 @@ async function runAutomationRecipeUnlocked(
   mutationAuthority?: AutomationDocumentMutationAuthority,
 ): Promise<AutomationRunResult> {
   const binding = bindAutomationRecipeParameters(recipe, variables);
-  const runnableRecipe = binding.recipe;
+  const runnableRecipe = fitBuiltInRecipe(binding.recipe, runtime.editor.getDocumentSize?.());
+  const styleScale = builtInStyleScale(binding.recipe, runnableRecipe);
   // Ordinary recipes must remain usable in runtimes without WebCrypto. The
   // digest is provenance for a replayed minted step only, so defer it until a
   // recipe actually contains one.
@@ -724,7 +745,7 @@ async function runAutomationRecipeUnlocked(
     if (step.type === 'export') await guard?.checkpoint?.();
     if (failClosedOnWitnessedMutationNoop && step.type === 'export') assertChangedMutation();
     mutationAuthority?.assertActive();
-    const completed = await runAutomationStep(step, index, runtime, runnableRecipeDigest === null ? undefined : { id: runnableRecipe.id, digest: runnableRecipeDigest }, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority);
+    const completed = await runAutomationStep(step, index, runtime, runnableRecipeDigest === null ? undefined : { id: runnableRecipe.id, digest: runnableRecipeDigest }, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority, styleScale);
     steps.push(completed);
     // Always renew after a possibly long operation before publishing its
     // result. For exports, the download may already be committed: allow the
@@ -786,90 +807,6 @@ export interface ProjectLookExecutionResultV1 {
   readonly run: AutomationRunResult;
   /** Metadata only: version/head ids and the project chain. Never a raster. */
   readonly libraryVersion: ProjectLookVersionCommitV1;
-}
-
-/**
- * Runs one target's closed look and installs its edited head.
- *
- * Every guard here is ordered around one claim: a head is replaced only after
- * this exact document actually changed, under the exact reservation minted for
- * it, inside the exact lease it was edited in.
- */
-export async function runProjectLookExecutableRecipeV1(
-  executable: ProjectLookExecutableRecipeV1,
-  runtime: AutomationRuntime,
-  lease: AutomationTransientDocumentLease,
-  preparation: ProjectLookVersionPreparationV1,
-  capability: LibraryVersionOutputCapabilityV1,
-  guard?: AutomationRunGuard,
-  stepObserver?: (step: AutomationStepRunResult) => Promise<void> | void,
-): Promise<ProjectLookExecutionResultV1> {
-  // 1. The sink, the reservation and the lease must all name one document.
-  //    Three separate stores agreeing is the only thing that makes the commit
-  //    below attributable to this run. (The recipe's own digest is proved by
-  //    the caller, before the transient document opens, so the closed compiler
-  //    stays out of this precached module's graph.)
-  if (
-    capability.target.projectId !== preparation.projectId
-    || capability.target.documentRefId !== preparation.documentRefId
-    || preparation.state !== 'prepared'
-  ) {
-    throw new Error('This rollout target does not match its prepared Library version.');
-  }
-  guard?.assertActive();
-  lease.mutationAuthority.assertActive();
-
-  // 3. The mutations, through the ordinary loop, with the ordinary
-  //    fail-closed-on-witnessed-no-op rule.
-  const run = await runAutomationRecipeWhileExclusive(
-    executable.recipe,
-    runtime,
-    {},
-    guard,
-    undefined,
-    stepObserver,
-    lease.mutationAuthority,
-  );
-
-  // 4. The sink's own checkpoint, in the same position the export arm's is:
-  //    before the external side effect, so a Stop observed while the recipe
-  //    was running cannot be overtaken by a durable write.
-  await guard?.checkpoint?.();
-  guard?.assertActive();
-  lease.mutationAuthority.assertActive();
-
-  // 5. A head replacement must correspond to a real change. Without this, a
-  //    recipe whose every step no-opped would still install a "new" head and
-  //    spend the person's version slot on nothing.
-  const changed = run.steps.some((step) => step.outcome?.sideEffect === 'document'
-    && step.outcome.status === 'applied'
-    && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
-  if (!changed) {
-    throw new Error('This rollout target produced no changed document revision, so no Library version was installed.');
-  }
-
-  const witness = runtime.editor.getDocumentWitness?.();
-  if (!witness || witness.documentId !== lease.documentId) {
-    throw new Error('This rollout lost its leased document before the Library version was installed.');
-  }
-
-  const libraryVersion = await capability.commitPreparedHead({ document: witness, lease, preparation });
-
-  // 6. The Library write may already be durable, so renew the fence the way
-  //    the export arm does after a committed download: a cancellation observed
-  //    now must not be reported as "nothing happened".
-  await guard?.checkpoint?.({ afterExternalSideEffect: true });
-
-  if (
-    libraryVersion.state !== 'committed'
-    || libraryVersion.versionId !== preparation.versionId
-    || libraryVersion.priorTileId !== preparation.priorTileId
-    || libraryVersion.documentRefId !== preparation.documentRefId
-    || libraryVersion.projectId !== preparation.projectId
-  ) {
-    throw new Error('The Library commit receipt does not match this target’s prepared version.');
-  }
-  return { run, libraryVersion };
 }
 
 export async function runAutomationBatch(
@@ -1251,7 +1188,8 @@ async function runAutomationVariantQueueUnlocked(
     const result = await withRevertedDocumentState(async (lease) => {
       const recipeGuard = combineAutomationRunGuards(guard, lease);
       recipeGuard?.assertActive();
-      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard);
+      // The open photo's own resize can't start inside a variant's isolation; the lease's authority resizes within it.
+      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard, undefined, undefined, false, lease.mutationAuthority);
     });
     guard?.assertActive();
     const name = job.name ?? 'Variant ' + (index + 1).toString();
@@ -1269,115 +1207,3 @@ async function runAutomationVariantQueueUnlocked(
   };
 }
 
-export function automationRunReportMarkdown(result: AutomationRunResult): string {
-  const parameters = Object.entries(result.parameters);
-  const lines = [
-    '# Automation Run: ' + result.recipeName,
-    '',
-    '- Recipe id: ' + result.recipeId,
-    '- Document: ' + (result.documentName ?? 'Untitled'),
-    ...(result.needsCheck ? ['- Result: ' + result.needsCheck] : []),
-    '- Steps: ' + result.steps.length.toString(),
-    '- Exports: ' + result.exportFiles.length.toString(),
-    '- Notes: ' + result.notes.length.toString(),
-    '',
-    '## Steps',
-    '',
-  ];
-
-  result.steps.forEach((step) => {
-    lines.push((step.index + 1).toString() + '. ' + step.label);
-  });
-
-  if (parameters.length > 0) {
-    lines.push('', '## Parameters', '');
-    parameters.forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
-  }
-
-  if (result.exportFiles.length > 0) {
-    lines.push('', '## Exports', '');
-    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
-  }
-
-  if (result.notes.length > 0) {
-    lines.push('', '## Operator Notes', '');
-    result.notes.forEach((note) => lines.push('- ' + note));
-  }
-
-  return lines.join('\n');
-}
-
-export function automationBatchReportMarkdown(result: AutomationBatchRunResult): string {
-  const parameters = result.files[0] ? Object.entries(result.files[0].result.parameters) : [];
-  const lines = [
-    '# Automation Batch: ' + result.recipeName,
-    '',
-    '- Recipe id: ' + result.recipeId,
-    '- Source files: ' + result.processedFileCount.toString(),
-    '- Exports: ' + result.exportFiles.length.toString(),
-    '- Notes: ' + result.notes.length.toString(),
-    '',
-    '## Files',
-    '',
-  ];
-
-  result.files.forEach((file) => {
-    lines.push('- ' + file.name + ': ' + (file.result.needsCheck ? file.result.needsCheck + ' · ' : '') + countNoun(file.result.steps.length, 'step') + ', ' + countNoun(file.result.exportFiles.length, 'export'));
-  });
-
-  if (parameters.length > 0) {
-    lines.push('', '## Parameters', '');
-    parameters.forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
-  }
-
-  if (result.exportFiles.length > 0) {
-    lines.push('', '## Exports', '');
-    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
-  }
-
-  if (result.notes.length > 0) {
-    lines.push('', '## Operator Notes', '');
-    result.notes.forEach((note) => lines.push('- ' + note));
-  }
-
-  return lines.join('\n');
-}
-
-export function automationVariantReportMarkdown(result: AutomationVariantRunResult): string {
-  const lines = [
-    '# Automation Variants: ' + result.recipeName,
-    '',
-    '- Recipe id: ' + result.recipeId,
-    '- Variants: ' + result.processedVariantCount.toString(),
-    '- Exports: ' + result.exportFiles.length.toString(),
-    '- Notes: ' + result.notes.length.toString(),
-    '',
-    '## Variants',
-    '',
-  ];
-
-  result.variants.forEach((variant) => {
-    lines.push('- ' + variant.name + ': ' + countNoun(variant.result.steps.length, 'step') + ', ' + countNoun(variant.result.exportFiles.length, 'export'));
-  });
-
-  lines.push('', '## Parameters', '');
-  result.variants.forEach((variant) => {
-    lines.push('### ' + variant.name);
-    Object.entries(variant.variables).forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
-    lines.push('');
-  });
-
-  if (result.exportFiles.length > 0) {
-    lines.push('## Exports', '');
-    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
-  }
-
-  if (result.notes.length > 0) {
-    lines.push('', '## Operator Notes', '');
-    result.variants.forEach((variant) => {
-      variant.result.notes.forEach((note) => lines.push('- ' + variant.name + ': ' + note));
-    });
-  }
-
-  return lines.join('\n').trimEnd();
-}

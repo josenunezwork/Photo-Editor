@@ -1,4 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { isModelUsageWithinPolicy, parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
@@ -30,6 +33,7 @@ import {
   type VerifiedClaudeExecutable,
 } from './agyCliProcess';
 import { createGeneralImageMixedBackend } from './mixedBackend';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 
 const warmCloseSpy = vi.hoisted(() => vi.fn(async () => undefined));
 const warmCloseSessionSpy = vi.hoisted(() => vi.fn(async (_key: string) => undefined));
@@ -282,6 +286,91 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(await provider.status(signal())).not.toHaveProperty('providerState');
   });
 
+  it('takes the end of a used-up quota only from the turn\u2019s own refusal, never from the server\u2019s shared error output', async () => {
+    const NOW = Date.UTC(2026, 11, 1), HOUR = 3_600_000;
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    try {
+      const refused = (own: string | null, over: Partial<AgyProcessResult['receipt']> = {}): AgyProcessResult => ({
+        stdout: new Uint8Array(), usageLimited: true, quotaExhausted: true, ...(own === null ? {} : { ownPromptRefused: true, ownPromptError: own }),
+        receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1, errorDetail: 'error: Individual quota reached for this model family. Resets in 4h27m19s AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached..."', ...over },
+      });
+      const own = (message: string) => JSON.stringify({ code: -32000, message });
+      const provider = backend(), used = { kind: 'usage-limit', tool: 'agy-cli' };
+      const failure = async (result: AgyProcessResult) => {
+        vi.mocked(runAgyCliProcess).mockResolvedValueOnce(result);
+        return await provider.propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+      };
+      const state = async () => (await provider.status(signal())).providerState;
+
+      expect((await failure(refused(own('RESOURCE_EXHAUSTED: Individual quota reached. Resets in 1h0m0s')))).problem).toEqual({ ...used, until: NOW + HOUR });
+      expect(await state()).toEqual({ kind: 'quota', since: NOW, until: NOW + HOUR });
+      vi.setSystemTime(NOW + HOUR);
+      expect(await state()).toBeUndefined();
+      const notice = Buffer.from(stream().toString().trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>).map(frame => JSON.stringify(
+        frame.method === 'session/update' ? { ...frame, params: { sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\u26A0 Individual quota reached. Resets in 2h0m0s.' } } } }
+          : frame.id === AGY_ACP_ID_PROMPT ? { ...frame, result: { stopReason: 'end_turn' } } : frame)).join('\n'));
+      expect((await failure(success(notice))).problem).toEqual({ ...used, until: NOW + 3 * HOUR });
+      expect(await state()).toMatchObject({ kind: 'quota', until: NOW + 3 * HOUR });
+
+      // The line above stays in the server's error output after the plan is back: later failures carry it, and it is not theirs.
+      vi.setSystemTime(NOW + 5 * HOUR);
+      expect((await failure(refused(null, { failure: 'deadline' }))).refusalCause).toBe('turn-deadline');
+      for (const message of [null, own('internal failure'), own('internal failure. Resets in 1h0m0s'), own('RESOURCE_EXHAUSTED: rate limit reached. Resets in 0m9s')]) {
+        expect((await failure(refused(message))).problem, String(message)).toEqual(used);
+        expect(await state(), String(message)).toEqual({ kind: 'quota', since: NOW + 5 * HOUR });
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('gives an unrelated failure on the same warm server no time from an earlier refusal\u2019s line', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-limit-test-')), path = join(root, 'agy-stand-in');
+    const line = (wait: string) => ({ stderr: `error: Individual quota reached for this model family. Resets in ${wait}`, notice: `\u26A0 Individual quota reached. Resets in ${wait}.` });
+    // The real warm runner around a stand-in agy: each prompt takes the next step. The count outlives the process, because
+    // an unrelated failure is tried once more on a fresh one.
+    await writeFile(path, `#!${process.execPath}
+      const steps = ${JSON.stringify([line('4h27m19s'), line('3h57m19s'), { error: 'internal failure' }])};
+      const fs = require('node:fs'), log = ${JSON.stringify(join(root, 'prompts'))};
+      let sessions = 0;
+      const send = frame => console.log(JSON.stringify({ jsonrpc: '2.0', ...frame }));
+      require('node:readline').createInterface({ input: process.stdin }).on('line', text => {
+        const { id, method, params } = JSON.parse(text);
+        if (method === 'initialize') return send({ id, result: { protocolVersion: 1 } });
+        if (method === 'session/new') return send({ id, result: { sessionId: 's-' + ++sessions, configOptions: [] } });
+        if (method !== 'session/prompt') { if (id !== undefined) send({ id, result: {} }); return; }
+        fs.appendFileSync(log, '.');
+        const step = steps[Math.min(fs.statSync(log).size, steps.length) - 1];
+        if (step.error) return send({ id, error: { code: -32603, message: step.error } });
+        process.stderr.write(step.stderr + '\\n', () => setTimeout(() => {
+          send({ method: 'session/update', params: { sessionId: params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: step.notice } } } });
+          send({ id, result: { stopReason: 'end_turn' } });
+        }, 50));
+      });
+    `, { mode: 0o700 });
+    const info = await stat(path);
+    vi.mocked(verifyAgyExecutable).mockResolvedValue({ path, requestedPath: path, identity: [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs, info.mode].join(':') });
+    vi.mocked(createAgyAcpWarmRunner).mockImplementation((await vi.importActual<typeof import('./agyCliProcess')>('./agyCliProcess')).createAgyAcpWarmRunner);
+    const NOW = Date.UTC(2026, 11, 1), HOUR = 3_600_000, until = NOW + 16_039_000;
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const provider = backend({ executablePath: path });
+    try {
+      const failure = async () => await provider.propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+      expect((await failure()).problem).toMatchObject({ kind: 'usage-limit', until });
+      vi.setSystemTime(NOW + HOUR / 2);
+      expect((await failure()).problem).toMatchObject({ kind: 'usage-limit', until });
+      vi.setSystemTime(NOW + 5 * HOUR);
+      const later = await failure();
+      expect(later.detail).toContain('internal failure');
+      expect(later.problem ?? null).toBeNull();
+      expect(later.refusalCause ?? null).toBeNull();
+      expect((await stat(join(root, 'prompts'))).size).toBe(4);
+      expect((await provider.status(signal())).providerState?.until).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      await provider.close?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it('does not pair an earlier rate limit with a status made unready by a failed executable check', async () => {
     vi.mocked(runAgyCliProcess)
       .mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, failure: 'protocol-error', exitCode: 1 }, usageLimited: true })
@@ -528,6 +617,36 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
       detail: 'agy-cli:process:protocol-error (denied)',
     });
     expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the hold back only while no attempt of the turn may have been sent', async () => {
+    const attempt = (receipt: Partial<AgyProcessResult['receipt']>, extra: Partial<AgyProcessResult> = {}): AgyProcessResult =>
+      ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: null, failure: 'protocol-error', ...receipt }, ...extra });
+    const neverSent = attempt({}, { promptNeverSent: true });
+    const ends = async (...attempts: AgyProcessResult[]) => {
+      vi.mocked(runAgyCliProcess).mockReset();
+      for (const result of attempts) vi.mocked(runAgyCliProcess).mockResolvedValueOnce(result);
+      const error: unknown = await backend().propose(request, signal()).catch((reason: unknown) => reason);
+      expect(runAgyCliProcess).toHaveBeenCalledTimes(attempts.length);
+      expect(error).toBeInstanceOf(GeneralImageModelTurnError);
+      return error instanceof UnsentModelTurnError ? 'unsent' : 'uncertain';
+    };
+    expect(await ends(neverSent, neverSent)).toBe('unsent');
+    // The first attempt's prompt may have reached agy: the second attempt's early refusal does not undo that.
+    expect(await ends(attempt({}), neverSent)).toBe('uncertain');
+    expect(await ends(attempt({ failure: 'inactivity' }), attempt({ failure: 'spawn-error', pid: null }))).toBe('uncertain');
+    // Timeouts and an unproved cleanup stay uncertain, whatever the runner says of the prompt.
+    expect(await ends(attempt({ failure: 'deadline' }, { promptNeverSent: true }))).toBe('uncertain');
+    expect(await ends(attempt({ failure: 'cleanup-uncertain', groupAbsent: false }, { promptNeverSent: true }))).toBe('uncertain');
+
+    // A runner that throws after naming its server may have written the prompt; one that throws before did not.
+    for (const started of [true, false]) {
+      vi.mocked(runAgyCliProcess).mockReset();
+      vi.mocked(runAgyCliProcess).mockImplementationOnce(async input => { if (started) input.onStart?.(7); throw new Error('disk full'); });
+      const error: unknown = await backend().propose(request, signal()).catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ detail: 'agy-cli:process:setup', receipt: null });
+      expect(error instanceof UnsentModelTurnError).toBe(!started);
+    }
   });
 
   it('caps agy-cli repair turns at 240s by default, respects a lower turnTimeoutMs override, and reports refusalCause turn-deadline on deadline failure', async () => {

@@ -101,6 +101,17 @@ it('routes opt-in scene evidence to the requesting cutout only', async () => {
   expect(report).toHaveBeenCalledExactlyOnceWith(scene);
 });
 
+it('asks for the lit-backdrop outline only for the caller that wants it', async () => {
+  vi.stubGlobal('Worker', FakeWorker);
+  const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');
+  const source = { width: 2, height: 2, documentId: 'photo', rgba: new Uint8Array(16) }, signal = new AbortController().signal;
+  const runs = [runSubjectCutoutWorker(source, signal), runSubjectCutoutWorker(source, signal, undefined, undefined, undefined, undefined, true)];
+  const worker = FakeWorker.instances[0]!, requests = worker.postMessage.mock.calls.map(call => call[0]);
+  expect(requests.map(request => (request as { litBackdrop?: true }).litBackdrop)).toEqual([undefined, true]);
+  for (const request of requests) worker.onmessage!({ data: { id: request!.id, ok: true, result: null } } as MessageEvent);
+  await Promise.all(runs);
+});
+
 it('ends every request with the reason when the worker could not start, and starts a new worker for the next one', async () => {
   vi.stubGlobal('Worker', FakeWorker);
   const { runSubjectCutoutWorker } = await import('./subjectCutoutWorkerClient');

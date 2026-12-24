@@ -9,6 +9,7 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetTileView, InternalTileData, AskSetInspectionView, AskSetPrepContext, AskSetPrepInputs } from './askSetTypes';
 import {
   PREVIEW_THUMB_MAX_EDGE,
+  askSetGeometrySize,
   cutTileSubject,
   clickFaceIsProductPrint,
   compileTileOperations,
@@ -101,6 +102,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
       const inspectReq = {
         label: intent.summaryLabel,
         operations: skipOnDeviceOps ? [] : internal.operations,
+        geometrySize: askSetGeometrySize(internal),
         backgroundFill: skipOnDeviceOps ? null : intent.backgroundFill,
         toneAdjustment: !skipOnDeviceOps && (internal.toneAdjustment?.regional || (intent.backgroundFill && internal.cutout))
           ? internal.toneAdjustment : null,
@@ -127,7 +129,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
               if (!doc) throw new Error('Photo unavailable.');
               return actions.inspectAskSetFullSize!(doc, inspectReq);
             },
-            { isolateDocument: true },
+            { isolateDocument: true, ...(wasHubOpen ? { preserveHubOnOpen: true } : {}) },
           );
         } else {
           pair = await actions.withTransientImageDocument(
@@ -137,7 +139,7 @@ export function useAskSetInspection(needs: AskSetInspectionNeeds) {
               if (!doc) throw new Error('Photo unavailable.');
               return actions.inspectAskSetFullSize!(doc, inspectReq);
             },
-            { isolateDocument: true },
+            { isolateDocument: true, ...(wasHubOpen ? { preserveHubOnOpen: true } : {}) },
           );
         }
 

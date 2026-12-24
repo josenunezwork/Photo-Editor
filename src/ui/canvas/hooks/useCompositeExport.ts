@@ -1,11 +1,12 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
-import { CLIPBOARD_SELECTION_COPY, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
+import { ImageCopyRefusal, imageCopyInProgress, writeImageToClipboard } from '@/lib/clipboard/clipboardImageWrite';
+import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import type { NotificationPolicy } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
-import { ExportSourceChangedError } from '@/lib/export/exportSource';
-import type { RecentFileKind } from '@/lib/recent/recent';
+import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
 
@@ -33,7 +34,7 @@ export interface CompositeExportPorts {
   readonly hasInlineTextDraft: (documentId: string) => boolean;
   readonly reviewedExportsRef: MutableRefObject<Map<string, ReviewedExportRecord>>;
   readonly rememberRecentFile: (name: string, kind: RecentFileKind) => void;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction, details?: undefined, policy?: NotificationPolicy) => void;
   readonly compositeSnapshotIdentityMatches: (
     current: EditorDocument | null,
     expectedDocument: EditorDocument,
@@ -50,6 +51,8 @@ export interface ExportPreviewPixelsRequest {
   scope: import('@/ui/canvas/CanvasActionsContext').ExportScope;
   rects?: readonly { x: number; y: number; w: number; h: number }[];
   rect?: { x: number; y: number; w: number; h: number };
+  /** With `rect`: the photo before its adjustment layers, for a color that will sit beneath them. */
+  hideAdjustmentLayers?: boolean;
 }
 
 export interface CompositeExportActions {
@@ -62,7 +65,7 @@ export interface CompositeExportActions {
   readonly downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   readonly discardPreparedExport: (handle: string) => void;
   readonly quickExportPng: () => Promise<void>;
-  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: 'document' | 'selection') => Promise<void>;
+  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
 }
 
 /** Export work loads on an export or clipboard action; capability checks and release stay synchronous. */
@@ -83,6 +86,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       });
       return pending;
     };
+    let runningCopy = null as { document: EditorDocument; epoch: number; scale: ClipboardImageScale | undefined; scope: ClipboardCopyScope | undefined; done: Promise<void> } | null;
     const captureRequest = (request: InteractiveExportRequest): InteractiveExportRequest => {
       const { document, documentReplacementEpoch } = useEditorStore.getState();
       return request.sourceExpectation || !document ? request : {
@@ -99,7 +103,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         const capturedRequest = captureRequest(request);
         return (await load()).runCompositeExport(capturedRequest);
       },
-      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects }) => {
+      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects, hideAdjustmentLayers }) => {
         const isCurrent = () => !signal.aborted && useEditorStore.getState().document === document && document.revision === revision;
         const compositor = compositorRef.current;
         if (!compositor || !isCurrent()) return null;
@@ -119,7 +123,9 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
             || rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1
             || rect.x + rect.w > document.width || rect.y + rect.h > document.height) return null;
           const { readPixelOnlyDocumentOutput } = await import('@/lib/pixelOutput');
-          const pixels = await readPixelOnlyDocumentOutput('export', document, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
+          const source = hideAdjustmentLayers && document.layers.some(layer => layer.type === 'adjustment' && layer.visible)
+            ? { ...document, layers: document.layers.map(layer => layer.type === 'adjustment' ? { ...layer, visible: false } : layer) } : document;
+          const pixels = await readPixelOnlyDocumentOutput('export', source, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
           return isCurrent() ? pixels : null;
         }
         const { scopedExportPixelsAsync } = await import('@/ui/canvas/snapshot/exportRegions');
@@ -136,19 +142,42 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       quickExportPng: async () => {
         try { await exportComposite({ format: 'png', quality: 1 }); } catch { /* The export action reports failure. */ }
       },
-      copyCompositeToClipboard: async (scale, scope = 'document') => {
+      copyCompositeToClipboard: (scale, scope) => {
         const { document, documentReplacementEpoch } = useEditorStore.getState();
-        const actions = await load().catch(() => null);
-        if (!actions) return;
-        const current = useEditorStore.getState();
-        if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
-          if (scope === 'selection') {
-            showToast(CLIPBOARD_SELECTION_COPY.changed, 'info');
-            return;
+        if (!document) return Promise.resolve();
+        // Holding the keys down repeats the press; a second read of the same picture would add nothing.
+        const running = runningCopy;
+        if (running && imageCopyInProgress() && running.document === document && running.epoch === documentReplacementEpoch
+          && running.scale === scale && running.scope === scope) return running.done;
+        // The reader loads before the check below: from there to the submitted read nothing waits for a task, so no
+        // edit, Undo or tab switch can come between.
+        const prepared = Promise.all([
+          load().catch(() => { throw new ImageCopyRefusal(''); }), compositorRef.current?.loadAsyncReadback(),
+        ]).then(([actions, reader]) => {
+          const current = useEditorStore.getState();
+          if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
+            throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed);
           }
-          throw new ExportSourceChangedError();
-        }
-        return actions.copyCompositeToClipboard(scale, scope);
+          if (reader === false) throw new Error('The pixel reader did not load.');
+          return actions.prepareClipboardCopy(document.id, scale, scope);
+        });
+        const written = writeImageToClipboard(prepared);
+        const done = (async () => {
+          try {
+            await written;
+            showToast((await prepared).message, 'success');
+          } catch (error) {
+            if (error instanceof ImageCopyRefusal) {
+              if (error.message) showToast(error.message, 'info');
+              return;
+            }
+            const actions = await load().catch(() => null);
+            if (actions) showToast(actions.clipboardCopyFailure(document.id, error), 'error');
+          }
+        })().finally(() => { if (runningCopy === copy) runningCopy = null; });
+        const copy = { document, epoch: documentReplacementEpoch, scale, scope, done };
+        runningCopy = copy;
+        return done;
       },
       deepColorExportAvailable: () => compositorRef.current?.deepColorReadbackSupported() ?? false,
       discardPreparedExport: handle => {

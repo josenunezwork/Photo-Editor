@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { editorCommandAutomationMeta, type EditorCommandSource } from './editorCommands';
 import {
-  editorCommandAutomationMeta,
   editorCommandDescriptor,
   executePreparedEditorCommand,
   listAutomationEditorCommands,
   prepareEditorCommandExecution,
-  type EditorCommandSource,
-} from './editorCommands';
+} from './editorCommandExecution';
 
 function command(overrides: Partial<EditorCommandSource> = {}): EditorCommandSource {
   return {

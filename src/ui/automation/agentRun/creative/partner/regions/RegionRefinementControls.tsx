@@ -1,6 +1,6 @@
 import type { RegionReviewControllerV1, RegionReviewViewV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
-import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
-import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import { RadiusGlyph } from '@/ui/panels/adjust/custom/RadiusGlyph';
+import type { EffectGesture } from '@/ui/panels/adjust/useEffectDraftGesture';
 import { REGION_REVIEW_COPY as COPY } from './regionCopy';
 
 const CONTROL = 'btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium leading-4 text-primary hover:bg-button-fill-hover';
@@ -29,11 +29,11 @@ export function RegionRefinementControls({ controller, view }: {
         onClick={() => controller.configureBrush({ ...state.settings, mode })}>{COPY[mode]}</button>)}
     </div>
     {/* While a stroke is down the brush is fixed: no gesture opens, and the tile is dimmed and ignores the pointer. */}
-    <div className={state.activeStroke ? 'pointer-events-none opacity-50' : undefined} data-brush-control="size">
+    <div className={state.activeStroke ? 'pointer-events-none opacity-dim' : undefined} data-brush-control="size">
       <RadiusGlyph createGesture={() => brushGesture('size')} label={COPY.brushSize} min={1} max={256} step={1}
         onSet={size => { if (!state.activeStroke) setBrush({ size }); }} value={state.settings.size} variant="size" suffix="px" />
     </div>
-    <div className={state.activeStroke ? 'pointer-events-none opacity-50' : undefined} data-brush-control="softness">
+    <div className={state.activeStroke ? 'pointer-events-none opacity-dim' : undefined} data-brush-control="softness">
       <RadiusGlyph createGesture={() => brushGesture('softness')} label={COPY.edgeSoftness} min={0} max={100} step={1}
         onSet={softness => { if (!state.activeStroke) setBrush({ softness }); }} value={state.settings.softness} variant="blur" suffix="%" />
     </div>

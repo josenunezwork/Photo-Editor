@@ -86,8 +86,14 @@ export function packagePlan(options) {
       cwd: out,
       env: {},
       expectJson: true,
-      // Checks that must be present and true, not merely absent: the bundled engine's own smoke.
-      requireChecks: ['section:engine:bundled-engine-smoke'],
+      // Checks that must be present and true, not merely absent: the bundled engine's own smoke; file access
+      // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; and a Look run on a linked
+      // folder and the engine panel (desktop/src/smokeRealUse.ts).
+      requireChecks: [
+        'section:engine:bundled-engine-smoke',
+        'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
+        'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
+      ],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
     // environment and no shell PATH. `open` runs it detached from this process, so its one JSON
@@ -105,6 +111,13 @@ export function packagePlan(options) {
 export function missingChecks(parsed, required) {
   const checks = parsed?.checks ?? {};
   return (required ?? []).filter(name => checks[name] !== true);
+}
+
+/** The names of a smoke line's checks that are not `true`, for the failure message; no line at all says so. */
+export function failedChecks(parsed) {
+  if (parsed === null || typeof parsed !== 'object') return 'no smoke line was printed';
+  const failed = Object.entries(parsed.checks ?? {}).filter(([, value]) => value !== true).map(([name]) => name);
+  return failed.length > 0 ? `failed smoke checks: ${failed.join(', ')}` : 'the smoke line names no failed check';
 }
 
 /** The `open` arguments that launch the app through LaunchServices and capture its output. */

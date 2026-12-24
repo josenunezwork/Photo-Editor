@@ -4,7 +4,7 @@ import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer'
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { renderTextToPixels } from '@/lib/text/text';
-import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/properties/textMetricEntryModel';
+import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/adjust/textMetricEntryModel';
 import { TEXT_SOURCE_GROWTH_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL } from '@/lib/text/textSourceCopy';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
@@ -108,6 +108,19 @@ describe('native point-text source growth', () => {
     expect(grown.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
     expect(grown.sourceSize.h).toBeGreaterThan(layer.sourceSize.h);
     expect(grown.offset.x + grown.text!.x).toBe(50);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('keeps words dragged up and left past their own pixels while they were edited, in one Undo step', () => {
+    setup();
+    useEditorStore.getState().addTextLayer({ content: 'Hi', fontSize: 24, position: { x: 50, y: 30 } });
+    const before = useEditorStore.getState().document!;
+    const layer = before.layers.find(entry => entry.id === before.activeLayerId)!;
+    expect(useEditorStore.getState().commitTextSplices(layer.id, { documentId: before.id, expectedDocument: before, baseRevision: before.revision,
+      baseContent: 'Hi', finalContent: 'Hi', splices: [], layout: { x: layer.text!.x - 20, y: layer.text!.y - 10 } })).toBe('committed');
+    const moved = useEditorStore.getState().document!.layers.find(entry => entry.id === layer.id)!;
+    expect([moved.offset.x + moved.text!.x, moved.offset.y + moved.text!.y]).toEqual([30, 20]);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(before);
   });

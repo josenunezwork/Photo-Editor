@@ -3,7 +3,7 @@ import { batchExportUnconfirmedReason, isAdmittedBatchExportReason, PROJECT_EXPO
 import type { BatchExportNamingPlan, BatchExportResume } from '@/lib/library/batchExportNamePlanner';
 import type { BatchExportPlanEntry } from '@/lib/library/batchExportNames';
 import type { BatchExportDestination, BatchExportSettings } from '@/lib/library/batchExportSettings';
-import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult } from '@/lib/library/libraryDb';
+import { ProjectFromNewerVersionError, type ProjectBatchRemovalResult, type ProjectDocumentRemovalGuard, type ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
@@ -19,7 +19,11 @@ export type ProjectDocumentBatchOperation =
   | { kind: 'flag'; value: 'pick' | 'reject' | null }
   | { kind: 'clear-product' }
   | { kind: 'remove' }
-  | { kind: 'export'; scope: string; keptOnly?: true; resume?: BatchExportResume };
+  | { kind: 'export'; scope: string; keptOnly?: true; resume?: BatchExportResume;
+    /** What the export left out and why, as it said before it started; shown on its receipt. */
+    leftOut?: string;
+    /** An export to the project's destinations; finishing it starts from what each destination still needs. */
+    destinations?: true };
 /**
  * The resume record of a confirmed export, for "Finish this export". An export with one setting records exactly the
  * three fields it always has; a several-preset export adds each preset as it ran, so the resume reopens them.
@@ -67,6 +71,12 @@ export function isRetryableProjectDocumentOutcome(operation: ProjectDocumentBatc
     && (outcome.status === 'skipped' || outcome.status === 'not-attempted'));
 }
 
+/** Ratings, flags or product details that all landed or had nothing to change: one line says it, with nothing to retry. */
+export function isCleanMarkResult({ operation, outcomes }: Pick<ProjectDocumentBatchResult, 'operation' | 'outcomes'>): boolean {
+  return (operation.kind === 'rating' || operation.kind === 'flag' || operation.kind === 'clear-product') && outcomes.length > 0
+    && outcomes.every(({ status }) => status === 'changed' || status === 'no-op' || status === 'absent');
+}
+
 export function captureProjectDocumentTargets(documents: readonly LibraryDocumentRef[]): ProjectDocumentTarget[] {
   return documents.map(({ id, title, source }) => ({ id, title, sourceKind: source.kind }));
 }
@@ -77,6 +87,8 @@ export function projectDocumentFailureMessage(error: unknown): string {
   if (typeof error === 'string' && Object.values(PROJECT_EXPORT_DELIVERY_COPY).some(message => message === error)) {
     return error;
   }
+  // Authored: it says why nothing was changed and what to do.
+  if (error instanceof ProjectFromNewerVersionError) return error.message;
   return COPY.mutationFailed;
 }
 

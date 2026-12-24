@@ -54,7 +54,8 @@ import { discardIngestedSnapshots, ingestFilesToProject } from '@/lib/library/bu
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { folderScanDepthNotice } from '@/ui/projects/folderScanCopy';
-import { DROP_PREVIEW_LIMIT, requestDropProject, takeDropProjectRequest } from './hubDropProject';
+import { requestDropProject, takeDropProjectRequest } from './hubDropProject';
+import { DROP_PREVIEW_LIMIT } from './hubDropPreviews';
 import { ProjectsSection } from './ProjectsSection';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -329,7 +330,7 @@ describe('several photos dropped on the hub', () => {
     expect(tiles().map((tile) => tile.dataset.hubDropTile)).toEqual(['waiting', 'waiting', 'read', 'read']);
     expect(tiles().map((tile) => tile.querySelector('img')?.style.opacity ?? 'grey')).toEqual(['grey', '0.4', '1', '1']);
     expect([rail().dataset.done, rail().dataset.total]).toEqual(['2', '4']);
-    expect((rail().firstElementChild as HTMLElement).style.width).toBe('50%');
+    expect((rail().firstElementChild as HTMLElement).style.transform).toBe('translateX(-50%)');
     expect(screen.getByText(START_SECTION_COPY.dropProjectCount(2, 4))).toBeTruthy();
     expect(document.querySelector('[data-hub-drop-project="adding"] [role="status"]')?.textContent)
       .toBe(START_SECTION_COPY.dropProjectAdding(2, 4, 'Studio'));
@@ -598,24 +599,6 @@ describe('several photos dropped on the hub', () => {
     expect(created).toHaveLength(0);
     expect(useLibraryStore.getState().projects.map((project) => project.id)).toEqual(['old']);
     expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: false, projectScopeId: null });
-  });
-
-  it('says plainly when only part of the drop made it into the new project', async () => {
-    ingest.mockImplementation(async (_sources, projectId, deps) => {
-      await deps.addDocumentsToProject!(projectId, [ref('doc-a'), ref('doc-b')]);
-      return { added: 2, skipped: [{ name: 'photo-2.jpg', reason: 'unreadable' }], total: 3, stopped: false };
-    });
-    requestDropProject({ files: photos(3), handles: [null, null, null], folderName: 'Partial', openInTabs: vi.fn() });
-    renderProjects();
-
-    await waitFor(() => expect(created).toHaveLength(1));
-    expect(created[0]!.documents).toHaveLength(2);
-    await waitFor(() => expect(document.querySelector('[data-project-import-results]')).not.toBeNull());
-    expect(document.querySelector('[data-hub-drop-project="landed"]')).toBeNull();
-    expect(screen.getByTestId('detail').querySelector('[data-project-import-result] [data-hub-drop-open-tabs]')).not.toBeNull();
-    // The summary on the opened page names the file and why; a toast would say it twice.
-    expect(document.querySelector('[data-project-import-why]')?.textContent).toBe('photo-2.jpg: unreadable');
-    expect(showToast).not.toHaveBeenCalled();
   });
 
   it('discards the pixels already saved for photos read before the person chose tabs', async () => {

@@ -1,4 +1,4 @@
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 
 export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   launch: 'Proof Sheet…',
@@ -18,7 +18,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   after: 'After',
   readyBadge: 'Ready',
   white: 'White',
-  lightGrey: 'Light grey',
+  lightGrey: 'Light gray',
   sheetSettings: (
     background: string,
     margin: number,
@@ -37,7 +37,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   ].filter(Boolean).join(', '),
   sheetCounts: (kept: number, ready: number, checks: number) => [
     kept ? `${kept} kept` : '',
-    ready ? `${ready} ready` : '',
+    ready ? `${countText(ready)} ready` : '',
     checks ? (checks === 1 ? '1 needs you' : `${checks} need you`) : '',
   ].filter(Boolean).join(' · ') || '0 kept',
   sheetChecksHeading: (count: number) => `Need you (${count})`,
@@ -58,7 +58,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   save: 'Save Proof Sheet',
   close: 'Close',
   cancel: 'Cancel',
-  cancelled: 'Cancelled. No file was saved.',
+  cancelled: 'Canceled. No file was saved.',
   saved: (fileName: string) => `Download requested for “${fileName}”.`,
   saveFailed: 'The proof sheet couldn’t be prepared on this device. Try again.',
   fileStem: (projectName: string, lookName: string) => `${projectName} - ${lookName} - proof sheet`,

@@ -136,7 +136,7 @@ export function MethodValueGlyph({ kind, label, value, min, max, step, valueText
       aria-valuemin={min}
       aria-valuenow={value}
       aria-valuetext={valueText}
-      className={`focus-ring group h-12 w-16 shrink-0 touch-none rounded text-secondary ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
+      className={`focus-ring group h-12 w-16 shrink-0 touch-none rounded text-secondary ${disabled ? 'opacity-dim' : 'cursor-pointer'}`}
       data-project-method-glyph={kind}
       data-project-method-glyph-fraction={fraction.toFixed(3)}
       onKeyDown={onKeyDown}
@@ -434,7 +434,7 @@ export function ProjectMethodLogoControl({
     <div aria-labelledby={titleId} className="grid gap-3 text-[12px] text-primary" data-project-method-logo-control="true" role="group">
       <h4 className="text-[13px] font-semibold text-primary" id={titleId}>{COPY.logoSectionTitle}</h4>
       <FormRow label={COPY.logoExistingLabel}>
-        <div className={disabled ? 'w-fit opacity-50' : 'w-fit'}>
+        <div className={disabled ? 'w-fit opacity-dim' : 'w-fit'}>
           <ToggleGroup
             items={policyItems}
             label={COPY.logoExistingLabel}
@@ -453,7 +453,7 @@ export function ProjectMethodLogoControl({
 
       <input
         accept="image/png,image/jpeg,image/webp"
-        className="sr-only"
+        className="hidden"
         data-project-method-logo-file-input="true"
         disabled={disabled}
         onChange={event => void handleFilePicked(event.currentTarget.files?.[0])}

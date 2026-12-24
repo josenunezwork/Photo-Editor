@@ -11,10 +11,11 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProductToneSample } from '@/lib/marketplace/toneMatch';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
-import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageTaskController } from '@/lib/automation/generalImage/types';
+import type { AskSetEngineAssignment, AskSetEngineSpend, AskSetEngineSpendSource } from './askSetEngineAllowance';
 import type { AskActiveScope } from './askSetProjectScope';
 import type {
-  AskSetResolvedScope,
+  AskSetSample,
   AskSetTileView,
   AskSetInspectionView,
   InternalTileData,
@@ -22,6 +23,7 @@ import type {
   AskSetSettledJudgement,
   PreservedKeptRecord,
 } from './askSetTypes';
+import type { AskSetRememberedScope } from './askSetTargets';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 interface AskSetSessionNeeds {
@@ -46,7 +48,8 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
   const [open, setOpen] = useState(false);
   const [intent, setIntent] = useState<AskSetCompiledIntent | null>(null);
   const [scope, setScope] = useState<AskActiveScope>(() => askActiveScope(readAskScopeFacts(), null));
-  const chosenScopeRef = useRef<{ projectId: string | null; scope: AskSetResolvedScope; hubFocusRequest: number | null } | null>(null);
+  const chosenScopeRef = useRef<AskSetRememberedScope | null>(null);
+  const [sample, setSample] = useState<AskSetSample | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [fidelity, setFidelity] = useState<SnapshotFidelity>('editable');
   const [preparing, setPreparing] = useState(false);
@@ -180,8 +183,8 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
   const engineAbortsRef = useRef(new Set<AbortController>());
   /** True while startEngine is dispatching a run; drafts it leaves open do not count. */
   const engineRunActiveRef = useRef(false);
-  /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it. */
-  const engineAssignmentRef = useRef<{ readonly epoch: number; readonly limits: string; readonly id: string } | null>(null);
+  /** The prepared set's one spend assignment: every run of the set (Retry, Send to Engine) counts against it, or against the smaller one that continues it. */
+  const engineAssignmentRef = useRef<AskSetEngineAssignment | null>(null);
   const engineControllersRef = useRef(new Set<GeneralImageTaskController>());
   /**
    * The tasks each live Run owns, one set per Run. A Run's catch, abort and finally act only on the tasks in its own
@@ -194,14 +197,7 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
    * enginePollFenceRef. ensureEngineSpendPoll reads it while any task on the assignment is live (engineSpendLive),
    * so a paid answer sent after the Run ended (or after Stop) still shows on the line.
    */
-  const engineSpendSourceRef = useRef<{
-    readonly fence: number;
-    readonly assignmentId: string;
-    readonly spendLedger: ((assignmentId: string, signal: AbortSignal) => Promise<{
-      readonly ledgerState?: string; readonly assignment?: GeneralImageSpendLedgerSnapshot | null;
-    }>) | undefined;
-    polling: boolean;
-  } | null>(null);
+  const engineSpendSourceRef = useRef<AskSetEngineSpendSource | null>(null);
   /** Photos whose answer to an engine question is being sent: in flight, so Stop stops them. */
   const engineRepliesInFlightRef = useRef(new Set<string>());
   /**
@@ -217,7 +213,7 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
   /** Engine answers being sent now (the busy rule reads this, not render state). */
   const engineRepliesRunningRef = useRef(0);
   const [engineStarted, setEngineStarted] = useState(false);
-  const [engineSpend, setEngineSpend] = useState<GeneralImageSpendLedgerSnapshot | null>(null);
+  const [engineSpend, setEngineSpend] = useState<AskSetEngineSpend | null>(null);
   const [engineSpendUnavailable, setEngineSpendUnavailable] = useState(false);
   const pendingReferenceRef = useRef<AskSetCompiledIntent | null>(null);
   const scopeRef = useRef<AskActiveScope>(scope);
@@ -274,5 +270,5 @@ export function useAskSetSession(needs: AskSetSessionNeeds) {
     list.push({ seq, skippedBefore });
     skipTogglesRef.current.set(tileId, list);
   }, []);
-  return { actionsRef, captureReply, pendingEngineReplyRef, clearPendingEngineReply, open, setOpen, intent, setIntent, scope, setScope, chosenScopeRef, projectId, setProjectId, fidelity, setFidelity, preparing, preparedCount, setPreparedCount, storageNotice, setStorageNotice, keepingAll, setKeepingAll, keepProgress, setKeepProgress, firstPreviewMs, setFirstPreviewMs, allPreviewsMs, setAllPreviewsMs, tiles, inspection, setInspection, inspectionRef, inspectionTileRef, tilesRef, commitTiles, internalMapRef, keptRecordsRef, isTileFrozen, isAwaitingRetry, draftNote, engineHeld, setWordsReach, objectUrlsRef, reviewRevisionRef, bindingBeforeNewSetRef, prepAbortRef, prepContextRef, prepGenerationRef, setJudgementRef, judgementOf, isCurrentPrep, settleJudgement, prepRetryAbortsRef, latestPrepRetryRef, abortPrepRetries, markDraftNotUpdated, keepAbortRef, fixAbortRef, engineAbortsRef, engineRunActiveRef, engineAssignmentRef, engineControllersRef, engineRunOwnedRef, engineSpendSourceRef, engineRepliesInFlightRef, engineRepliesWaitingRef, engineSourceGateRef, enginePollFenceRef, engineValidityEpochRef, engineRunning, setEngineRunning, engineRepliesRunning, setEngineRepliesRunning, engineRepliesRunningRef, engineStarted, setEngineStarted, engineSpend, setEngineSpend, engineSpendUnavailable, setEngineSpendUnavailable, pendingReferenceRef, scopeRef, transientLeaseDepthRef, askSetScope, bindingRef, boundProjectId, boundSetStays, settleAt, preparingRef, markPreparing, referenceProfileRef, frozenToneSamplesRef, followUpStateRef, followUpLogRef, newSetPendingRef, endNewSetWindow, oldSetWritable, followUpTurnRef, followUpSeqRef, skipTogglesRef, recordSkipToggle };
+  return { actionsRef, captureReply, pendingEngineReplyRef, clearPendingEngineReply, open, setOpen, intent, setIntent, scope, setScope, chosenScopeRef, sample, setSample, projectId, setProjectId, fidelity, setFidelity, preparing, preparedCount, setPreparedCount, storageNotice, setStorageNotice, keepingAll, setKeepingAll, keepProgress, setKeepProgress, firstPreviewMs, setFirstPreviewMs, allPreviewsMs, setAllPreviewsMs, tiles, inspection, setInspection, inspectionRef, inspectionTileRef, tilesRef, commitTiles, internalMapRef, keptRecordsRef, isTileFrozen, isAwaitingRetry, draftNote, engineHeld, setWordsReach, objectUrlsRef, reviewRevisionRef, bindingBeforeNewSetRef, prepAbortRef, prepContextRef, prepGenerationRef, setJudgementRef, judgementOf, isCurrentPrep, settleJudgement, prepRetryAbortsRef, latestPrepRetryRef, abortPrepRetries, markDraftNotUpdated, keepAbortRef, fixAbortRef, engineAbortsRef, engineRunActiveRef, engineAssignmentRef, engineControllersRef, engineRunOwnedRef, engineSpendSourceRef, engineRepliesInFlightRef, engineRepliesWaitingRef, engineSourceGateRef, enginePollFenceRef, engineValidityEpochRef, engineRunning, setEngineRunning, engineRepliesRunning, setEngineRepliesRunning, engineRepliesRunningRef, engineStarted, setEngineStarted, engineSpend, setEngineSpend, engineSpendUnavailable, setEngineSpendUnavailable, pendingReferenceRef, scopeRef, transientLeaseDepthRef, askSetScope, bindingRef, boundProjectId, boundSetStays, settleAt, preparingRef, markPreparing, referenceProfileRef, frozenToneSamplesRef, followUpStateRef, followUpLogRef, newSetPendingRef, endNewSetWindow, oldSetWritable, followUpTurnRef, followUpSeqRef, skipTogglesRef, recordSkipToggle };
 }

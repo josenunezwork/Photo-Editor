@@ -56,6 +56,7 @@ import { createQualificationCanvasStub } from './qualification/harness';
 import { Sam31Runner } from './sam31Runner';
 import { LamaNativeRunner, lamaNativeConfiguration, type LamaNativeConfiguration } from './lamaNativeRunner';
 import { createGeneralImageWorkerService } from './service';
+import { machineSpendLogPath } from '../spendTotal/read';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const WORKER_PORT = 48732;
@@ -615,7 +616,9 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
   captureCliModelTurns(backend, planner, ms, providerOutputs as LiveModelOutput[], agyInbox);
   // The launcher prints why a CLI planner is unavailable (not signed in, usage limit, unapproved build) on stderr.
   const token = 'd'.repeat(64);
-  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port });
+  const service = createGeneralImageWorkerService({ backend, runner, ...(sam31 ? { sam31 } : {}), ...(lamaNative ? { lamaNative } : {}), origin: ORIGIN, token, workerId: 'live-task', port: options.port,
+    // Counted, not capped: the caps of this one-run engine still end with the process.
+    uncappedSpendLogPath: machineSpendLogPath() ?? undefined });
   try {
     await service.listen();
     // Segmentation loads in the background after listen; a task started before it is ready is never offered regions.
@@ -700,7 +703,7 @@ async function runLiveTask(args: readonly string[]): Promise<void> {
       lamaRunner: lamaNative ? { mode: 'native', ...lamaNative.stats() } : { mode: 'docker' },
       // The warm standby sandbox (on unless --no-layer-source-standby), and how often a first frame leased it.
       layerSourceStandby: { enabled: options.layerSourceStandby, ...runner.standbyStats() },
-      plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary,
+      plannerProvider: planner.plannerProvider, goal: options.goal, seconds: Math.round((Date.now() - started) / 1000), phase: view.phase, terminalReason: view.terminalReason ?? null, summary: view.summary, goalCoverage: view.goalCoverage ?? null,
       modelCalls: view.modelCalls, ...liveTaskSpend(view, options), paidShownBeforeStart, journal: view.journal.map(entry => ({ stage: entry.stage, summary: entry.summary })), firstCandidateSeconds, delivered: delivered ? { candidateId: delivered.id, basis: view.delivery?.basis ?? null, file: 'result.png' } : null,
       candidates: view.candidates.map(candidate => ({ id: candidate.id, file: `${candidate.id}.png`, review: candidate.review, hardChecks: candidate.hardChecks, reviewSummary: candidate.reviewSummary })),
       regions: (view.regions ?? []).map(region => ({ id: region.id, coverage: region.coverage, bounds: region.bounds })), steps,

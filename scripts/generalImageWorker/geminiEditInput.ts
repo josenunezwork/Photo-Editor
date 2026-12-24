@@ -1,6 +1,16 @@
 import jpeg from 'jpeg-js';
+export { geminiMaskBox } from '@/lib/automation/generalImage/paidImagePlan';
 import { detectPaidPatchKind, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { geminiRegionalMaskTarget, type MaskBox } from '@/lib/automation/generalImage/geminiMaskGate';
 import type { GeminiThinkingLevel } from './imagePrices';
+
+export {
+  GEMINI_MASK_FREE_MIN_BOX_FILL,
+  GEMINI_MASK_FREE_PATCH_KINDS,
+  geminiRegionalMaskComponents,
+  geminiRegionalMaskImageNeeded,
+  geminiRegionalMaskTarget,
+} from '@/lib/automation/generalImage/geminiMaskGate';
 
 export interface GeminiEditInputPart {
   readonly type: string;
@@ -122,73 +132,6 @@ export function geminiRegionalSourceJpeg(rgba: Uint8Array, width: number, height
   return Buffer.from(encoded.data).toString('base64');
 }
 
-/** Patch kinds whose single target the crop itself makes obvious; the black/white mask image is dropped for them by default. */
-export const GEMINI_MASK_FREE_PATCH_KINDS: ReadonlySet<PaidPatchKind> = new Set(['remove', 'clean-plate', 'paste-harmonize']);
-/** Mask components smaller than this many carrier pixels (anti-aliasing specks) do not make a target ambiguous. */
-const MIN_MASK_COMPONENT_PIXELS = 24;
-
-/** A single counted target must fill at least this share of its box, or the box would cover protected content. */
-export const GEMINI_MASK_FREE_MIN_BOX_FILL = 0.6;
-type MaskBox = Readonly<{ x: number; y: number; width: number; height: number }>;
-
-/**
- * Finds 8-connected mask regions of at least MIN_MASK_COMPONENT_PIXELS pixels (smaller specks are ignored), stopping at 2.
- * `box` and `fill` describe the counted components only, so a stray speck can never stretch the box. `channel` 3 reads an
- * alpha mask; 0 reads a carrier guide (grey in RGB, opaque alpha).
- */
-export function geminiRegionalMaskTarget(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): Readonly<{ components: number; box: MaskBox | null; fill: number }> {
-  const count = width * height;
-  if (mask.length !== count * 4) return { components: 0, box: null, fill: 0 };
-  const seen = new Uint8Array(count);
-  const stack = new Int32Array(count);
-  let components = 0, pixels = 0, minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let start = 0; start < count; start += 1) {
-    if (seen[start] || mask[start * 4 + channel] === 0) continue;
-    let top = 0, size = 0, cMinX = width, cMinY = height, cMaxX = -1, cMaxY = -1;
-    stack[top++] = start; seen[start] = 1;
-    while (top > 0) {
-      const index = stack[--top]!;
-      size += 1;
-      const x = index % width, y = (index - x) / width;
-      if (x < cMinX) cMinX = x;
-      if (x > cMaxX) cMaxX = x;
-      if (y < cMinY) cMinY = y;
-      if (y > cMaxY) cMaxY = y;
-      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-        const next = ny * width + nx;
-        if (seen[next] || mask[next * 4 + channel] === 0) continue;
-        seen[next] = 1; stack[top++] = next;
-      }
-    }
-    if (size < MIN_MASK_COMPONENT_PIXELS) continue;
-    components += 1; pixels += size;
-    minX = Math.min(minX, cMinX); minY = Math.min(minY, cMinY); maxX = Math.max(maxX, cMaxX); maxY = Math.max(maxY, cMaxY);
-    if (components >= 2) break;
-  }
-  if (maxX < 0) return { components: 0, box: null, fill: 0 };
-  const box = { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-  return { components, box, fill: pixels / (box.width * box.height) };
-}
-
-/** Counts counted mask regions (see geminiRegionalMaskTarget), stopping at 2. */
-export function geminiRegionalMaskComponents(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): number {
-  return geminiRegionalMaskTarget(mask, width, height, channel).components;
-}
-
-/**
- * True when the mask image must accompany a regional edit: every kind outside GEMINI_MASK_FREE_PATCH_KINDS (surgical
- * collars, additions, relighting, outpainting), no counted target, a spatially ambiguous target (two or more regions),
- * or one target that fills less than GEMINI_MASK_FREE_MIN_BOX_FILL of its box (a ring, an L shape, a diagonal cable),
- * whose box would also cover protected content.
- */
-export function geminiRegionalMaskImageNeeded(kind: PaidPatchKind | undefined, mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): boolean {
-  if (kind === undefined || !GEMINI_MASK_FREE_PATCH_KINDS.has(kind)) return true;
-  const target = geminiRegionalMaskTarget(mask, width, height, channel);
-  return target.components !== 1 || target.fill < GEMINI_MASK_FREE_MIN_BOX_FILL;
-}
-
 /**
  * Box of the soft zone's core (the defect itself, crop grid), or null when it has no counted region. It only places the
  * mask-free brief's location word. Whether the mask image is sent is decided on the mask that would be sent
@@ -200,19 +143,6 @@ export function geminiRegionalCoreBox(core: Uint8Array, width: number, height: n
   const rgba = new Uint8Array(core.length * 4);
   for (let i = 0; i < core.length; i += 1) if (core[i]) rgba[i * 4 + 3] = 255;
   return geminiRegionalMaskTarget(rgba, width, height, 3).box;
-}
-
-/** Bounding box of the mask (non-zero `channel`) in carrier pixels, or null for an empty mask. */
-export function geminiMaskBox(mask: Uint8Array, width: number, height: number, channel: 0 | 3 = 3): Readonly<{ x: number; y: number; width: number; height: number }> | null {
-  let minX = width, minY = height, maxX = -1, maxY = -1;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    if (mask[(y * width + x) * 4 + channel] === 0) continue;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  return maxX < 0 ? null : { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
 const MASK_TARGET_RE = /Inside the white (?:patch )?mask of Image 2, /u;

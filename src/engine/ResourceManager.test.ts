@@ -1066,6 +1066,20 @@ describe('lossless local photo paging', () => {
     vi.unstubAllGlobals();
   });
 
+  it('loads a History copy of a mask back in the RGBA8 storage it was written from', async () => {
+    await localStorage();
+    const { gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    try {
+      const bytes = Uint8Array.from({ length: 24 }, (_, index) => index * 10);
+      resources.createMaskBackupTexture('mask-copy', 3, 2).uploadPixels(bytes, gl.UNSIGNED_BYTE);
+      expect(await resources.pageLayerResource('mask-copy')).toBe(true);
+      await resources.hydrateLayerResource('mask-copy');
+      expect(resources.getTexture('mask-copy')!.internalFormat).toBe(gl.RGBA8);
+      expect(resources.captureLayerResourceSnapshot('mask-copy', 1024)!.source.data).toEqual(bytes);
+    } finally { resources.disposeAll(); vi.unstubAllGlobals(); }
+  });
+
   it('reuses an unchanged local page and rewrites it after source pixels change', async () => {
     await localStorage();
     const pages = await import('./documentResourcePage');

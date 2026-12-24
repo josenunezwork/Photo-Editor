@@ -17,7 +17,8 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import { prepareConcurrency, type Options, type RoleCatalogueOptions } from './args';
-import { superviseBatch } from './batchSupervisor';
+import { BatchStoppedError, firstLine, superviseBatch, WorkerLosses, WorkerLostError } from './batchSupervisor';
+import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText } from './batchTally';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
@@ -56,7 +57,7 @@ import { inThreadEncoder, releaseEncodePoolSize, startReleaseEncodePool, type Re
 
 const REVISION = 'catalogue-prepare-v1';
 // Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
-const RENDER_REVISION: number = 1;
+const RENDER_REVISION: number = 2;
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
 // Revisit retained variants that may have used an out-of-bounds or overlapping mark.
 const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
@@ -449,6 +450,12 @@ function reportRelativeMarkReview(
   exception(row, 'mark', reviewReason, { size: name, markPolicy: evidence });
 }
 
+/** Why this photo lost the CPU route's cutout process, when it did (pythonChild.ts messages reach the row as text). */
+function lostCutoutProcess(row: ImageRow): string | null {
+  if (row.status !== 'error') return null;
+  return row.exceptions.find(entry => /^marketplace cutout (?:child (?:exited|timed out|failed to start)|timed out)/iu.test(entry.reason))?.reason ?? null;
+}
+
 // ── 5. Row Processing ────────────────────────────────────────────────────────
 
 async function processRow(
@@ -584,6 +591,7 @@ async function processRow(
         }
         try {
           for (const reason of renderedSize.renderHolds ?? []) exception(row, 'qc', 'render:' + reason, { size: renderedSize.name }, true);
+          for (const note of renderedSize.renderNotes ?? []) exception(row, 'qc', 'render:' + note, { size: renderedSize.name }, false);
           if (cropAnchor) {
             for (const rule of renderedSize.marketplaceOutput.verdict.rules) {
               if (rule.verdict === 'pass') continue;
@@ -671,7 +679,7 @@ async function processRow(
                 canvasAlpha: renderedSize.canvasAlpha,
                 shadowFootprint: renderedSize.shadowFootprint,
                 markReference,
-                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : undefined,
+                expectedFramingBox: cropAnchor?.mode === 'linked' ? cropAnchor.transform.placedBox : renderedSize.expectedFramingBox,
                 segmentationStatus: rendered.segmentationStatus,
                 segmentationReason: rendered.segmentationReason,
                 sourceBorderContact: rendered.sourceBorderContact,
@@ -771,6 +779,14 @@ async function processRow(
       const allStrictPass = allCardPass && qualifications.every(q => q.tierVerdicts.strictNative === 'pass');
       row.status = row.outputs.length === 0 ? 'error' : !completeOutputs || hasBlocking || needsCleanSource || hardwareViolated ? 'held' : 'prepared';
       row.approvedForRelease = row.status === 'prepared' && allCardPass;
+      const { maxEnlargement } = row.presentationSpec;
+      const enlargement = Math.max(0, ...rendered.sizes.map(size => size.marketplaceOutput.verdict.rules.find(rule => rule.rule === 'enlargement')?.value ?? 0));
+      // Asked last, so this reason alone marks a picture that is finished and passed every other check.
+      if (row.approvedForRelease && maxEnlargement !== undefined && enlargement > maxEnlargement + 1e-6) {
+        exception(row, 'qc', `enlargement(needs=${enlargement.toFixed(2)}x,limit=${maxEnlargement.toFixed(2)}x)`, { needs: enlargement, limit: maxEnlargement });
+        row.status = 'held';
+        row.approvedForRelease = false;
+      }
       if (row.status === 'held' && rendered.holdReason) row.holdReason = rendered.holdReason;
       row.tierVerdicts = {
         marketplaceCard: row.approvedForRelease ? 'pass' : 'held',
@@ -904,7 +920,7 @@ export async function runCatalogue(
     const { runRoleProgramBatch } = await import('./roleProgramBatch');
     const result = await runRoleProgramBatch({
       program: await readJson(programPath), assets: options.assets, destination, names: options.photos,
-      dryRun: options.dryRun, resume: options.resume ?? false, log,
+      dryRun: options.dryRun, resume: options.resume ?? false, fresh: options.fresh ?? false, continueSame: true, log,
       ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
     });
     if (result) log(JSON.stringify({
@@ -914,6 +930,7 @@ export async function runCatalogue(
       tokensUsed: result.tokensUsed,
       providerCalls: result.providerCalls,
       spendMicros: result.spendMicros,
+      ...(result.tally ? { thisRun: result.tally } : {}),
     }));
     return result;
   }
@@ -972,8 +989,12 @@ export async function runCatalogue(
       toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item, approval), markSize,
       ...(approval ? { comparableViewApproval: approval } : {}),
     }, toneAdjustment, cleanedSourceSha256);
+  // Which run an output folder holds. Photo files are left out: a changed photo is prepared again, not a different run.
+  const settingsSha256 = hash(canonical({ specSha256, toneMode, input,
+    comparableViews: options.comparableViewsPath ? hash(await batchRead(options.comparableViewsPath)) : null }));
+  let resume = options.resume;
   const canReuse = async (item: PlannedImage, identity: CatalogueRenderIdentity, row: ImageRow | undefined): Promise<boolean> => {
-    if (!row || !shouldResume(options.resume, options.only, item.listing.id, identity, row, legacyExact)) return false;
+    if (!row || !shouldResume(resume, options.only, item.listing.id, identity, row, legacyExact)) return false;
     if (!Array.isArray(row.outputs) || !row.outputs.length) return false;
     if (row.status === 'prepared' && row.outputs.length !== spec.sizes.length) return false;
     const names = new Map(spec.sizes.map((size, index) => [size.name, item.filenames[index]]));
@@ -998,21 +1019,31 @@ export async function runCatalogue(
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
-  if (existing && !options.resume && !options.only.length) {
-    throw new CatalogueUsageError('--out exists; use --resume, --only, or a fresh directory');
+  if (existing && !options.resume && !options.fresh && !options.only.length) {
+    const marker = await checkMarker();
+    if (marker && marker.settingsSha256 === undefined) {
+      throw new CatalogueUsageError('--out was made before runs recorded their settings; add --resume once to keep its finished photos, '
+        + 'or --fresh to prepare every photo again');
+    }
+    if (marker && marker.settingsSha256 !== settingsSha256) {
+      throw new CatalogueUsageError('--out holds a run with different settings or listings; use --resume to continue it with these, '
+        + '--fresh to prepare every photo again, --only for some listings, or a new directory');
+    }
+    if (marker) log('Continuing the run in --out: finished photos are kept. Use --fresh to prepare every photo again.');
+    resume = true;
   }
-  async function checkMarker() {
+  async function checkMarker(): Promise<Record<string, unknown> | null> {
     const marker = await readJson(join(root, 'catalogue.json')).catch(error => { if (!missing(error)) throw error; });
     if (!marker) {
       if ((await readdir(root)).some(name => name !== '.batch-locks' && name !== 'catalogue.lock' && name !== '.batch-pending')) {
         throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
       }
-      return false;
+      return null;
     }
     if (!isRecord(marker) || marker.schema !== REVISION || marker.assets !== assets) {
       throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
     }
-    return true;
+    return marker;
   }
 
   if (options.dryRun) {
@@ -1056,13 +1087,19 @@ export async function runCatalogue(
   let primaryFailure = false;
   let cleanupFailure: AggregateError | null = null;
   let outcome: Manifest | undefined;
+  const losses = new WorkerLosses(log), tally = emptyTally();
   // The guard's resume answers live beside the stage journals and are keyed by content, so a changed file is a miss.
   const markGuard = createPrepareMarkGuard(planned.length, {
-    read: async name => (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
+    // --fresh takes no earlier answer either.
+    read: async name => options.fresh ? null : (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
     write: async (name, text) => { await directory(join(root, 'mark-guard')); await batchWrite(join(root, 'mark-guard'), name, text); },
   });
   try {
-    if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
+    const marker = await checkMarker();
+    // A run over some listings (--only) must not relabel a folder whose other photos were made with other settings.
+    if (!marker || (marker.settingsSha256 !== settingsSha256 && !options.only.length)) {
+      await batchJson(root, 'catalogue.json', { schema: REVISION, assets, settingsSha256 });
+    }
     await clearPendingBatchWrites(root);
     await directory(join(root, 'stages'));
     await directory(join(root, 'candidates'));
@@ -1088,7 +1125,7 @@ export async function runCatalogue(
         // Parallel slots also qualify their written outputs in their own child, off this thread.
         const qualify = concurrency > 1 ? startQualifyWorker(reason => log(`Qualify worker ${index + 1} unavailable; qualifying in-process: ${reason}`)) : null;
         if (qualify) qualifiers[index] = qualify;
-        await Promise.all([qualify?.warm(), (async () => { sessions[index] = await startSupervisedCatalogueEditorSession(); })()]);
+        await Promise.all([qualify?.warm(), (async () => { sessions[index] = await startSupervisedCatalogueEditorSession(losses); })()]);
       }));
       const failed = started.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
@@ -1102,6 +1139,22 @@ export async function runCatalogue(
 
     const toneAdjustments = new Map<string, ImageToneAdjustment>();
     const tonePassMs = new Map<string, number>();
+    const photoRetries = new Map<string, number>();
+    const countRetries = (item: PlannedImage, used: number) => {
+      if (used) photoRetries.set(item.id, (photoRetries.get(item.id) ?? 0) + used);
+    };
+    /** Photos whose worker died on every try during tone planning, with the reason; they are not sent again to render. */
+    const setAside = new Map<string, string>();
+    const onSession = async <T>(item: PlannedImage, session: CatalogueEditorSession | null | undefined, work: () => Promise<T>): Promise<T> => {
+      session?.beginPhoto?.(item.image.path);
+      const before = session?.workerRetries?.() ?? 0;
+      try { return await work(); }
+      finally { countRetries(item, (session?.workerRetries?.() ?? 0) - before); }
+    };
+    const toneAnalysisFailed = (item: PlannedImage, error: unknown) => {
+      if (environmentError(error)) throw error;
+      if (error instanceof WorkerLostError) setAside.set(item.id, error.message);
+    };
 
     const toneSourceHashes = new Map<string, string | null>();
     const toneApprovals = new Map<string, ComparableViewApproval>();
@@ -1206,11 +1259,12 @@ export async function runCatalogue(
           const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256, worker);
           if (editorSession) {
             try {
-              const analyzed = await editorSession.analyzeSource({ bytes: effective.bytes, fileName: effective.fileName,
-                cacheKey: effective.sha256, hardwareTone: true });
+              const analyzed = await onSession(item, editorSession, () => editorSession.analyzeSource({ bytes: effective.bytes,
+                fileName: effective.fileName, cacheKey: effective.sha256, hardwareTone: true }));
               evidence = analyzed.anchorEvidence ?? NO_HARDWARE_EVIDENCE;
               captureIdentity = captureIdentityFor(effective.bytes, effective.sha256);
-            } catch {
+            } catch (error) {
+              toneAnalysisFailed(item, error);
               // Row processing reports undecodable images and failed cutouts.
             }
           } else {
@@ -1253,16 +1307,17 @@ export async function runCatalogue(
         const tAnalyze0 = performance.now();
         const effective = await cleanForTone(item, loaded.source, loaded.sourceSha256, worker);
         try {
-          const analyzed = await editorSession.analyzeSource({
+          const analyzed = await onSession(item, editorSession, () => editorSession.analyzeSource({
             bytes: effective.bytes,
             fileName: effective.fileName,
             cacheKey: effective.sha256,
-          });
+          }));
           toneSourceHashes.set(item.id, loaded.sourceSha256);
           tonePassMs.set(item.id, performance.now() - tAnalyze0);
           return { ...analyzed.toneSample, id: item.id, ...sampleLabels(item, approval),
             captureIdentity: captureIdentityFor(effective.bytes, effective.sha256) };
-        } catch {
+        } catch (error) {
+          toneAnalysisFailed(item, error);
           // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
           return null;
         }
@@ -1361,25 +1416,52 @@ export async function runCatalogue(
       }
       const reused = row !== null && row !== undefined;
       if (!row) {
-        row = rowFor(item, identity, sourceSha256, spec);
-        if (approval) {
-          row.comparableViewApproval = approval;
-          const reason = approvalReason(approval);
-          if (reason) exception(row, 'comparable-view', reason, approval, false);
-        }
         const preToneMs = tonePassMs.get(item.id) ?? 0;
-        if (preToneMs > 0) row.timingsMs.tone = preToneMs;
+        const newRow = () => {
+          const row = rowFor(item, identity, sourceSha256, spec);
+          if (approval) {
+            row.comparableViewApproval = approval;
+            const reason = approvalReason(approval);
+            if (reason) exception(row, 'comparable-view', reason, approval, false);
+          }
+          if (preToneMs > 0) row.timingsMs.tone = preToneMs;
+          return row;
+        };
         // The row keeps the original file digest; only the rendered source is the cleaned copy.
         const rendered = cleaned.bytes ? Buffer.from(cleaned.bytes.buffer, cleaned.bytes.byteOffset, cleaned.bytes.byteLength) : source;
-        await processRow(item, row, rendered, sourceError, root, markBytes, ready.mark, markBinding, editorSession, itemToneAdj, cpuCheckpoint,
-          markFindings, cleaned.cleanedSha256, qualifier, encoder);
+        const lost = setAside.get(item.id);
+        for (let retry = 0; ; retry++) {
+          const attempt = row = newRow();
+          if (lost) {
+            exception(attempt, 'worker', lost, null);
+            attempt.complete = true;
+            break;
+          }
+          await onSession(item, editorSession, () => processRow(item, attempt, rendered, sourceError, root, markBytes, ready.mark, markBinding,
+            editorSession, itemToneAdj, cpuCheckpoint, markFindings, cleaned.cleanedSha256, qualifier, encoder));
+          // An editor session retries its own worker. The CPU cutout process fails the whole row, so the row runs again, in a new attempt folder.
+          const reason = lostCutoutProcess(attempt);
+          if (!reason) {
+            // An editor session may exist only to plan tone here, so it says nothing about the cutout process.
+            if (spec.stages.separation === 'marketplace-cpu') losses.answered();
+            break;
+          }
+          if (retry >= losses.retries) {
+            losses.setAside(item.image.path, reason);
+            break;
+          }
+          losses.retrying(item.image.path, reason, retry + 1);
+          countRetries(item, 1);
+        }
+        const retries = photoRetries.get(item.id);
+        if (retries) row.workerRetries = retries;
         row.timingsMs.total = performance.now() - start + preToneMs;
         if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
       }
       return { item, row, sourceSha256, reused, unchanged: false };
     };
     const publish = async ({ item, row, sourceSha256, reused, unchanged }: Completion): Promise<void> => {
-      if (reused) skipped++;
+      if (reused) { skipped++; tallyAlreadyDone(tally, row.status === 'held'); }
       if (unchanged) return;
       if (!durableSnapshots.has(row.listingSnapshotSha256)) {
         await batchJson(root, 'listing-' + row.listingSnapshotSha256 + '.json', item.listing);
@@ -1390,8 +1472,13 @@ export async function runCatalogue(
         stage: row.exceptions[0]?.stage ?? 'prepare', durationMs: row.timingsMs.total ?? 0,
         status: row.status === 'error' ? 'failed' : row.status === 'held' ? 'abstained' : 'completed',
         reason: row.exceptions.map(item => item.reason).join('; ') || null, outputs: row.outputs, result: row,
+        ...(row.workerRetries ? { retries: row.workerRetries } : {}),
       });
       rows.set(item.id, row);
+      if (!reused) {
+        if (row.status === 'error') tallyFailed(tally, item.image.path, row.exceptions.filter(entry => entry.blocking).map(entry => firstLine(entry.reason)).join('; '));
+        else tallyFinished(tally, item.image.path, row.workerRetries ?? 0, row.status === 'held');
+      }
       const verdictTag = row.approvedForRelease ? ' (PASS)' : row.status === 'held' ? ' (HELD)' : '';
       log(`${item.listing.id} image ${item.index + 1}: ${row.status}${verdictTag}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
     };
@@ -1474,15 +1561,15 @@ export async function runCatalogue(
         && toneAdjustments.get(row.imageId)?.identity === false).length;
       log(JSON.stringify({ comparableViews: { eligiblePairs, subjectCorrections } }));
     }
-    await atomic(root, 'summary.json', imageSummary(result.rows, selected.length, skipped));
+    await atomic(root, 'summary.json', { ...imageSummary(result.rows, selected.length, skipped), thisRun: tally });
     await atomic(root, 'exceptions.json', {
       schema: 'catalogue-exceptions-v1',
-      convention: 'exit 0 with image exceptions; exit 2 for usage/environment errors',
+      convention: 'exit 0 with photos held for review; exit 1 when a photo failed; exit 2 for usage/environment errors',
       rows: exceptions,
     });
     await atomic(root, 'manifest.csv', manifestCsv(result.rows));
     await atomic(root, 'consistency.json', { scope: 'marketplace outputs before mark/JPEG; no semantic checks', result: consistency(result.rows) });
-    await atomic(root, 'summary.md', summary(result.rows, selected.length, skipped));
+    await atomic(root, 'summary.md', summary(result.rows, selected.length, skipped) + '\n## This run\n\n```text\n' + tallyText(tally) + '\n```\n');
     await atomic(root, 'preflight.json', ready.rows);
     await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => {
       const snapshot = result.listingSnapshots[row.listingSnapshotSha256];
@@ -1504,7 +1591,8 @@ export async function runCatalogue(
         tierVerdicts,
         feasibilityStatus,
         variants: triageVariants(root, row),
-        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source' : row.approvedForRelease ? 'completed' : 'review',
+        status: row.status === 'error' ? 'failed' : needsCleanSource ? 'needs-clean-source'
+          : row.approvedForRelease && !row.exceptions.some(entry => entry.reason.startsWith('render:')) ? 'completed' : 'review',
         stage: row.exceptions[0]?.stage ?? 'prepare',
         ...(row.holdReason ? { holdReason: row.holdReason } : {}),
         action: row.holdReason ? LIFESTYLE_SOURCE_ACTION
@@ -1516,10 +1604,12 @@ export async function runCatalogue(
         durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
       };
     }));
-    log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.${options.onError === 'fail' ? '' : ' Exit 0 under report-and-continue.'}`);
+    log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.`);
+    log(tallyText(tally));
     outcome = result;
   } catch (error) {
     primaryFailure = true;
+    if (error instanceof BatchStoppedError) log(tallyText(tally));
     throw error;
   } finally {
     // Each close is time-boxed and named, so one that never settles is reported and the batch lock is still released.

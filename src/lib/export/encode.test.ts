@@ -6,7 +6,6 @@ import { extractImageDensityFromBytes } from '@/lib/image/density';
 import {
   blobMatchesExportFormat,
   canonicalExportFileName,
-  copyImageBlobToClipboard,
   encodePixelsToBlob,
   exportExtension,
   exportFileNameDraft,
@@ -199,30 +198,6 @@ describe('export scale validation', () => {
 
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('refuses scale %s instead of exporting a 1x1 or broken image', async (scale) => {
     await expect(encodePixelsToBlob(twoByTwo(), { format: 'png', scale })).rejects.toThrow(/positive export size/i);
-  });
-});
-
-describe('copyImageBlobToClipboard', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('starts the clipboard write before yielding the transient activation task', async () => {
-    let completeWrite = () => {};
-    const write = vi.fn(() => new Promise<void>((resolve) => {
-      completeWrite = resolve;
-    }));
-    class MockClipboardItem {
-      constructor(readonly items: Record<string, Blob>) {}
-    }
-    vi.stubGlobal('navigator', { clipboard: { write } });
-    vi.stubGlobal('ClipboardItem', MockClipboardItem);
-
-    const copied = copyImageBlobToClipboard(new Blob(['png'], { type: 'image/png' }));
-
-    expect(write).toHaveBeenCalledOnce();
-    completeWrite();
-    await copied;
   });
 });
 

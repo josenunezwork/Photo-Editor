@@ -2,8 +2,9 @@ name: Deploy static offline build
 
 # Publishes the default, offline-first client-only PWA — the free primary product.
 # This remains a deliberate manual dispatch: an operator chooses the ref, but
-# its exact SHA must have successful CI before this job builds and qualifies the
-# artifact it publishes to the standalone static Cloudflare Pages project.
+# its exact SHA must have a green full CI run before this workflow builds and
+# qualifies the artifact it publishes to the standalone static Cloudflare Pages
+# project. Without one for that SHA it runs the full CI itself (about 45 min).
 # It never enables hosted access or touches Supabase, Stripe, or any control-plane resource.
 #
 # Static publish setup lives in docs/DEPLOYMENT.md.
@@ -19,40 +20,58 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  # Fails closed: only a green full run of this exact commit counts as proof, a red or unfinished one stops the release,
+  # and a commit without any gets the full run below. Push checks (push-checks.yml) are never read here.
+  qualify:
     runs-on: ubuntu-latest
-    env:
-      # Keep the offline PWA build. An empty value must NOT be read as hosted:
-      # vite.config.ts only treats a literal "true" as the hosted build, so the
-      # empty string here explicitly pins the default offline artifact and guards
-      # against a stray repository/environment variable leaking in.
-      VITE_HOSTED_ACCESS_ENABLED: ''
-      VITE_AGENTIC_BUILD: ''
+    timeout-minutes: 5
+    outputs:
+      proven: ${{ steps.qualify.outputs.proven }}
     steps:
-      - name: Require successful CI for the selected SHA
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Look for a full CI run of the selected SHA
+        id: qualify
         uses: actions/github-script@v8
         with:
           script: |
-            const repository = `${context.repo.owner}/${context.repo.repo}`;
-            // Do not filter by success: a newer failed or pending run must not
-            // be hidden by an older green run for this same commit. PR runs can
-            // test a synthetic merge; accept only push or explicit manual CI.
+            const { releaseQualification } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/releaseQualification.mjs`);
             const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
               ...context.repo, workflow_id: 'ci.yml', head_sha: context.sha, per_page: 100,
             });
-            const latest = runs.filter(run =>
-              run.head_sha === context.sha &&
-              run.head_repository?.full_name === repository &&
-              (run.event === 'push' || run.event === 'workflow_dispatch')
-            ).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0];
-            if (!latest || latest.status !== 'completed' || latest.conclusion !== 'success') {
-              core.setFailed(`Static release requires successful CI for ${context.sha}. Latest eligible run: ${latest ? `${latest.html_url} (${latest.status}/${latest.conclusion})` : 'none'}. Run CI for this exact ref and dispatch again after it succeeds.`);
-              return;
-            }
-            core.info(`Selected SHA ${context.sha} qualified by ${latest.html_url} (attempt ${latest.run_attempt}).`);
-            await core.summary.addHeading('Static release CI qualification')
-              .addRaw(`Commit: ${context.sha}\n\nCI: ${latest.html_url} (attempt ${latest.run_attempt})\n`).write();
+            const { decision, reason } = releaseQualification({
+              runs, sha: context.sha, repository: `${context.repo.owner}/${context.repo.repo}`,
+            });
+            await core.summary.addHeading('Static release CI qualification').addRaw(`Commit: ${context.sha}\n\n${reason}\n`).write();
+            if (decision === 'blocked') { core.setFailed(reason); return; }
+            core.info(reason);
+            core.setOutput('proven', decision === 'proven' ? 'true' : 'false');
 
+  full-ci:
+    needs: qualify
+    if: needs.qualify.outputs.proven == 'false'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: [qualify, full-ci]
+    # `!cancelled()` only lets this job start although full-ci was skipped; the two lines after it are the gate.
+    if: >-
+      !cancelled() &&
+      needs.qualify.result == 'success' &&
+      (needs.qualify.outputs.proven == 'true' || needs.full-ci.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Keep the offline PWA build. An empty value must NOT be read as hosted:
+      # vite.config.ts only treats a literal "true" as the hosted build and
+      # folds the empty one away, so the empty string here explicitly pins the default
+      # offline artifact and guards against a stray repository/environment
+      # variable leaking in.
+      VITE_HOSTED_ACCESS_ENABLED: ''
+      VITE_AGENTIC_BUILD: ''
+    steps:
       - name: Require the static Pages project to be configured
         env:
           STATIC_PAGES_PROJECT: ${{ vars.STATIC_PAGES_PROJECT }}
@@ -68,14 +87,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Set up the project
+        uses: ./.github/actions/setup
 
       - name: Build the standalone artifact
         run: npm run build
@@ -107,6 +120,35 @@ jobs:
             exit 1
           fi
           echo "Offline artifact verified: hosted marker absent, PWA manifest present."
+
+      # A tab opened on a build that isolates its page starts only workers whose script carries the embedder header,
+      # and stays open across a rollback. Such a build may only replace one that already sends that header on its
+      # folders, or autosave and Save to Projects fail in open tabs after a rollback (docs/DEPLOYMENT.md).
+      - name: Refuse to isolate the page before the live build sends the header on its workers
+        env:
+          STATIC_APP_URL: ${{ vars.STATIC_APP_URL }}
+          STATIC_PAGES_PROJECT: ${{ vars.STATIC_PAGES_PROJECT }}
+        run: npx vite-node scripts/check-isolation-ready.ts "${STATIC_APP_URL:-https://${STATIC_PAGES_PROJECT}.pages.dev/}"
+
+      # GitHub's "Re-run failed jobs" keeps the outcome of `qualify` from an earlier attempt, up to 30 days old, and the
+      # full run above takes most of an hour. A CI run of this commit that went red since then must still stop the upload.
+      - name: Confirm that the CI proof still stands
+        uses: actions/github-script@v8
+        env:
+          FULL_CI_RESULT: ${{ needs.full-ci.result }}
+        with:
+          script: |
+            const { releaseQualification } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/releaseQualification.mjs`);
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              ...context.repo, workflow_id: 'ci.yml', head_sha: context.sha, per_page: 100,
+            });
+            const { decision, reason } = releaseQualification({
+              runs, sha: context.sha, repository: `${context.repo.owner}/${context.repo.repo}`,
+            });
+            // Without a CI run of its own, the proof is the full CI that ran inside this release.
+            const proven = decision === 'proven' || (decision === 'run-full' && process.env.FULL_CI_RESULT === 'success');
+            if (!proven) { core.setFailed(reason); return; }
+            core.info(decision === 'proven' ? reason : `${context.sha} is proven by the full CI inside this release.`);
 
       - name: Deploy the offline build to the static Cloudflare Pages project
         id: deploy

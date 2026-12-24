@@ -19,12 +19,11 @@ import { keepProjectMethodResults, undoProjectMethodResult } from './projectMeth
 import { createProjectMethodSubmission } from './projectMethodPlan';
 import {
   projectMethodArrivalPhotoIds,
-  readProjectKeptLooks,
   readProjectMethodCoverage,
-  readProjectMethodKeptPhotoIds,
-  readProjectPhotoLookStates,
+  readProjectPhotoLooks,
   type ProjectPhotoLookState,
 } from './projectMethodCoverage';
+import { readProjectKeptLooks, readProjectMethodKeptPhotoIds } from './projectMethodKeptReads';
 import { methodJobTestSetup } from './projectMethodTestFixtures';
 
 it('offers only post-run imports and replacements whose new originals have never been targeted', async () => {
@@ -65,7 +64,7 @@ it('counts distinct current photos per saved look using the run and Keep ledgers
   expect((await read()).get(version.methodId)).toEqual({ kept: 1, prepared: 1, total: 4, newPhotoIds: ['new-import'] });
   expect(await readProjectMethodKeptPhotoIds(project, version.methodId, database)).toEqual([kept!.id]);
   expect(await readProjectMethodKeptPhotoIds(project, 'another-look', database)).toEqual([]);
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([
+  expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map([
     [kept!.id, 'kept'],
     [prepared!.id, 'ready'],
     [failed!.id, 'needs-check'],
@@ -74,7 +73,7 @@ it('counts distinct current photos per saved look using the run and Keep ledgers
   expect(await readKept()).toEqual(new Map([[kept!.id, [JSON.stringify([version.methodId, String(version.version)])]]]));
   expect((await read()).get('another-look')?.newPhotoIds).toEqual([kept!.id, prepared!.id, failed!.id, 'new-import']);
   expect(await undoProjectMethodResult('method-job', 0, { database, ...publication })).toBe('undone');
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([
+  expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map([
     [prepared!.id, 'ready'],
     [failed!.id, 'needs-check'],
   ]));
@@ -134,7 +133,7 @@ it('keeps a finished Keep covered across another look or a crop and Save, and un
 
   const afterCropSave = await readProjectMethodCoverage(project, [lookA.methodId], database);
   expect(afterCropSave.get(lookA.methodId)).toEqual({ kept: 2, prepared: 1, total: 3, newPhotoIds: [] });
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([
+  expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map([
     [photo0.id, 'kept'],
     [photo1.id, 'kept'],
     [photo2.id, 'ready'],
@@ -194,7 +193,7 @@ it('keeps a finished Keep covered across another look or a crop and Save, and un
     newPhotoIds: [photo0.id, photo2.id],
   });
   expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([photo1.id]);
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([[photo1.id, 'kept']]));
+  expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map([[photo1.id, 'kept']]));
 
   // 4. Keep Look A again on the replaced head of photo 0 -> kept again (and stays kept after a later Save).
   await database.submit(await createProjectMethodSubmission({
@@ -528,7 +527,7 @@ it.each(Object.keys(TRUTH_TABLE) as TruthTableTransition[])(
     const expected = TRUTH_TABLE[transition];
     expect(actualCoverage).toEqual(expected.coverage);
 
-    const lookAStates = await readProjectPhotoLookStates(scopedProject, lookADatabase);
+    const lookAStates = (await readProjectPhotoLooks(scopedProject, lookADatabase)).states;
     expect({
       kept: lookAStates.get(keptRef!.id) ?? 'none',
       ready: lookAStates.get(readyRef!.id) ?? 'none',
@@ -706,7 +705,7 @@ it('does not count a post-replace Keep on an unedited original restored from Ver
   expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
     .toEqual({ kept: 0, prepared: 0, total: 1, newPhotoIds: [photoId] });
   expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([]);
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map());
+  expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map());
 
   // Restoring v1's kept version again brings activeEpoch back to 1 and restores Look A coverage.
   const restoredV1Again = planRestoreProjectDocumentVersionV1(project, photoId, 'outgoing-v1-a', 'outgoing-v0', ++clock);
@@ -798,7 +797,7 @@ it('keeps a post-replace Keep covered from its recorded epoch after later saves 
   expect((await readProjectMethodCoverage(project, [lookA.methodId], database)).get(lookA.methodId))
     .toEqual({ kept: 1, prepared: 0, total: 1, newPhotoIds: [] });
   expect(await readProjectMethodKeptPhotoIds(project, lookA.methodId, database)).toEqual([photoId]);
-  expect(await readProjectPhotoLookStates(project, database)).toEqual(new Map([[photoId, 'kept']]));
+  expect((await readProjectPhotoLooks(project, database)).states).toEqual(new Map([[photoId, 'kept']]));
 
   // A second replace advances to epoch 2 and uncovers the epoch-1 Keep.
   const priorBeforeSecond = new Set([photoId]);
@@ -935,7 +934,7 @@ it('shows a skipped photo as needing a check while its run is still live, and ho
     },
     listItems: (jobId: string) => database.listItems(jobId),
   } as Pick<typeof database, 'list' | 'listItems'>;
-  expect(await readProjectPhotoLookStates(project, live)).toEqual(new Map([
+  expect((await readProjectPhotoLooks(project, live)).states).toEqual(new Map([
     [project.documents[0]!.id, 'ready'],
     [prepared!.id, 'ready'],
     [failed!.id, 'needs-check'],
@@ -949,9 +948,17 @@ it('shows a skipped photo as needing a check while its run is still live, and ho
         ? { ...item, status: 'uncertain' as const } : item) };
     },
   } as Pick<typeof database, 'list' | 'listItems'>;
-  expect((await readProjectPhotoLookStates(project, uncertain)).get(failed!.id)).toBeUndefined();
+  expect((await readProjectPhotoLooks(project, uncertain)).states.get(failed!.id)).toBeUndefined();
   const ended = { ...uncertain, list: () => database.list() } as Pick<typeof database, 'list' | 'listItems'>;
-  expect((await readProjectPhotoLookStates(project, ended)).get(failed!.id)).toBe('needs-check');
+  expect((await readProjectPhotoLooks(project, ended)).states.get(failed!.id)).toBe('needs-check');
+  // When the run ended tells whether an answer about the photo could have been undone in Review (`photoAnswers.ts`).
+  const endedAt = async (of: Parameters<typeof readProjectPhotoLooks>[1]) =>
+    (await readProjectPhotoLooks(project, of)).openRuns.get(failed!.id)?.map(run => run.endedAt);
+  const [job] = (await database.list()).jobs;
+  expect(job!.outcome?.completedAt).toBeGreaterThan(0);
+  expect(await endedAt(database)).toEqual([job!.outcome!.completedAt]);
+  const paused = { list: async () => ({ jobs: [{ ...job!, status: 'paused' as const, outcome: null }], corruptCount: 0 }), listItems: live.listItems };
+  expect(await endedAt(paused as unknown as typeof live)).toEqual([Infinity]);
 });
 
 it('keeps pre-rename prepared drafts counted as prepared when currentVersion is a rename-only successor', async () => {

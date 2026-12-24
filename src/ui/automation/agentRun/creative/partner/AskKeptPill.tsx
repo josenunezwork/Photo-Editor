@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent } from 'react';
 import { MOTION_MS, playMotion } from '@/ui/primitives/motion';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskDraftKeepGlyph } from './AskDraftBarGlyphs';
 import { playAskDraftBarSettle, playAskDraftStatusSwap, type AskDraftBarSettleBox } from './askDraftBarMotion';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
@@ -28,12 +30,14 @@ export interface AskKeptPillProps {
   readonly from?: AskDraftBarSettleBox | null;
   /** `seat` places the pill where the bar stood on the photo; `inline` leaves placing to the mount. Both settle from the bar's box. */
   readonly placement?: 'seat' | 'inline';
+  /** The bar settled into this answer before, and Undo or Redo remounted it: it fades in instead of settling again. */
+  readonly returning?: boolean;
 }
 
 const SEAT_STYLE: CSSProperties = {
   bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640,
 };
-const ACTION_CLASS = 'focus-ring mo-press inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium text-secondary hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+const ACTION_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 /** Keyboard focus holds the pill; the focus a mouse press leaves on a button does not, or one click would pin it. */
 function focusHolds(target: Element): boolean {
@@ -45,7 +49,7 @@ function focusHolds(target: Element): boolean {
  * and "Undone · Redo" after Undo. It changes no state itself; every button is a callback. It leaves by itself
  * when its time is up, and tells the mount through `onLeave`.
  */
-export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat' }: AskKeptPillProps) {
+export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBringBack, onLeave, from = null, placement = 'seat', returning = false }: AskKeptPillProps) {
   const [undone, setUndone] = useState(undoneByMount === true);
   useEffect(() => { if (undoneByMount !== undefined) setUndone(undoneByMount); }, [undoneByMount]);
   const [gone, setGone] = useState(false);
@@ -63,6 +67,9 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
 
   const state = kind === 'discarded' ? 'discarded' : undone ? 'undone' : 'kept';
   const word = ASK_KEPT_PILL_COPY[state];
+  // The pill arrives where Keep and Discard were pressed, and its own answers swap in place: the second click of a
+  // double click must not reverse the choice just made.
+  const swapHeld = useHeldAfterSwap(state, true);
 
   const leave = useCallback(() => {
     window.clearTimeout(clock.current.timer);
@@ -111,6 +118,10 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
     // so the bar's leaving copy may still be drawn in the seat. The pill takes the seat at once: only its settle is seen.
     for (const ghost of document.querySelectorAll('[data-ask-draft-bar-ghost]')) ghost.remove();
     const pill = pillRef.current;
+    if (returning) {
+      const fade = playAskDraftStatusSwap(pill);
+      return () => fade?.cancel();
+    }
     // Inline, the mount's own seat (the pill's parent) is the bar's box, so it stands in when the bar left no measured one.
     const seat = seatRef.current ?? pill?.parentElement ?? null;
     const box = from ?? { width: seat?.getBoundingClientRect().width ?? 0, height: BAR_HEIGHT_PX };
@@ -144,10 +155,10 @@ export function AskKeptPill({ kind, undone: undoneByMount, onUndo, onRedo, onBri
       {state === 'kept' ? <AskDraftKeepGlyph beat={turn + 1} /> : null}{word}
     </span>
     <span aria-hidden="true" className="text-secondary">·</span>
-    {state === 'kept' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="undo" onClick={() => answer(true, onUndo)}>{ASK_KEPT_PILL_COPY.undo}</button>
-      : state === 'undone' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="redo" onClick={() => answer(false, onRedo)}>{ASK_KEPT_PILL_COPY.keepAgain}</button>
+    {state === 'kept' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="undo" {...busyRefusal(swapHeld, () => answer(true, onUndo))}>{ASK_KEPT_PILL_COPY.undo}</button>
+      : state === 'undone' ? <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="redo" {...busyRefusal(swapHeld, () => answer(false, onRedo))}>{ASK_KEPT_PILL_COPY.keepAgain}</button>
         : <button type="button" className={ACTION_CLASS} data-ask-kept-pill-action="bring-back"
-          onClick={() => { window.clearTimeout(clock.current.timer); onBringBack?.(); setGone(true); leaveRef.current?.(); }}>{ASK_KEPT_PILL_COPY.bringBack}</button>}
+          {...busyRefusal(swapHeld, () => { window.clearTimeout(clock.current.timer); onBringBack?.(); setGone(true); leaveRef.current?.(); })}>{ASK_KEPT_PILL_COPY.bringBack}</button>}
   </div>;
 
   if (placement === 'inline') return pill;

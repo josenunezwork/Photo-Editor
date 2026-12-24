@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { probeEngineConnection } from './generalImageConnectionProbe';
 import { runEngineProbe } from './runEngineProbe';
@@ -16,6 +15,15 @@ it('keeps discovery and connection fixed to loopback and omits browser credentia
     [`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/discover`, expect.objectContaining({ method: 'GET', credentials: 'omit', redirect: 'error', cache: 'no-store', body: undefined })],
     [`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/connect`, expect.objectContaining({ method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', body: JSON.stringify({ challenge: 'b'.repeat(64) }) })],
   ]);
+});
+
+it('asks for the restart hold with the link in the header only, on loopback', async () => {
+  const fetcher = vi.fn(async () => new Response('{"held":false}', { status: 409 }));
+  vi.stubGlobal('fetch', fetcher);
+  const token = 'd'.repeat(64);
+  expect(await runEngineProbe({ kind: 'restart-hold', token })).toEqual({ kind: 'response', ok: false, status: 409, value: null });
+  expect(fetcher.mock.calls).toEqual([[`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/restart-hold`, expect.objectContaining({
+    method: 'POST', body: '{}', credentials: 'omit', redirect: 'error', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } })]]);
 });
 
 it('reports a handled failure without logging or exposing transport errors', async () => {

@@ -1,9 +1,10 @@
+import { GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS } from '@/lib/automation/generalImage/engineProblem';
 import { upcomingTimeText } from '@/lib/shell/timeFormat';
 
 /** The words of the fix buttons under an engine problem sentence (EngineProblemFix.tsx). */
 export const ENGINE_PROBLEM_FIX_COPY = Object.freeze({
-  /** Desktop Accounts holds sign-ins, keys, the planner choice and the sandbox helper, so one label serves every kind. */
-  openAccounts: 'Open Accounts…',
+  /** The desktop Power screen holds sign-ins, keys, the planner choice and the sandbox helper, so one label serves every kind. */
+  openAccounts: 'Open Power…',
   /** After a usage limit lifts: look again. */
   checkAgain: 'Check Again',
   /** For an engine that cannot be reached: the setup card's own words, and unlike the card's Try Again beside it. */
@@ -30,10 +31,21 @@ export function engineProblemWaitLabel(until: number, now: number, locale?: stri
   return left < 3_600_000 ? ENGINE_PROBLEM_FIX_COPY.backIn(Math.max(1, Math.ceil(left / 60_000))) : ENGINE_PROBLEM_FIX_COPY.backAt(engineProblemFixTime(until, now, locale));
 }
 
+/** When a used-up plan is back, also once that has passed; null when its tool gave no time, or one too far off to plan around. */
+export function engineLimitReset(until: number | undefined, now: number): number | null {
+  return until === undefined || until - now > GENERAL_IMAGE_ENGINE_RESET_HORIZON_MS ? null : until;
+}
+
+/** What the card, and Ask's reply to a request it holds, say of a plan that is still out. */
+export function engineLimitSentence(until: number | undefined, now: number, locale?: string): string {
+  const reset = engineLimitReset(until, now);
+  return reset === null ? ENGINE_FAILURE_COPY.limitUnknown : ENGINE_FAILURE_COPY.limitUntil(engineProblemFixTime(reset, now, locale));
+}
+
 /**
  * The one failure card's words (engineFailureView.ts): a sentence in a shop owner's words, the reassurance, and the
- * labels of its one primary and one quiet second action. No command, path or Terminal step is ever said here; the
- * engine door shows those.
+ * labels of its actions. Commands and Terminal steps are the engine door's to show, except the update of a tool that is
+ * too old, which the door has no step for.
  */
 export const ENGINE_FAILURE_COPY = Object.freeze({
   unchanged: 'Your photo is unchanged.',
@@ -44,13 +56,26 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
   interrupted: 'The connection to the image engine was lost before it finished.',
   signedOut: 'The image engine isn’t signed in to its model.',
   missing: 'The image engine’s model tool isn’t installed.',
+  updated: 'The image engine’s model tool was updated. Restart the image engine to use it.',
+  /** Only Claude Code is ever named as too old (engineFailureFromProblem). */
+  outdated: 'Claude Code is too old for the image engine.',
+  outdatedSteps: 'Update it in Terminal, restart the image engine, then choose Check Again.',
+  /** Check Again found the same engine still running. */
+  notRestarted: 'The image engine hasn’t restarted yet.',
+  notAccepted: 'The image engine isn’t set to accept the installed version of its model tool.',
   key: 'The image engine’s model key is missing or wasn’t accepted.',
   sandbox: 'The image engine’s cut-out helper isn’t running.',
   pageAddress: 'The image engine isn’t at the address this page knows.',
   limitUntil: (time: string) => `The image engine’s model is out of usage until ${time}.`,
   limitUnknown: 'The image engine’s model is out of usage for now.',
+  /** Beside Send Again while it waits for the reset. */
+  heldUntil: (time: string) => `Held until your plan is back at ${time}`,
+  /** With no time to wait for, how to carry on: in the desktop app beside Open Power…, and in a browser, which has no control for it. */
+  otherPlan: 'To carry on now, choose another plan for Thinking in Power.',
+  otherModel: 'Another model is chosen where the image engine is started, not on this page.',
   back: 'The image engine is back.',
   refused: 'The image engine declined this request.',
+  recovering: 'The image engine is recovering from a slow step, so this didn’t start. Try again in a minute or two.',
   timedOut: 'This took too long and was stopped.',
   paused: 'The image engine has failed three times, so Ask paused it.',
   actions: Object.freeze({
@@ -60,5 +85,7 @@ export const ENGINE_FAILURE_COPY = Object.freeze({
     sendAgain: 'Send Again',
     onDevice: 'Do it on this device',
     reword: 'Reword It',
+    changeRequest: 'Change the Request',
+    copyUpdate: 'Copy Update Command',
   }),
 });

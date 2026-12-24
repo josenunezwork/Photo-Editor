@@ -7,14 +7,14 @@ import {
   isAiTreatmentProgressEventDetail,
   type AiTreatmentProgressEventDetail,
 } from '@/lib/automation/project/aiTreatmentEvents';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 const SPIN_WORKING = energyView('working');
 
 const TERMINAL_STAGES = new Set(['canary-ready', 'completed', 'failed']);
-export const AI_TREATMENT_OVERLAY_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted transition-colors hover:bg-hover hover:text-primary';
+export const AI_TREATMENT_OVERLAY_CONTROL_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 export interface AiTreatmentRunOverlayProps {
   /** Lets the global floating-control stack avoid covering live run feedback. */
@@ -90,11 +90,11 @@ export function AiTreatmentRunOverlay({ onVisibilityChange }: AiTreatmentRunOver
       aria-atomic="true"
       aria-label="AI treatment run"
       aria-live={failed ? 'assertive' : 'polite'}
-      className={`fixed bottom-3 left-3 z-40 w-[calc(100vw-1.5rem)] border border-border bg-panel-raised p-3 text-primary shadow-xl shadow-black/30 sm:bottom-4 sm:left-auto sm:right-4 sm:w-[23rem] ${expanded ? 'sm:w-[38rem]' : ''}`}
+      className={`fixed bottom-3 left-3 z-cover w-[calc(100vw-1.5rem)] rounded-floating border border-hairline bg-panel-raised p-3 text-primary shadow-floating sm:bottom-4 sm:left-auto sm:right-4 sm:w-[23rem] ${expanded ? 'sm:w-[38rem]' : ''}`}
       data-ai-treatment-run={detail.runId}
     >
       <div className="flex items-start gap-2">
-        {failed ? <CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : detail.stage === 'completed' ? <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent" /> : <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>}
+        {failed ? <CircleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : detail.stage === 'completed' ? <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-done text-accent" /> : <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={false} /></span>}
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-semibold">{statusTitle(detail.stage)}</p>
           <p className="mt-0.5 truncate text-[11px] text-secondary">{detail.targetName} · {aiTreatmentProgressLabel(detail)}</p>

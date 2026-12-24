@@ -74,12 +74,12 @@ The benefit is stated as lane parallelism and one-owner truth, never as size:
   Eight files read `MenuBar.tsx` as text (grep; the lane finds the real set): `MenuBar.memoDeps.test.ts`
   (menu-tree and palette memo deps — must pass unedited), `MenuBar.commandPaletteBoundary.test.ts`,
   `MenuBar.experienceToggle.test.tsx`, `MenuBar.commandCatalogPin.test.tsx`, `MenuBar.menuTreePin.test.tsx`,
-  `src/ui/dialogs/MenuBar.dialogMargins.test.ts`, `src/lib/shell/toolStatus.test.ts`,
+  `MenuBar.dialogMargins.test.ts`, `src/lib/shell/toolStatus.test.ts`,
   `src/ui/automation/agentRun/look/agentLookBoundary.contract.test.ts`.
 - **G8** The sweep census (`/private/tmp/photo-ux7-evidence-20260915/shape1/sweep-recon.md`): five
   private dimension helpers (3 ASCII, 2 Unicode); both spellings inside `toolStatus.ts` (`:890` vs
   `:1291`); Export's ASCII has no justifying comment anywhere; the one correct ASCII `x` is the
-  filename suffix `src/lib/export/workspace.ts:104`; the "1 groups, 1 text layers" ariaLabel is
+  filename suffix `src/lib/export/exportSizePresets.ts:104`; the "1 groups, 1 text layers" ariaLabel is
   `layerStackSummary.ts:120–123` next to its own correct helper at `:211`; `check-ui-contract.ts`
   rules 1–13 cover none of the three; rule 2 is the shape; the ratchet exists only on the AST path.
 
@@ -90,9 +90,9 @@ The benefit is stated as lane parallelism and one-owner truth, never as size:
 #### Lane S-A — the view bar and the corner seats out of CanvasView (M)
 
 Owns: `src/ui/canvas/CanvasView.tsx` (single writer this wave), `src/ui/canvas/overlay/CanvasViewBar.tsx`
-(new), `src/ui/canvas/overlay/canvasCornerSeats.ts` (new) and their tests, `src/ui/canvas/CanvasView.viewChrome.contract.test.ts`,
-`src/ui/canvas/transientDocumentPreviewWiring.contract.test.ts`, one-line constant adoptions in
-`src/ui/canvas/overlay/NotificationCenter.tsx:25`, `src/ui/canvas/overlay/ContextualActionBar.tsx:45`
+(new), `src/ui/canvas/overlay/canvasCornerSeats.ts` (new) and their tests, `CanvasView.viewChrome.contract.test.ts`,
+`transientDocumentPreviewWiring.contract.test.ts`, one-line constant adoptions in
+`src/ui/canvas/overlay/NotificationCenter.tsx:25`, `src/ui/canvas/overlay/NextStepsStrip.tsx:45`
 and `src/ui/layout/AppShell.tsx:1329`, and the ADR 0068 §2 CanvasView addendum.
 
 1. **Scanner audit first (ADR 0068 §4.2, the QR2 recipe).** `chmod 000 src/ui/canvas/CanvasView.tsx`,
@@ -157,7 +157,7 @@ sites.
    count is provably never 1 still uses `countNoun` (it costs nothing and the proof rots).
 3. **Contract rules 14–16** (`check-ui-contract.ts`, `skipComments: true`, header entries, mutation
    receipts): 14 — an ASCII `x` between a number or interpolation and another inside a string
-   (`' x '`, `}x${`, `\dx\d`), exempting `src/lib/export/workspace.ts` by the rule-11 pattern; 15 — `->`
+   (`' x '`, `}x${`, `\dx\d`), exempting `src/lib/export/exportSizePresets.ts` by the rule-11 pattern; 15 — `->`
    inside a string literal; 16 — a count interpolation followed by a bare plural noun from a noun
    list (groups, layers, files, documents, steps, errors, commands, styles, turns, edits, photos,
    targets, items, matches, projects, images, exports, methods, recipes, attachments, roles,

@@ -5,6 +5,7 @@ import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCop
 import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 
 import type { LibraryDocumentRef } from './types';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 // The decode/parse/persist collaborators are mocked so the ingest logic — dispatch,
@@ -12,7 +13,7 @@ import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } f
 // DOM-less node env with no real canvas or IndexedDB.
 vi.mock('@/lib/image/open', () => ({ openImageFile: vi.fn() }));
 vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopFile: vi.fn(), readPhotoshopHandleSummary: vi.fn() }));
-vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
+vi.mock('@/lib/project/gimpshop', async (original) => ({ ...await original<typeof import('@/lib/project/gimpshop')>(), parseGimpshopProject: vi.fn() }));
 vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterFile: vi.fn() }));
 vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn(), decodeInterchangePngToPixels: vi.fn() }));
 vi.mock('./projectDocuments', () => ({
@@ -106,7 +107,7 @@ describe('ingestFilesToProject dispatch', () => {
     expect(deps.addDocumentToProject).not.toHaveBeenCalled();
   });
 
-  it('gives camera RAW files a plain conversion step and keeps raw parser errors out of skip reasons', async () => {
+  it('gives a camera RAW kind it does not open a plain conversion step and keeps raw parser errors out of skip reasons', async () => {
     openImageFileMock.mockImplementation((file) => {
       if ((file as File).name === 'denied.png') return Promise.reject(new DOMException('denied', 'NotAllowedError'));
       return Promise.reject(new Error('TypeError: bad offset 0x42'));
@@ -126,7 +127,7 @@ describe('ingestFilesToProject dispatch', () => {
 
     expect(summary.skipped).toEqual([
       { name: 'IMG_0001.CR2', reason: INGEST_SKIP_REASONS.rawConvert },
-      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.rawConvert },
+      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
       { name: 'offline.psd', reason: INGEST_SKIP_REASONS.photoshopOffline },
       { name: 'denied.png', reason: INGEST_SKIP_REASONS.permissionDenied },
       { name: 'corrupt.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
@@ -359,8 +360,8 @@ describe('handle vs snapshot strategy', () => {
 
   it('decodes .gimpshop layer and composite PNGs for the snapshot fallback', async () => {
     parseGimpshopProjectMock.mockResolvedValue({
-      document: { width: 4, height: 4, name: 'proj', revision: 2, layers: [{ id: 'l1' }] },
-      manifest: { layers: [{ id: 'l1', rasterAsset: 'layers/l1.png', maskAsset: 'masks/l1.png' }] },
+      document: { width: 4, height: 4, name: 'proj', revision: 2, layers: [{ id: 'l1', effects: [] }] },
+      manifest: { version: 1, document: { selection: null }, layers: [{ id: 'l1', rasterAsset: 'layers/l1.png', maskAsset: 'masks/l1.png' }] },
       files: { 'layers/l1.png': new Uint8Array([1]), 'masks/l1.png': new Uint8Array([2]), 'composite.png': new Uint8Array([3]) },
       compositeAsset: 'composite.png',
     } as never);
@@ -383,7 +384,7 @@ describe('handle vs snapshot strategy', () => {
   it('skips a snapshot-mode file that yields no composite preview', async () => {
     parseGimpshopProjectMock.mockResolvedValue({
       document: { width: 4, height: 4, name: 'proj', revision: 1, layers: [] },
-      manifest: { layers: [] },
+      manifest: { version: 1, document: { selection: null }, layers: [] },
       files: {},
       compositeAsset: null,
     } as never);
@@ -450,7 +451,7 @@ describe('sequencing and summary', () => {
       layerAssets: {},
       maskAssets: {},
     } as never);
-    saveSnapshotMock.mockRejectedValueOnce(new Error('Project document snapshot exceeds the per-record storage budget.'))
+    saveSnapshotMock.mockRejectedValueOnce(new Error(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE))
       .mockResolvedValueOnce({ tileDocumentId: 'tile-ok', estimatedBytes: 10, fidelity: 'editable' });
 
     const { deps } = captureRefs();

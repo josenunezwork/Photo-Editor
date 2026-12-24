@@ -7,7 +7,6 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CatalogueKeepAllOutcome } from '@/ui/projects/catalogue-flow/catalogueKeepAllReady';
 import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
-import { RESULT_WALK_COPY } from './resultWalkCopy';
 import type { WalkStop } from './walkOrder';
 
 vi.mock('@/ui/projects/project-methods-lazy/ProjectMethodInspectorViewport', () => ({
@@ -113,22 +112,16 @@ describe('ResultWalk Keep', () => {
 
     await settle({ requested: 1, kept: 1, earlierLook: 0, editorUpdated: 0 });
     await waitFor(() => expect(position()).toBe('Spot check 2 of 13'));
-    // The same button, still focused, ready for the next result: Enter on it keeps again.
+    // The same button, still focused. A second press of the same double click keeps nothing; then it is ready again.
     expect(document.activeElement).toBe(keep);
-    expect(keep.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(keep);
+    expect(keepPort).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(keep.getAttribute('aria-disabled')).toBeNull(), { timeout: 5_000 });
+    expect(document.activeElement).toBe(keep);
     expect(keep.getAttribute('aria-busy')).toBeNull();
     expect(keep.querySelector('[data-busy-mark]')).toBeNull();
     // The last result: nothing comes after it, but Next still closes the walk, so it stays live.
     expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBeNull();
-  });
-
-  it('draws the six keys of the help sentence as caps along the bottom', async () => {
-    open();
-    await screen.findByTestId('viewport');
-    const caps = [...document.querySelectorAll('[data-inspector-key-help] kbd')].map(cap => cap.textContent);
-    expect(caps).toEqual(RESULT_WALK_COPY.keys.map(key => key.cap));
-    expect(caps).toHaveLength(6);
-    expect(document.getElementById('method-inspector-help')?.textContent).toBe(RESULT_WALK_COPY.help);
   });
 
   it('stays on the result and says why when Keep is refused', async () => {

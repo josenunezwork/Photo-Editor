@@ -1,4 +1,6 @@
 import { Lightbulb } from 'lucide-react';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -15,9 +17,11 @@ import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/ene
 import { askComposerEnergy } from './askEnergy';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
+import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { preloadAskMarkMenu, useAskAreaComposerQuestion } from './area/AskAreaComposerBar';
 import { toggleAskAreaLiveHoverOutlines, toggleAskAreaToolMode } from './area/askAreaState';
-import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, chooseAskReferenceUse, clearAskReference, handoffAskReferenceOnSubmit, readAskReferenceImageDimensions, stageAskReference, useAskReferenceMissing, useAskReferenceUnused, useAskReferenceUse, useStagedAskReference, type AskReferenceRoute } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
 import { ASK_REFERENCE_ATTACHMENT_MAX_BYTES } from './askReferenceAttachmentState';
 import { dragCarriesImage, droppedImageFile } from './AskReferenceDrop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -47,6 +51,8 @@ export interface AskComposerProps {
   readonly reasonId?: string;
   readonly onChange: (text: string) => void;
   readonly onSubmit: () => void;
+  /** Asked once per press that could send; true holds that press and says why itself. `repeat`: the key is held down. */
+  readonly holdSend?: (repeat: boolean) => boolean;
   readonly onClear: (owner: HTMLButtonElement) => void;
   readonly composing: boolean;
   readonly onCompositionChange: (composing: boolean) => void;
@@ -147,7 +153,7 @@ export { launchAskSendGlyph };
 export const ASK_HELD_SEND_MS = 5000;
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
+export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit, holdSend,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
   onStop = null, stopsEngine = false, sendRoute, placeholder: situationPlaceholder,
@@ -161,7 +167,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const glyphRef = useRef<SVGSVGElement | null>(null);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
-  const openDocumentId = useEditorStore(state => state.document?.id ?? null);
+  // A set photo Ask opened behind the project page is not the person's open photo: Add Image would come and go with it.
+  const photoBorrowed = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount > 0);
+  const ownDocumentId = useRef<string | null>(null);
+  const openDocumentId = useEditorStore(state => {
+    if (!photoBorrowed) ownDocumentId.current = state.document?.id ?? null;
+    return ownDocumentId.current;
+  });
   const hubOpen = useEditorStore(state => state.hubOpen);
   const attachDocumentId = documentId === undefined ? openDocumentId : documentId;
   // With an area marked the visible question asks about that area. The field's name stays the one sentence below.
@@ -170,6 +182,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const attachedUnused = useAskReferenceUnused(attachDocumentId);
   const attachedUse = useAskReferenceUse(attachDocumentId);
   const attachedPreview = useObjectUrl(attached?.file ?? null);
+  const imageMissing = useAskReferenceMissing(attachDocumentId, text);
   // A file that could not be read as an image is named in one line instead of being dropped without a word.
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [dropReady, setDropReady] = useState(false);
@@ -356,7 +369,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       if (!askComposerFocusKey({ key: '/', metaKey: false, ctrlKey: false, altKey: false, target: null }, field)) return;
       // Opening focus is navigation, as in the workspace shell: Ask must not take it as a request to prepare pixels.
       field.setAttribute('data-workspace-opening-focus', 'true');
-      try { field.focus({ preventScroll: true }); }
+      try { focusUnlessTyping(field); }
       finally { field.removeAttribute('data-workspace-opening-focus'); }
     });
     return () => cancelAnimationFrame(frame);
@@ -414,7 +427,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
-  const submit = (fromHeldRead = false) => {
+  const submit = (fromHeldRead = false, repeat = false) => {
     if (composing.current || compositionActive) return;
     // An image still being read goes with the send: hold it (one hold; more Enters only refresh it) until the read
     // settles. A read that outlives the hold no longer blocks sending.
@@ -433,6 +446,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     }
     heldSend.current = null;
     mirrorHeld();
+    if (holdSend?.(repeat)) {
+      if (!repeat) setNudge(count => count + 1);
+      return;
+    }
     recalled.current = null;
     setRecalledAt(null);
     setSent(true);
@@ -471,7 +488,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   // Ideas with its list open, and Add image with an image added, look on exactly as Brush does (`AskAreaComposerBar`).
   const labelledClass = (on: boolean) => `btn focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 mo-press [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${on
-    ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]' : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
+    ? ASK_TOOL_ON_CLASS : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
   const clearClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center rounded px-1.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
@@ -483,7 +500,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     {/* One raised surface holds the field, its tools and send. Focus lights the surface, not the bare field. An image
         dragged over the composer gets its own look (dashed edge, tint, one line over dimmed contents): the field is usually focused. */}
     <div data-ask-composer-surface="true" data-ask-composer-energy={energy} data-ask-composer-drop={dropReady || undefined}
-      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised outline-dashed outline-[1.5px] -outline-offset-4 outline-transparent [transition-property:box-shadow,background-color,outline-color] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] data-[ask-composer-drop=true]:bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] data-[ask-composer-drop=true]:outline-ask [&[data-ask-composer-drop=true]>div]:opacity-30`}>
+      className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)] rounded-panel bg-panel-raised outline-dashed outline-[1.5px] -outline-offset-4 outline-transparent [transition-property:box-shadow,background-color,outline-color] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none [&:hover:not(:has(textarea:focus))]:shadow-[0_0_0_1px_var(--border-control)] [&:has(textarea:focus)]:shadow-[0_0_0_1px_color-mix(in_srgb,var(--ask)_60%,transparent),0_0_0_4px_color-mix(in_srgb,var(--ask)_18%,transparent)] data-[ask-composer-drop=true]:bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel-raised))] data-[ask-composer-drop=true]:outline-ask [&[data-ask-composer-drop=true]>div]:opacity-30`}>
     {/* The light rides on the surface's own border: the core band is centred on the frame line (1px out, 2px wide) and
         the bloom reaches 4px, each band's radius the panel radius plus its offset so it stays concentric at the corners.
         While a request runs the surface's border carries the shared energy edge. It is not itself Ask work (ask=false),
@@ -498,7 +515,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
       previewUrl={readPending ? null : attachedPreview} width={readPending ? 0 : attached!.width} height={readPending ? 0 : attached!.height}
       unused={!readPending && attachedUnused} disabled={compositionActive} onRemove={() => { if (!composing.current) removeAttachment(); }}
       route={sendRoute} use={attachedUse} onUse={readPending ? undefined : use => { chooseAskReferenceUse(attachDocumentId, use, text, onChange, fieldRef.current); }} /></Suspense> : null}
-    {unreadable !== null ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable} /></Suspense> : null}
+    {unreadable !== null || imageMissing && !readPending ? <Suspense fallback={null}><AskReferenceRefusal line={unreadable ?? (attached ? ASK_REFERENCE_DROP_COPY.taken : ASK_REFERENCE_DROP_COPY.missing)} /></Suspense> : null}
     <div className="relative min-w-0" data-ask-composer-row="true">
     <textarea id={id} ref={bindInput} rows={1} data-ask-composer="true" data-creative-session-composer="true" aria-label={askComposerLabel(continuation)}
       className={`peer block max-h-[134px] min-h-[34px] w-full resize-none overflow-y-auto bg-transparent pb-1 pl-3 pt-2.5 text-[13px] leading-5 text-primary outline-none placeholder:text-muted ${recalledAt !== null && text.length > 0 ? 'pr-14' : 'pr-3'}`}
@@ -570,7 +587,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           onListKey('down');
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          submit();
+          submit(false, event.repeat);
         }
       }} />
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}

@@ -11,8 +11,9 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { askSetToneSummary } from './askSetProgress';
+import { askSetPreparedCount, askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
+import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import {
@@ -22,8 +23,9 @@ import {
   type AskSetProjectLookOffer,
   type AskSetProjectLookSample,
 } from './askSetToProjectLook';
+import { askMeasuredFixBlocked } from './askMeasuredFixBlocked';
 import type { AskProjectRepeatPlan } from './askProjectRepeatFix';
-import type { AskSetResolvedScope, AskSetSessionView, AskSetReplanTileData } from './askSetTypes';
+import type { AskSetResolvedScope, AskSetSampleView, AskSetSessionView, AskSetReplanTileData, AskSetTileView } from './askSetTypes';
 import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } from './askSetTilePure';
 import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
@@ -40,7 +42,7 @@ import { useAskSetDraftTiles, useAskSetTiles } from './useAskSetTiles';
 //   4. Keep and Per-Photo Undo      — One History command or one saved version per photo; non-destructive Undo.
 //   5. 100% Inspection & Point Fix  — Native-resolution Before/After and point-guided cutout without writing History.
 //   6. Follow-ups by Tile Number    — Ordinal, focus and measured follow-ups, then scope/stop/close.
-// Search for "── N." to jump. Readers that parse this file as text: useAskSetController.round8.test.tsx, @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx, @/ui/projects/projectDocumentCommitRoutes.test.ts (each reads every file in its own Ask set source list).
+// Search for "── N." to jump. Readers that parse this file as text: @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx, @/ui/projects/projectDocumentCommitRoutes.test.ts (each reads every file in its own Ask set source list).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Types and Pure Helpers ────────────────────────────────────────────────
@@ -67,6 +69,8 @@ export function useAskSetController(options: {
     scope,
     setScope,
     chosenScopeRef,
+    sample,
+    setSample,
     projectId,
     setProjectId,
     fidelity,
@@ -250,6 +254,7 @@ export function useAskSetController(options: {
   const {
     endEngineTasks,
     stopEngineWork,
+    engineStopsRef,
     ensureEngineSpendPoll,
   } = useAskSetEngineRuns({
     tilesRef,
@@ -269,6 +274,7 @@ export function useAskSetController(options: {
     enginePollFenceRef,
   });
 
+  const [setKey, setSetKey] = useState(0);
   /**
    * The one place a new set tears the old one down: called only at the commit point, when the new set's tiles
    * replace the old ones. Until then the old set keeps its engine runs, its one spend assignment and spend line,
@@ -276,6 +282,7 @@ export function useAskSetController(options: {
    * the old set exactly as it was.
    */
   const tearDownReplacedSet = useCallback((preserveKept: boolean) => {
+    setSetKey(key => key + 1);
     engineValidityEpochRef.current += 1;
     abortEngineRuns(engineAbortsRef.current);
     for (const controller of engineControllersRef.current) controller.dispose();
@@ -372,6 +379,7 @@ export function useAskSetController(options: {
     followUpLogRef.current = emptySetFollowUpLog();
     bindingRef.current = null;
     chosenScopeRef.current = null;
+    setSample(null);
     const nextScope = askActiveScope(readAskScopeFacts(), null);
     scopeRef.current = nextScope;
     setScope(nextScope);
@@ -389,7 +397,7 @@ export function useAskSetController(options: {
     if (reason && (hadActiveWork || hadUnkeptEngineResults)) {
       actionsRef.current?.showToast?.(COPY.retiredByMove(reason, keptCount, hadActiveWork), 'info');
     }
-  }, [abortPrepRetries, actionsRef, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRepliesRunningRef, engineRunActiveRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepRetryAbortsRef, preparingRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice, tilesRef]);
+  }, [abortPrepRetries, actionsRef, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, chosenScopeRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineRepliesRunningRef, engineRunActiveRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepRetryAbortsRef, preparingRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice, tilesRef]);
 
   useEffect(() => () => {
     engineValidityEpochRef.current += 1;
@@ -424,6 +432,10 @@ export function useAskSetController(options: {
 
   const {
     startEngine,
+    enginePress,
+    enginePhotoGone,
+    enginePhotoAsShown,
+    readPhotoAsShown,
   } = useAskSetEngine({
     transientLeaseDepthRef,
     tilesRef,
@@ -433,6 +445,8 @@ export function useAskSetController(options: {
     setEngineRunning,
     internalMapRef,
     engineValidityEpochRef,
+    engineStopsRef,
+    newSetPendingRef,
     engineSpendSourceRef,
     engineRunOwnedRef,
     engineRunActiveRef,
@@ -443,6 +457,7 @@ export function useAskSetController(options: {
     actionsRef,
     withEngineSourceGate,
     resolveLiveTileSource,
+    readWorkingPixelsForTarget,
     refuseWhileBusy,
     intent,
     ensureEngineSpendPoll,
@@ -452,11 +467,14 @@ export function useAskSetController(options: {
 
   // ── 3. Draft Preparation ───────────────────────────────────────────────────
 
+  /** The request whose drafts are on screen; close answers it when it drops drafts nobody kept. */
+  const setReplyRef = useRef<AskSetReplyHandler | null>(null);
   const {
     prepareSetTile,
     settleRetryJudgement,
     runPreparation,
   } = useAskSetPreparation({
+    setReplyRef,
     internalMapRef,
     isTileFrozen,
     commitTiles,
@@ -487,6 +505,7 @@ export function useAskSetController(options: {
     keptRecordsRef,
     followUpTurnRef,
     chosenScopeRef,
+    setSample,
     bindingBeforeNewSetRef,
     actionsRef,
     tearDownReplacedSet,
@@ -563,6 +582,7 @@ export function useAskSetController(options: {
     toggleSkipTile,
     retryTile,
     sendTileToEngine,
+    requeueEngineTile,
   } = useAskSetTiles({
     tilesRef,
     setEngineStarted,
@@ -628,6 +648,7 @@ export function useAskSetController(options: {
 
   const {
     handleFollowUp,
+    takesWords,
   } = useAskSetFollowUps({
     tilesRef,
     internalMapRef,
@@ -681,6 +702,32 @@ export function useAskSetController(options: {
     [intent, refuseWhileBusy, runPreparation],
   );
 
+  // "Do the Other N" counts what `resolveAskSetTargets` will run: a photo removed since the sample is no longer one.
+  const sampleOthers = useLibraryStore(state => {
+    if (!sample) return 0;
+    const covered = new Set(sample.refIds.slice(1));
+    return state.projects.find(item => item.id === sample.projectId)?.documents
+      .filter(ref => ref.source.kind !== 'placeholder' && covered.has(ref.id)).length ?? 0;
+  });
+
+  // The sample's own line follows a photo that leaves the project, or comes back, as the button beside it does.
+  useEffect(() => {
+    if (sample?.saidTotal === undefined || sample.saidTotal === sampleOthers + 1) return;
+    sample.reply(ASK_SET_SCOPE_COPY.sampleReply(sampleOthers + 1), true);
+    setSample({ ...sample, saidTotal: sampleOthers + 1 });
+  }, [sample, sampleOthers, setSample]);
+
+  /**
+   * "Do the Other N": the sampled request on every photo it covered, the sample included, with the words given to the
+   * sample since. A kept sample stays kept. It is still that request, so its own reply line says how it went.
+   */
+  const finishSample = useCallback(() => {
+    if (refuseWhileBusy() || !sample) return;
+    void runPreparation(sample.intent, sample.scope, sample.reply, {
+      preserveKept: true, only: { projectId: sample.projectId, refIds: sample.refIds }, sampleWords: wordsFor(1, followUpLogRef.current),
+    });
+  }, [followUpLogRef, refuseWhileBusy, runPreparation, sample]);
+
   /**
    * Ask's after-Keep repeat (askProjectRepeatFix): the kept words drafted as a new set on exactly the plan's photos
    * of its project. Nothing is kept until the person keeps. A device plan drafts on the device and returns to the
@@ -691,15 +738,23 @@ export function useAskSetController(options: {
    */
   const repeatKeptFix = useCallback(
     async (plan: AskProjectRepeatPlan, requestReply?: AskSetReplyHandler): Promise<{ readonly count: number; readonly needsConsent: boolean } | null> => {
-      if (refuseWhileBusy()) return null;
+      const busy = setBusy();
+      if (busy) {
+        (requestReply ?? captureReply())?.(busy === 'new-set' ? COPY.replyNewSetPreparing : COPY.replyChangeInProgress, false);
+        return null;
+      }
       const project = useLibraryStore.getState().projects.find(item => item.id === plan.projectId);
       const refIds = plan.refIds.filter(id => project?.documents.some(ref => ref.id === id && ref.source.kind !== 'placeholder'));
-      const read = readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
+      // A measured change runs as it was measured or not at all: its words alone would read as another request.
+      const measured = plan.kind === 'set' ? plan.intent : undefined;
+      const read = measured ? measured.engineStepWords === null ? measured : null : readAskSetRequest(plan.words, { hasOpenDocument: false, availableSetCount: Math.max(2, refIds.length) });
       if (!project || refIds.length === 0 || !read) {
         // Said in words: the offer the person pressed would otherwise just go quiet.
         (requestReply ?? captureReply())?.(!project || refIds.length === 0 ? COPY.replyRepeatNoPhotos : COPY.replyRepeatUnreadable, false);
         return null;
       }
+      const instructed = measured ? askMeasuredFixBlocked(project.brief, measured) : null;
+      if (instructed) { (requestReply ?? captureReply())?.(instructed, false); return null; }
       // The kept fix was the engine's: the repeat is the engine's too, never a different on-device guess at it.
       const compiled: AskSetCompiledIntent = plan.needsConsent ? Object.freeze({
         ...read, engineStepWords: read.engineStepWords ?? plan.words, backgroundFill: null, toneMatch: 'none' as const,
@@ -735,7 +790,7 @@ export function useAskSetController(options: {
       if (!plan.needsConsent) openProjectHub({ section: 'projects', projectId: plan.projectId });
       return { count: drafted.length, needsConsent: plan.needsConsent };
     },
-    [captureReply, endNewSetWindow, markPreparing, mounted, refuseWhileBusy, runPreparation, newSetPendingRef, prepAbortRef, reviewRevisionRef, tilesRef],
+    [captureReply, endNewSetWindow, markPreparing, mounted, runPreparation, setBusy, newSetPendingRef, prepAbortRef, reviewRevisionRef, tilesRef],
   );
 
   /**
@@ -750,20 +805,30 @@ export function useAskSetController(options: {
     // its Retry context stay; only a new set's tiles replacing it tear those down.
     const pendingBinding = newSetPendingRef.current ? bindingBeforeNewSetRef.current : null;
     const turnRunning = followUpTurnRef.current !== null;
+    const wasDrafting = preparingRef.current && !pendingBinding;
     beginSetLifecycleEvent('stop');
     stopEngineWork();
     // This also aborts the pending new set's preparation (it holds prepAbortRef while it reads).
     haltSetChanges(turnRunning);
+    if (wasDrafting && askSetGridHosted(boundProjectId()) && !askSetNeedsPanel({ tiles: tilesRef.current, inspection: null, engineRunning: false, engineStarted: false })) {
+      // The drafts stay on their tiles, so the request's line says how far it got, and the rest are tried again on theirs.
+      const counts = countAskSetOutcomes(tilesRef.current);
+      setReplyRef.current?.(ASK_SET_GRID_COPY.stoppedLine(counts.drafts, counts.unavailable), counts.drafts > 0);
+    }
     if (pendingBinding) {
       bindingRef.current = pendingBinding.binding;
       if (pendingBinding.binding?.kind === 'project' && !boundSetStays('unshown')) retire();
     }
-  }, [beginSetLifecycleEvent, bindingRef, boundSetStays, haltSetChanges, retire, stopEngineWork, bindingBeforeNewSetRef, followUpTurnRef, newSetPendingRef]);
+  }, [beginSetLifecycleEvent, bindingRef, boundSetStays, haltSetChanges, retire, stopEngineWork, bindingBeforeNewSetRef, boundProjectId, followUpTurnRef, newSetPendingRef, preparingRef, tilesRef]);
 
   const {
     authorizeEngineWholePhoto,
     answerEngineQuestion,
+    correctEnginePhoto,
   } = useAskSetEngineReplies({
+    tiles,
+    tilesRef,
+    engineAssignmentRef,
     setEngineRepliesRunning,
     engineRepliesRunningRef,
     engineRepliesInFlightRef,
@@ -774,9 +839,19 @@ export function useAskSetController(options: {
     engineValidityEpochRef,
     newSetPendingRef,
     refuseWhileBusy,
+    enginePress,
+    readPhotoAsShown,
   });
 
   const close = useCallback(() => {
+    // Read before the tiles go: drafts nobody kept are discarded here, and their request must stop pointing at them.
+    const discarded = tilesRef.current.some(tile => tile.afterUrl !== null && !tile.isReferenceSource && tile.status !== 'kept' && tile.status !== 'undone');
+    const unsure = (tile: AskSetTileView) => tile.busyAction === 'keeping' || tile.busyAction === 'undoing' || tile.note === COPY.noteKeepUnconfirmed;
+    const unconfirmed = tilesRef.current.filter(unsure).length;
+    const kept = tilesRef.current.filter(tile => tile.status === 'kept' && !unsure(tile)).length;
+    const engineUsed = engineSpendSourceRef.current !== null;
+    const answerRequest = setReplyRef.current;
+    setReplyRef.current = null;
     beginSetLifecycleEvent('close');
     engineValidityEpochRef.current += 1;
     enginePollFenceRef.current += 1;
@@ -821,8 +896,10 @@ export function useAskSetController(options: {
     setOpen(false);
     setIntent(null);
     setProjectId(null);
+    setSample(null);
     setInspection(null);
-  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setScope, setStorageNotice]);
+    if (discarded) answerRequest?.(COPY.replyDiscardedSet(kept, unconfirmed, engineUsed), kept > 0, undefined, undefined, true);
+  }, [abortPrepRetries, beginSetLifecycleEvent, bindingRef, clearPendingEngineReply, commitTiles, markPreparing, revokeAllUrls, tilesRef, engineAbortsRef, engineAssignmentRef, engineControllersRef, enginePollFenceRef, engineSpendSourceRef, engineValidityEpochRef, fixAbortRef, followUpLogRef, followUpStateRef, frozenToneSamplesRef, internalMapRef, keepAbortRef, keptRecordsRef, pendingReferenceRef, prepAbortRef, prepContextRef, referenceProfileRef, reviewRevisionRef, scopeRef, setAllPreviewsMs, setEngineRunning, setEngineSpend, setEngineSpendUnavailable, setEngineStarted, setFirstPreviewMs, setInspection, setIntent, setJudgementRef, setKeepProgress, setKeepingAll, setOpen, setPreparedCount, setProjectId, setSample, setScope, setStorageNotice]);
 
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {
@@ -880,9 +957,9 @@ export function useAskSetController(options: {
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
   const gridLabel = intent?.summaryLabel ?? '';
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
-    projectId, label: gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
+    projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop, retryTile]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);
@@ -893,7 +970,15 @@ export function useAskSetController(options: {
     if (publishedRef.current && askSetGridSnapshot().publication === publishedRef.current) publishAskSetGrid(null);
   }, []);
 
+  const sampleTile = sample && open ? tiles[0] : undefined;
+  const sampleView: AskSetSampleView | undefined = sample && sampleTile && sampleOthers > 0 ? {
+    name: sampleTile.name, total: sampleOthers + 1,
+    ready: !preparing && !sampleTile.skipped && sampleTile.busyAction === null && (sampleTile.status === 'ready' || sampleTile.status === 'kept'),
+    keepFirst: sampleTile.status !== 'kept' && sampleTile.productChosen === true,
+  } : undefined;
+
   const view: AskSetSessionView = {
+    setKey,
     open,
     onGrid,
     outOfScope,
@@ -918,6 +1003,7 @@ export function useAskSetController(options: {
     engineRunning: engineRunning || engineRepliesRunning > 0,
     engineStarted,
     ...(projectLook ? { projectLook } : {}),
+    ...(sampleView ? { sample: sampleView } : {}),
     engineSpend,
     engineSpendUnavailable,
   };
@@ -940,7 +1026,15 @@ export function useAskSetController(options: {
     },
     authorizeEngineWholePhoto,
     answerEngineQuestion,
+    correctEnginePhoto,
+    enginePress,
+    enginePhotoGone,
+    enginePhotoAsShown,
+    requeueEngineTile,
     handleFollowUp,
+    takesWords,
+    /** The unkept drafts a new set would discard, and the kept photos it would leave. */
+    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
     keepTile,
     keepAll,
     undoTile,
@@ -952,6 +1046,10 @@ export function useAskSetController(options: {
     fixTileAtPoint,
     closeInspection,
     changeScope,
+    finishSample,
+    /** The scope a plain request would run on again, read by the scope line; picking photos there forgets it. */
+    rememberedScope: () => chosenScopeRef.current,
+    forgetScope: () => { chosenScopeRef.current = null; },
     // The project's Looks… dialog; the runtime only passes it to the review.
     openProjectLooks: openAskSetProjectLooks,
     repeatKeptFix,

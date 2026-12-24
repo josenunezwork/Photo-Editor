@@ -35,6 +35,7 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/cutoutDetails.ts',
   'src/lib/marketplace/maskSanity.ts',
+  'src/lib/marketplace/litBackdropCutout.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
@@ -65,6 +66,7 @@ const WORKER_SEGMENTATION_SOURCES: readonly string[] = [
   'src/lib/marketplace/morphology.ts',
   'src/lib/marketplace/cutoutDetails.ts',
   'src/lib/marketplace/maskSanity.ts',
+  'src/lib/marketplace/litBackdropCutout.ts',
   'src/lib/selection/subjectMattePreparation.ts',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
   'src/lib/automation/spatial/localSegmentation.ts',
@@ -85,6 +87,8 @@ const PROMPT_SEGMENTATION_WORKER_SOURCES: readonly string[] = [
   'src/lib/segmentation/sam2PromptEncode.ts',
   'src/lib/segmentation/sam2MaskSelection.ts',
   'src/lib/segmentation/sam2ZoomSelection.ts',
+  'src/lib/segmentation/sam2EdgeRefine.ts',
+  'src/lib/segmentation/sam2ClickNudge.ts',
   // Ask's mark path into the selector (askAreaSegmentation.ts imports it dynamically).
   'src/ui/canvas/segmentation-lazy/askObjectSelector.ts',
 ];

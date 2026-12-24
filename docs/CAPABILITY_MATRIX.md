@@ -688,8 +688,9 @@ flattening. Browser storage can still be unavailable or cleared outside the app.
 
 **Status:** shipped
 
-**What works:** `.gimpshoproj` carries local project and cull metadata, snapshot documents, and
-readable handle-source files. Import creates a fresh Local project without opening tabs.
+**What works:** `.gimpshoproj` carries local project and cull metadata, product groups and product details,
+Instructions for Ask, saved decisions, the grid's view, saved look settings (to be proved again before use), snapshot
+documents, and readable handle-source files. Import creates a fresh Local project without opening tabs.
 
 **Boundary:** It is not a Cloud-backup superset: unreadable/remote-only documents may be skipped;
 readable File-backed originals are portable but never uploaded. Limits are 512 MiB compressed,
@@ -1131,7 +1132,7 @@ and canary evidence remain the only execution authority.
 ## Where To Start
 
 - [Manual — The Project Hub: projects, versions, and Cloud backup](manual/project-hub.md)
-- [Manual — Project batch automation (queue to Jobs)](manual/automation-recipes.md#project-batch-automation-queue-to-jobs)
+- [Manual — Project batch automation (queue to Activity)](manual/automation-recipes.md#project-batch-automation-queue-to-activity)
 - [Manual — The AI & Automation workspace](manual/ai-and-automation.md)
 - [Automation and LLM Tooling](AUTOMATION.md)
 - [Hosted project-backup decision](adr/0002-hosted-project-backup.md)

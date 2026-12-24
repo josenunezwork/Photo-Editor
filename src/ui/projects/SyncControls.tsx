@@ -1,15 +1,7 @@
 import { forwardRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
-import {
-  AlertTriangle,
-  Check,
-  Cloud,
-  CloudOff,
-  Download,
-  RefreshCw,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, Check, Cloud, CloudOff, Download, RefreshCw, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import type { LibraryDocumentPlaceholderSource, LibraryProject } from '@/lib/library/types';
 import {
@@ -72,6 +64,7 @@ import {
 } from './syncCopy';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SwitchFace } from '@/ui/primitives/Switch';
 /**
  * Cloud-backup UI for the IMP7 Projects browser (see the design brief). Every
  * export here early-returns `null` unless `useHostedAccess().enabled && grant`,
@@ -237,7 +230,7 @@ function HostedBrowserRefreshButton() {
       ) : (
       <button
         aria-label={CLOUD_REFRESH_LABEL}
-        className="btn btn-quiet focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+        className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 shrink-0 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
         data-cloud-refresh="true"
         onClick={refresh}
         type="button"
@@ -341,7 +334,7 @@ function HostedRemoteProjectActions({
           </Tooltip>
         ) : <Tooltip content={cloudDeleteLabel(remoteName)} side="bottom"><button
           aria-label={cloudDeleteLabel(remoteName)}
-          className="btn btn-ghost focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
+          className="btn btn-ghost focus-ring mo-press ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
           data-remote-delete={remoteId}
           onClick={() => setDialog(true)}
           type="button"
@@ -394,7 +387,7 @@ function HostedPlaceholderDownloadButton({ projectId, documentId, title, source,
       dataAttributes={{ 'data-project-doc-download': documentId }}>
       <Download aria-hidden="true" className="h-3.5 w-3.5" />
     </DisabledCloudAction> : <button aria-label={RECOVERY_COPY.launchOne(title)}
-      className="focus-ring inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+      className="btn btn-ghost focus-ring mo-press inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
       data-project-doc-download={documentId} onClick={event => onRecover(event.currentTarget, documentId)} type="button">
       <Download aria-hidden="true" className="h-3.5 w-3.5" />
     </button>}
@@ -515,7 +508,7 @@ function HostedCloudBackupSection({
           {authorityUnknown ? (
             <span
               aria-label={authorityError ? CLOUD_BACKUP_CHECK_FAILED : CLOUD_BACKUP_CHECKING}
-              className="inline-flex h-5 min-w-9 items-center justify-center text-secondary"
+              className="inline-flex h-[18px] min-w-[30px] items-center justify-center text-secondary"
               data-cloud-backup-checking="true"
               role="status"
             >
@@ -528,33 +521,25 @@ function HostedCloudBackupSection({
               <DisabledCloudAction
                 ariaChecked={enabled}
                 ariaLabel={CLOUD_BACKUP_TOGGLE_LABEL}
-                className={'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro ' + (enabled ? 'bg-accent' : 'bg-control-fill')}
+                className="focus-ring inline-flex shrink-0 rounded-full"
                 dataAttributes={{ 'data-cloud-backup-toggle': 'true' }}
                 id="cloud-backup-toggle"
                 role="switch"
               >
-                <span className={'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white [:root[data-theme=light]_&]:[box-shadow:var(--thumb-shadow)]')} />
+                <span className="opacity-dim"><SwitchFace on={enabled} /></span>
               </DisabledCloudAction>
             </Tooltip>
           ) : <button
             aria-checked={enabled}
             aria-label={CLOUD_BACKUP_TOGGLE_LABEL}
-            className={
-              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ease-pro disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:opacity-100 ' +
-              (enabled ? 'bg-accent' : 'bg-[var(--control-edge)]')
-            }
+            className="focus-ring inline-flex shrink-0 rounded-full disabled:cursor-default disabled:opacity-dim"
             data-cloud-backup-toggle="true"
             id="cloud-backup-toggle"
             onClick={toggle}
             role="switch"
             type="button"
           >
-            <span
-              className={
-                'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' +
-                (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white [:root[data-theme=light]_&]:[box-shadow:var(--thumb-shadow)]')
-              }
-            />
+            <SwitchFace on={enabled} />
           </button>}
         </div>
 

@@ -71,6 +71,7 @@ export const SHORTCUTS = {
   redoAlt: 'Ctrl+Y',
   selectAll: displayShortcut('Cmd+A'),
   selectNone: displayShortcut('Cmd+D'),
+  reselect: displayShortcut('Shift+Cmd+D'),
   selectInvert: displayShortcut('Shift+Cmd+I'),
   // GIMP's own Quick Mask binding. Not a Cmd chord, so no displayShortcut.
   quickMask: 'Shift+Q',
@@ -116,8 +117,12 @@ export const SHORTCUTS = {
   brushSizeUp: ']',
   brushHardnessDown: 'Shift+[',
   brushHardnessUp: 'Shift+]',
+  brushFlow: 'Shift+0–9',
+  // Control on a Mac too: Cmd is not part of it.
+  brushAdjustDrag: 'Ctrl+Alt+drag',
   swapColors: 'X',
   defaultColors: 'D',
+  twoUp: 'Shift+Y',
   zenMode: 'F',
   // Cmd+Shift+H (the natural "Hub" mnemonic) is already claimed by
   // `copyEditorHandoffPack`, so the Project Hub leave-editor chord uses
@@ -142,7 +147,7 @@ const MAC_GLYPHS: Readonly<Record<string, string>> = { Ctrl: '⌃', Alt: '⌥', 
 const MAC_GLYPH_ORDER = ['Ctrl', 'Alt', 'Shift', 'Cmd'];
 /** The Windows and Linux order: Ctrl+Alt+Shift+Key. */
 const OTHER_MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift'];
-const PLAIN_KEY = /^(.|F\d{1,2}|Enter|Esc|Home|End|Tab|Space|Backspace|Delete|Arrows)$/;
+const PLAIN_KEY = /^(.|\d–\d|F\d{1,2}|Enter|Esc|Home|End|Tab|Space|Backspace|Delete|Arrows)$/;
 
 /** Splits `Cmd+Shift+Z` into modifiers and key; `Cmd++` keeps `+` as the key. */
 function splitChord(chord: string): { mods: string[]; key: string } {

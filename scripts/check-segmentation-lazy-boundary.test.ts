@@ -39,6 +39,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/marketplace/morphology.ts',
   '../../src/lib/marketplace/cutoutDetails.ts',
   '../../src/lib/marketplace/maskSanity.ts',
+  '../../src/lib/marketplace/litBackdropCutout.ts',
   '../../src/lib/selection/subjectMattePreparation.ts',
   '../../src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   '../../src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
@@ -57,7 +58,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
 const WORKER_SOURCES = REVIEWED_LOCAL_SEGMENTATION_SOURCES.filter(source => [
   '/subjectCutoutRefinement.ts', '/subjectCutoutGrid.ts', '/faceRegionMask.ts', '/subjectCutoutQuality.ts', '/subjectMask.ts',
   '/subjectCutoutLocal.ts', '/plainBackgroundCutout.ts', '/contrastSubjectCutout.ts', '/busySceneCutout.ts', '/morphology.ts', '/cutoutDetails.ts',
-  '/maskSanity.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
+  '/maskSanity.ts', '/litBackdropCutout.ts', '/subjectMattePreparation.ts', '/localSegmentationRuntime.ts', '/localSegmentation.ts',
   '/localObjectEvidence.ts', '/objectSegmentationRuntime.ts', '/objectSegmentationClient.ts', '/createLiteRtWorker.ts',
   '/objectSegmentationPort.ts', '/salientObjectModel.ts',
 ].some(suffix => source.endsWith(suffix)));
@@ -172,6 +173,8 @@ describe('segmentation built artifact evaluator', () => {
       '../../src/lib/segmentation/sam2PromptEncode.ts',
       '../../src/lib/segmentation/sam2MaskSelection.ts',
       '../../src/lib/segmentation/sam2ZoomSelection.ts',
+      '../../src/lib/segmentation/sam2EdgeRefine.ts',
+      '../../src/lib/segmentation/sam2ClickNudge.ts',
       '../../src/ui/canvas/segmentation-lazy/askObjectSelector.ts',
     ];
     const write = (sources: string[]) => {

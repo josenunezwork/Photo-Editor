@@ -5,11 +5,15 @@ import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
 import { installGlobalErrorHandlers } from './lib/platform/errorLog';
 import { startProjectTabPresence } from './lib/library/libraryNotifications';
-import { consumeEngineOfferFromLocation } from './lib/shell/engineOffer';
+import { consumeEngineOfferFromLocation, watchEngineLinks } from './lib/shell/engineOffer';
 import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
+import { useAgentWorkspaceStore } from './lib/shell/agentWorkspaceLayout';
+import { openAskEntry } from './lib/shell/askEntryRouting';
+import { useEditorStore } from './state/editorStore';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { isRetiredOfflineCacheName } from './lib/hosted/retiredOfflineCaches';
 import { bootPlatformHost } from './lib/platform/host/platformHost';
+import { announceOpenWindow } from './lib/platform/openWindows';
 import { startDesktopFileOpen } from './lib/platform/desktopFileOpen';
 import {
   markServiceWorkerUpdateReady,
@@ -17,11 +21,17 @@ import {
   watchForServiceWorkerUpdate,
 } from './lib/platform/swUpdate';
 import { scheduleOfflineWarm } from './lib/platform/offlineWarm';
+import { installMotionInput } from './ui/primitives/motionInput';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
 
 // ADR 0097: an image-worker link's one-run token leaves the address bar before anything else reads the location.
 consumeEngineOfferFromLocation();
+// Opened in this running tab, the same link changes only the fragment. It lands in Ask as at boot, unless the person
+// is on the Home screen or a project page: those they leave by their own press.
+watchEngineLinks(() => {
+  if (!useEditorStore.getState().hubOpen && !useAgentWorkspaceStore.getState().open) openAskEntry(__AGENT_RUNS__);
+});
 
 // Capture otherwise-invisible failures (uncaught errors, unhandled promise
 // rejections) into a local, exportable diagnostic log before anything mounts,
@@ -29,6 +39,7 @@ consumeEngineOfferFromLocation();
 // anywhere — the buffer only feeds the user-triggered "Copy diagnostics" UI.
 installGlobalErrorHandlers();
 startProjectTabPresence();
+announceOpenWindow();
 
 // Announce the running build once so a bug report screenshot of the console
 // pins the exact bundle — the PWA can serve a stale shell long after a deploy.
@@ -42,6 +53,7 @@ console.info('GIMPshop Web', __APP_VERSION__, __BUILD_SHA__);
 applyAppearance(loadAppearance());
 watchSystemAppearance();
 applyExperienceMode(loadExperienceMode());
+installMotionInput();
 
 const hostedAccessEnabled = hostedAccessConfig().config.enabled;
 

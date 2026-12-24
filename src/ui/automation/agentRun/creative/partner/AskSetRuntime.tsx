@@ -10,8 +10,10 @@ import { AskSetReviewSurface, askSetStoppedGroupStatus, type AskSetReviewSurface
 import { useAskSetController } from './useAskSetController';
 import { takeAskSetRequest, type AskSetRequest } from './useDeferredAskSet';
 import type { AskSetReplyHandler } from './askSetReplies';
+import { askSetRanOnDevice } from './askSetProgress';
+import type { AskSetSampleView } from './askSetTypes';
 import { ASK_SET_HEADER_COPY } from './askSetCopy';
-import { GroupEngineCard } from './group-engine/GroupEngineCard';
+import { AskSetTileCorrections, GroupEngineCard } from './group-engine/GroupEngineCard';
 import { useGroupEngineRun } from './group-engine/useGroupEngineRun';
 
 type Controller = ReturnType<typeof useAskSetController>;
@@ -29,6 +31,10 @@ export function AskSetRuntime(props: {
   readonly onOpenChange: (open: boolean, onGrid: boolean) => void;
   readonly onStatusChange: (status: string, preparing: boolean) => void;
   readonly onScopeLabelChange: (label: string) => void;
+  /** The sample the live set is, or null: Ask's scope line offers the rest from it. */
+  readonly onSampleChange?: (sample: AskSetSampleView | null) => void;
+  /** Whether everything the live set has done ran on this device; null with no set. */
+  readonly onRanOnDeviceChange?: (ran: boolean | null) => void;
 }) {
   const controller = useAskSetController({ actions: props.actions, onReply: props.onReply, getReplyHandler: props.getReplyHandler });
   const { startSetDraft, repeatKeptFix } = controller;
@@ -45,7 +51,7 @@ export function AskSetRuntime(props: {
         if (result === null) reported.current.say(reported.current.open, reported.current.onGrid);
         start.settle?.(result !== null);
       }, () => { start.settle?.(false); });
-    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply)).then(() => {
+    } else void Promise.resolve(startSetDraft(start.intent, undefined, start.onReply, ...(start.firstOnly ? [{ firstOnly: true }] : []))).then(() => {
       if (reported.current.id === start.id) reported.current.say(reported.current.open, reported.current.onGrid);
     });
   }, [request, repeatKeptFix, startSetDraft]);
@@ -97,8 +103,24 @@ export function AskSetRuntime(props: {
     : view.scope === 'project' ? ASK_SET_HEADER_COPY.project(view.projectName ?? '', view.tiles.length) : ASK_SET_HEADER_COPY.openTabs(view.tiles.length);
   const { onScopeLabelChange } = props;
   useEffect(() => { onScopeLabelChange(scopeLabel); }, [scopeLabel, onScopeLabelChange]);
-  if (!props.visible || !inScope) return null;
-  return <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
+  const { onSampleChange } = props;
+  const sampleKey = effectiveOpen && view.sample ? JSON.stringify(view.sample) : null;
+  useEffect(() => { onSampleChange?.(sampleKey === null ? null : JSON.parse(sampleKey) as AskSetSampleView); }, [sampleKey, onSampleChange]);
+  const { onRanOnDeviceChange } = props;
+  const ranOnDevice = effectiveOpen ? askSetRanOnDevice(view) : null;
+  useEffect(() => { onRanOnDeviceChange?.(ranOnDevice); }, [ranOnDevice, onRanOnDeviceChange]);
+  // The engine's own card works on one open photo. A project page with none chosen names the photo this group sends next.
+  const openEngineForGroup = () => {
+    const { card, waitingTileIds, notSentTileIds } = group;
+    if (!card) return;
+    const next = card.members.find(member => waitingTileIds.has(member.tileId) || notSentTileIds.has(member.tileId))
+      ?? card.members.find(member => member.refId === card.goesFirst) ?? card.members[0];
+    if (next && props.engineCost?.needsPhotoChoice?.()) props.engineCost.onOpenEngine(card.words, next.refId);
+    else props.engineCost?.onOpenEngine(card.words);
+  };
+  // Hiding the review must not lose the words typed on a photo, so what holds them stays.
+  return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
+    group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
     onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}
@@ -106,7 +128,7 @@ export function AskSetRuntime(props: {
     onFixTileAtPoint={(id, point) => { void controller.fixTileAtPoint(id, point); }}
     onCloseInspection={controller.closeInspection} onChangeScope={controller.changeScope}
     onChangeFidelity={controller.setFidelity} onStop={controller.stop} onClose={controller.close}
-    onStartEngine={key => { void controller.startEngine(key); }}
+    onStartEngine={(key, press) => { void controller.startEngine(key, undefined, press); }}
     onAuthorizeEngineWholePhoto={(id, question) => { void controller.authorizeEngineWholePhoto(id, question); }}
     onAnswerEngineQuestion={(id, question, answer) => { void controller.answerEngineQuestion(id, question, answer); }}
     onEnginePreviewPresented={controller.markEnginePreviewPresented}
@@ -117,8 +139,9 @@ export function AskSetRuntime(props: {
     groupLocked={group.locked}
     onOpenProjectLooks={controller.openProjectLooks}
     groupCard={group.governing ? (group.card ? <GroupEngineCard view={group.card} onApprove={group.approve} onRelease={group.release}
+      onChooseFirst={group.chooseFirst} onWords={group.editWords} onWrong={group.sayWrong} onCorrect={group.correct}
       onFirstShown={group.firstShown} onStop={group.stopHere} onNotNow={group.notNow} onOpenFirst={group.openFirst}
       onOfferAgain={group.offerAgain}
-      onOpenEngine={() => { if (group.card) props.engineCost?.onOpenEngine(group.card.words); }}
-      hideSpent={Boolean(view.engineSpend)} standIn={props.engineCost?.connectionState === 'replay'} /> : <></>) : undefined} />;
+      onOpenEngine={openEngineForGroup}
+      hideSpent={Boolean(view.engineSpend)} standIn={props.engineCost?.connectionState === 'replay'} /> : <></>) : undefined} />}</AskSetTileCorrections>;
 }

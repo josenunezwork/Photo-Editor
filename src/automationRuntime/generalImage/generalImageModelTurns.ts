@@ -60,6 +60,10 @@ export class ModelAdmissionError extends Error {
   }
 }
 
+/** The worker checks the sandbox pause before it books or calls anything, and says these two kinds on a turn only there. */
+const refusedByPause = (error: unknown): boolean => error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable'
+  && error.receipt === null && (error.problem?.kind === 'sandbox-recovering' || error.problem?.kind === 'sandbox-down');
+
 export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number, ports: ModelTurnPorts<RequestToken>) {
   let modelAllowance = 0;
   let modelReserved = 0;
@@ -191,7 +195,10 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       ...(critic && request.role === 'critic' && reviewedCandidateId !== undefined ? { candidateId: reviewedCandidateId } : {}),
     });
     const taskSignal = ports.signal();
-    const stall = critic && request.role === 'critic' ? new AbortController() : null;
+    // The second plan asked for a missing part (accountForRequest) is optional: a stalled one must not use up the time the
+    // first plan needs to render, nor end the task.
+    const secondPlan = request.layerProgram?.mode === 'plan' && request.routing.route === 'repair';
+    const stall = critic && request.role === 'critic' || secondPlan ? new AbortController() : null;
     const stallTimer = stall ? setTimeout(() => stall.abort(), GENERAL_IMAGE_CRITIC_TURN_TIMEOUT_MS) : null;
     let reconciling = false;
     try {
@@ -205,13 +212,13 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       const stalled = !reconciling && stall?.signal.aborted === true && !taskSignal.aborted;
       if (stallTimer !== null) clearTimeout(stallTimer);
       if (
-        error instanceof GeneralImageUnsentModelRequestError
+        (error instanceof GeneralImageUnsentModelRequestError || refusedByPause(error))
         && ports.live(run)
         && ports.view().assignmentId === reservation.assignmentId
         && ports.view().taskId === request.taskId
       ) {
         refundModelCall(request, reservation);
-        throw error;
+        if (error instanceof GeneralImageUnsentModelRequestError) throw error;
       }
       if (
         error instanceof GeneralImageAllowanceMismatchError
@@ -221,7 +228,7 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       ) {
         refundModelCall(request, reservation);
         if (error.assignment) ports.applyWorkerLedger(error.assignment);
-        if (request.layerProgram?.mode === 'repair') throw new ModelAdmissionError(error.message, 'internal');
+        if (request.layerProgram?.mode === 'repair' || secondPlan) throw new ModelAdmissionError(error.message, 'internal');
         ports.fail(run, 'internal', error.message, 'failed');
         return null;
       }
@@ -237,6 +244,10 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       }
       if (error instanceof GeneralImageModelTurnError && error.reason === 'model-budget-exhausted') {
         throw new ModelAdmissionError(MODEL_COPY.allowance, 'model-allowance');
+      }
+      // Same terminal reason as a used-up allowance, so a finished draft is still delivered; only the words differ.
+      if (error instanceof GeneralImageModelTurnError && error.reason === 'model-allowance-unconfirmed') {
+        throw new ModelAdmissionError(MODEL_COPY.allowanceUnconfirmed, 'model-allowance');
       }
       if (error instanceof GeneralImageModelTurnError && error.reason === 'model-repair-limit-reached') {
         throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');

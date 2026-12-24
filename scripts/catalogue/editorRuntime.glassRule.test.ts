@@ -91,11 +91,12 @@ describe('Prepare renders with the glass-only-when-recognised rule', () => {
 });
 
 describe('prepareRenderHolds', () => {
-  it('adds product-body-altered only when the render changed the body, after the outline holds', () => {
+  it('adds what the render found, a changed body or old backdrop left in openings, after the outline holds', () => {
     expect(prepareRenderHolds([], {})).toEqual([]);
     expect(prepareRenderHolds(['outline-speck-sets-framing'], { bodyAltered: false })).toEqual(['outline-speck-sets-framing']);
     expect(prepareRenderHolds([], { bodyAltered: true })).toEqual(['product-body-altered']);
     expect(prepareRenderHolds(['outline-speck-sets-framing'], { bodyAltered: true }))
       .toEqual(['outline-speck-sets-framing', 'product-body-altered']);
+    expect(prepareRenderHolds([], { backdropInOpenings: 30 })).toEqual(['background-residual']);
   });
 });

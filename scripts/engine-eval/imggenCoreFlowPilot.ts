@@ -65,6 +65,9 @@ import {
   GEMINI_SAME_PHOTO_REFERENCE_LABEL,
   GEMINI_SAME_PHOTO_REFERENCE_LIMITS,
 } from '../generalImageWorker/geminiSelectedReferenceContext';
+import { sayRequestLeaves } from '../quality/neverSent';
+import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/read';
+import { recordSpend } from '../spendTotal/record';
 import { generativePreservationMode, restoreGenerativeDetail } from '../generalImageWorker/generativeDetailRestoration';
 import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from '../generalImageWorker/generativeDriftCorrection';
 import {
@@ -1747,11 +1750,9 @@ export async function invokeSingleCallViaAiKeys(
   const scriptPath = fileURLToPath(import.meta.url);
   const spec = buildAiKeysCommand(provider, scriptPath);
   const env = sanitizedOrchestratorEnv(process.env);
-  const child = execFile(spec.executable, [...spec.args], {
-    env,
-    timeout: 110_000,
-    maxBuffer: 48 * 1024 * 1024,
-  });
+  const child = execFile(spec.executable, [...spec.args], { env, timeout: 110_000, maxBuffer: 48 * 1024 * 1024 });
+  // A wrapper that ends at once closes its input; its exit code says what happened.
+  child.child.stdin?.on('error', () => undefined);
   child.child.stdin?.end(JSON.stringify(payload));
   const { stdout } = await child;
   const parsed = JSON.parse(stdout.trim()) as SingleCallReply;
@@ -1973,6 +1974,7 @@ async function executeSingleProviderRequest(payload: SingleCallPayload): Promise
       return { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', reportedUsage: null, fatalBillingOrAuth: true, errorReason: 'missing-gemini-key', errorClass: 'auth' };
     }
     const body = buildGeminiInteractionsRequestBody(payload);
+    await sayRequestLeaves();
     const response = await fetch(GEMINI_INTERACTIONS_URL, {
       method: 'POST',
       headers: {
@@ -2236,6 +2238,7 @@ export async function runPilot(
   const retryBackoffMs = Math.max(0, hooks?.retryBackoffMs ?? DEFAULT_PROVIDER_RETRY_BACKOFF_MS);
   const sleepFn = hooks?.sleep ?? defaultSleep;
 
+  const spendRun = spendRunKey(outDirResolved ?? `eval-pilot:${String(process.pid)}:${String(Date.now())}`);
   const emitLedgerEntry = async (entry: Omit<PilotSpendLedgerEntry, 'timestamp' | 'mode' | 'provider' | 'model' | 'cumulativeSettledMicros' | 'openReservedMicros' | 'spendCapMicros'>): Promise<void> => {
     const snap = ledger.snapshot();
     const fullEntry: PilotSpendLedgerEntry = Object.freeze({
@@ -2253,6 +2256,12 @@ export async function runPilot(
       await appendSpendLedgerEntry(ledgerPath, fullEntry);
     } else if (mode === 'live' && !hooks?.onLedgerEntry) {
       process.stderr.write(`${JSON.stringify(fullEntry)}\n`);
+    }
+    // A real call (no injected provider) is also counted, not capped, in the shared record.
+    if (mode === 'live' && !hooks?.invokeProvider && fullEntry.event !== 'case-outcome') {
+      await recordSpend(machineSpendLogPath(), { event: fullEntry.event === 'call-reserved' ? 'reserved' : 'settled', tool: 'eval-pilot', run: spendRun,
+        call: spendCallKey('eval-pilot', spendRun, String(fullEntry.reservationId)), micros: fullEntry.settledMicros ?? fullEntry.reservedMicros,
+        reservedMicros: fullEntry.reservedMicros, model: fullEntry.model, at: fullEntry.timestamp });
     }
     counters.spendLedgerFlushed += 1;
     await hooks?.onLedgerEntry?.(fullEntry);

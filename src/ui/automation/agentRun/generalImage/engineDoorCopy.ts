@@ -77,7 +77,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     connect: 'Connect Image Engine',
     reconnect: RECONNECT_LABEL,
     restart: 'Restart Image Engine',
-    accounts: 'Open Accounts…',
+    accounts: 'Open Power…',
     checkAgain: CHECK_AGAIN_LABEL,
     useOnDevice: 'Use On-Device Steps',
     done: 'Done',
@@ -89,7 +89,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   planner: (name: string) => `Planner: ${name}`,
   usualTime: (minutes: number) => `An edit usually takes about ${minutes <= 1 ? 'a minute' : `${String(minutes)} minutes`}.`,
   spend: (spent: string, limit: string) => `Last 24 hours: ${spent} of ${limit}`,
-  accounts: 'Accounts…',
+  accounts: 'Power…',
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
   address: 'Image Engine Address',
@@ -99,6 +99,6 @@ export const ENGINE_DOOR_COPY = Object.freeze({
    */
   about: 'The image engine runs on this computer and uses an online AI service for bigger edits, such as removing an object. Sending an edit sends your words there. It can send your photo too, and you choose that before you send. Turning it on is free; an edit can cost money, and you set the spending limit.',
   /** Below a rule while the engine is not on: what Ask does without the engine. */
-  withoutEngine: 'Without the image engine, Ask still edits on this device: colour, light, crop, white or blurred backgrounds.',
+  withoutEngine: 'Without the image engine, Ask still edits on this device: color, light, crop, white or blurred backgrounds.',
   close: 'Close',
 });

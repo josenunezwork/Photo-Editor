@@ -4,7 +4,7 @@ import type { MethodSampleWitness } from '@/lib/automation/generalImage/methodSa
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, loadProjectDocumentSnapshotResource, type ProjectSnapshotResourceCache } from '@/lib/library/projectDocuments';
-import type { LibraryDocumentSource, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentFolderSource, LibraryDocumentSource, LibraryProject } from '@/lib/library/types';
 
 export const PROJECT_METHOD_SNAPSHOT_DECODER = 'library-snapshot-composite-v1';
 export const PROJECT_METHOD_FILE_DECODER = 'browser-srgb-file-v1';
@@ -22,7 +22,8 @@ export class ProjectMethodSourceError extends Error {
 
 export type ProjectMethodSourceInput =
   | { readonly kind: 'snapshot'; readonly id: string; readonly tileDocumentId: string; readonly revisionAtAdd?: number }
-  | { readonly kind: 'handle'; readonly id: string; readonly file: File };
+  /** `folder` names the desktop folder link the file was read through; a browser file handle never sets it. */
+  | { readonly kind: 'handle'; readonly id: string; readonly file: File; readonly folder?: LibraryDocumentFolderSource };
 
 export type ProjectMethodReadPermission = (handle: FileSystemFileHandle) => Promise<boolean>;
 
@@ -42,7 +43,7 @@ export async function projectMethodSourceInput(project: Pick<LibraryProject, 'do
     throw new ProjectMethodSourceError('source-unavailable', 'project-photo-unavailable');
   }
   const { file } = read;
-  return { kind: 'handle', id: ref.id, file };
+  return { kind: 'handle', id: ref.id, file, ...(ref.source.kind === 'folder' ? { folder: ref.source } : {}) };
 }
 
 export async function readProjectMethodPixels(input: ProjectMethodSourceInput, options: {

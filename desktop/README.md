@@ -21,6 +21,10 @@ After the direct smoke, the package script launches the app again through Launch
 the same `{"ok":true}` line, then checks that the app has no auto-update (no `app-update.yml`, no
 `electron-updater` in the asar) and that a second instance on the same data folder exits at once.
 
+The smoke also uses the app as a person does (`src/smokeRealUse.ts`): it imports a folder of drawn photos,
+makes a Look and applies it to all of them, answers Not Now to the model question, then opens the engine panel.
+The package fails unless the run goes on by itself, every photo gets a result and the panel shows. A step that does not happen is named on stderr.
+
 To run without packaging:
 
 ```sh
@@ -36,6 +40,26 @@ a developer identity, not notarised and never published and has no auto-update: 
 script removes tokens and signing variables from the environment. Do not copy the app to another
 machine; Gatekeeper will refuse it there. The fuses are fixed in `electron-builder.yml` and read
 back from the packaged app on every build.
+
+## The window
+
+The traffic lights sit in the page's own top row (`src/windowChrome.ts`). The shell adds the style that makes room for
+them and lets the row's empty parts drag the window; the web page has no code for it. The style finds the row by
+`data-editor-menu-bar` and cuts out its controls by tag and role, so a new control there must be a real button, link or
+field, or carry a `tabindex`: anything else moves the window when pressed. Zen hides the lights; full screen takes their
+room back. The window reopens where it was, from `window-state.json` in the app's data folder (`src/windowState.ts`).
+
+## Files the page may use
+
+The page may read and write only files the person dropped on it or chose in a macOS panel, and only while the app
+window is the only page in its session. A second page in the default session, even a hidden one, ends file access until
+it closes, so give a helper page a session of its own (`src/windowPolicy.ts`, `isAppPageAlone`). The rule matches the
+values one Electron version sends. After an Electron update the smoke's `dropped-file-readable` says whether they
+still hold.
+
+Chromium itself blocks some folders and asks the shell about them. The app allows the Desktop, Documents and Downloads.
+The home folder and system folders are refused with a message, as they are for a linked folder
+(`applyRestrictedPickPolicy`). The smoke checks both with this Mac's own folders and reads only their names.
 
 ## The image engine
 
@@ -63,6 +87,21 @@ create `desktop.json` in the app's data folder
 `engineRepo` is a checkout containing `scripts/engine-launch.mjs`. A valid file always wins over the
 bundled engine. With neither the file nor a bundled engine (an unpackaged `npm --prefix desktop start`),
 the engine reports `not-configured` and the editor works as usual.
+
+## Folder batches (proof, no screen yet)
+
+The app can run the command line's `catalogue:release` itself, with no Node, browser or source folder:
+
+```sh
+npm --prefix desktop run build && npm --prefix desktop run build:batch   # .tmp/desktop-batch
+npm --prefix desktop start -- --batch-proof /photos /results             # hidden, prints one JSON line
+```
+
+An unpackaged app that has the bundle also shows View > Run a Folder Batch (Developer). Choosing it again stops the
+batch; the same two folders then go on from there. `src/batch/host.ts` starts the bundled release and its workers as
+utility processes and opens Prepare's page as a hidden window with a session of its own. `src/batchChild/` answers the
+four modules that need more than the app has: `vite-node` workers, Playwright, Vite and `import.meta.url`. The package
+does not carry the bundle yet.
 
 ## Native segmentation models
 

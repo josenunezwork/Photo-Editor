@@ -1,4 +1,4 @@
-import type { ShowNotification } from '@/lib/platform/notifications';
+import type { NotificationAction, NotificationTone, ShowNotification } from '@/lib/platform/notifications';
 import type { AskSetReferenceStatistics, AskSetMode, AskSetPreview, KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import type { AskSetFullSizeApplyRequest } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 import type { CollectionRevisionSourceRequest, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
@@ -16,9 +16,10 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { ExportMetadata } from '@/lib/export/metadata';
-import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
+import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
+import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type {
   TransientDocumentPreviewActionResult,
   TransientDocumentPreviewRequest,
@@ -36,6 +37,7 @@ import type {
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { DocumentTabTransitionObserver } from '@/lib/document/documentTabTransitionOutcome';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
+import type { LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
 import type { LayerPhotographicMergeActions } from '@/lib/layer/layerPhotographicMergeContract';
 import type { Document } from '@/model/Document';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
@@ -124,6 +126,8 @@ export interface NewDocumentRequest {
 export interface InteractiveExportRequest extends ExportRequest {
   /** No dialog showed this size: save the largest one that fits instead of failing, and say it was reduced. */
   reduceToFit?: true;
+  /** The Export Image dialog shows each file's outcome itself, so the finish notice goes to the panel with no card behind it. */
+  outcomeShown?: true;
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;
@@ -190,6 +194,12 @@ export interface OpenImageFileOptions {
   interactiveOpenFromHub?: boolean;
   /** Automation-owned transient sources must not pollute the operator's Recents. */
   recordRecent?: boolean;
+  /** The person chose this file themselves: when a tab already shows it, go to that tab instead of opening another. */
+  goToOpenTab?: boolean;
+  /** The image came from the clipboard, so `pastePlacement` decides where it lands. */
+  pasted?: boolean;
+  /** Place only: the share of the photo's width and height the layer may fill. All of it when left out. */
+  placeWithin?: number;
   /** @internal The caller already owns automationExecutionGate. */
   executionGateAlreadyOwned?: boolean;
   /** @internal Opaque, one-use local Recents association for this exact open. */
@@ -201,7 +211,7 @@ export interface OpenFileListOptions {
   executionGateAlreadyOwned?: boolean;
 }
 
-export type ToastTone = 'info' | 'success' | 'error';
+export type ToastTone = NotificationTone;
 
 /** A human-facing, render-only history image. It never enters editor state. */
 export interface HistoryScrubPreview {
@@ -209,10 +219,7 @@ export interface HistoryScrubPreview {
   label: string;
 }
 
-export interface ToastAction {
-  label: string;
-  run: () => void;
-}
+export type ToastAction = NotificationAction;
 
 export interface CapturedImagePalette {
   readonly colors: readonly string[];
@@ -279,12 +286,12 @@ export interface CanvasActions extends AutomationCanvasActions {
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
-  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
+  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, refit?: boolean, drawHorizon?: boolean) => boolean;
   editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
   hasInlineTextDraft?: (documentId: string) => boolean;
   /** Live style of an open inline text draft; human-only, absent from AutomationCanvasActions. */
   inlineTextStyle?: TextContent | null;
-  /** Updates the open inline text draft style without committing or closing the box. */
+  /** Styles the open inline text draft, its selected letters when some are selected, without committing or closing the box. */
   updateInlineTextStyle?: (patch: TextDraftLayout) => void;
   /** Hands keyboard focus back to the open inline text draft; no-op without one. */
   focusInlineText?: () => void;
@@ -322,6 +329,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   openFolderPicker: () => Promise<void>;
   /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */
   openDocumentInTab: (document: Document, title: string) => Promise<void>;
+  /** Open an unsaved copy of a tab's document in a new tab, bringing that tab forward first. */
+  duplicateDocumentTab?: (tabId: string) => Promise<void>;
   /** Capture the active document's exact GPU resources into a durable Library snapshot. */
   captureLibrarySnapshot: (
     fidelity: SnapshotFidelity,
@@ -355,7 +364,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   openOpenRasterFile: (file: File) => Promise<boolean | void>;
   openPhotoshopFile: (file: File) => Promise<boolean | void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
-  createSample: (options?: { awaitFullHydration?: boolean }) => Promise<boolean>;
+  createSample: () => Promise<boolean>;
   /** Opens human selection review only; absent from the automation action interface. */
   openSelectionRefinement: (kind: RefinementKind) => void;
   /**
@@ -367,6 +376,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   saveProject: (fileName?: string, onRefusal?: (reason: string) => void, onOutcome?: ProjectSaveOutcomeObserver) => Promise<boolean>;
   canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
+  /** File ▸ Revert to Saved. Human-only: it never enters the automation action interface. */
+  revertToSaved?: () => Promise<void>;
   leaveEditorForProjectHub?: (options?: import('@/lib/shell/projectHub').OpenProjectHubOptions) => Promise<void>;
   /** Read-only observations for this document visit; neither establishes disk arrival. */
   readProjectSaveDestination: () => Readonly<ProjectSaveDestination>;
@@ -418,11 +429,20 @@ export interface CanvasActions extends AutomationCanvasActions {
   /** Drops a handle without diffing. Idempotent, and safe on an unknown token. */
   releasePrivateCheckpointBaseline: (handle: PrivateCheckpointBaselineHandleV1) => void;
   quickExportPng: () => Promise<void>;
-  copyCompositeToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
+  /** With no scope, the visible pixels in the selection, or the whole photo when nothing is selected. */
+  copyCompositeToClipboard: (scale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
   cutPixelsToClipboard: (scale?: ClipboardImageScale) => Promise<void>;
   pasteImageFromClipboard: () => Promise<void>;
-  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
-  scaleImage: (request: SizeRequest) => void;
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void | Promise<unknown>;
+  /** Canvas Size with a colored fill for the new space. The person's own dialog only, like Trim. */
+  resizeCanvasWithFill?: (request: import('@/lib/document/canvasFrame').CanvasFillRequest) => void;
+  trimCanvas?: (rect: import('@/lib/document/trimScan').TrimRect) => void;
+  /** Turns the whole image clockwise by any angle; the canvas grows to hold it. */
+  turnCanvas?: (degrees: number) => void;
+  /** Grows the canvas to hold all of every visible layer. */
+  revealAll?: () => void;
+  /** `dpi` sets the print resolution too, and alone when the size is the photo's own. */
+  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   /** Applies a reviewed, document-space alpha8 mask without replacing the live selection. */
@@ -463,6 +483,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
+  /** Lends the renderer for small off-screen pictures of the photo (`requestSmallPhotoPictures`). Null until it is ready. */
+  smallPhotoSource?: () => SmallPhotoSource | null;
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   /**
    * Shows one caller-supplied speculative `Document` on the live canvas, or
@@ -531,6 +553,13 @@ export interface CanvasActions extends AutomationCanvasActions {
     sourceHeight: number;
   } | null;
   /**
+   * The active raster layer's own pixels in 8-bit sRGB, as a photo action reads them: the `rect` part, or all of it
+   * for null. For the 1:1 view in filter dialogs. Human/UI only and deliberately absent from AutomationCanvasActions.
+   */
+  readActiveLayerPixels?: (
+    rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
+  ) => Promise<PixelBuffer | null>;
+  /**
    * Off-main-thread Select ▸ Color Range evaluation over the GPU-witnessed
    * composite readback cache. Human/UI only; absent from AutomationCanvasActions.
    */
@@ -572,6 +601,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   runReviewedMultiLayerMerge: LayerPhotographicMergeActions['runReviewedMultiLayerMerge'];
   flattenImage: () => void;
   mergeDown: () => void;
+  mergeLayers: (kind: LayerMergeSetKind) => void;
   showToast: ShowNotification;
   fitToWindow: () => void;
   actualSize: () => void;
@@ -696,9 +726,22 @@ interface CanvasActionsRegistry {
   subscribeActionsView: (listener: () => void) => () => void;
   readActionsViewRevision: () => number;
   /** Announces live style changes of an open inline text draft to bar readers without waking other context consumers. */
-  publishInlineTextStyle: (style: TextContent | null) => void;
+  publishInlineTextStyle: (style: TextContent | null, scope?: InlineTextStyleScope | null) => void;
   subscribeInlineTextStyle: (listener: () => void) => () => void;
   readInlineTextStyle: () => TextContent | null;
+  readInlineTextScope: () => InlineTextStyleScope | null;
+}
+
+/** What a style choice made during a canvas text edit is for. */
+export interface InlineTextStyleScope {
+  /** The layer being edited; for text not placed yet, the id it will have. */
+  readonly layerId: string;
+  /** The selected letters, or null when the choice is for all of the text. */
+  readonly range: { readonly start: number; readonly end: number } | null;
+}
+
+function sameInlineTextScope(left: InlineTextStyleScope | null, right: InlineTextStyleScope | null): boolean {
+  return left?.layerId === right?.layerId && left?.range?.start === right?.range?.start && left?.range?.end === right?.range?.end;
 }
 
 type CanvasActionsViewChannel = Pick<
@@ -709,12 +752,14 @@ type CanvasActionsViewChannel = Pick<
   | 'publishInlineTextStyle'
   | 'subscribeInlineTextStyle'
   | 'readInlineTextStyle'
+  | 'readInlineTextScope'
 >;
 
 function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
   let revision = 0;
   const listeners = new Set<() => void>();
   let inlineTextStyle: TextContent | null = null;
+  let inlineTextScope: InlineTextStyleScope | null = null;
   const inlineTextStyleListeners = new Set<() => void>();
   return {
     publishActionsView: () => {
@@ -726,9 +771,11 @@ function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
       return () => { listeners.delete(listener); };
     },
     readActionsViewRevision: () => revision,
-    publishInlineTextStyle: (style) => {
-      if (Object.is(inlineTextStyle, style)) return;
+    publishInlineTextStyle: (style, scope = null) => {
+      const sameScope = sameInlineTextScope(inlineTextScope, scope);
+      if (Object.is(inlineTextStyle, style) && sameScope) return;
       inlineTextStyle = style;
+      if (!sameScope) inlineTextScope = scope;
       for (const listener of [...inlineTextStyleListeners]) listener();
     },
     subscribeInlineTextStyle: (listener) => {
@@ -736,6 +783,7 @@ function createCanvasActionsViewChannel(): CanvasActionsViewChannel {
       return () => { inlineTextStyleListeners.delete(listener); };
     },
     readInlineTextStyle: () => inlineTextStyle,
+    readInlineTextScope: () => inlineTextScope,
   };
 }
 
@@ -768,6 +816,7 @@ export function useCanvasActions(): CanvasActions | null {
 const NO_VIEW_SUBSCRIPTION = () => () => {};
 const NO_VIEW_REVISION = () => 0;
 const NO_INLINE_TEXT_STYLE = (): TextContent | null => null;
+const NO_INLINE_TEXT_SCOPE = (): InlineTextStyleScope | null => null;
 
 /**
  * The actions, for a component that RENDERS one of the live tab or renderer
@@ -784,6 +833,16 @@ export function useCanvasActionsView(): CanvasActions | null {
     registry?.readActionsViewRevision ?? NO_VIEW_REVISION,
   );
   return registry?.actions ?? null;
+}
+
+/** Which layer the open inline text draft belongs to and which of its letters are selected; null without a draft. */
+export function useInlineTextScope(): InlineTextStyleScope | null {
+  const registry = useContext(CanvasActionsContext);
+  return useSyncExternalStore(
+    registry?.subscribeInlineTextStyle ?? NO_VIEW_SUBSCRIPTION,
+    registry?.readInlineTextScope ?? NO_INLINE_TEXT_SCOPE,
+    NO_INLINE_TEXT_SCOPE,
+  );
 }
 
 /** Live style of an open inline text draft; re-renders only its readers while a draft is edited. */

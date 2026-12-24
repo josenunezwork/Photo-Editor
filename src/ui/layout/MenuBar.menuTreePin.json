@@ -48,25 +48,6 @@
             "label": "-"
           },
           {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
-            "label": "Close Document",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.close-document",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Save to Projects",
             "shortcut": "Ctrl+S",
             "disabled": true,
@@ -90,7 +71,24 @@
             "opensDialog": true
           },
           {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
             "label": "-"
+          },
+          {
+            "label": "Export Image…",
+            "shortcut": "Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.export-as",
+            "sideEffect": "external",
+            "opensDialog": true
           },
           {
             "label": "Quick Export",
@@ -107,15 +105,6 @@
             "sideEffect": "external"
           },
           {
-            "label": "Export Image…",
-            "shortcut": "Shift+Ctrl+E",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.export-as",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
             "label": "-"
           },
           {
@@ -129,6 +118,49 @@
             "commandId": "editor.file.make-marketplace-ready-images",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Document Info…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Close Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.close-document",
+            "sideEffect": "destructive"
           }
         ],
         "label": "File",
@@ -162,6 +194,22 @@
             "commandId": "editor.file.new"
           },
           {
+            "label": "Try Sample",
+            "commandId": "editor.file.try-sample"
+          },
+          {
+            "label": "Try Sample: Editable Type",
+            "commandId": "editor.file.try-sample-editable-type"
+          },
+          {
+            "label": "Try Sample: Live Stack",
+            "commandId": "editor.file.try-sample-live-stack"
+          },
+          {
+            "label": "Try Sample: Handoff",
+            "commandId": "editor.file.try-sample-handoff"
+          },
+          {
             "label": "Export OpenRaster (.ora)",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -178,36 +226,11 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.export-photoshop-psd"
-          },
-          {
-            "label": "Try Sample",
-            "commandId": "editor.file.try-sample"
-          },
-          {
-            "label": "Try Sample: Editable Type",
-            "commandId": "editor.file.try-sample-editable-type"
-          },
-          {
-            "label": "Try Sample: Live Stack",
-            "commandId": "editor.file.try-sample-live-stack"
-          },
-          {
-            "label": "Try Sample: Handoff",
-            "commandId": "editor.file.try-sample-handoff"
           }
         ]
       },
       {
         "items": [
-          {
-            "label": "Search Commands…",
-            "shortcut": "Ctrl+K",
-            "opensDialog": true,
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
           {
             "label": "Undo",
             "shortcut": "Ctrl+Z",
@@ -221,12 +244,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.redo"
-          },
-          {
-            "label": "Clear History",
-            "disabled": true,
-            "disabledReason": "No undo or redo history",
-            "sideEffect": "destructive"
           },
           {
             "label": "-"
@@ -257,33 +274,52 @@
             "label": "-"
           },
           {
-            "label": "Content-Aware Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Smooth Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.smooth-fill-poisson"
-          },
-          {
-            "label": "Remove Red-eye",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Free Transform",
             "shortcut": "Ctrl+T",
             "disabled": true,
             "disabledReason": "Open or create a document first"
           },
           {
+            "label": "Fill & Retouch",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Content-Aware Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Smooth Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.edit.smooth-fill-poisson"
+              },
+              {
+                "label": "Remove Red-eye",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "destructive"
+              }
+            ]
+          },
+          {
             "label": "-"
+          },
+          {
+            "label": "Clear History",
+            "disabled": true,
+            "disabledReason": "No undo or redo history",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Search Commands…",
+            "shortcut": "Ctrl+K",
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Preferences…",
@@ -304,10 +340,6 @@
             "disabled": true,
             "disabledReason": "Nothing to redo",
             "commandId": "editor.edit.step-forward"
-          },
-          {
-            "label": "Command Palette",
-            "commandId": "editor.edit.command-palette"
           },
           {
             "label": "Cut Pixels at 75%",
@@ -344,46 +376,6 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.edit.copy-composite-at-25-percent"
-          },
-          {
-            "label": "Copy Editor Handoff Pack",
-            "commandId": "editor.edit.copy-editor-handoff-pack"
-          },
-          {
-            "label": "Copy Automation Recipe Pack",
-            "commandId": "editor.edit.copy-automation-recipe-pack"
-          },
-          {
-            "label": "Copy LLM Automation Prompt",
-            "commandId": "editor.edit.copy-llm-automation-prompt"
-          },
-          {
-            "label": "Download Automation Recipe Pack",
-            "commandId": "editor.edit.download-automation-recipe-pack"
-          },
-          {
-            "label": "Copy Document Status",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.copy-document-status"
-          },
-          {
-            "label": "Copy History Summary",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.copy-history-summary"
-          },
-          {
-            "label": "Copy Active Layer Status",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.copy-active-layer-status"
-          },
-          {
-            "label": "Copy Selection Status",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.copy-selection-status"
           },
           {
             "label": "Set Readable Foreground",
@@ -482,36 +474,89 @@
             "disabled": true,
             "disabledReason": "Sample a color with the Color Picker first",
             "commandId": "editor.edit.send-last-pick-to-opposite-swatch"
+          },
+          {
+            "label": "Copy Editor Handoff Pack",
+            "commandId": "editor.edit.copy-editor-handoff-pack"
+          },
+          {
+            "label": "Copy Automation Recipe Pack",
+            "commandId": "editor.edit.copy-automation-recipe-pack"
+          },
+          {
+            "label": "Copy LLM Automation Prompt",
+            "commandId": "editor.edit.copy-llm-automation-prompt"
+          },
+          {
+            "label": "Download Automation Recipe Pack",
+            "commandId": "editor.edit.download-automation-recipe-pack"
+          },
+          {
+            "label": "Copy Document Status",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-document-status"
+          },
+          {
+            "label": "Copy History Summary",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-history-summary"
+          },
+          {
+            "label": "Copy Active Layer Status",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-active-layer-status"
+          },
+          {
+            "label": "Copy Selection Status",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-selection-status"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
           }
         ]
       },
       {
         "items": [
           {
-            "label": "Auto Levels",
+            "label": "Auto Corrections",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Auto Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Auto Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Auto White Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Auto Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Auto Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Auto Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Auto White Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "-"
           },
           {
             "label": "Tone",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Brightness-Contrast",
@@ -581,6 +626,8 @@
           },
           {
             "label": "Color",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Hue-Saturation",
@@ -652,83 +699,9 @@
             ]
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Image Size…",
-            "shortcut": "Ctrl+Alt+I",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Content-Aware Scale…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canvas Size…",
-            "shortcut": "Ctrl+Alt+C",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° Right",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "menuOnly": true
-          },
-          {
-            "label": "Rotate 90° Left",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "menuOnly": true
-          },
-          {
-            "label": "Rotate 180°",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Crop to Selection",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Flatten Image",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Repair & Detail",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Local Contrast…",
@@ -806,6 +779,8 @@
           },
           {
             "label": "Artistic",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Pixel Sort…",
@@ -873,6 +848,110 @@
                 "opensDialog": true
               }
             ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Image Size…",
+            "shortcut": "Ctrl+Alt+I",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Canvas Size…",
+            "shortcut": "Ctrl+Alt+C",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Content-Aware Scale…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Rotate & Flip",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Flip Image Horizontal",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Flip Image Vertical",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 90° Right",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 90° Left",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 180°",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.image.rotate-180",
+                "sideEffect": "reversible-edit",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image by Angle…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.image.rotate-by-angle",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true,
+                "humanOnly": true
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Crop to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Flatten Image",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
           }
         ],
         "label": "Image",
@@ -882,18 +961,6 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
-          },
-          {
-            "label": "Rotate 90° CW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.image.rotate-90-cw"
-          },
-          {
-            "label": "Rotate 90° CCW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.image.rotate-90-ccw"
           },
           {
             "label": "Adaptive Equalize (CLAHE)",
@@ -972,6 +1039,30 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.normal-map"
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-vertical"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-cw"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-ccw"
           }
         ]
       },
@@ -985,27 +1076,9 @@
             "opensDialog": true
           },
           {
-            "label": "Layer via Copy",
-            "shortcut": "Ctrl+J",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.layer-via-copy"
-          },
-          {
-            "label": "Add Text Layer…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Add Contact Shadow",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.add-contact-shadow",
-            "sideEffect": "reversible-edit"
-          },
-          {
             "label": "New Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Curves",
@@ -1040,26 +1113,13 @@
             ]
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Duplicate Layer",
+            "label": "Add Text Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.duplicate-layer"
-          },
-          {
-            "label": "Duplicate Layer With Options…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
-            "label": "Delete Layer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
+            "label": "-"
           },
           {
             "label": "Rename Layer…",
@@ -1068,120 +1128,94 @@
             "opensDialog": true
           },
           {
-            "label": "Visibility & Locking",
+            "label": "Duplicate",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
-                "label": "Hide Layer",
+                "label": "Layer via Copy",
+                "shortcut": "Ctrl+J",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-layer",
-                "sideEffect": "reversible-edit"
+                "commandId": "editor.layer.layer-via-copy"
               },
               {
-                "label": "Show Only This Layer",
+                "label": "Duplicate Layer",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-only-this-layer",
-                "sideEffect": "reversible-edit"
+                "commandId": "editor.layer.duplicate-layer"
               },
               {
-                "label": "Show All Layers",
+                "label": "Duplicate Layer With Options…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-all-layers",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Lock Layer",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-layer-lock"
+                "commandId": "editor.layer.duplicate-layer-with-options",
+                "opensDialog": true
               }
             ]
           },
           {
-            "label": "Selected Layers",
-            "children": [
-              {
-                "label": "Duplicate Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.duplicate-selected-layers"
-              },
-              {
-                "label": "Delete Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.delete-selected-layers",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Hide Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-selected-layers",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Lock Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-selected-layer-locks"
-              },
-              {
-                "label": "Merge Selected as HDR (Exposure Fusion)",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.merge-exposure-fusion",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Focus Stack Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.focus-stack",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Arrange",
-            "children": [
-              {
-                "label": "Move Layer Up",
-                "shortcut": "Ctrl+]",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Move Layer Down",
-                "shortcut": "Ctrl+[",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Move Layer to Top",
-                "shortcut": "Shift+Ctrl+]",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Move Layer to Bottom",
-                "shortcut": "Shift+Ctrl+[",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              }
-            ]
-          },
-          {
-            "label": "Merge Down",
-            "shortcut": "Ctrl+E",
+            "label": "Delete Layer",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Masks",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Add Mask",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-white-layer-mask",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide All",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-black-layer-mask",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Reveal Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-mask-from-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-mask-hide-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Feather Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true,
+                "menuOnly": true
+              }
+            ]
           },
           {
             "label": "Create Clipping Mask",
@@ -1191,7 +1225,19 @@
             "commandId": "editor.layer.create-clipping-mask"
           },
           {
+            "label": "Add Contact Shadow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.add-contact-shadow",
+            "sideEffect": "reversible-edit"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Transform",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Fit Layer to Canvas",
@@ -1261,6 +1307,8 @@
           },
           {
             "label": "Align & Snap",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Center Layer in Canvas",
@@ -1269,6 +1317,8 @@
               },
               {
                 "label": "Align to Canvas",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Align Layer Left",
@@ -1304,6 +1354,8 @@
               },
               {
                 "label": "Snap to Canvas",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Snap Layer to Canvas Top Left",
@@ -1362,6 +1414,8 @@
               },
               {
                 "label": "Align to Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Align Layer to Selection Left",
@@ -1397,6 +1451,8 @@
               },
               {
                 "label": "Snap to Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Snap Layer to Selection Top Left",
@@ -1448,32 +1504,43 @@
             ]
           },
           {
-            "label": "Selection",
+            "label": "Arrange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
-                "label": "Layer Bounds to Selection",
+                "label": "Move Layer Up",
+                "shortcut": "Ctrl+]",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Add Layer Bounds to Selection",
+                "label": "Move Layer Down",
+                "shortcut": "Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Subtract Layer Bounds from Selection",
+                "label": "Move Layer to Top",
+                "shortcut": "Shift+Ctrl+]",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Intersect Layer Bounds with Selection",
+                "label": "Move Layer to Bottom",
+                "shortcut": "Shift+Ctrl+[",
                 "disabled": true,
                 "disabledReason": "Open or create a document first"
               }
             ]
           },
           {
+            "label": "-"
+          },
+          {
             "label": "Groups",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "New Group…",
@@ -1503,12 +1570,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -1523,8 +1592,117 @@
             ]
           },
           {
-            "label": "Labels",
+            "label": "Selected Layers",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
+              {
+                "label": "Duplicate Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.duplicate-selected-layers"
+              },
+              {
+                "label": "Delete Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.delete-selected-layers",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Hide Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-selected-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-selected-layer-locks"
+              },
+              {
+                "label": "Merge Selected as HDR (Exposure Fusion)",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.merge-exposure-fusion",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Focus Stack Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.focus-stack",
+                "sideEffect": "reversible-edit"
+              }
+            ]
+          },
+          {
+            "label": "Merge",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Merge Down",
+                "shortcut": "Ctrl+E",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Merge Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.merge-layers",
+                "sideEffect": "destructive",
+                "humanOnly": true
+              },
+              {
+                "label": "Merge Visible",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.merge-visible",
+                "sideEffect": "destructive",
+                "humanOnly": true
+              }
+            ]
+          },
+          {
+            "label": "Visibility, Lock & Label",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Hide Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show Only This Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-only-this-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show All Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-all-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-layer-lock"
+              },
+              {
+                "label": "-"
+              },
               {
                 "label": "None",
                 "checked": false,
@@ -1584,54 +1762,32 @@
             ]
           },
           {
-            "label": "Masks",
+            "label": "-"
+          },
+          {
+            "label": "Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
-                "label": "Add Mask",
+                "label": "Layer Bounds to Selection",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-white-layer-mask",
-                "sideEffect": "reversible-edit"
+                "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Hide All",
+                "label": "Add Layer Bounds to Selection",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-black-layer-mask",
-                "sideEffect": "reversible-edit"
+                "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Reveal Selection",
+                "label": "Subtract Layer Bounds from Selection",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-mask-from-selection",
-                "sideEffect": "reversible-edit"
+                "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Hide Selection",
+                "label": "Intersect Layer Bounds with Selection",
                 "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-mask-hide-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Paste Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-paste",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Feather Selection…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-refine-selection",
-                "sideEffect": "view",
-                "opensDialog": true,
-                "menuOnly": true
+                "disabledReason": "Open or create a document first"
               }
             ]
           }
@@ -1759,12 +1915,6 @@
             "commandId": "editor.layer.new-white-balance-adjustment-layer"
           },
           {
-            "label": "Stamp Visible",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.stamp-visible"
-          },
-          {
             "label": "Rotate Layer 90° CCW",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -1775,6 +1925,60 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.rotate-layer-90-cw"
+          },
+          {
+            "label": "Stamp Visible",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.stamp-visible"
+          },
+          {
+            "label": "Label: None",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-none"
+          },
+          {
+            "label": "Label: Red",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-red"
+          },
+          {
+            "label": "Label: Orange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-orange"
+          },
+          {
+            "label": "Label: Yellow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-yellow"
+          },
+          {
+            "label": "Label: Green",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-green"
+          },
+          {
+            "label": "Label: Blue",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-blue"
+          },
+          {
+            "label": "Label: Purple",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-purple"
+          },
+          {
+            "label": "Label: Gray",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.label-gray"
           },
           {
             "label": "Center Text in Canvas",
@@ -1937,54 +2141,6 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.layer.copy-text-svg"
-          },
-          {
-            "label": "Label: None",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-none"
-          },
-          {
-            "label": "Label: Red",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-red"
-          },
-          {
-            "label": "Label: Orange",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-orange"
-          },
-          {
-            "label": "Label: Yellow",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-yellow"
-          },
-          {
-            "label": "Label: Green",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-green"
-          },
-          {
-            "label": "Label: Blue",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-blue"
-          },
-          {
-            "label": "Label: Purple",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-purple"
-          },
-          {
-            "label": "Label: Gray",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.label-gray"
           }
         ]
       },
@@ -2009,16 +2165,10 @@
             "disabledReason": "Open or create a document first"
           },
           {
-            "label": "Luminosity",
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
             "disabled": true,
             "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Range…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.color-range",
-            "opensDialog": true
           },
           {
             "label": "-"
@@ -2058,56 +2208,123 @@
             "label": "-"
           },
           {
-            "label": "Replace Background…",
+            "label": "Color Range…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.replace-background",
-            "sideEffect": "reversible-edit",
+            "commandId": "editor.select.color-range",
             "opensDialog": true
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Refine Edge…",
+            "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.refine-edge",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Feather…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Grow…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Shrink…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Border…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
+            "disabledReason": "Open or create a document first"
           },
           {
             "label": "Alpha to Selection",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.select.alpha-to-selection"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Refine Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Refine Edge…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.refine-edge",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Transform Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.transform-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Modify",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "children": [
+                  {
+                    "label": "Feather…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Grow…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Shrink…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Border…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Smooth…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Saved Selections",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Save Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.save-selection",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Load Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.load-selection",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Manage Saved Selections…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.manage-saved-selections",
+                "sideEffect": "view",
+                "opensDialog": true
+              },
+              {
+                "label": "Delete Saved Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.delete-saved-selection",
+                "sideEffect": "destructive",
+                "opensDialog": true
+              }
+            ]
           },
           {
             "label": "Quick Mask",
@@ -2122,35 +2339,11 @@
             "label": "-"
           },
           {
-            "label": "Save Selection…",
+            "label": "Replace Background…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.save-selection",
+            "commandId": "editor.select.replace-background",
             "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Load Selection…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.load-selection",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Manage Saved Selections…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.manage-saved-selections",
-            "sideEffect": "view",
-            "opensDialog": true
-          },
-          {
-            "label": "Delete Saved Selection…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.delete-saved-selection",
-            "sideEffect": "destructive",
             "opensDialog": true
           }
         ],
@@ -2170,6 +2363,8 @@
           },
           {
             "label": "Blur",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Gaussian Blur",
@@ -2200,6 +2395,8 @@
           },
           {
             "label": "Sharpen",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Unsharp Mask",
@@ -2220,6 +2417,8 @@
           },
           {
             "label": "Noise",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "RGB Noise",
@@ -2250,6 +2449,8 @@
           },
           {
             "label": "Stylize",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Vignette",
@@ -2326,6 +2527,8 @@
           },
           {
             "label": "Distort",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Twirl",
@@ -2425,10 +2628,44 @@
             "label": "-"
           },
           {
+            "label": "Before and After",
+            "shortcut": "Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.view.toggle-before-after-compare"
+          },
+          {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
+            "label": "Zen Mode",
+            "shortcut": "F",
+            "checked": false,
+            "commandId": "editor.view.toggle-zen-mode"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Rulers",
             "shortcut": "Ctrl+R",
             "checked": false,
             "commandId": "editor.view.toggle-rulers"
+          },
+          {
+            "label": "Pixel Grid",
+            "shortcut": "Ctrl+'",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.view.toggle-pixel-grid"
           },
           {
             "label": "Guides",
@@ -2462,14 +2699,6 @@
             ]
           },
           {
-            "label": "Pixel Grid",
-            "shortcut": "Ctrl+'",
-            "checked": false,
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-pixel-grid"
-          },
-          {
             "label": "Annotations",
             "checked": true,
             "disabled": true,
@@ -2483,23 +2712,6 @@
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.add-annotation",
             "humanOnly": true
-          },
-          {
-            "label": "Before and After",
-            "shortcut": "Y",
-            "checked": false,
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-before-after-compare"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Zen Mode",
-            "shortcut": "F",
-            "checked": false,
-            "commandId": "editor.view.toggle-zen-mode"
           },
           {
             "label": "-"
@@ -2590,23 +2802,22 @@
             "children": [
               {
                 "label": "Layers",
-                "disabled": true,
-                "disabledReason": "Layers is already open in the Focus Dock",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
                 "label": "Adjust",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
                 "label": "History",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
                 "label": "Color",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -2692,12 +2903,12 @@
           {
             "label": "Collapse All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "Expand All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "-"
@@ -2799,6 +3010,28 @@
             "opensDialog": true
           },
           {
+            "label": "Samples",
+            "children": [
+              {
+                "label": "Try Sample",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Editable Type",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Live Stack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Text as Code",
+                "sideEffect": "external",
+                "menuOnly": true
+              }
+            ]
+          },
+          {
             "label": "-"
           },
           {
@@ -2814,25 +3047,6 @@
             "disabledReason": "Open or create a document first",
             "sideEffect": "external",
             "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
-            "label": "Close Document",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.close-document",
-            "sideEffect": "destructive"
           },
           {
             "label": "-"
@@ -2861,7 +3075,24 @@
             "opensDialog": true
           },
           {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
             "label": "-"
+          },
+          {
+            "label": "Export Image…",
+            "shortcut": "Shift+Ctrl+E",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.export-as",
+            "sideEffect": "external",
+            "opensDialog": true
           },
           {
             "label": "Quick Export",
@@ -2878,16 +3109,9 @@
             "sideEffect": "external"
           },
           {
-            "label": "Export Image…",
-            "shortcut": "Shift+Ctrl+E",
+            "label": "Export Layered File",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.file.export-as",
-            "sideEffect": "external",
-            "opensDialog": true
-          },
-          {
-            "label": "Export Layered File",
             "children": [
               {
                 "label": "Export OpenRaster (.ora)…",
@@ -2928,26 +3152,47 @@
             "opensDialog": true
           },
           {
-            "label": "Samples",
-            "children": [
-              {
-                "label": "Try Sample",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Try Sample: Editable Type",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Try Sample: Live Stack",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Try Sample: Text as Code",
-                "sideEffect": "external",
-                "menuOnly": true
-              }
-            ]
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Document Info…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Close Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.close-document",
+            "sideEffect": "destructive"
           }
         ],
         "label": "File",
@@ -2989,15 +3234,6 @@
       {
         "items": [
           {
-            "label": "Search Commands…",
-            "shortcut": "Ctrl+K",
-            "opensDialog": true,
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Undo",
             "shortcut": "Ctrl+Z",
             "disabled": true,
@@ -3012,12 +3248,6 @@
             "commandId": "editor.edit.redo"
           },
           {
-            "label": "Clear History",
-            "disabled": true,
-            "disabledReason": "No undo or redo history",
-            "sideEffect": "destructive"
-          },
-          {
             "label": "-"
           },
           {
@@ -3027,6 +3257,20 @@
             "disabledReason": "Open or create a document first",
             "commandId": "editor.edit.cut-pixels",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Copy Composite",
+            "shortcut": "Ctrl+C",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.edit.copy-composite",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Paste Photo",
+            "shortcut": "Ctrl+V",
+            "commandId": "editor.edit.paste-place-image",
+            "sideEffect": "external"
           },
           {
             "label": "Cut Pixels at Scale",
@@ -3057,14 +3301,6 @@
             ]
           },
           {
-            "label": "Copy Composite",
-            "shortcut": "Ctrl+C",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.copy-composite",
-            "sideEffect": "external"
-          },
-          {
             "label": "Copy Composite at Scale",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -3093,63 +3329,40 @@
             ]
           },
           {
-            "label": "Paste Photo",
-            "shortcut": "Ctrl+V",
-            "commandId": "editor.edit.paste-place-image",
-            "sideEffect": "external"
+            "label": "-"
           },
           {
-            "label": "Share Details",
+            "label": "Free Transform",
+            "shortcut": "Ctrl+T",
+            "disabled": true,
+            "disabledReason": "Open or create a document first"
+          },
+          {
+            "label": "Fill & Retouch",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
-                "label": "Copy Full Editor Report",
-                "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external",
-                "menuOnly": true
+                "label": "Content-Aware Fill",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
               },
               {
-                "label": "Copy Recipes",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Copy AI Prompt",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Download Recipes",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Document Status",
+                "label": "Smooth Fill",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "commandId": "editor.edit.smooth-fill-poisson"
               },
               {
-                "label": "Copy History Summary",
+                "label": "Remove Red-eye",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Active Layer Status",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Selection Status",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
+                "sideEffect": "destructive"
               }
             ]
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Color Palette",
@@ -3251,6 +3464,8 @@
               },
               {
                 "label": "Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
                 "children": [
                   {
                     "label": "Copy Last Picked Color",
@@ -3274,36 +3489,75 @@
             ]
           },
           {
+            "label": "Share Details",
+            "children": [
+              {
+                "label": "Copy Full Editor Report",
+                "shortcut": "Shift+Ctrl+H",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Document Status",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy History Summary",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Active Layer Status",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Selection Status",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
+              }
+            ]
+          },
+          {
             "label": "-"
           },
           {
-            "label": "Content-Aware Fill",
+            "label": "Clear History",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Smooth Fill",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.edit.smooth-fill-poisson"
-          },
-          {
-            "label": "Remove Red-eye",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
+            "disabledReason": "No undo or redo history",
             "sideEffect": "destructive"
           },
           {
             "label": "-"
           },
           {
-            "label": "Free Transform",
-            "shortcut": "Ctrl+T",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "-"
+            "label": "Search Commands…",
+            "shortcut": "Ctrl+K",
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Preferences…",
@@ -3326,10 +3580,6 @@
             "commandId": "editor.edit.step-forward"
           },
           {
-            "label": "Command Palette",
-            "commandId": "editor.edit.command-palette"
-          },
-          {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
           },
@@ -3344,36 +3594,49 @@
           {
             "label": "Download Automation Recipe Pack",
             "commandId": "editor.edit.download-automation-recipe-pack"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
           }
         ]
       },
       {
         "items": [
           {
-            "label": "Auto Levels",
+            "label": "Auto Corrections",
             "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Auto Color",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Auto Contrast",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Auto White Balance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Auto Levels",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Auto Color",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Auto Contrast",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Auto White Balance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
           },
           {
             "label": "-"
           },
           {
             "label": "Tone",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Brightness-Contrast",
@@ -3443,6 +3706,8 @@
           },
           {
             "label": "Color",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Hue-Saturation",
@@ -3514,83 +3779,9 @@
             ]
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Image Size…",
-            "shortcut": "Ctrl+Alt+I",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Content-Aware Scale…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Canvas Size…",
-            "shortcut": "Ctrl+Alt+C",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° Right",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "menuOnly": true
-          },
-          {
-            "label": "Rotate 90° Left",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "menuOnly": true
-          },
-          {
-            "label": "Rotate 180°",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Crop to Selection",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Flatten Image",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Repair & Detail",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Local Contrast…",
@@ -3668,6 +3859,8 @@
           },
           {
             "label": "Artistic",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Pixel Sort…",
@@ -3733,20 +3926,127 @@
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
                 "opensDialog": true
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Canny Edges…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
+              {
+                "label": "Normal Map…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
               }
             ]
           },
           {
-            "label": "Canny Edges…",
+            "label": "-"
+          },
+          {
+            "label": "Image Size…",
+            "shortcut": "Ctrl+Alt+I",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "opensDialog": true
           },
           {
-            "label": "Normal Map…",
+            "label": "Canvas Size…",
+            "shortcut": "Ctrl+Alt+C",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "opensDialog": true
+          },
+          {
+            "label": "Content-Aware Scale…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
+            "label": "Rotate & Flip",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Flip Image Horizontal",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Flip Image Vertical",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 90° Right",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 90° Left",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 180°",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.image.rotate-180",
+                "sideEffect": "reversible-edit",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image by Angle…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.image.rotate-by-angle",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true,
+                "humanOnly": true
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Crop to Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Flatten Image",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "destructive"
           }
         ],
         "label": "Image",
@@ -3756,18 +4056,6 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
-          },
-          {
-            "label": "Rotate 90° CW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.image.rotate-90-cw"
-          },
-          {
-            "label": "Rotate 90° CCW",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.image.rotate-90-ccw"
           },
           {
             "label": "Adaptive Equalize (CLAHE)",
@@ -3834,6 +4122,30 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.painterly-anisotropic-kuwahara"
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-vertical"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-cw"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-90-ccw"
           }
         ]
       },
@@ -3847,27 +4159,9 @@
             "opensDialog": true
           },
           {
-            "label": "Layer via Copy",
-            "shortcut": "Ctrl+J",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.layer-via-copy"
-          },
-          {
-            "label": "Add Text Layer…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Add Contact Shadow",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.add-contact-shadow",
-            "sideEffect": "reversible-edit"
-          },
-          {
             "label": "New Adjustment Layer",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Curves",
@@ -3902,26 +4196,13 @@
             ]
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Duplicate Layer",
+            "label": "Add Text Layer…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.duplicate-layer"
-          },
-          {
-            "label": "Duplicate Layer With Options…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.layer.duplicate-layer-with-options",
             "opensDialog": true
           },
           {
-            "label": "Delete Layer",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "destructive"
+            "label": "-"
           },
           {
             "label": "Rename Layer…",
@@ -3930,128 +4211,94 @@
             "opensDialog": true
           },
           {
-            "label": "Visibility & Locking",
+            "label": "Duplicate",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
-                "label": "Hide Layer",
+                "label": "Layer via Copy",
+                "shortcut": "Ctrl+J",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-layer",
-                "sideEffect": "reversible-edit"
+                "commandId": "editor.layer.layer-via-copy"
               },
               {
-                "label": "Show Only This Layer",
+                "label": "Duplicate Layer",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-only-this-layer",
-                "sideEffect": "reversible-edit"
+                "commandId": "editor.layer.duplicate-layer"
               },
               {
-                "label": "Show All Layers",
+                "label": "Duplicate Layer With Options…",
                 "disabled": true,
                 "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-all-layers",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Lock Layer",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-layer-lock"
+                "commandId": "editor.layer.duplicate-layer-with-options",
+                "opensDialog": true
               }
             ]
           },
           {
-            "label": "Selected Layers",
-            "children": [
-              {
-                "label": "Duplicate Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.duplicate-selected-layers"
-              },
-              {
-                "label": "Delete Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.delete-selected-layers",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Hide Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-selected-layers",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Lock Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.toggle-selected-layer-locks"
-              },
-              {
-                "label": "Merge Selected as HDR (Exposure Fusion)",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.merge-exposure-fusion",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Focus Stack Selected Layers",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.focus-stack",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Arrange",
-            "children": [
-              {
-                "label": "Move Layer Up",
-                "shortcut": "Ctrl+]",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Move Layer Down",
-                "shortcut": "Ctrl+[",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Move Layer to Top",
-                "shortcut": "Shift+Ctrl+]",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Move Layer to Bottom",
-                "shortcut": "Shift+Ctrl+[",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Stamp Visible",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              }
-            ]
-          },
-          {
-            "label": "Merge Down",
-            "shortcut": "Ctrl+E",
+            "label": "Delete Layer",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
           },
           {
             "label": "-"
+          },
+          {
+            "label": "Masks",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Add Mask",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-white-layer-mask",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide All",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-black-layer-mask",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Reveal Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-mask-from-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.add-mask-hide-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Feather Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true,
+                "menuOnly": true
+              }
+            ]
           },
           {
             "label": "Create Clipping Mask",
@@ -4061,7 +4308,19 @@
             "commandId": "editor.layer.create-clipping-mask"
           },
           {
+            "label": "Add Contact Shadow",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.add-contact-shadow",
+            "sideEffect": "reversible-edit"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Transform",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Fit Layer to Canvas",
@@ -4131,6 +4390,8 @@
           },
           {
             "label": "Align & Snap",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Center Layer in Canvas",
@@ -4139,6 +4400,8 @@
               },
               {
                 "label": "Align to Canvas",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Align Layer Left",
@@ -4174,6 +4437,8 @@
               },
               {
                 "label": "Snap to Canvas",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Snap Layer to Canvas Top Left",
@@ -4232,6 +4497,8 @@
               },
               {
                 "label": "Align to Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Align Layer to Selection Left",
@@ -4267,6 +4534,8 @@
               },
               {
                 "label": "Snap to Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Snap Layer to Selection Top Left",
@@ -4318,7 +4587,275 @@
             ]
           },
           {
+            "label": "Arrange",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Move Layer Up",
+                "shortcut": "Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Move Layer Down",
+                "shortcut": "Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Move Layer to Top",
+                "shortcut": "Shift+Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Move Layer to Bottom",
+                "shortcut": "Shift+Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Groups",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "New Group…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
+              {
+                "label": "Group Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Group Selected Layers",
+                "shortcut": "Ctrl+G",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.group-selected-layers"
+              },
+              {
+                "label": "Ungroup Layer",
+                "shortcut": "Shift+Ctrl+G",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "opensDialog": true
+              },
+              {
+                "label": "Collapse All Groups",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Expand All Groups",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Set Group Pass-through",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              },
+              {
+                "label": "Set Group Normal",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
+          },
+          {
+            "label": "Selected Layers",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Duplicate Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.duplicate-selected-layers"
+              },
+              {
+                "label": "Delete Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.delete-selected-layers",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Hide Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-selected-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-selected-layer-locks"
+              },
+              {
+                "label": "Merge Selected as HDR (Exposure Fusion)",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.merge-exposure-fusion",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Focus Stack Selected Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.focus-stack",
+                "sideEffect": "reversible-edit"
+              }
+            ]
+          },
+          {
+            "label": "Merge",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Merge Down",
+                "shortcut": "Ctrl+E",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Merge Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.merge-layers",
+                "sideEffect": "destructive",
+                "humanOnly": true
+              },
+              {
+                "label": "Merge Visible",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.merge-visible",
+                "sideEffect": "destructive",
+                "humanOnly": true
+              },
+              {
+                "label": "Stamp Visible",
+                "disabled": true,
+                "disabledReason": "Open or create a document first"
+              }
+            ]
+          },
+          {
+            "label": "Visibility, Lock & Label",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Hide Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show Only This Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-only-this-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show All Layers",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-all-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Layer",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.layer.toggle-layer-lock"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "None",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Red",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Orange",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Yellow",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Green",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Blue",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Purple",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              },
+              {
+                "label": "Gray",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "menuOnly": true
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Layer Bounds to Selection",
@@ -4344,9 +4881,13 @@
           },
           {
             "label": "Specialist Tools",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Text",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Center Text in Canvas",
@@ -4423,6 +4964,8 @@
               },
               {
                 "label": "Smart Object",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Convert to Smart Object",
@@ -4454,6 +4997,8 @@
               },
               {
                 "label": "Vector",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Vector Path to Selection",
@@ -4471,6 +5016,8 @@
               },
               {
                 "label": "Copy as Code",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
                 "children": [
                   {
                     "label": "Copy Layer Stack Summary",
@@ -4530,169 +5077,6 @@
                     "sideEffect": "external"
                   }
                 ]
-              }
-            ]
-          },
-          {
-            "label": "Groups",
-            "children": [
-              {
-                "label": "New Group…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "opensDialog": true
-              },
-              {
-                "label": "Group Layer",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Group Selected Layers",
-                "shortcut": "Ctrl+G",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.group-selected-layers"
-              },
-              {
-                "label": "Ungroup Layer",
-                "shortcut": "Shift+Ctrl+G",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "opensDialog": true
-              },
-              {
-                "label": "Collapse All Groups",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Expand All Groups",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Set Group Pass-through",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              },
-              {
-                "label": "Set Group Normal",
-                "disabled": true,
-                "disabledReason": "Open or create a document first"
-              }
-            ]
-          },
-          {
-            "label": "Labels",
-            "children": [
-              {
-                "label": "None",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Red",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Orange",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Yellow",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Green",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Blue",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Purple",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              },
-              {
-                "label": "Gray",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "menuOnly": true
-              }
-            ]
-          },
-          {
-            "label": "Masks",
-            "children": [
-              {
-                "label": "Add Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-white-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Hide All",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-black-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Reveal Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-mask-from-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Hide Selection",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.add-mask-hide-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Paste Mask",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-paste",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Feather Selection…",
-                "disabled": true,
-                "disabledReason": "Open or create a document first",
-                "commandId": "editor.layer.mask-refine-selection",
-                "sideEffect": "view",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           }
@@ -4902,16 +5286,10 @@
             "disabledReason": "Open or create a document first"
           },
           {
-            "label": "Luminosity",
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
             "disabled": true,
             "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Color Range…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.color-range",
-            "opensDialog": true
           },
           {
             "label": "-"
@@ -4951,56 +5329,123 @@
             "label": "-"
           },
           {
-            "label": "Replace Background…",
+            "label": "Color Range…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.replace-background",
-            "sideEffect": "reversible-edit",
+            "commandId": "editor.select.color-range",
             "opensDialog": true
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Refine Edge…",
+            "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.refine-edge",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Feather…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Grow…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Shrink…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "Border…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
+            "disabledReason": "Open or create a document first"
           },
           {
             "label": "Alpha to Selection",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.select.alpha-to-selection"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Refine Selection",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Refine Edge…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.refine-edge",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Transform Selection",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.transform-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Modify",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "children": [
+                  {
+                    "label": "Feather…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Grow…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Shrink…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Border…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Smooth…",
+                    "disabled": true,
+                    "disabledReason": "Open or create a document first",
+                    "opensDialog": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Saved Selections",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "children": [
+              {
+                "label": "Save Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.save-selection",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Load Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.load-selection",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Manage Saved Selections…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.manage-saved-selections",
+                "sideEffect": "view",
+                "opensDialog": true
+              },
+              {
+                "label": "Delete Saved Selection…",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.select.delete-saved-selection",
+                "sideEffect": "destructive",
+                "opensDialog": true
+              }
+            ]
           },
           {
             "label": "Quick Mask",
@@ -5015,35 +5460,11 @@
             "label": "-"
           },
           {
-            "label": "Save Selection…",
+            "label": "Replace Background…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.save-selection",
+            "commandId": "editor.select.replace-background",
             "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Load Selection…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.load-selection",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Manage Saved Selections…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.manage-saved-selections",
-            "sideEffect": "view",
-            "opensDialog": true
-          },
-          {
-            "label": "Delete Saved Selection…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.delete-saved-selection",
-            "sideEffect": "destructive",
             "opensDialog": true
           }
         ],
@@ -5063,6 +5484,8 @@
           },
           {
             "label": "Blur",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Gaussian Blur",
@@ -5093,6 +5516,8 @@
           },
           {
             "label": "Sharpen",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Unsharp Mask",
@@ -5113,6 +5538,8 @@
           },
           {
             "label": "Noise",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "RGB Noise",
@@ -5143,6 +5570,8 @@
           },
           {
             "label": "Stylize",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Vignette",
@@ -5219,6 +5648,8 @@
           },
           {
             "label": "Distort",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
             "children": [
               {
                 "label": "Twirl",
@@ -5318,10 +5749,44 @@
             "label": "-"
           },
           {
+            "label": "Before and After",
+            "shortcut": "Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.view.toggle-before-after-compare"
+          },
+          {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
+            "label": "Zen Mode",
+            "shortcut": "F",
+            "checked": false,
+            "commandId": "editor.view.toggle-zen-mode"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Rulers",
             "shortcut": "Ctrl+R",
             "checked": false,
             "commandId": "editor.view.toggle-rulers"
+          },
+          {
+            "label": "Pixel Grid",
+            "shortcut": "Ctrl+'",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.view.toggle-pixel-grid"
           },
           {
             "label": "Guides",
@@ -5355,14 +5820,6 @@
             ]
           },
           {
-            "label": "Pixel Grid",
-            "shortcut": "Ctrl+'",
-            "checked": false,
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-pixel-grid"
-          },
-          {
             "label": "Annotations",
             "checked": true,
             "disabled": true,
@@ -5376,41 +5833,6 @@
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.add-annotation",
             "humanOnly": true
-          },
-          {
-            "label": "Before and After",
-            "shortcut": "Y",
-            "checked": false,
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.toggle-before-after-compare"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Zen Mode",
-            "shortcut": "F",
-            "checked": false,
-            "commandId": "editor.view.toggle-zen-mode"
-          },
-          {
-            "label": "Performance HUD",
-            "checked": false,
-            "commandId": "editor.view.toggle-performance-hud"
-          },
-          {
-            "label": "Inspect Pixel Provenance",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.inspect-pixel-provenance",
-            "humanOnly": true
-          },
-          {
-            "label": "Copy Navigator View Summary",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "external"
           },
           {
             "label": "-"
@@ -5432,6 +5854,29 @@
                 "label": "Dark",
                 "checked": false,
                 "humanOnly": true
+              }
+            ]
+          },
+          {
+            "label": "Diagnostics",
+            "children": [
+              {
+                "label": "Performance HUD",
+                "checked": false,
+                "commandId": "editor.view.toggle-performance-hud"
+              },
+              {
+                "label": "Inspect Pixel Provenance",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.view.inspect-pixel-provenance",
+                "humanOnly": true
+              },
+              {
+                "label": "Copy Navigator View Summary",
+                "disabled": true,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
               }
             ]
           }
@@ -5698,6 +6143,28 @@
             "opensDialog": true
           },
           {
+            "label": "Samples",
+            "children": [
+              {
+                "label": "Try Sample",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Editable Type",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Live Stack",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Try Sample: Text as Code",
+                "sideEffect": "external",
+                "menuOnly": true
+              }
+            ]
+          },
+          {
             "label": "-"
           },
           {
@@ -5712,24 +6179,6 @@
             "disabledReason": "Select a raster layer before replacing contents",
             "sideEffect": "external",
             "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
-            "label": "Close Document",
-            "disabled": false,
-            "commandId": "editor.file.close-document",
-            "sideEffect": "destructive"
           },
           {
             "label": "-"
@@ -5755,7 +6204,23 @@
             "opensDialog": true
           },
           {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "There is no saved copy to go back to",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
             "label": "-"
+          },
+          {
+            "label": "Export Image…",
+            "shortcut": "Shift+Ctrl+E",
+            "disabled": false,
+            "commandId": "editor.file.export-as",
+            "sideEffect": "external",
+            "opensDialog": true
           },
           {
             "label": "Quick Export",
@@ -5768,14 +6233,6 @@
             "label": "Quick Export PNG",
             "disabled": false,
             "sideEffect": "external"
-          },
-          {
-            "label": "Export Image…",
-            "shortcut": "Shift+Ctrl+E",
-            "disabled": false,
-            "commandId": "editor.file.export-as",
-            "sideEffect": "external",
-            "opensDialog": true
           },
           {
             "label": "Export Layered File",
@@ -5816,26 +6273,44 @@
             "opensDialog": true
           },
           {
-            "label": "Samples",
-            "children": [
-              {
-                "label": "Try Sample",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Try Sample: Editable Type",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Try Sample: Live Stack",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Try Sample: Text as Code",
-                "sideEffect": "external",
-                "menuOnly": true
-              }
-            ]
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Document Info…",
+            "disabled": false,
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": false,
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Close Document",
+            "disabled": false,
+            "commandId": "editor.file.close-document",
+            "sideEffect": "destructive"
           }
         ],
         "label": "File",
@@ -5869,15 +6344,6 @@
       {
         "items": [
           {
-            "label": "Search Commands…",
-            "shortcut": "Ctrl+K",
-            "opensDialog": true,
-            "menuOnly": true
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Undo",
             "shortcut": "Ctrl+Z",
             "disabled": true,
@@ -5892,12 +6358,6 @@
             "commandId": "editor.edit.redo"
           },
           {
-            "label": "Clear History",
-            "disabled": true,
-            "disabledReason": "No undo or redo history",
-            "sideEffect": "destructive"
-          },
-          {
             "label": "-"
           },
           {
@@ -5907,6 +6367,19 @@
             "disabledReason": "Select an unlocked raster layer first",
             "commandId": "editor.edit.cut-pixels",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Copy Composite",
+            "shortcut": "Ctrl+C",
+            "disabled": false,
+            "commandId": "editor.edit.copy-composite",
+            "sideEffect": "external"
+          },
+          {
+            "label": "Paste Photo",
+            "shortcut": "Ctrl+V",
+            "commandId": "editor.edit.paste-place-image",
+            "sideEffect": "external"
           },
           {
             "label": "Cut Pixels at Scale",
@@ -5937,13 +6410,6 @@
             ]
           },
           {
-            "label": "Copy Composite",
-            "shortcut": "Ctrl+C",
-            "disabled": false,
-            "commandId": "editor.edit.copy-composite",
-            "sideEffect": "external"
-          },
-          {
             "label": "Copy Composite at Scale",
             "disabled": false,
             "disabledReason": "Open or create a document first",
@@ -5969,63 +6435,40 @@
             ]
           },
           {
-            "label": "Paste Photo",
-            "shortcut": "Ctrl+V",
-            "commandId": "editor.edit.paste-place-image",
-            "sideEffect": "external"
+            "label": "-"
           },
           {
-            "label": "Share Details",
+            "label": "Free Transform",
+            "shortcut": "Ctrl+T",
+            "disabled": true,
+            "disabledReason": "Select a layer first"
+          },
+          {
+            "label": "Fill & Retouch",
+            "disabled": true,
+            "disabledReason": "Select an unlocked raster layer first",
             "children": [
               {
-                "label": "Copy Full Editor Report",
-                "shortcut": "Shift+Ctrl+H",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Copy Recipes",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Copy AI Prompt",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "Download Recipes",
-                "sideEffect": "external",
-                "menuOnly": true
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Copy Document Status",
-                "disabled": false,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy History Summary",
-                "disabled": false,
-                "disabledReason": "Open or create a document first",
-                "sideEffect": "external"
-              },
-              {
-                "label": "Copy Active Layer Status",
+                "label": "Content-Aware Fill",
                 "disabled": true,
-                "disabledReason": "Select a layer before copying layer status",
-                "sideEffect": "external"
+                "disabledReason": "Select a raster layer first"
               },
               {
-                "label": "Copy Selection Status",
+                "label": "Smooth Fill",
                 "disabled": true,
-                "disabledReason": "Make a selection before copying selection status",
-                "sideEffect": "external"
+                "disabledReason": "Select a raster layer first",
+                "commandId": "editor.edit.smooth-fill-poisson"
+              },
+              {
+                "label": "Remove Red-eye",
+                "disabled": true,
+                "disabledReason": "Select an unlocked raster layer first",
+                "sideEffect": "destructive"
               }
             ]
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Color Palette",
@@ -6127,6 +6570,8 @@
               },
               {
                 "label": "Last Picked Color",
+                "disabled": true,
+                "disabledReason": "Sample a color with the Color Picker first",
                 "children": [
                   {
                     "label": "Copy Last Picked Color",
@@ -6150,36 +6595,75 @@
             ]
           },
           {
+            "label": "Share Details",
+            "children": [
+              {
+                "label": "Copy Full Editor Report",
+                "shortcut": "Shift+Ctrl+H",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "Copy Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "Copy AI Prompt",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "Download Recipes",
+                "sideEffect": "external",
+                "menuOnly": true
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Copy Document Status",
+                "disabled": false,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy History Summary",
+                "disabled": false,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Active Layer Status",
+                "disabled": true,
+                "disabledReason": "Select a layer before copying layer status",
+                "sideEffect": "external"
+              },
+              {
+                "label": "Copy Selection Status",
+                "disabled": true,
+                "disabledReason": "Make a selection before copying selection status",
+                "sideEffect": "external"
+              }
+            ]
+          },
+          {
             "label": "-"
           },
           {
-            "label": "Content-Aware Fill",
+            "label": "Clear History",
             "disabled": true,
-            "disabledReason": "Select a raster layer first"
-          },
-          {
-            "label": "Smooth Fill",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
-            "commandId": "editor.edit.smooth-fill-poisson"
-          },
-          {
-            "label": "Remove Red-eye",
-            "disabled": true,
-            "disabledReason": "Select an unlocked raster layer first",
+            "disabledReason": "No undo or redo history",
             "sideEffect": "destructive"
           },
           {
             "label": "-"
           },
           {
-            "label": "Free Transform",
-            "shortcut": "Ctrl+T",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "-"
+            "label": "Search Commands…",
+            "shortcut": "Ctrl+K",
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Preferences…",
@@ -6202,10 +6686,6 @@
             "commandId": "editor.edit.step-forward"
           },
           {
-            "label": "Command Palette",
-            "commandId": "editor.edit.command-palette"
-          },
-          {
             "label": "Copy Editor Handoff Pack",
             "commandId": "editor.edit.copy-editor-handoff-pack"
           },
@@ -6220,36 +6700,49 @@
           {
             "label": "Download Automation Recipe Pack",
             "commandId": "editor.edit.download-automation-recipe-pack"
+          },
+          {
+            "label": "Command Palette",
+            "commandId": "editor.edit.command-palette"
           }
         ]
       },
       {
         "items": [
           {
-            "label": "Auto Levels",
+            "label": "Auto Corrections",
             "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Auto Color",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Auto Contrast",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
-          },
-          {
-            "label": "Auto White Balance",
-            "disabled": true,
-            "disabledReason": "Select a layer first"
+            "disabledReason": "Select a photo layer first",
+            "children": [
+              {
+                "label": "Auto Levels",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Auto Color",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Auto Contrast",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Auto White Balance",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
           },
           {
             "label": "-"
           },
           {
             "label": "Tone",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "Brightness-Contrast",
@@ -6319,6 +6812,8 @@
           },
           {
             "label": "Color",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "Hue-Saturation",
@@ -6390,74 +6885,9 @@
             ]
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Image Size…",
-            "shortcut": "Ctrl+Alt+I",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Content-Aware Scale…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Canvas Size…",
-            "shortcut": "Ctrl+Alt+C",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Flip Horizontal",
-            "disabled": false
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": false
-          },
-          {
-            "label": "Rotate 90° Right",
-            "disabled": false,
-            "menuOnly": true
-          },
-          {
-            "label": "Rotate 90° Left",
-            "disabled": false,
-            "menuOnly": true
-          },
-          {
-            "label": "Rotate 180°",
-            "disabled": false,
-            "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Crop to Selection",
-            "disabled": true,
-            "disabledReason": "Make a selection first (M)",
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Flatten Image",
-            "disabled": false,
-            "sideEffect": "destructive"
-          },
-          {
-            "label": "-"
-          },
-          {
             "label": "Repair & Detail",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
             "children": [
               {
                 "label": "Local Contrast…",
@@ -6535,6 +6965,8 @@
           },
           {
             "label": "Artistic",
+            "disabled": true,
+            "disabledReason": "Select a raster layer first",
             "children": [
               {
                 "label": "Pixel Sort…",
@@ -6600,20 +7032,113 @@
                 "disabled": true,
                 "disabledReason": "Select a raster layer first",
                 "opensDialog": true
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Canny Edges…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Normal Map…",
+                "disabled": true,
+                "disabledReason": "Select a raster layer first",
+                "opensDialog": true
               }
             ]
           },
           {
-            "label": "Canny Edges…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
+            "label": "-"
+          },
+          {
+            "label": "Image Size…",
+            "shortcut": "Ctrl+Alt+I",
+            "disabled": false,
             "opensDialog": true
           },
           {
-            "label": "Normal Map…",
-            "disabled": true,
-            "disabledReason": "Select a raster layer first",
+            "label": "Canvas Size…",
+            "shortcut": "Ctrl+Alt+C",
+            "disabled": false,
             "opensDialog": true
+          },
+          {
+            "label": "Content-Aware Scale…",
+            "disabled": false,
+            "opensDialog": true
+          },
+          {
+            "label": "Rotate & Flip",
+            "children": [
+              {
+                "label": "Flip Image Horizontal",
+                "disabled": false,
+                "menuOnly": true
+              },
+              {
+                "label": "Flip Image Vertical",
+                "disabled": false,
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 90° Right",
+                "disabled": false,
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 90° Left",
+                "disabled": false,
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image 180°",
+                "disabled": false,
+                "commandId": "editor.image.rotate-180",
+                "sideEffect": "reversible-edit",
+                "menuOnly": true
+              },
+              {
+                "label": "Rotate Image by Angle…",
+                "disabled": false,
+                "commandId": "editor.image.rotate-by-angle",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true,
+                "humanOnly": true
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Crop to Selection",
+            "disabled": true,
+            "disabledReason": "Make a selection first (M)",
+            "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": false,
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": false,
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Flatten Image",
+            "disabled": false,
+            "sideEffect": "destructive"
           }
         ],
         "label": "Image",
@@ -6623,14 +7148,6 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.dither-floyd-steinberg"
-          },
-          {
-            "label": "Rotate 90° CW",
-            "commandId": "editor.image.rotate-90-cw"
-          },
-          {
-            "label": "Rotate 90° CCW",
-            "commandId": "editor.image.rotate-90-ccw"
           },
           {
             "label": "Adaptive Equalize (CLAHE)",
@@ -6697,6 +7214,22 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.painterly-anisotropic-kuwahara"
+          },
+          {
+            "label": "Flip Horizontal",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "commandId": "editor.image.flip-vertical"
+          },
+          {
+            "label": "Rotate 90° CW",
+            "commandId": "editor.image.rotate-90-cw"
+          },
+          {
+            "label": "Rotate 90° CCW",
+            "commandId": "editor.image.rotate-90-ccw"
           }
         ]
       },
@@ -6707,25 +7240,6 @@
             "shortcut": "Shift+Ctrl+N",
             "disabled": false,
             "opensDialog": true
-          },
-          {
-            "label": "Layer via Copy",
-            "shortcut": "Ctrl+J",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.layer-via-copy"
-          },
-          {
-            "label": "Add Text Layer…",
-            "disabled": false,
-            "opensDialog": true
-          },
-          {
-            "label": "Add Contact Shadow",
-            "disabled": true,
-            "disabledReason": "Select an unlocked, unclipped pixel layer",
-            "commandId": "editor.layer.add-contact-shadow",
-            "sideEffect": "reversible-edit"
           },
           {
             "label": "New Adjustment Layer",
@@ -6758,26 +7272,12 @@
             ]
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Duplicate Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.duplicate-layer"
-          },
-          {
-            "label": "Duplicate Layer With Options…",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "commandId": "editor.layer.duplicate-layer-with-options",
+            "label": "Add Text Layer…",
+            "disabled": false,
             "opensDialog": true
           },
           {
-            "label": "Delete Layer",
-            "disabled": true,
-            "disabledReason": "Select a layer first",
-            "sideEffect": "destructive"
+            "label": "-"
           },
           {
             "label": "Rename Layer…",
@@ -6786,121 +7286,34 @@
             "opensDialog": true
           },
           {
-            "label": "Visibility & Locking",
+            "label": "Duplicate",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
-                "label": "Hide Layer",
+                "label": "Layer via Copy",
+                "shortcut": "Ctrl+J",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer",
-                "sideEffect": "reversible-edit"
+                "commandId": "editor.layer.layer-via-copy"
               },
               {
-                "label": "Show Only This Layer",
+                "label": "Duplicate Layer",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-only-this-layer",
-                "sideEffect": "reversible-edit"
+                "commandId": "editor.layer.duplicate-layer"
               },
               {
-                "label": "Show All Layers",
-                "disabled": false,
-                "commandId": "editor.layer.toggle-all-layers",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Lock Layer",
+                "label": "Duplicate Layer With Options…",
                 "disabled": true,
                 "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.toggle-layer-lock"
+                "commandId": "editor.layer.duplicate-layer-with-options",
+                "opensDialog": true
               }
             ]
           },
           {
-            "label": "Selected Layers",
-            "children": [
-              {
-                "label": "Duplicate Selected Layers",
-                "disabled": true,
-                "disabledReason": "Select multiple layers first",
-                "commandId": "editor.layer.duplicate-selected-layers"
-              },
-              {
-                "label": "Delete Selected Layers",
-                "disabled": true,
-                "disabledReason": "Select multiple layers first",
-                "commandId": "editor.layer.delete-selected-layers",
-                "sideEffect": "destructive"
-              },
-              {
-                "label": "Hide Selected Layers",
-                "disabled": true,
-                "disabledReason": "Select multiple layers first",
-                "commandId": "editor.layer.toggle-selected-layers",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Lock Selected Layers",
-                "disabled": true,
-                "disabledReason": "Select multiple layers first",
-                "commandId": "editor.layer.toggle-selected-layer-locks"
-              },
-              {
-                "label": "Merge Selected as HDR (Exposure Fusion)",
-                "disabled": true,
-                "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
-                "commandId": "editor.layer.merge-exposure-fusion",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Focus Stack Selected Layers",
-                "disabled": true,
-                "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
-                "commandId": "editor.layer.focus-stack",
-                "sideEffect": "reversible-edit"
-              }
-            ]
-          },
-          {
-            "label": "Arrange",
-            "children": [
-              {
-                "label": "Move Layer Up",
-                "shortcut": "Ctrl+]",
-                "disabled": true,
-                "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Move Layer Down",
-                "shortcut": "Ctrl+[",
-                "disabled": true,
-                "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Move Layer to Top",
-                "shortcut": "Shift+Ctrl+]",
-                "disabled": true,
-                "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Move Layer to Bottom",
-                "shortcut": "Shift+Ctrl+[",
-                "disabled": true,
-                "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Stamp Visible",
-                "disabled": true,
-                "disabledReason": "Show at least one layer first"
-              }
-            ]
-          },
-          {
-            "label": "Merge Down",
-            "shortcut": "Ctrl+E",
+            "label": "Delete Layer",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "sideEffect": "destructive"
@@ -6909,11 +7322,73 @@
             "label": "-"
           },
           {
+            "label": "Masks",
+            "children": [
+              {
+                "label": "Add Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-white-layer-mask",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide All",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-black-layer-mask",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Reveal Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-from-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Hide Selection",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.add-mask-hide-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "Paste Mask",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.mask-paste",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Feather Selection…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.layer.mask-refine-selection",
+                "sideEffect": "view",
+                "opensDialog": true,
+                "menuOnly": true
+              }
+            ]
+          },
+          {
             "label": "Create Clipping Mask",
             "shortcut": "Ctrl+Alt+G",
             "disabled": true,
             "disabledReason": "Select a layer first",
             "commandId": "editor.layer.create-clipping-mask"
+          },
+          {
+            "label": "Add Contact Shadow",
+            "disabled": true,
+            "disabledReason": "Select an unlocked, unclipped pixel layer",
+            "commandId": "editor.layer.add-contact-shadow",
+            "sideEffect": "reversible-edit"
+          },
+          {
+            "label": "-"
           },
           {
             "label": "Transform",
@@ -6994,6 +7469,8 @@
               },
               {
                 "label": "Align to Canvas",
+                "disabled": true,
+                "disabledReason": "Select a raster or text layer before aligning it",
                 "children": [
                   {
                     "label": "Align Layer Left",
@@ -7029,6 +7506,8 @@
               },
               {
                 "label": "Snap to Canvas",
+                "disabled": true,
+                "disabledReason": "Select a raster or text layer before aligning it",
                 "children": [
                   {
                     "label": "Snap Layer to Canvas Top Left",
@@ -7087,6 +7566,8 @@
               },
               {
                 "label": "Align to Selection",
+                "disabled": true,
+                "disabledReason": "Make a selection before aligning a layer to it",
                 "children": [
                   {
                     "label": "Align Layer to Selection Left",
@@ -7122,6 +7603,8 @@
               },
               {
                 "label": "Snap to Selection",
+                "disabled": true,
+                "disabledReason": "Make a selection before aligning a layer to it",
                 "children": [
                   {
                     "label": "Snap Layer to Selection Top Left",
@@ -7173,6 +7656,266 @@
             ]
           },
           {
+            "label": "Arrange",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "children": [
+              {
+                "label": "Move Layer Up",
+                "shortcut": "Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Move Layer Down",
+                "shortcut": "Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Move Layer to Top",
+                "shortcut": "Shift+Ctrl+]",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Move Layer to Bottom",
+                "shortcut": "Shift+Ctrl+[",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Groups",
+            "children": [
+              {
+                "label": "New Group…",
+                "disabled": false,
+                "opensDialog": true
+              },
+              {
+                "label": "Group Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first"
+              },
+              {
+                "label": "Group Selected Layers",
+                "shortcut": "Ctrl+G",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.group-selected-layers"
+              },
+              {
+                "label": "Ungroup Layer",
+                "shortcut": "Shift+Ctrl+G",
+                "disabled": true,
+                "disabledReason": "Select a group layer first",
+                "opensDialog": true
+              },
+              {
+                "label": "Collapse All Groups",
+                "disabled": true,
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Expand All Groups",
+                "disabled": true,
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
+              },
+              {
+                "label": "Set Group Pass-through",
+                "disabled": true,
+                "disabledReason": "Select a group layer first"
+              },
+              {
+                "label": "Set Group Normal",
+                "disabled": true,
+                "disabledReason": "Select a group layer first"
+              }
+            ]
+          },
+          {
+            "label": "Selected Layers",
+            "disabled": true,
+            "disabledReason": "Select multiple layers first",
+            "children": [
+              {
+                "label": "Duplicate Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.duplicate-selected-layers"
+              },
+              {
+                "label": "Delete Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.delete-selected-layers",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Hide Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select multiple layers first",
+                "commandId": "editor.layer.toggle-selected-layer-locks"
+              },
+              {
+                "label": "Merge Selected as HDR (Exposure Fusion)",
+                "disabled": true,
+                "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
+                "commandId": "editor.layer.merge-exposure-fusion",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Focus Stack Selected Layers",
+                "disabled": true,
+                "disabledReason": "Select 2 to 8 visible raster layers to merge (0 selected)",
+                "commandId": "editor.layer.focus-stack",
+                "sideEffect": "reversible-edit"
+              }
+            ]
+          },
+          {
+            "label": "Merge",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "children": [
+              {
+                "label": "Merge Down",
+                "shortcut": "Ctrl+E",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "sideEffect": "destructive"
+              },
+              {
+                "label": "Merge Layers",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.merge-layers",
+                "sideEffect": "destructive",
+                "humanOnly": true
+              },
+              {
+                "label": "Merge Visible",
+                "disabled": true,
+                "disabledReason": "Show at least two layers first",
+                "commandId": "editor.layer.merge-visible",
+                "sideEffect": "destructive",
+                "humanOnly": true
+              },
+              {
+                "label": "Stamp Visible",
+                "disabled": true,
+                "disabledReason": "Show at least one layer first"
+              }
+            ]
+          },
+          {
+            "label": "Visibility, Lock & Label",
+            "children": [
+              {
+                "label": "Hide Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show Only This Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-only-this-layer",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Show All Layers",
+                "disabled": false,
+                "commandId": "editor.layer.toggle-all-layers",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Lock Layer",
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "commandId": "editor.layer.toggle-layer-lock"
+              },
+              {
+                "label": "-"
+              },
+              {
+                "label": "None",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Red",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Orange",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Yellow",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Green",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Blue",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Purple",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              },
+              {
+                "label": "Gray",
+                "checked": false,
+                "disabled": true,
+                "disabledReason": "Select a layer first",
+                "menuOnly": true
+              }
+            ]
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Selection",
             "children": [
               {
@@ -7202,6 +7945,8 @@
             "children": [
               {
                 "label": "Text",
+                "disabled": true,
+                "disabledReason": "Select an editable text layer first",
                 "children": [
                   {
                     "label": "Center Text in Canvas",
@@ -7309,6 +8054,8 @@
               },
               {
                 "label": "Vector",
+                "disabled": true,
+                "disabledReason": "Select a shape or path layer first",
                 "children": [
                   {
                     "label": "Vector Path to Selection",
@@ -7385,168 +8132,6 @@
                     "sideEffect": "external"
                   }
                 ]
-              }
-            ]
-          },
-          {
-            "label": "Groups",
-            "children": [
-              {
-                "label": "New Group…",
-                "disabled": false,
-                "opensDialog": true
-              },
-              {
-                "label": "Group Layer",
-                "disabled": true,
-                "disabledReason": "Select a layer first"
-              },
-              {
-                "label": "Group Selected Layers",
-                "shortcut": "Ctrl+G",
-                "disabled": true,
-                "disabledReason": "Select multiple layers first",
-                "commandId": "editor.layer.group-selected-layers"
-              },
-              {
-                "label": "Ungroup Layer",
-                "shortcut": "Shift+Ctrl+G",
-                "disabled": true,
-                "disabledReason": "Select a group layer first",
-                "opensDialog": true
-              },
-              {
-                "label": "Collapse All Groups",
-                "disabled": true,
-                "disabledReason": "Add a group first"
-              },
-              {
-                "label": "Expand All Groups",
-                "disabled": true,
-                "disabledReason": "Add a group first"
-              },
-              {
-                "label": "Set Group Pass-through",
-                "disabled": true,
-                "disabledReason": "Select a group layer first"
-              },
-              {
-                "label": "Set Group Normal",
-                "disabled": true,
-                "disabledReason": "Select a group layer first"
-              }
-            ]
-          },
-          {
-            "label": "Labels",
-            "children": [
-              {
-                "label": "None",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Red",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Orange",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Yellow",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Green",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Blue",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Purple",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              },
-              {
-                "label": "Gray",
-                "checked": false,
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "menuOnly": true
-              }
-            ]
-          },
-          {
-            "label": "Masks",
-            "children": [
-              {
-                "label": "Add Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.add-white-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Hide All",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.add-black-layer-mask",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Reveal Selection",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.add-mask-from-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Hide Selection",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.add-mask-hide-selection",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "-"
-              },
-              {
-                "label": "Paste Mask",
-                "disabled": true,
-                "disabledReason": "Select a layer first",
-                "commandId": "editor.layer.mask-paste",
-                "sideEffect": "reversible-edit"
-              },
-              {
-                "label": "Feather Selection…",
-                "disabled": true,
-                "disabledReason": "Make a selection first",
-                "commandId": "editor.layer.mask-refine-selection",
-                "sideEffect": "view",
-                "opensDialog": true,
-                "menuOnly": true
               }
             ]
           }
@@ -7735,24 +8320,20 @@
           {
             "label": "None",
             "shortcut": "Ctrl+D",
-            "disabled": false
+            "disabled": true,
+            "disabledReason": "Nothing is selected"
           },
           {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
-            "disabled": false
-          },
-          {
-            "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Select a pixel layer before selecting its luminosity"
+            "disabledReason": "Make a selection first"
           },
           {
-            "label": "Color Range…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.color-range",
-            "opensDialog": true
+            "label": "Reselect",
+            "shortcut": "Shift+Ctrl+D",
+            "disabled": true,
+            "disabledReason": "Reselect brings back the last selection you let go of"
           },
           {
             "label": "-"
@@ -7792,56 +8373,123 @@
             "label": "-"
           },
           {
-            "label": "Replace Background…",
-            "disabled": true,
-            "disabledReason": "Select an unlocked pixel layer",
-            "commandId": "editor.select.replace-background",
-            "sideEffect": "reversible-edit",
+            "label": "Color Range…",
+            "disabled": false,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.color-range",
             "opensDialog": true
           },
           {
-            "label": "-"
-          },
-          {
-            "label": "Refine Edge…",
+            "label": "Luminosity",
             "disabled": true,
-            "disabledReason": "Make a selection first",
-            "commandId": "editor.select.refine-edge",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Feather…",
-            "disabled": true,
-            "disabledReason": "Make a selection first (M)",
-            "opensDialog": true
-          },
-          {
-            "label": "Grow…",
-            "disabled": true,
-            "disabledReason": "Make a selection first (M)",
-            "opensDialog": true
-          },
-          {
-            "label": "Shrink…",
-            "disabled": true,
-            "disabledReason": "Make a selection first (M)",
-            "opensDialog": true
-          },
-          {
-            "label": "Border…",
-            "disabled": true,
-            "disabledReason": "Make a selection first (M)",
-            "opensDialog": true
-          },
-          {
-            "label": "-"
+            "disabledReason": "Select a pixel layer before selecting its luminosity"
           },
           {
             "label": "Alpha to Selection",
             "disabled": true,
             "disabledReason": "Select a pixel layer before selecting its alpha",
             "commandId": "editor.select.alpha-to-selection"
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Refine Selection",
+            "disabled": true,
+            "disabledReason": "Make a selection first",
+            "children": [
+              {
+                "label": "Refine Edge…",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.select.refine-edge",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Transform Selection",
+                "disabled": true,
+                "disabledReason": "Make a selection first",
+                "commandId": "editor.select.transform-selection",
+                "sideEffect": "reversible-edit"
+              },
+              {
+                "label": "Modify",
+                "disabled": true,
+                "disabledReason": "Make a selection first (M)",
+                "children": [
+                  {
+                    "label": "Feather…",
+                    "disabled": true,
+                    "disabledReason": "Make a selection first (M)",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Grow…",
+                    "disabled": true,
+                    "disabledReason": "Make a selection first (M)",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Shrink…",
+                    "disabled": true,
+                    "disabledReason": "Make a selection first (M)",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Border…",
+                    "disabled": true,
+                    "disabledReason": "Make a selection first (M)",
+                    "opensDialog": true
+                  },
+                  {
+                    "label": "Smooth…",
+                    "disabled": true,
+                    "disabledReason": "Make a selection first (M)",
+                    "opensDialog": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Saved Selections",
+            "disabled": true,
+            "disabledReason": "Make a selection before saving it",
+            "children": [
+              {
+                "label": "Save Selection…",
+                "disabled": true,
+                "disabledReason": "Make a selection before saving it",
+                "commandId": "editor.select.save-selection",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Load Selection…",
+                "disabled": true,
+                "disabledReason": "Save a selection first",
+                "commandId": "editor.select.load-selection",
+                "sideEffect": "reversible-edit",
+                "opensDialog": true
+              },
+              {
+                "label": "Manage Saved Selections…",
+                "disabled": true,
+                "disabledReason": "Save a selection first",
+                "commandId": "editor.select.manage-saved-selections",
+                "sideEffect": "view",
+                "opensDialog": true
+              },
+              {
+                "label": "Delete Saved Selection…",
+                "disabled": true,
+                "disabledReason": "Save a selection first",
+                "commandId": "editor.select.delete-saved-selection",
+                "sideEffect": "destructive",
+                "opensDialog": true
+              }
+            ]
           },
           {
             "label": "Quick Mask",
@@ -7856,35 +8504,11 @@
             "label": "-"
           },
           {
-            "label": "Save Selection…",
+            "label": "Replace Background…",
             "disabled": true,
-            "disabledReason": "Make a selection before saving it",
-            "commandId": "editor.select.save-selection",
+            "disabledReason": "Select an unlocked pixel layer",
+            "commandId": "editor.select.replace-background",
             "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Load Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.load-selection",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
-            "label": "Manage Saved Selections…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.manage-saved-selections",
-            "sideEffect": "view",
-            "opensDialog": true
-          },
-          {
-            "label": "Delete Saved Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.delete-saved-selection",
-            "sideEffect": "destructive",
             "opensDialog": true
           }
         ],
@@ -7904,6 +8528,8 @@
           },
           {
             "label": "Blur",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "Gaussian Blur",
@@ -7934,6 +8560,8 @@
           },
           {
             "label": "Sharpen",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "Unsharp Mask",
@@ -7954,6 +8582,8 @@
           },
           {
             "label": "Noise",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "RGB Noise",
@@ -7984,6 +8614,8 @@
           },
           {
             "label": "Stylize",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "Vignette",
@@ -8060,6 +8692,8 @@
           },
           {
             "label": "Distort",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
             "children": [
               {
                 "label": "Twirl",
@@ -8155,10 +8789,43 @@
             "label": "-"
           },
           {
+            "label": "Before and After",
+            "shortcut": "Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Add or enable an effect, layer style, or adjustment layer to compare",
+            "commandId": "editor.view.toggle-before-after-compare"
+          },
+          {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
+            "label": "Zen Mode",
+            "shortcut": "F",
+            "checked": false,
+            "commandId": "editor.view.toggle-zen-mode"
+          },
+          {
+            "label": "-"
+          },
+          {
             "label": "Rulers",
             "shortcut": "Ctrl+R",
             "checked": false,
             "commandId": "editor.view.toggle-rulers"
+          },
+          {
+            "label": "Pixel Grid",
+            "shortcut": "Ctrl+'",
+            "checked": false,
+            "disabled": false,
+            "commandId": "editor.view.toggle-pixel-grid"
           },
           {
             "label": "Guides",
@@ -8189,13 +8856,6 @@
             ]
           },
           {
-            "label": "Pixel Grid",
-            "shortcut": "Ctrl+'",
-            "checked": false,
-            "disabled": false,
-            "commandId": "editor.view.toggle-pixel-grid"
-          },
-          {
             "label": "Annotations",
             "checked": true,
             "disabled": false,
@@ -8209,41 +8869,6 @@
             "disabledReason": "Open or create a document first",
             "commandId": "editor.view.add-annotation",
             "humanOnly": true
-          },
-          {
-            "label": "Before and After",
-            "shortcut": "Y",
-            "checked": false,
-            "disabled": true,
-            "disabledReason": "Add or enable an effect, layer style, or adjustment layer to compare",
-            "commandId": "editor.view.toggle-before-after-compare"
-          },
-          {
-            "label": "-"
-          },
-          {
-            "label": "Zen Mode",
-            "shortcut": "F",
-            "checked": false,
-            "commandId": "editor.view.toggle-zen-mode"
-          },
-          {
-            "label": "Performance HUD",
-            "checked": false,
-            "commandId": "editor.view.toggle-performance-hud"
-          },
-          {
-            "label": "Inspect Pixel Provenance",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.view.inspect-pixel-provenance",
-            "humanOnly": true
-          },
-          {
-            "label": "Copy Navigator View Summary",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
-            "sideEffect": "external"
           },
           {
             "label": "-"
@@ -8265,6 +8890,29 @@
                 "label": "Dark",
                 "checked": false,
                 "humanOnly": true
+              }
+            ]
+          },
+          {
+            "label": "Diagnostics",
+            "children": [
+              {
+                "label": "Performance HUD",
+                "checked": false,
+                "commandId": "editor.view.toggle-performance-hud"
+              },
+              {
+                "label": "Inspect Pixel Provenance",
+                "disabled": false,
+                "disabledReason": "Open or create a document first",
+                "commandId": "editor.view.inspect-pixel-provenance",
+                "humanOnly": true
+              },
+              {
+                "label": "Copy Navigator View Summary",
+                "disabled": false,
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "external"
               }
             ]
           }
@@ -8530,15 +9178,6 @@
             "opensDialog": true
           },
           {
-            "label": "Review Recovery Copies…",
-            "disabled": true,
-            "disabledReason": "No unsaved work from an earlier session is waiting",
-            "commandId": "editor.file.review-recovery-checkpoints",
-            "sideEffect": "view",
-            "opensDialog": true,
-            "humanOnly": true
-          },
-          {
             "label": "Prepare Image Sizes…",
             "commandId": "editor.file.prepare-image-sizes",
             "sideEffect": "external",
@@ -8549,6 +9188,22 @@
             "commandId": "editor.file.make-marketplace-ready-images",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Review Recovery Copies…",
+            "disabled": true,
+            "disabledReason": "No unsaved work from an earlier session is waiting",
+            "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
           }
         ],
         "label": "File"

@@ -10,6 +10,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { imageSizeLimitCopy } from '@/lib/platform/imageSizeLimitCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -18,6 +19,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { countAskSetOutcomes } from './askSetProgress';
 import { ASK_SET_COPY } from './askSetCopy';
+import { ASK_SET_INSTRUCTIONS_COPY } from './askSetInstructions';
+import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { AskDocumentConversations, bindActiveAskDocumentConversations, bindAskPhotoLook } from './host/askDocumentConversations';
 import { replanSetToneAdjustments, useAskSetController, type AskSetReplanTileData } from './useAskSetController';
@@ -152,7 +155,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
     expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked, tile.note]))
       .toEqual(Array.from({ length: 3 }, () => ['needs-engine', null, false, '']));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine, false, expect.any(String));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine(3), false, expect.any(String));
     await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
     expect(apply).not.toHaveBeenCalled();
     let handled: boolean | undefined;
@@ -380,6 +383,98 @@ it('sends preparation and follow-up replies to their request callbacks and butto
   expect(skipReply.mock.calls).toEqual(previousSkip);
 });
 
+it('refuses a crop said with a new background and leaves the drafts already made as they are', async () => {
+  const reply = vi.fn();
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer'), undefined, vi.fn()));
+  const drafts = result.current.view.tiles.map(tile => tile.afterUrl);
+  await act(() => result.current.startSetDraft({ ...compile('white background on all of them'), directAdjustmentWords: 'crop square' }, undefined, reply));
+  expect(reply.mock.calls).toEqual([[COPY.replySetCropAlone, false]]);
+  expect(result.current.view.tiles.map(tile => tile.afterUrl)).toEqual(drafts);
+});
+
+it('drafts a crop per photo, says where each sits, and reports no change for one already that shape', async () => {
+  storage.size = { width: 60, height: 40 };
+  storage.composite = () => new Uint8Array(60 * 40 * 4).fill(160);
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  await act(() => result.current.startSetDraft(compile('crop them all square'), undefined, vi.fn()));
+  for (const tile of result.current.view.tiles) {
+    expect(tile).toMatchObject({ status: 'ready', noChange: false, cropPlacement: 'center' });
+    expect(tile.afterUrl).not.toBeNull();
+    expect(tile.note).toContain(COPY.noteCropPlacement.center);
+  }
+  storage.size = { width: 40, height: 40 };
+  storage.composite = () => new Uint8Array(40 * 40 * 4).fill(160);
+  await act(() => result.current.startSetDraft(compile('crop them all square'), undefined, vi.fn()));
+  for (const tile of result.current.view.tiles) expect(tile).toMatchObject({ noChange: true, afterUrl: null, checked: false, note: COPY.noteAlreadyShape });
+});
+
+it('hands Keep the reviewed size with the crop, so it cuts what the draft showed', async () => {
+  storage.size = { width: 60, height: 40 };
+  storage.composite = () => new Uint8Array(60 * 40 * 4).fill(160);
+  storage.available = Infinity;
+  const opened = createBlankDocument(60, 40, 'Photo');
+  const apply = vi.fn(async () => opened);
+  const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: async (_id: string, run: () => Promise<unknown>) => run() } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('crop them all square'), undefined, vi.fn()));
+  await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
+  expect(apply).toHaveBeenCalledWith(expect.objectContaining({ geometrySize: { width: 60, height: 40 },
+    operations: [expect.objectContaining({ kind: 'crop', leftPixels: 10, rightPixels: 10, topPixels: 0, bottomPixels: 0 })] }));
+});
+
+it('never records a Keep that left the photo whole, whose Undo would take back an older step', async () => {
+  storage.size = { width: 60, height: 40 };
+  storage.composite = () => new Uint8Array(60 * 40 * 4).fill(160);
+  storage.available = Infinity;
+  const opened = createBlankDocument(60, 40, 'Photo');
+  const actions = { applyAskSetFullSize: async () => opened, withTransientLibrarySnapshotDocument: async (_id: string, run: () => Promise<unknown>) => {
+    useEditorStore.getState().setDocument(opened);
+    return run();
+  } } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('crop them all square'), undefined, vi.fn()));
+  await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
+  expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', note: COPY.noteAlreadyShape });
+  expect(result.current.view.tiles[0]!.canUndo).not.toBe(true);
+});
+
+it('checks the project’s instructions again at Keep: a color draft made before a line was added is refused, a crop is not', async () => {
+  storage.size = { width: 60, height: 40 };
+  storage.composite = () => new Uint8Array(60 * 40 * 4).fill(160);
+  storage.available = Infinity;
+  const apply = vi.fn(async () => null);
+  const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: async (_id: string, run: () => Promise<unknown>) => run() } as unknown as CanvasActions;
+  const brief = { objective: '', keep: ['Keep label colors unchanged'], avoid: [], successChecks: [], updatedAt: 1 };
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  for (const [words, calls, note] of [['make all photos warmer', 0, ASK_PROJECT_COPY.briefBlocked], ['crop them all square', 1, COPY.noteSaveFailed]] as const) {
+    useLibraryStore.setState({ projects: [project] });
+    await act(() => result.current.startSetDraft(compile(words), undefined, vi.fn()));
+    useLibraryStore.setState({ projects: [{ ...project, brief }] });
+    await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
+    expect(apply).toHaveBeenCalledTimes(calls);
+    expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', note });
+  }
+});
+
+it('refuses a set the project’s instructions protect before a photo is read, and says what it could not check', async () => {
+  const analyze = vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile');
+  const brief = { objective: '', keep: ['Keep label colors unchanged'], avoid: ['harsh light'], successChecks: [], updatedAt: 1 };
+  useLibraryStore.setState({ projects: [{ ...project, brief }] });
+  const { result } = renderHook(() => useAskSetController({ actions: null }));
+  const reply = vi.fn();
+  await act(() => result.current.startSetDraft(compile('make all photos warmer'), undefined, reply));
+  expect(reply.mock.calls).toEqual([[ASK_PROJECT_COPY.briefBlocked, false]]);
+  expect(analyze).not.toHaveBeenCalled();
+  expect(result.current.view.tiles).toHaveLength(0);
+  storage.size = { width: 60, height: 40 };
+  await act(() => result.current.startSetDraft(compile('crop them all square'), undefined, reply));
+  expect(reply.mock.lastCall![0]).toContain(`${ASK_SET_INSTRUCTIONS_COPY.colorsKept} Noted, not checked: “Avoid harsh light”.`);
+  const follow = vi.fn();
+  await act(() => result.current.handleFollowUp('make them warmer', () => follow));
+  expect(follow.mock.calls).toEqual([[ASK_PROJECT_COPY.briefBlocked, false]]);
+});
+
 it('settles a replaced preparation on its own request without leaving a stale preparing reply', async () => {
   let release: (value: null) => void = () => {};
   const pending = new Promise<null>(resolve => { release = resolve; });
@@ -400,6 +495,7 @@ it('settles a replaced preparation on its own request without leaving a stale pr
 it.each([
   "Document is 8495 × 5663 px, above this GPU's 8192 px texture limit.",
   'This device supports up to 8192 px per side. Try a smaller copy.',
+  imageSizeLimitCopy('Document', 9_000, 6_000, 8_192),
 ])('requires the smaller-version action after a size refusal and never lets Keep All choose it (%s)', async (sizeError) => {
   storage.available = Infinity;
   storage.materialize.mockResolvedValue(new File(['pixels'], 'smaller.png', { type: 'image/png' }));
@@ -420,7 +516,7 @@ it.each([
   expect(smallerVisit).not.toHaveBeenCalled();
   await act(() => result.current.keepTile(tile.id));
   expect(storage.materialize).toHaveBeenCalledWith(project.documents[0]);
-  expect(smallerVisit).toHaveBeenCalledExactlyOnceWith(expect.any(File), expect.any(Function), { allowTextureLimitResize: true });
+  expect(smallerVisit).toHaveBeenCalledExactlyOnceWith(expect.any(File), expect.any(Function), { allowTextureLimitResize: true, preserveHubOnOpen: true });
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
@@ -447,13 +543,13 @@ it('requires an explicit smaller-version choice for a linked photo after its tex
   const tile = result.current.view.tiles[0]!;
   expect(tile.status).toBe('ready');
   await act(() => result.current.keepTile(tile.id));
-  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: false });
+  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: false, preserveHubOnOpen: true });
   expect(result.current.view.tiles[0]?.smallerVersionAvailable).toBe(true);
   expect(apply).not.toHaveBeenCalled();
   await act(() => result.current.keepAll());
   expect(visit).toHaveBeenCalledTimes(1);
   await act(() => result.current.keepTile(tile.id));
-  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: true });
+  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: true, preserveHubOnOpen: true });
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
@@ -1075,7 +1171,7 @@ it('binds Keep All to its original review and tile revision when a replacement r
   expect(apply).toHaveBeenCalledOnce();
   expect(apply.mock.calls[0]![0].label).toBe('warmer');
 
-  // While photo-1 is mid-save ticked to keep, a replacement Ask request rebuilds the same tile IDs.
+  // While photo-1 is mid-save selected to keep, a replacement Ask request rebuilds the same tile IDs.
   await act(() => result.current.startSetDraft(compile('make all photos cooler')));
   expect(result.current.view.intent?.summaryLabel).toBe('cooler');
   expect(result.current.view.tiles.every(t => t.status === 'ready')).toBe(true);
@@ -1311,6 +1407,51 @@ it.each(['Keep', 'Undo'] as const)('restores an open project photo and its exact
   expect(useEditorStore.getState().document).toBe(stateAtRefusal.document);
   expect(useEditorStore.getState().history).toBe(stateAtRefusal.history);
   expect(useEditorStore.getState().dirty).toBe(stateAtRefusal.dirty);
+});
+
+it('Undo of a set Keep still works after a layer was hidden, and leaves that layer hidden', async () => {
+  const doc = createBlankDocument(20, 20, 'Photo 1');
+  useEditorStore.getState().setDocument(doc);
+  useEditorStore.setState({ hubOpen: false });
+  rememberProjectDocumentLink(doc.id, { projectId: project.id, refId: 'photo-1' });
+  useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab('open-photo'), title: doc.name,
+    session: useEditorStore.getState().captureDocumentSession() }], activeTabId: 'open-photo' });
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  vi.spyOn(saveMod, 'saveProjectEdit').mockImplementationOnce(async (_projectId, ref) => {
+    const kept: LibraryDocumentRef = {
+      ...ref, source: { kind: 'snapshot', tileDocumentId: 'kept-tile', fidelity: 'editable' },
+      versions: [{ id: 'original-version', savedAt: 1, tileDocumentId: 'tile-1', estimatedBytes: 1600, revisionAtSave: 0 }],
+    };
+    useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.map(row => row.id === ref.id ? kept : row) }] });
+    return kept;
+  });
+  const db = await import('@/lib/library/libraryDb');
+  vi.spyOn(db, 'mutateProjectTileReferences').mockImplementationOnce(async (_id, transform, _reason, _now, _a, _b, onCommit) => {
+    const next = (await transform(useLibraryStore.getState().projects[0]!))!;
+    onCommit?.(true);
+    return { status: 'changed' as const, project: next };
+  });
+  const apply: NonNullable<CanvasActions['applyAskSetFullSize']> = async request => {
+    const editor = useEditorStore.getState();
+    const source = editor.document!;
+    editor.commitCompletedDocumentResourceCommand('Ask edit', source, { ...source, name: 'Kept photo' },
+      () => undefined, () => undefined, undefined, 0, request.mutation);
+    return useEditorStore.getState().document;
+  };
+  const actions = { switchDocumentTab: vi.fn(), applyAskSetFullSize: vi.fn(apply),
+    sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(150) })) } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepTile('photo-1'));
+  expect(useEditorStore.getState().document!.name).toBe('Kept photo');
+  const layerId = doc.layers[0]!.id;
+  act(() => useEditorStore.getState().setLayerVisibility(layerId, false, false));
+
+  await act(() => result.current.undoTile('photo-1'));
+
+  expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({ status: 'ready', canUndo: false });
+  expect(useEditorStore.getState().document).toMatchObject({ name: 'Photo 1', layers: [{ id: layerId, visible: false }] });
+  expect(useLibraryStore.getState().projects[0]!.documents[0]!.source).toMatchObject({ tileDocumentId: 'tile-1' });
 });
 
 it('resolves editor-mode set requests to the whole project when only the open photo tile is selected', async () => {

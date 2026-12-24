@@ -1,24 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
-import type { EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import type { EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
 
-import { askSparkPath } from './askSpark';
 import { energyIsLit, type EnergyTints, type EnergyView } from './energy';
-import { MOTION_MS, usePresence, motionStill, useMotionStill, watchMotionVisibility } from './motion';
-
-/** While a request runs, the photo's tone is also published here so chrome outside the canvas can borrow it. */
-const PHOTO_TONE = '--energy-photo-a';
-
-/**
- * Publishes (or clears) the photo's leading tone on the document root. One style write per request, no React
- * state: the composer reads it through `src/theme/energy.css`. Returns the undo, for an effect's cleanup.
- */
-export function publishEnergyPhotoTone(tone: string | null): () => void {
-  if (typeof document === 'undefined' || !tone) return () => {};
-  const root = document.documentElement;
-  root.style.setProperty(PHOTO_TONE, tone);
-  return () => { root.style.removeProperty(PHOTO_TONE); };
-}
+import { watchMotionVisibility } from './motion';
 
 /**
  * How many lit edges and marks are mounted. Chrome that must know "Ask is working right now" (the top-bar
@@ -30,7 +15,8 @@ const liveListeners = new Set<() => void>();
 const subscribeLive = (listener: () => void) => { liveListeners.add(listener); return () => { liveListeners.delete(listener); }; };
 const isLive = () => liveCount > 0;
 
-function useEnergyPresence(lit: boolean): void {
+/** Counts one lit primitive for `useEnergyLive` while it is mounted. */
+export function useEnergyPresence(lit: boolean): void {
   useLayoutEffect(() => {
     if (!lit) return undefined;
     liveCount += 1;
@@ -47,32 +33,6 @@ function useEnergyPresence(lit: boolean): void {
 /** True while any lit energy primitive is mounted. */
 export function useEnergyLive(): boolean {
   return useSyncExternalStore(subscribeLive, isLive, isLive);
-}
-
-/**
- * After Keep: one light travels from `from` to the middle of `to`, and `to` is lit once as it lands.
- * Two fixed overlay elements, positioned once and removed when their single animation ends (or after a
- * timeout where animations do not run). Returns false, and does nothing, without a target on screen.
- */
-export function playEnergyDrain(from: Readonly<{ x: number; y: number }>, to: Element | null): boolean {
-  if (typeof document === 'undefined' || !to) return false;
-  const target = to.getBoundingClientRect();
-  if (!(target.width > 0 && target.height > 0)) return false;
-  const make = (className: string, style: Record<string, string>) => {
-    const element = document.createElement('span');
-    element.className = className;
-    element.setAttribute('aria-hidden', 'true');
-    for (const [name, value] of Object.entries(style)) element.style.setProperty(name, value);
-    const remove = () => { element.remove(); };
-    element.addEventListener('animationend', remove);
-    element.addEventListener('animationcancel', remove);
-    window.setTimeout(remove, 4000);
-    document.body.append(element);
-  };
-  const px = (value: number) => `${String(Math.round(value))}px`;
-  make('energy-drain', { left: px(from.x), top: px(from.y), '--energy-dx': px(target.left + target.width / 2 - from.x), '--energy-dy': px(target.top + target.height / 2 - from.y) });
-  make('energy-landing', { left: px(target.left), top: px(target.top), width: px(target.width), height: px(target.height) });
-  return true;
 }
 
 /** How long an edge that has stopped stays mounted to fade out: `--energy-settle` in `src/theme/energy.css`. */
@@ -179,71 +139,6 @@ export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', 
     <span className="energy-edge-halo" />
     <span className="energy-edge-ring" data-energy-ring="bloom"><span className="energy-edge-light" data-mo-loop /></span>
     <span className="energy-edge-ring" data-energy-ring="core"><span className="energy-edge-light" data-mo-loop /></span>
-  </span>;
-}
-
-/** One four-point spark on a 16-unit grid, centred on the origin. */
-const SPARK = askSparkPath(0, 0, 3.4);
-const MARK_RING = 6.25;
-const ARC_PATH_LENGTH = 100;
-
-/**
- * The 14px mark beside a line of words: Ask's spark at the centre, breathing, with a short comet orbiting it
- * while work runs. Paused or drained it is a still grey ring around a still grey spark. With a measured fraction
- * the ring fills clockwise around a still spark. Under reduced motion nothing moves and the state shows by shape
- * and colour alone. `ask` as on `EnergyEdge`.
- */
-export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; ask?: boolean }>) {
-  const lit = energyIsLit(view);
-  useEnergyPresence(lit && ask);
-  const still = useMotionStill() || motionStill(); // the hook is false on its first render; the sync read keeps a reduced-motion first paint still
-  // The lit drawing stays for one swap after work stops, fading out over the drained ring, so the mark never blinks off.
-  const { leaving } = usePresence(lit, MOTION_MS.swap);
-  const [last, setLast] = useState<EnergyView | null>(lit ? view : null);
-  if (lit && (last?.state !== view.state || last.progress !== view.progress)) setLast(view);
-  const fading = leaving && last !== null;
-  const shown = lit || !fading ? view : last;
-  const drawn = lit || fading;
-  const known = drawn && shown.progress !== null;
-  const moving = drawn && !known && !still;
-  const fill = Math.min(1, Math.max(0, shown.progress ?? 0)) * ARC_PATH_LENGTH;
-  const stroke = { fill: 'none', strokeWidth: 1.5, strokeLinecap: 'round', pathLength: ARC_PATH_LENGTH, cx: 8, cy: 8, r: MARK_RING } as const;
-  const rest = { stroke: 'var(--border-control)' } as const;
-  const svg = useRef<SVGSVGElement>(null);
-  useEffect(() => {
-    // SMIL ignores the CSS pause rule: hold the comet and the breath while the tab is hidden.
-    const root = svg.current;
-    if (!moving || !root?.pauseAnimations) return undefined;
-    const sync = () => { if (document.visibilityState === 'hidden') root.pauseAnimations(); else root.unpauseAnimations(); };
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => { document.removeEventListener('visibilitychange', sync); };
-  }, [moving]);
-  return <span aria-hidden="true" data-energy-mark={shown.state} data-energy={drawn ? shown.state : 'drained'} className="energy-mark"
-    data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(shown.progress) } as CSSProperties : undefined}>
-    <svg ref={svg} viewBox="0 0 16 16" width="14" height="14" focusable="false" data-energy-mark-svg="true">
-      {!lit && <>
-        <circle {...stroke} data-energy-mark-track={fading ? undefined : 'true'} style={rest} />
-        <g transform="translate(8 8)"><g data-energy-mark-spark={fading ? undefined : 'still'}><path d={SPARK} style={{ fill: 'var(--border-control)' }} /></g></g>
-      </>}
-      {drawn && <g data-energy-mark-lit="true" style={fading ? { opacity: 0, transition: `opacity ${String(MOTION_MS.swap)}ms var(--ease-out)` } : undefined}>
-        <circle {...stroke} data-energy-mark-track="true" style={{ stroke: known ? 'var(--border-control)' : 'color-mix(in srgb, var(--ask) 22%, transparent)' }} />
-        {known && <circle {...stroke} data-energy-mark-fill="true" transform="rotate(-90 8 8)" strokeDasharray={`${String(fill)} ${String(ARC_PATH_LENGTH)}`}
-          style={{ stroke: 'var(--ask)', transition: 'stroke-dasharray var(--motion-base) var(--ease-ai-settle)' }} />}
-        {moving && <g data-energy-mark-comet="true">
-          <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
-          <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />
-          <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 1000)}s`} repeatCount="indefinite" />
-        </g>}
-        <g transform="translate(8 8)">
-          <g data-energy-mark-spark={moving ? 'breathing' : 'still'}>
-            <path d={SPARK} style={{ fill: 'var(--ask)' }} />
-            {moving && <animateTransform attributeName="transform" type="scale" values="1;0.88;1" keyTimes="0;0.5;1" calcMode="spline"
-              keySplines="0.2 0 0 1;0.2 0 0 1" dur={`${String(MOTION_MS.tempo / 1000)}s`} repeatCount="indefinite" />}
-          </g>
-        </g>
-      </g>}
-    </svg>
   </span>;
 }
 

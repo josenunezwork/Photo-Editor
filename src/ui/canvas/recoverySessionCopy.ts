@@ -3,6 +3,7 @@
  * deletion uses exact offered identities; restoration and dismissal do not
  * promise recovery copy cleanup. See sessionRecovery's conditional deletion.
  */
+import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import { NO_TIME } from '@/lib/shell/timeFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
@@ -26,6 +27,7 @@ export const RECOVERY_RESTORE_BATCH_COPY = {
   restoring: 'Restoring…',
   restored: 'Restored',
   skipped: 'Skipped: already open in a tab',
+  kept: 'Kept: no free tab to open it in',
   unconfirmed: 'Could not confirm it was restored',
   unattempted: 'Not started',
   unconfirmedHelp: 'Check your open tabs before trying again. The document may or may not have changed.',
@@ -33,14 +35,15 @@ export const RECOVERY_RESTORE_BATCH_COPY = {
 } as const;
 
 export function recoveryRestoreBatchSummary(statuses: readonly RecoveryRestoreStatus[]): string {
-  const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, unconfirmed: 0, unattempted: 0 };
+  const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, kept: 0, unconfirmed: 0, unattempted: 0 };
   for (const status of statuses) counts[status] += 1;
   // Only what happened is said; the first part names the noun and the rest lean on it.
   const parts = ([
-    [counts.restored, 'restored'], [counts.skipped, 'skipped'], [counts.unconfirmed, 'not confirmed'],
+    [counts.restored, 'restored'], [counts.skipped, 'skipped'], [counts.kept, 'kept'], [counts.unconfirmed, 'not confirmed'],
     [counts.restoring, 'restoring'], [counts.waiting, 'waiting'], [counts.unattempted, 'not started'],
   ] as const).filter(([count]) => count > 0);
-  return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '');
+  return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '')
+    + (counts.kept > 0 ? ` Up to ${countNoun(MAX_DOCUMENT_TABS, 'document')} can stay open at once. Save and close a tab, then restore the rest from File → Review Recovery Copies…` : '');
 }
 
 /** Not Now's accessible description and an About recovery line: closing is never a delete or a stop. */
@@ -50,6 +53,8 @@ export const recoveryDismissalNote =
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Copies';
 /** The Hub rail's entry, short enough for the 168 px rail (the File menu and dialogs keep the longer label). */
 export const RECOVERY_RAIL_LABEL = 'Recovery Copies…';
+/** The storage-full notice's button: old copies are the first thing to clear. */
+export const RECOVERY_STORAGE_FULL_ACTION = 'Review Copies…';
 export const RECOVERY_REVIEW_EMPTY = 'No recovery copies are waiting.';
 /** Why File → Review Recovery Copies… is unavailable: nothing waits outside the open tabs. */
 export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
@@ -110,13 +115,14 @@ export const RECOVERY_REVIEW_COPY = {
   subtitle: 'Bring back work from an earlier session.',
   about: 'How it works',
   aboutFacts: [
-    'Pixels come back at 8 bits per channel; full float precision is not kept.',
+    'A photo opened in 16 bits comes back in 16 when its recovery copy had room; any other comes back at 8 bits per channel.',
     'Named selections come back too, though older recovery copies may lack them.',
     'Undo history starts empty.',
     RECOVERY_REVIEW_EXCLUSION,
     'A recovery copy can still fail to restore if its data is damaged.',
   ],
   notNow: 'Not Now',
+  done: 'Done',
   loading: RECOVERY_REVIEW_LOADING,
   restoring: RECOVERY_REVIEW_RESTORING,
   empty: RECOVERY_REVIEW_EMPTY,

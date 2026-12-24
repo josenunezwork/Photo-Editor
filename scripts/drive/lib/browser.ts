@@ -1,5 +1,5 @@
-// The Playwright side of `app:drive`: one Chromium persistent context at a real device scale, listeners
-// that record page errors and egress, guards against native dialogs, and a `DrivePage` over it.
+// The Playwright side of `app:drive`: one Chromium persistent context at a real device scale whose only way
+// off this machine is the egress proxy, listeners that record page errors, guards against native dialogs, and a `DrivePage` over it.
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,8 +8,11 @@ import { chromium, type BrowserContext, type CDPSession, type Page } from '@play
 
 import type {} from '@/driver/driverApi';
 import { driverAnchorSelector } from '@/driver/driverAnchors';
+import type { StoredRunResult } from '../page/storedRuns';
 import { headlessLaunchOptions } from '../../headlessBrowser/launchOptions.mjs';
-import { isLocalRequestUrl } from './guards';
+import { egressArgs, startEgressProxy, watchEgress, withoutUrlQueries } from './egress';
+import { DriveFaults, answerPickers, applyLimits, probePage, watchAnnouncements, type DriveLimits } from './faults';
+import { readNetLog } from './netLog';
 import { installDriveCursor } from './pointer';
 import type { Box, DriverCalls, DrivePage, FrameMark, RunEvents, SeedFile } from './runner';
 
@@ -32,7 +35,8 @@ export function chromiumArgs(o: { width: number; height: number; scale: number }
     '--ignore-gpu-blocklist',
     '--no-first-run',
     '--no-default-browser-check',
-    '--disable-features=Translate,MediaRouter',
+    // Chrome keeps only the last such flag, so Playwright's own network-quieting entries are repeated here.
+    '--disable-features=Translate,MediaRouter,OptimizationHints,HttpsUpgrades',
   ];
 }
 
@@ -62,12 +66,17 @@ export interface DriveBrowserOptions {
   readonly cursor: boolean;
   readonly headed: boolean;
   readonly browser: 'chrome' | 'chromium';
+  /** Lower size limits served to the page (dev server only). */
+  readonly limits?: DriveLimits;
+  /** Stops the stand-in engine the take started. */
+  readonly stopEngine?: () => Promise<void>;
 }
 
 export interface DriveBrowser {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly drivePage: DrivePage;
+  /** Closes the browser, then adds its net log to `events.egress`: only a finished log is complete. */
   close(): Promise<void>;
 }
 
@@ -170,10 +179,15 @@ class Screencast {
   }
 }
 
+/** Launches the browser. It reaches this machine and `events.egress.allowHosts`, nothing else. */
 export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEvents, origin: string, log: (line: string) => void): Promise<DriveBrowser> {
   const profileDir = o.profile ?? await mkdtemp(join(tmpdir(), 'app-drive-profile-'));
   const fresh = o.profile === null;
-  const launch = headlessLaunchOptions({ args: chromiumArgs(o) });
+  const proxy = await startEgressProxy(events.egress);
+  // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read.
+  const netLogDir = await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
+  const netLogFile = join(netLogDir, 'net.json');
+  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port), `--log-net-log=${netLogFile}`] });
   const context = await chromium.launchPersistentContext(profileDir, {
     ...launch,
     channel: o.browser,
@@ -182,17 +196,19 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     deviceScaleFactor: o.scale,
     colorScheme: o.scheme,
     ignoreDefaultArgs: ['--enable-automation'],
+  }).catch(async (error: unknown) => {
+    await proxy.close();
+    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
   });
+  watchEgress(context, events.egress);
   const page = context.pages()[0] ?? await context.newPage();
 
-  page.on('pageerror', (error) => events.pageErrors.push(error.message.split('\n')[0]!.slice(0, 500)));
+  page.on('pageerror', (error) => events.pageErrors.push(withoutUrlQueries(error.message.split('\n')[0]!).slice(0, 500)));
   page.on('console', (entry) => {
     const text = entry.text();
     if (text.startsWith('[app:drive] native picker refused')) events.nativeDialogs.push(text.slice('[app:drive] '.length));
-    else if (entry.type() === 'error') events.consoleErrors.push(text.slice(0, 500));
-  });
-  context.on('request', (request) => {
-    if (!isLocalRequestUrl(request.url())) events.nonLoopbackRequests.push(request.url().slice(0, 300));
+    else if (entry.type() === 'error') events.consoleErrors.push(withoutUrlQueries(text).slice(0, 500));
   });
   // Intercepting the chooser keeps the OS file dialog from opening; nothing is chosen.
   page.on('filechooser', (chooser) => events.nativeDialogs.push(`file chooser (${chooser.isMultiple() ? 'multiple' : 'single'}) left unanswered`));
@@ -208,10 +224,13 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   });
 
   await context.addInitScript(refuseNativePickers);
+  await context.addInitScript(watchAnnouncements);
+  if (o.limits) await applyLimits(context, o.limits);
   if (o.cursor) await context.addInitScript(installDriveCursor);
   if (!fresh) await cleanReusedProfile(page, origin, log);
 
   const screencast = new Screencast(page, o);
+  const faults = new DriveFaults({ page, stopEngine: o.stopEngine ?? null });
   const drivePage: DrivePage = {
     mouse: page.mouse,
     driver: driverCalls(page),
@@ -237,6 +256,24 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
       const selector = driverAnchorSelector(anchor);
       if (selector) await page.locator(selector).first().scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => undefined);
     },
+    // As text: vite-node rewrites an `import()` written in this file into a helper the page does not have.
+    seedStoredRun: (request, projectId) => page.evaluate<StoredRunResult>(`import('/scripts/drive/page/storedRuns.ts')
+        .catch(() => { throw new Error('a stored run needs a dev server: a build serves no /scripts/ page'); })
+        .then((seed) => seed.seedStoredRun(${JSON.stringify(request)}, ${JSON.stringify(projectId)}))`),
+    answerPickers: (folder, files) => page.evaluate(answerPickers, { folder, files: files.map((file) => ({ name: file.name, bytes: file.bytes })) }),
+    setFault: (fault, on) => faults.set(fault, on),
+    reload: async (timeoutMs) => {
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: timeoutMs });
+      await page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: timeoutMs });
+      await page.evaluate((t) => window.__gimpshopDriver!.ready!({ timeoutMs: t }), timeoutMs);
+    },
+    probe: () => page.evaluate(probePage),
+    setView: async (view) => {
+      await page.setViewportSize(view ?? { width: o.width, height: o.height });
+      await page.emulateMedia({ colorScheme: view?.scheme ?? o.scheme });
+    },
+    waitForText: (text, present, timeoutMs) => page.getByText(text).locator('visible=true').first()
+      .waitFor({ state: present ? 'visible' : 'hidden', timeout: timeoutMs }).then(() => true, () => false),
     viewport: () => page.viewportSize() ?? { width: o.width, height: o.height },
     screenshot: async (file, clip) => {
       await page.screenshot({ path: file, scale: 'device', animations: 'allow', ...(clip ? { clip: clip as Box } : {}) });
@@ -261,6 +298,13 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     };
     const outcome = await Promise.race([shut(), timeout]);
     if (outcome === 'timeout') log(`the browser did not close within ${CLOSE_TIMEOUT_MS.toString()} ms; leaving it to process exit`);
+    await proxy.close();
+    try {
+      events.egress.explain(await readNetLog(netLogFile));
+    } catch (error) {
+      log(`the net log could not be read (${error instanceof Error ? error.message : String(error)}); any host not known to be Chrome's own counts as the app's`);
+    }
+    await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     if (fresh) await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
   };
   return { context, page, drivePage, close };

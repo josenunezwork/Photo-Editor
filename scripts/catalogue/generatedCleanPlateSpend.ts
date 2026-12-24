@@ -3,6 +3,12 @@ import { isAllowedEmptyImageFinishReason } from '@/lib/automation/generalImage/p
 import {
   invokeSingleCallViaAiKeys, SINGLE_CALL_ABORT_MICROS, type SingleCallPayload, type SingleCallReply,
 } from '../engine-eval/imggenCoreFlowPilot';
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
+import { PRICE, type CropLeaves } from '../quality/cropDoor';
+import { nothingLeft } from '../quality/neverSent';
+import { dirname } from 'node:path';
+import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/read';
+import { recordSpend } from '../spendTotal/record';
 
 const HARD_CAP = 3_000_000;
 type Entry = {
@@ -27,21 +33,22 @@ export function cleanPlateSpendCap(raw: string | undefined): number {
   return micros;
 }
 
-export async function openCleanPlateLedger(path: string, cap: number) {
+/** The cap binds this file only. Every hold and charge is also counted, not capped, in the shared `spendLog`. */
+export async function openCleanPlateLedger(path: string, cap: number, spendLog: string | null = machineSpendLogPath()) {
   if (!Number.isSafeInteger(cap) || cap < 1 || cap > HARD_CAP) throw new Error('Invalid clean-plate spend cap.');
   const file = await open(path, 'a', 0o600);
   try {
     return await loadLedger(path, cap, async (entry: Entry) => {
       await file.writeFile(JSON.stringify(entry) + '\n');
       await file.sync();
-    }, () => file.close());
+    }, () => file.close(), spendLog);
   } catch (error) {
     await file.close();
     throw error;
   }
 }
 
-async function loadLedger(path: string, cap: number, append: (entry: Entry) => Promise<void>, close: () => Promise<void>) {
+async function loadLedger(path: string, cap: number, append: (entry: Entry) => Promise<void>, close: () => Promise<void>, spendLog: string | null) {
   const entries = (await readFile(path, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line) as Entry);
   const opened = new Map<string, { micros: number; attempt: 1 | 2 }>();
   const history = new Map<string, { attempts: 1 | 2; status?: string; micros?: number; verifiedEmptyReply?: true }>();
@@ -87,25 +94,37 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
     snapshot, close,
     async generate(id: string, quote: number, payload: SingleCallPayload,
       dispatch: (payload: SingleCallPayload) => Promise<SingleCallReply> = request => invokeSingleCallViaAiKeys('gemini', request),
-      options?: { readonly attempt?: 1 | 2 }) {
+      options?: { readonly attempt?: 1 | 2; readonly leaves?: CropLeaves }) {
+      const leaves = options?.leaves;
+      if (QUALITY_CHOICE_ON && !leaves) throw new Error('A crop leaves only through the quality choice.');
       const attempt = options?.attempt ?? 1;
       if (attempt !== 1 && attempt !== 2) throw new Error('Invalid clean-plate request or reservation.');
       if (!admits(id, quote, attempt)) return null;
       if (payload.provider !== 'gemini' || payload.imageSize !== '1K' || !Number.isSafeInteger(quote) || quote < 1) {
         throw new Error('Invalid clean-plate request or reservation.');
       }
+      if (leaves && !await leaves.ask(quote, settled)) return null;
+      let reservedAt: string | undefined;
+      const run = spendRunKey(dirname(path));
       const record = async (details: Omit<Entry, 'id' | 'spendCapMicros' | 'timestamp'>) => {
         const entry = { ...details, ...(attempt === 2 ? { attempt } : {}), id, spendCapMicros: cap, timestamp: new Date().toISOString() };
         apply(entry);
-        await append(entry);
+        reservedAt ??= entry.timestamp;
+        const share = () => recordSpend(spendLog, { event: entry.status === 'transport-unknown' ? 'unconfirmed' : entry.event, tool: 'clean-plate',
+          run, call: spendCallKey('clean-plate', run, id, attempt, reservedAt!), micros: entry.micros, reservedMicros: quote,
+          model: payload.model, at: entry.timestamp });
+        // A hold that could not be written throws here and nothing is sent, so it is not shared. A charge always is.
+        if (entry.event === 'reserved') { await append(entry); await share(); }
+        else try { await append(entry); } finally { await share(); }
       };
       await record({ event: 'reserved', micros: quote });
       const started = performance.now();
       let reply: SingleCallReply | undefined;
       try {
         reply = await dispatch(payload);
-      } catch {
+      } catch (error) {
         // A transport failure can occur after billing. Record the full hold and halt further dispatch.
+        if (leaves && nothingLeft(error)) reply = { ok: false, chargedMicros: 0, costStatus: 'no-charge-reported', fatalBillingOrAuth: true, errorReason: 'missing-gemini-key', errorClass: 'auth' };
       }
       const confirmedNoCharge = reply?.costStatus === 'no-charge-reported'
         && (reply.fatalBillingOrAuth || /^gemini-http-4\d{2}$/u.test(reply.errorReason ?? ''));
@@ -118,6 +137,10 @@ async function loadLedger(path: string, cap: number, append: (entry: Entry) => P
       const durationMs = Math.round(performance.now() - started);
       await record({ event: 'settled', micros, status, usage: reply?.reportedUsage, durationMs,
         ...(isRetryableCleanPlateEmptyReply(reply, quote) ? { verifiedEmptyReply: true as const } : {}) });
+      // A failure nobody can price may have been billed, so it is no clear answer.
+      await leaves?.ended(reply?.errorReason === 'missing-gemini-key' ? 'never-left' : reply && (reply.ok || status !== 'upper-bound') ? 'answered' : 'unclear', 
+        reply && !reply.ok ? reply.errorReason ?? 'no-picture' : undefined,
+        reply?.ok && status === 'upper-bound' ? PRICE.unread : micros > quote || micros > SINGLE_CALL_ABORT_MICROS ? PRICE.more : undefined);
       return { reply, micros, status, durationMs };
     },
   };

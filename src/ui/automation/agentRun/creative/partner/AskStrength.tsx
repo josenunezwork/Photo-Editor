@@ -7,6 +7,7 @@ import { ASK_COPY } from './askCopy';
 import { askLookLabel } from './askDraftBarCopy';
 import { AskResultAmountContext } from './AskResultBar';
 import { AskTip } from './AskTip';
+import { ASK_SPARK_PATH } from '@/ui/primitives/askSpark';
 
 /** MAGIC1 A2: the coordinator's admitted range for `set-strength` (whole percent of the request's own values). */
 export const ASK_STRENGTH_MIN = 0;
@@ -111,8 +112,6 @@ export const ASK_STRENGTH_DETENT = 100;
 export const ASK_STRENGTH_SNAP = 4;
 /** Where the line sits in the control's height; the thumb's label has the room above it. */
 const TRACK_Y = '68%';
-/** The four-point Ask spark on its 16-unit grid (the same path as the AskMark primitive; this one is the thumb). */
-const SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
 /** A drag position as a whole percent; within the snap band of 100 it is 100. Exported so the rule is tested by itself. */
 export function askStrengthFromFraction(fraction: number): number {
@@ -223,7 +222,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
   return <AskTip content={ASK_COPY.strengthTip}><div role="slider" tabIndex={enabled ? 0 : -1} aria-label={label} aria-orientation="horizontal"
     aria-valuemin={ASK_STRENGTH_MIN} aria-valuemax={ASK_STRENGTH_MAX} aria-valuenow={value} aria-valuetext={valueText}
     aria-disabled={enabled ? undefined : true} data-ask-dose="true" data-held={held || undefined} data-disabled={enabled ? undefined : ''}
-    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-40'}`}
+    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-dim'}`}
     onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerCancel} onDoubleClick={doubleClick}>
     {/* The label and the track share one box, so the label's `left` is the thumb's own. The line sits low in it
         (`TRACK_Y`) and the label takes the room above, inside the control's height: nothing overhangs the bar. */}
@@ -238,14 +237,14 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
             {sheenRuns ? <animateTransform attributeName="gradientTransform" type="translate" from="-1 0" to="1 0" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </linearGradient>
         </defs>
-        <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--control-track)" />
+        <rect data-ask-dose-track="true" x="0" y="-1" width="100%" height="2" rx="1" fill="var(--slider-track)" />
         {direction === 'none' ? null : <rect data-ask-dose-fill={direction} x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1"
           fill="var(--ask-action)" fillOpacity={direction === 'less' ? 0.45 : 1} />}
         {sheenRuns ? <rect data-ask-dose-sheen="true" x={`${fillX.toString()}%`} y="-1" width={`${fillWidth.toString()}%`} height="2" rx="1" fill={`url(#${sheenId})`} /> : null}
         <line data-ask-dose-detent="true" x1="50%" x2="50%" y1="-5" y2="5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity={0.7} />
         <svg x={`${percent.toString()}%`} overflow="visible" width="1" height="1">
           <g ref={thumb} data-ask-dose-thumb="true" data-ask-dose-scale={scale} style={{ transform: `scale(${scale.toString()})`, transition: still || held ? 'none' : 'transform var(--mo-swap) var(--ease-out)' }}>
-            <path d={SPARK_PATH} transform="translate(-8 -8)" fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
+            <path d={ASK_SPARK_PATH} transform="translate(-8 -8)" fill="var(--ask)" stroke="var(--ask)" strokeWidth={1.5} strokeLinejoin="round" />
           </g>
         </svg>
       </svg>

@@ -40,11 +40,13 @@ import type { GeneralImageCollectionBudgets } from '@/lib/automation/generalImag
 import { createCollectionFilesystem } from '@/lib/automation/generalImage/collection/collectionFilesystem';
 import { createCollectionDeliveryActions } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
 import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import type { GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { downloadBlob } from '@/lib/export/encode';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { FIELD_CLASS, TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { CollectionCensus } from './CollectionCensus';
 import { CollectionBudgetFields } from './CollectionBudgetFields';
 import { hasCollectionNumericRepairCapability } from './collectionNumericRepair';
@@ -63,6 +65,7 @@ import { collectionResumeMode } from './collectionResumeMode';
 import { sameCollectionUiContext } from './collectionCurrentness';
 import { isCollectionExecutionReady, isCollectionMethodEligible, prepareCollectionManifest } from './collectionPrepare';
 import { COLLECTION_COPY as COPY } from './collectionCopy';
+import { UnreadableCollections } from './UnreadableCollections';
 
 type Controller = ReturnType<typeof createGeneralImageCollectionController>;
 type View = ReturnType<Controller['getSnapshot']>;
@@ -134,6 +137,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
   const [retry, setRetry] = useState<Readonly<{ snapshot: GeneralImageCollectionSnapshot; item: GeneralImageCollectionItemSnapshot; review: Awaited<ReturnType<typeof delivery.prepareRetry>> }> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  const noteUnreadable = useCallback(() => { if (mounted.current) setNotice(COPY.someUnreadable); }, []);
   const pending = useRef<AbortController | null>(null);
   const [revisionParent, setRevisionParent] = useState<GeneralImageCollectionSnapshot | null>(null);
   const subset = useRef<CollectionRepairSubset | null>(null), subsetAbort = useRef<AbortController | null>(null);
@@ -167,14 +171,14 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     let cancelled = false;
     preparedReference.current?.release(); preparedReference.current = null; setReferencePreview(null); setReferenceAvailable(false); setMethods([]); setMethodKey(''); setSampleTrial(false); setNumericRepair(false); setHistory([]);  registry.current.clear(); setCensus([]); setIntakeProgress({ checked: 0, total: 0 });
     if (!projectId) return;
-    void Promise.all([(preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)), store.list(projectId)]).then(([library, jobs]) => { if (!cancelled) { if (library.status === 'ready') setMethods(library.methods); setHistory(jobs); } }, () => { if (!cancelled) setError(COPY.error); });
+    void Promise.all([(preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)), store.list(projectId, noteUnreadable)]).then(([library, jobs]) => { if (!cancelled) { if (library.status === 'ready') setMethods(library.methods.filter(item => !lookHasUnreadableVersion(library, item.methodId))); setHistory(jobs); } }, () => { if (!cancelled) setError(COPY.error); });
     return () => { cancelled = true; };
-  }, [projectId, clearSubset]);
+  }, [projectId, clearSubset, noteUnreadable]);
 
   useEffect(() => {
     let cancelled = false;
     if (inactive || !projectId) return;
-    void (preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)).then(library => { if (!cancelled && !inactiveRef.current && library.status === 'ready') setMethods(library.methods); });
+    void (preparedCapability.current ? listProjectMethods(projectId, preparedCapability.current) : listProjectMethods(projectId)).then(library => { if (!cancelled && !inactiveRef.current && library.status === 'ready') setMethods(library.methods.filter(item => !lookHasUnreadableVersion(library, item.methodId))); });
     return () => { cancelled = true; };
   }, [projectId, inactive, methodLibraryRefreshToken, status?.methodPreparedReference]);
   useEffect(() => {
@@ -289,7 +293,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
     let admission: CollectionEditionSubsetLink | null = null;
     try {
       const library = await (preparedCapability.current ? listProjectMethods(project, preparedCapability.current) : listProjectMethods(project));
-      if (!current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle) || library.status !== 'ready' || !library.methods.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest)) throw new Error('stale');
+      if (!current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle) || library.status !== 'ready' || lookHasUnreadableVersion(library, method.methodId) || !library.methods.some(item => item.methodId === method.methodId && item.contentDigest === method.contentDigest)) throw new Error('stale');
       const freshTicket = await store.captureProjectTicket(project, library.fence);
       if (!freshTicket || !current(request, project) || !await isCollectionLearningDraftLifecycleCurrent(lifecycle)) throw new Error('stale');
       const prepared = await prepareCollectionManifest({ census, method, status, values, goal, criteria: criteria.split('\n').map(text => text.trim()).filter(Boolean).length ? criteria.split('\n').map(text => text.trim()).filter(Boolean) : [goal.trim()], sharePreviews, shareImageService: shareImages, numericRepair, preparedReference: preparedReference.current ?? undefined, sampleTrial, sampleRegistry: registry.current, current: { signal: request.signal, isCurrent: () => current(request, project) }, onSamplePrepared: (asset: GeneralImageCollectionPreparedSelectionSheet) => { releaseSample(); sampleSheet.current = asset; }, budgets: { ...budgets, imageMicros: method.definition.artifact.kind === 'image-service' ? budgets.imageMicros : 0 } });
@@ -433,7 +437,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       await controller?.stop(); delivery.revoke(); registry.current.clear();
       if (!mounted.current) return;
       controllerRef.current = null; setController(null); setView(null); setReopened(null); setInspected(null); setRetry(null); setNotice(null); setCensus([]); setIntakeProgress({ checked: 0, total: 0 }); setReattached(false); setDestinationReady(false); setSampleTrial(false); setNumericRepair(false); setSharePreviews(false); setShareImages(false); setError(null);
-      try { setHistory(await store.list(projectId)); } catch { if (mounted.current) setError(COPY.error); }
+      try { setHistory(await store.list(projectId, noteUnreadable)); } catch { if (mounted.current) setError(COPY.error); }
     } finally { endBusy(token); }
   }
   async function deliverRetained() {
@@ -463,7 +467,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       if (!removed) throw new Error('busy');
       if (mounted.current) {
         releaseReference(); registry.current.clear();  controllerRef.current = null; setController(null); setView(null); setReopened(null); setInspected(null); setRetry(null); setConfirmDelete(false); setSampleTrial(false); setNumericRepair(false); setCensus([]); setIntakeProgress({ checked: 0, total: 0 }); setDestinationReady(false); setReattached(false);
-        setHistory(await store.list(original.fence.projectId));
+        setHistory(await store.list(original.fence.projectId, noteUnreadable));
       }
     } catch { if (mounted.current) setError(COPY.error); }
     finally { endBusy(token); }
@@ -587,8 +591,8 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         {intakeProgress.total ? <CollectionCensus rows={censusRows} checked={intakeProgress.checked} total={intakeProgress.total} /> : null}
         {actions?.openGeneralImageCollectionLearningSource && onDevelopMethod ? <CollectionLearningOption census={census} selected={learning.selected} disabled={inactive || busy || individual.opening || active || !collectionLearningCriteria(goal, criteria) || census.length !== intakeProgress.total} opening={learning.isOpening} onSelect={id => { if (!inactiveRef.current) learning.setSelected(id); }} onDevelop={() => { if (!inactiveRef.current && !isBusy()) void learning.develop(); }} onCancel={learning.cancel} /> : null}
         <CollectionReferenceSetup method={method} status={status} preview={referencePreview} disabled={locked} sourceReady={learning.lifecycle.current !== null && census.length > 0 && census.length === intakeProgress.total} onFile={event => void chooseReference(event)} onRemove={() => { if (!inactiveRef.current && !isBusy()) releaseReference(); }} />
-        <label className="grid gap-1">{COPY.goal}<textarea className="control-field focus-ring min-h-20 rounded bg-control-fill p-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" value={goal} disabled={locked || subset.current !== null} maxLength={300} onChange={event => { if (!inactiveRef.current && !subset.current) { learning.invalidate(); setGoal(event.target.value); } }} /></label>
-        <label className="grid gap-1">{COPY.criteria}<textarea className="control-field focus-ring min-h-20 rounded bg-control-fill p-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" value={criteria} disabled={locked} onChange={event => { if (!inactiveRef.current) { learning.invalidate(); setCriteria(event.target.value); } }} /><span className="text-secondary">{COPY.criteriaMeaning}</span></label>
+        <label className="grid gap-1">{COPY.goal}<textarea className={TEXT_AREA_CLASS.panel + ' min-h-20'} value={goal} disabled={locked || subset.current !== null} maxLength={300} onChange={event => { if (!inactiveRef.current && !subset.current) { learning.invalidate(); setGoal(event.target.value); } }} /></label>
+        <label className="grid gap-1">{COPY.criteria}<textarea className={TEXT_AREA_CLASS.panel + ' min-h-20'} value={criteria} disabled={locked} onChange={event => { if (!inactiveRef.current) { learning.invalidate(); setCriteria(event.target.value); } }} /><span className="text-secondary">{COPY.criteriaMeaning}</span></label>
         <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={sharePreviews} disabled={locked} onChange={event => { if (!inactiveRef.current) setSharePreviews(event.target.checked); }} label={COPY.visualSharing} />
         {imageMethod ? <Checkbox rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11" checked={shareImages} disabled={locked} onChange={event => { if (!inactiveRef.current) setShareImages(event.target.checked); }} label={COPY.imageSharing} /> : null}
         <CollectionSampleOption status={status} method={method} census={census} budgets={budgets} value={sampleTrial} disabled={locked} onChange={value => { if (!inactiveRef.current) setSampleTrial(value); }} />
@@ -596,7 +600,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
         {method && status && census.some(entry => entry.status !== 'failed') && !modelHoldsSupported ? <p className="text-secondary">{SAMPLE_COPY.holdUnsupported}</p> : null}
         <CollectionBudgetFields budgets={budgets} disabled={locked} onChange={value => { if (!inactiveRef.current) setBudgets(value); }} />
         <p className="text-secondary">{sampleTrial ? SAMPLE_COPY.coverage : COPY.firstEligible}</p><button type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} aria-disabled={busy || undefined} disabled={!method || !sharePreviews || !census.length || !learning.lifecycle.current || !goal.trim() || !criteriaValid || !modelHoldsSupported || !isCollectionExecutionReady(status) || (method !== null && isCollectionReferenceMethod(method) && (!preparedReference.current || !canPrepareCollectionReferenceMethod(method, status))) || (numericRepair && !hasCollectionNumericRepairCapability(status)) || (sampleTrial && (!hasCollectionSampleCapability(status) || !hasCollectionSampleCandidates(census) || !canAffordCollectionSample(status, method, budgets)))} onClick={() => { if (!isBusy()) void start(); }}>{COPY.test}</button>
-        <section aria-label={COPY.history} className="grid gap-2">{history.map(saved => <button key={saved.fence.collectionId} type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void openHistory(saved); }}>{COPY.openHistory(saved.manifest.goal)}</button>)}</section>
+        <section aria-label={COPY.history} className="grid gap-2">{history.map(saved => <button key={saved.fence.collectionId} type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void openHistory(saved); }}>{COPY.openHistory(saved.manifest.goal)}</button>)}{projectId ? <UnreadableCollections disabled={busy} projectId={projectId} revision={history} /> : null}</section>
       </> : <>
         <CollectionRunSummary snapshot={snapshot} phase={view?.phase ?? null} pauseReason={view?.pauseReason ?? null} readOnly={!controller} />
         {!controller ? <p className="text-secondary">{COPY.readOnly}</p> : <p role="status">{COPY.phases[view?.phase ?? 'idle']}</p>}
@@ -622,7 +626,7 @@ export function CollectionTask({ initialGoal, initialStatus, initialProjectId, p
       {snapshot || revisionParent ? <CollectionEditionPanel editions={revision.editions} edition={revision.edition} taskLinks={revision.taskLinks} subsetLinks={revision.subsetLinks} busy={revision.busy} workflowLocked={subset.current !== null || mergeContext !== null} disabled={inactive || taskBusy || editionRunBlocked || individual.opening || learning.isOpening} canRepair={!!actions?.openGeneralImageCollectionRevisionSource && !!onReviseVersion} destinationAccess={revision.destinationAccess} destinationReady={revision.destinationReady} outcome={revision.outcome} artifactDestinationAccess={revision.artifactDestinationAccess} artifactDestinationReady={revision.artifactDestinationReady} artifactOutcome={revision.artifactOutcome} recovery={revision.recovery} onCancelReservation={id => { if (!isBusy()) void revision.cancelReservation(id); }} onArtifactDestination={() => { if (!isBusy()) void revision.deliverArtifact('chooseArtifactDestination'); }} onArtifactRenew={() => { if (!isBusy()) void revision.deliverArtifact('renewArtifactDestination'); }} onArtifactDeliver={slot => { if (!isBusy()) void revision.deliverArtifact('deliverArtifact', slot.memberId); }} onArtifactReconcile={slot => { if (!isBusy()) void revision.deliverArtifact('reconcileArtifact', slot.memberId); }} onSelect={revision.select} onCreate={() => { if (!isBusy()) void revision.create(); }} onFreeze={() => { if (!isBusy()) void revision.freeze(); }} onAttach={revision.attach} onRepair={slot => { if (!isBusy()) void revision.repair(slot); }} onSubset={(ids, correction) => void prepareSubset(ids, correction)} onCheckAdmission={link => void checkSubset(link)} onOpenBatch={link => void checkSubset(link, true)} onDestination={() => { if (!isBusy()) void revision.deliver('chooseDestination'); }} onRenew={() => { if (!isBusy()) void revision.deliver('renewDestination'); }} onExport={() => { if (!isBusy()) void revision.deliver('exportEdition'); }} onReconcile={() => { if (!isBusy()) void revision.deliver('reconcileEdition'); }} onStop={revision.stop} /> : null}
       {revision.sourceRequired ? <p role="status">{EDITION_COPY.sourceRequired(revision.sourceRequired.label)}</p> : null}
       {mergeContext && snapshot?.fence.collectionId === mergeContext.link.collectionId ? <section className="grid gap-2"><p>{EDITION_COPY.mergeMeaning}</p><button type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} disabled={active || !selectedReplacements.length} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void mergeSubset(); }}>{EDITION_COPY.merge}</button></section> : null}
-      {!active ? <section className="grid gap-2"><label className="grid gap-1">{COPY.pairing}<input type="password" autoComplete="off" className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11" value={address} disabled={busy} onChange={event => { if (inactiveRef.current) return; setAddress(event.target.value); worker.current = null; setStatus(null); }} /></label><button type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} disabled={!address.trim()} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void pair(); }}>{COPY.checkWorker}</button>{status ? <p className="text-secondary">{COPY.recipients(status.provider, status.modelRouting.critic.model, status.modelRouting['expert-critic'].model, status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null)}</p> : null}</section> : null}
+      {!active ? <section className="grid gap-2"><label className="grid gap-1">{COPY.pairing}<input type="password" autoComplete="off" className={FIELD_CLASS.panel} value={address} disabled={busy} onChange={event => { if (inactiveRef.current) return; setAddress(event.target.value); worker.current = null; setStatus(null); }} /></label><button type="button" className={`${BUSY_CONTROL_CLASS} w-fit`} disabled={!address.trim()} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void pair(); }}>{COPY.checkWorker}</button>{status ? <p className="text-secondary">{COPY.recipients(status.provider, status.modelRouting.critic.model, status.modelRouting['expert-critic'].model, status.imageService ? `${status.imageService.provider} / ${status.imageService.model}` : null)}</p> : null}</section> : null}
     </div></fieldset>
     <Dialog open={confirmDelete} onOpenChange={open => { if (!inactiveRef.current && !isBusy()) setConfirmDelete(open); }} title={COPY.deleteCollection} description={COPY.deleteMeaning} role="alertdialog" initialFocusRef={cancelDelete}><div className="flex flex-wrap gap-2"><button type="button" className={BUSY_CONTROL_CLASS} aria-disabled={busy || undefined} onClick={() => { if (!isBusy()) void deleteCollection(); }}>{COPY.deleteCollection}</button><button ref={cancelDelete} type="button" className={BUSY_CONTROL_CLASS} aria-disabled={busy || undefined} onClick={() => { if (!inactiveRef.current && !isBusy()) setConfirmDelete(false); }}>{COPY.cancel}</button></div></Dialog>
     <CollectionRetryDialog open={retry !== null} busy={busy} fileName={retry?.review.fileName ?? null} onClose={() => { if (!inactiveRef.current && !isBusy()) setRetry(null); }} onConfirm={() => void confirmRetry()} onStop={() => void stop(COPY.retryStopRequested)} />

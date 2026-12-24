@@ -17,7 +17,7 @@ const remove = { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right
 const plan = (...operations: GeneralImageOperation[]) => ({ kind: 'operation-plan' as const, operations });
 
 describe('measured image operations', () => {
-  it('keeps native Keep of spatial adjustments byte-identical to main when native is larger than working', () => {
+  it('keeps native Keep of spatial adjustments on native radii when native is larger than working', () => {
     const maskSize = { width: 40, height: 30 };
     const mask = Uint8Array.from({ length: maskSize.width * maskSize.height }, (_, i) => (i % maskSize.width) * 6 % 256);
     const native = { width: 80, height: 60, data: new Uint8Array(80 * 60 * 4) };
@@ -40,14 +40,14 @@ describe('measured image operations', () => {
       }
       digests[node.type] = hash.digest('hex');
     }
-    // Keep stays on the node's native-pixel radii. unsharp-mask and sharpen: recorded on main at 869f02fbc2.
-    // gaussian-blur (stdDevY 30 passes the old 24 px cap) and clarity (now the WebGL clarity) moved on purpose
-    // in tl10-clarityparity and were recorded there; layerProgramAdjustments.clarityParity.test.ts proves them.
+    // Keep stays on the node's native-pixel radii. Recorded again when the kernels took the editor shaders' blur,
+    // and when they cut each result to a half float before the byte (649 of 38,400 channels at most, by one level);
+    // layerProgramAdjustments.parity.test.ts proves the pixels.
     expect(digests).toStrictEqual({
-      'gaussian-blur': 'cd1f91aa67b0aabb1d684c9ead54dd5760b76928355644bd0c2e602ce7bd56d1',
-      'unsharp-mask': '1994e90fc1d190d9d8e5149d1ffcb26198d405a9294e0b1e70b9d0be1504bd1a',
-      sharpen: '05179a97072dd44d4e5c0a9435529c225d82b7171391504ebe7687baead2abb5',
-      clarity: 'df6f35150f7c0800db8650ef4db26866da4a801db36461d6e51e0bb898db2387',
+      'gaussian-blur': '131b27d7d9c288adb91c3272d9f62eba0f5a74c5acb2f9bc30f11b9beadc61fd',
+      'unsharp-mask': '114fb42c75c00b1b1b253d3587e77d1001e4d75e75e080109350cf422dfca8fb',
+      sharpen: '8873cdf47ce40c2d0b7c2edfc20625a0b5add102389a0e39dde0876724521fca',
+      clarity: '27ae176393382b2609ee2c7d8678bb9c9f48ab5394be0a1ab4bad27b677e2218',
     });
   });
 

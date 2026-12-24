@@ -68,13 +68,13 @@ Anchors are stable names for the controls a take needs, so a copy change does no
 CSS selector in `driverAnchors.ts`, preferably an attribute the app already writes; otherwise the component carries
 a `data-testid` named `drive-<area>-<thing>`, which changes nothing on screen. When several elements match, the first in
 document order wins. A fragile anchor can only be reached through copy or a library attribute and may break when
-the words change. `src/driver/drivingDoc.test.ts` checks this table against the catalogue.
+the words change.
 
 | Anchor | Meaning |
 | --- | --- |
 | `ask-composer` | The Ask text box. |
 | `ask-send` | The Ask send button (disabled until there are words). |
-| `ask-starter` | A starting-point tile in Ask; the first one in the document. |
+| `ask-starter` | A starter row in Ask; the first one in the document. |
 | `ask-keep-bar` | Keep on the draft bar over the photo, once Ask has a draft. |
 | `ask-point-tool` | Ask Point, which marks an object. |
 | `ask-brush-tool` | Ask Brush, which marks an area. |
@@ -95,7 +95,11 @@ the words change. `src/driver/drivingDoc.test.ts` checks this table against the 
 | `project-detail-back` | Back from the open project. |
 | `project-options` | The Project options menu trigger. |
 | `catalogue-look-proposal` | The look proposal; its value says preparing, ready, starting or stuck. |
+| `look-model-question` | The line that asks before the look model downloads, while nobody has answered it. |
 | `automation-job` | A job row in the Automation jobs dialog; the first one in the document. |
+| `automation-job-more` | More on the first job row, which holds its report and files. |
+| `automation-job-files` | The report and files list inside More on a job row. |
+| `automation-job-report` | The run report inside the files list. |
 | `review` | The Review screen of a project run. |
 | `review-grid` | The first photo grid in Review (one per section); its tiles are cards. |
 | `review-card` | A result card; the first one in the document. |
@@ -126,31 +130,80 @@ Pass a scenario (a name under `scripts/drive/scenarios/` or a path to a `.json` 
 | `--scheme dark\|light` | `dark` | Colour scheme. |
 | `--profile <dir>` | fresh | Reuses a browser profile so cached on-device models survive. Stale service workers and shell caches are cleared first; the model cache is kept. |
 | `--cursor` | off | Draws a pointer that follows the real mouse. Added by the script, never by the app. |
+| `--allow-host <host>` | none | Lets the app reach one more host, by exact name; repeatable. There is no wildcard. |
 | `--headed` | off | Shows the browser window. |
 | `--browser chrome\|chromium` | `chrome` | The installed Google Chrome, or Playwright's Chromium. |
 
 Output in the folder: `NN-<name>.png` for each `shot` step, `frames/` and a screencast when a recording ran,
 `failed.png` when a step failed, and `run.json` (schema `drive-run-v1`): per-step timings, the idle waits, shots,
-marks, page and console errors, driver errors, any request that left the machine, and native dialogs it refused.
-The last line printed is `out: <folder>`.
+marks, page and console errors, driver errors, `allowHosts`, `blockedRequests`, `blockedDetails`, `allowedRequests`,
+`browserOwnBlocked`, and native dialogs it refused. The last two lines printed are `blocked hosts: ...` and `out: <folder>`.
 
-Exit code: `0` all steps passed; `1` a step failed, the page threw, or a request left this machine (unless the
-scenario allows model downloads); `2` bad arguments or the build has no driver.
+Exit code: `0` all steps passed; `1` a step failed, the page threw, or the app tried to reach a host outside
+this machine that the run does not allow; `2` bad arguments or the build has no driver.
+
+### Network
+
+The browser can reach this machine and nothing else. `localhost`, `*.localhost`, `127.0.0.1` and `[::1]` connect
+directly, so a stand-in engine on loopback works; every other connection goes to a proxy inside the script, which
+refuses it before it leaves. That covers workers, service workers and WebSockets as well as the page. An address the
+app tried is listed in `run.json` under `blockedRequests` as host and path, never with its query string or headers
+(host only for a bare connection), and the run exits `1`. `blockedDetails` adds the kind of request and the frame, worker
+or origin that made it.
+
+To let a host through, name it exactly: `"allowHosts": ["models.example.com"]` in the scenario, or `--allow-host`. A
+redirect needs its own entry. An allowed host gets whatever the app sends it, so list only what the take needs.
+
+Chrome makes requests of its own (updates, sign-in, Safe Browsing). They are refused too, appear under
+`browserOwnBlocked` and do not fail the run. The driver tells them apart by Chromium's net log, which gives every request
+its initiator: an origin for a page, frame or worker, none for Chrome. The log is complete only once the browser has
+closed, so `driveScenario` closes it before judging; a script that calls `runScenario` itself passes
+`settle: browser.close` for the same result. Without that, a host Chrome is not already known to use fails the run. A host
+that both Chrome and the page ask for fails it too. The log holds full URLs, so it is deleted as soon as it is read.
+
+An agent's own script gets the same block from `launchDriveBrowser`: the allow list is the argument to `emptyRunEvents`.
+
+`DRIVE_REAL_BROWSER=1 npx vitest run "scripts/drive/lib/egress.chromium.test.ts"` proves the block in a real headless
+Chromium; without the variable it is skipped.
 
 ### Scenarios shipped
 
 | Name | Shows |
 | --- | --- |
 | `project-grid` | The Sample products project on its photo grid, every thumbnail painted. |
-| `project-review-held` | Sample products after "Use This Look on All", then Review with ready and held tiles. Uses the on-device look model. |
+| `project-tour` | Sample products from its suggested look to its export: Use This Look, See Them Together, Keep, Export. The drawn photos need no look model, so it runs with no download and no engine. |
 | `editor-layers` | A sample photo in the Pro workspace with a text layer added through the Text tool; records a screencast. |
 | `ask-empty` | A sample photo with Ask open on its empty state. |
 | `automation-recorded` | Two edits recorded through History's record control, then Stop with the automation sheet open. |
+| `failure-ask-engine-stopped` | Ask with an engine that stopped answering. Nothing is sent: the request waits for Reconnect. |
+| `failure-ask-offline` | Ask offline with the engine out of reach: the engine’s panel cannot load, and Try Again opens it once back online. |
+| `failure-canceled-batch` | A canceled run over a project, in Activity, with its report open. |
+| `failure-canceled-look` | A canceled run of a look, in Activity, with its report open. |
+| `failure-canceled-rollout` | A canceled run trying one adjustment across a project, in Activity, with its report open. |
+| `failure-canceled-series` | A canceled run of a reviewed series, in Activity, with its report open. |
+| `failure-canceled-steps` | A canceled run of recorded steps, in Activity, with its report open. |
+| `failure-export-late-stop` | An export that finishes under the pointer on Stop Export, and one late click there: no second export starts. |
+| `failure-export-stopped` | An export of many photos stopped partway, and one more click where Stop Export was. |
+| `failure-linked-file-locked` | A photo linked to a file that was locked again: the browser no longer gives permission. |
+| `failure-linked-file-missing` | A photo linked to a file that was moved or deleted. |
+| `failure-look-sample-held` | The Looks preview on a device without the look model. Nobody presses Download. |
+| `failure-no-document` | The last photo closed: the app goes back to Start, so the editor is never shown empty. |
+| `failure-photo-too-large` | A photo edited until its saved copy would go over the size one photo may have. |
+| `failure-project-too-large` | A folder whose photo details would go over the size one project may have. |
+| `failure-psd-memory` | A PSD export that would need more memory than the limit. |
+| `failure-psd-output` | A PSD export whose file would be over the size limit. |
+| `failure-run-failed` | A run that failed, in Activity. |
+| `failure-run-interrupted` | A run cut off by a reload, and an Ask run that a reload also stopped. |
+| `failure-run-uncertain` | A run canceled while a photo was being worked on: that photo may or may not be finished. |
+| `failure-storage-full` | A changed project photo saved on a device with no room left: the save and crash recovery both refuse. |
+
+The `failure-` scenarios show what people see when something goes wrong. Each looks at its state with `views`, so read
+the screenshots and the `probes` in `run.json` together. They need a dev server; the two Ask ones need `--serve dev`.
 
 ## Writing a scenario
 
-A scenario is plain JSON: `name` (lower-case letters, digits, dashes), `description`, optional `allowNetwork`, and
-`steps` (1 to 400). Add `"$schema": "drive-scenario-v1"`. Unknown keys and unknown anchors are rejected before the browser starts, with the
+A scenario is plain JSON: `name` (lower-case letters, digits, dashes), `description`, optional `allowHosts`, `engine` and
+`limits` (below), and `steps` (1 to 400). Add `"$schema": "drive-scenario-v1"`. Unknown keys and unknown anchors are rejected before the browser starts, with the
 location of the problem. `project-grid` is a complete example:
 
 ```json
@@ -158,7 +211,6 @@ location of the problem. `project-grid` is a complete example:
   "$schema": "drive-scenario-v1",
   "name": "project-grid",
   "description": "The built-in Sample products project open on its photo grid.",
-  "allowNetwork": "models",
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },
@@ -181,21 +233,32 @@ need updating when copy changes.
 
 | Step | Fields | Does |
 | --- | --- | --- |
-| `seed` | `seed`: `sampleProject`; or `project` with `name`, `files` (`"sample"` or a list of `samples/<file>`), `colorLabel?`; or `openImage` with `file`, `as?` (`document`, `layer`) | Creates a state through the driver's seed methods. Files are committed samples only. |
+| `seed` | `seed`: `sampleProject`; or `project` with `name`, `files` (`"sample"` or a list of `samples/<file>`), `colorLabel?`; or `openImage` with `file`, `as?` (`document`, `layer`); or `storedRun` with `kind` (`steps`, `batch`, `look`, `rollout`, `series`, `ask`), `ending` (`canceled`, `canceled-waiting`, `canceled-uncertain`, `failed`, `interrupted`, `running`) | Creates a state through the driver's seed methods. Files are committed samples only. `storedRun` stores one automation run for the seeded project through the job store's own calls (`scripts/drive/page/`, dev server only); `ask` is only ever `interrupted`, and `running` becomes interrupted at a `reload`. |
 | `goto` | `screen` (`hub`, `projects`, `project`, `editor`), `workspace?`, `ask?`, `openPhoto?` | Navigates. `project` uses the last seeded project; `openPhoto` (editor only) opens that project's first photo. |
 | `idle` | `quietMs?`, `timeoutMs?`, `models?` | Waits for the app to settle (see `idle()`); fails the step on timeout. |
 | `still` | `caret?`, `scrollbars?`, `off?` | Freezes transitions and hides the caret; `"off": true` undoes it. |
 | `clearToasts` | none | Dismisses toasts. |
 | `click` | a target, `double?`, `ms?`, `timeoutMs?` | Moves the real mouse to the target (scrolling it into view) and clicks. |
+| `clickAgain` | none | Presses the mouse where it already is, at once: a late or second click after something changed under the pointer. |
 | `hover` | a target, `ms?`, `timeoutMs?` | Moves the real mouse to the target. |
 | `type` | `text`, `perCharMs?` | Types with the real keyboard, character by character. |
 | `key` | `key` | One key press such as `Enter`, `Escape`, `ArrowLeft`, `t` or `Meta+a`. |
 | `drag` | `photo`: 2 to 200 `[fx, fy]` points, `ms?` | Presses at the first point, moves along the rest, releases. |
-| `wait` | `anchor`, `state?` (`present` default, `absent`), `timeoutMs?` | Polls until the anchor is on screen (or gone). Default 30 s. |
+| `wait` | `anchor` or `text`, `state?` (`present` default, `absent`), `timeoutMs?` | Polls until the anchor, or any text containing these words, is on screen (or gone). Default 30 s. |
+| `folder` | `name`, `files` (`samples/<file>` list) | The next folder or file picker answers with these files as real handles, so a project links to them. |
+| `fault` | `fault`: `storage-full`, `offline`, `linked-file-missing`, `linked-file-locked` or `engine-stopped`; `off?` | Makes that go wrong from now on; `"off": true` undoes it. A stopped engine stays stopped, and `reload` clears the storage and linked-file faults. |
+| `reload` | none | Loads the page again and waits for the driver. |
+| `probe` | `name` | Records in `run.json` where focus is, each visible message (box, in view, covered, clipped), open dialogs, and what live regions announced since the last probe. |
+| `views` | `name` | A screenshot and a probe at 1440x900 and 1280x720, Dark and Light, without reloading. |
 | `shot` | `name`, `anchor?` | Saves a PNG at device scale; with `anchor`, only that element. |
 | `record` | `action`: `start` or `stop` | Starts or stops a screencast into `frames/`. A recording must stop before another starts; one still running at the end is stopped for you. |
 | `mark` | `label` | Notes a label with a timestamp on the screencast clock, for cutting later. |
 | `pause` | `ms` | Waits, at most 10 s. |
+
+`"engine": "stand-in"` on the scenario starts the scripted engine (`scripts/standin/`) and opens the app connected to it;
+it needs `--serve dev`. `"limits"` lowers a size limit, in bytes, for the whole take, so a small sample goes over it:
+`psd-memory`, `psd-output`, `photo-record` or `project-details`. The dev server's module is rewritten on its way to the
+page; the sentence on screen then names the lower limit. None of this is in `src/`, so none of it can be in a build.
 
 There is deliberately no step that evaluates code or calls the automation bridge. If a take needs more, write a
 script against `scripts/drive/lib/` (`driveScenario`, `runScenario`, `launchDriveBrowser`) rather than widening the
@@ -219,9 +282,10 @@ finder are slow there; use `--headed` for them.
   `samples/<name>` and the script refuses paths naming held-out data or the fixture photo folder.
 - **Model features go through the normal path.** The driver never downloads a model, changes a setting, accepts a
   prompt or touches a spending, consent, recipient or credential module. If a take needs a model, the scenario
-  clicks the same control a person would. A scenario that lets on-device models download on first use must say
-  `"allowNetwork": "models"`; any other request that leaves the machine fails the run.
-- **Loopback only.** `--url` must be on this machine, and the run records every non-loopback request in `run.json`.
+  clicks the same control a person would. The app asks before any model download, so a take that answers no
+  question needs no `allowHosts`; one that presses **Download** must name the model hosts there. Any other request
+  is blocked and fails the run.
+- **Loopback only.** `--url` must be on this machine, and so must every request except to a host the run allows.
 - **No storage or network from driver code.** It never reads or writes browser storage and never calls `fetch`;
   seeding takes bytes from the caller. A boundary test enforces this.
 - **Output stays out of the repo.** Use `.tmp/` or a folder outside the checkout; never commit frames from real

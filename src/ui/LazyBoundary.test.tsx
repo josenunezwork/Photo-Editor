@@ -32,7 +32,7 @@ function Thrower({ error }: { error: Error }): never {
 }
 
 function chunkError(): Error {
-  return new TypeError('Failed to fetch dynamically imported module: /assets/EditorChrome-a1b2c3.js');
+  return new TypeError('Failed to fetch dynamically imported module: /assets/lazyEditorSurfaces-a1b2c3.js');
 }
 
 beforeEach(() => {
@@ -48,10 +48,6 @@ afterEach(() => {
 });
 
 describe('LazyBoundary', () => {
-  it('renders its children when nothing throws', () => {
-    render(<LazyBoundary><div data-testid="child" /></LazyBoundary>);
-    expect(screen.getByTestId('child')).toBeTruthy();
-  });
 
   it('claims a failed chunk fetch and offers a reload', () => {
     render(

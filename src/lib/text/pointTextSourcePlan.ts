@@ -1,3 +1,4 @@
+import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
@@ -81,16 +82,15 @@ export function planPointTextSourceV1(
   if (![displaySize.w, displaySize.h, offset.x, offset.y].every(Number.isFinite)) {
     return { kind: 'refused', reason: 'invalid-size' };
   }
-  return {
-    kind: 'grow',
-    layer: {
-      ...layer,
-      offset,
-      size: displaySize,
-      sourceSize: { w: width, h: height },
-      text: { ...text, x: text.x - left, y: text.y - top },
-    },
+  const grown: Layer = {
+    ...layer,
+    offset,
+    size: displaySize,
+    sourceSize: { w: width, h: height },
+    text: { ...text, x: text.x - left, y: text.y - top },
   };
+  // The words stay where they were while their pixel box grows, so an adjustment's area does too.
+  return { kind: 'grow', layer: { ...grown, effects: rebaseAdjustmentAreas(layer.effects, layerUnitMap(layer, 0, 0), layerUnitMap(grown, 0, 0)) } };
 }
 
 /** Measures the same glyph and decoration commands as the source renderer. */
@@ -173,4 +173,14 @@ export function planPointTextPlacementV1(
       || (operation === 'fit-bounds' && (ink.top + dy < target.y || ink.bottom + dy > target.y + target.h))) return null;
   }
   return { ...sized, x, y };
+}
+
+/**
+ * An applied draft at the place it was dragged to. Click-made text is as big as its words, so moving or scaling it up or
+ * left starts it before its own pixels, where an ordinary text update may not put it; the source plan then grows that way.
+ */
+export function pointTextAtDraftOriginV1(layer: Layer, layers: readonly Layer[], text: TextContent, draft: Partial<Pick<TextContent, 'x' | 'y'>>): TextContent {
+  if (!layer.text || !pointTextGrowthEligibleV1(layer, text, pointTextHasClippedDependentsV1(layer, layers))) return text;
+  const moved = (to: number | undefined, from: number, admitted: number) => (to !== undefined && to !== from && Number.isFinite(to) ? Math.round(to) : admitted);
+  return { ...text, x: moved(draft.x, layer.text.x, text.x), y: moved(draft.y, layer.text.y, text.y) };
 }

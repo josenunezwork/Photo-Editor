@@ -1,5 +1,5 @@
-import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
-import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
+import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, scaleLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
+import { OP_PRESETS, getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { captureLayerStylePreset, detachLayerStylePreset } from '@/lib/layer/layerStylePresetCapture';
 import { captureTextStylePreset, detachTextStylePreset } from '@/lib/text/textStylePresetCapture';
@@ -31,7 +31,8 @@ export interface LayerStylePresetPorts<State extends PresetSliceState> {
   get: () => State;
   createId(prefix: string): string;
   customPresetLabel(requestedLabel: string | undefined, existing: readonly { label: string }[]): string;
-  applyLayerStylePreset(preset: LayerStylePreset, options?: PresetMutationOptions): void;
+  /** `swap` drops the styles earlier presets added to the layer. */
+  applyLayerStylePreset(preset: LayerStylePreset, options?: PresetMutationOptions, swap?: boolean): void;
 }
 
 export interface TextStylePresetPorts<State extends PresetSliceState> {
@@ -47,12 +48,16 @@ export interface OperationPresetSlice {
   applyPreset(presetId: string, options?: PresetMutationOptions): void;
   saveCurrentLayerAsPreset(label?: string): void;
   saveLookPreset(candidate: OpPreset): LookPresetSaveResult;
+  /** Changes the name only; a name already in use gets a number, as saving does. */
+  renameCustomPreset(presetId: string, label: string): LookPresetRenameResult;
   deleteCustomPreset(presetId: string): LookPresetDeleteResult;
 }
 
 export type LookPresetWriteReason = 'storage-unavailable' | 'storage-write-failed' | 'invalid-candidate' | 'identity-conflict' | 'publication-changed' | 'save-unconfirmed';
 export type LookPresetSaveResult = Readonly<{ code: 'stored'; preset: OpPreset }>
   | Readonly<{ code: 'refused' | 'uncertain'; preset: OpPreset; reason: LookPresetWriteReason }>;
+export type LookPresetRenameResult = Readonly<{ code: 'renamed'; label: string }>
+  | Readonly<{ code: 'refused' | 'uncertain'; reason: LookPresetWriteReason }>;
 export type LookPresetDeleteResult = Readonly<{ code: 'deleted' }>
   | Readonly<{ code: 'refused' | 'uncertain'; reason: LookPresetWriteReason }>;
 
@@ -63,7 +68,8 @@ function sameLookPreset(a: OpPreset, b: OpPreset): boolean {
 
 export interface LayerStylePresetSlice {
   customLayerStylePresets: LayerStylePreset[];
-  applyLayerStylePreset(presetId: string, options?: PresetMutationOptions): void;
+  applyLayerStylePreset(presetId: string, options?: PresetMutationOptions, scale?: number): void;
+  swapLayerStylePreset(presetId: string): void;
   saveCurrentLayerStylesAsPreset(label?: string): void;
   saveLayerStylePreset(candidate: LayerStylePreset): LayerStylePresetSaveResult;
   deleteCustomLayerStylePreset(presetId: string): StylePresetDeleteResult;
@@ -87,7 +93,7 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
     const current = get().customPresets;
     const existing = current.find(preset => preset.id === input.id);
     if (existing && !sameLookPreset(existing, input)) return { code: 'refused', preset: input, reason: 'identity-conflict' };
-    const preset = existing ?? { ...input, label: customPresetLabel(input.label, current) };
+    const preset = existing ?? { ...input, label: customPresetLabel(input.label, [...OP_PRESETS, ...current]) };
     const receipt = detachPortableLookPreset(preset);
     if (!receipt) return { code: 'refused', preset: input, reason: 'invalid-candidate' };
     const next = existing ? current : [...current, preset];
@@ -115,6 +121,20 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
       saveLookPreset({ id: createId('preset'), label: customPresetLabel(label, currentPresets), nodes });
     },
     saveLookPreset,
+    renameCustomPreset: (presetId, label) => {
+      const current = get().customPresets;
+      const target = current.find(preset => preset.id === presetId);
+      if (!target) return { code: 'refused', reason: 'publication-changed' };
+      if (!label.trim()) return { code: 'refused', reason: 'invalid-candidate' };
+      const others = current.filter(preset => preset !== target);
+      const renamed = { ...target, label: customPresetLabel(label, [...OP_PRESETS, ...others]) };
+      const customPresets = current.map(preset => preset === target ? renamed : preset);
+      const storage = persistCustomPresets(customPresets);
+      if (storage.code === 'refused') return storage;
+      if (get().customPresets !== current) return { code: 'uncertain', reason: 'publication-changed' };
+      try { set({ customPresets }); } catch { /* Read the attempted list instead of assuming a failed write. */ }
+      return get().customPresets === customPresets ? { code: 'renamed', label: renamed.label } : { code: 'uncertain', reason: 'publication-changed' };
+    },
     deleteCustomPreset: (presetId) => {
       const current = get().customPresets;
       const customPresets = current.filter((preset) => preset.id !== presetId);
@@ -142,6 +162,7 @@ function sameStylePreset<Preset extends { id: string; label: string }>(left: Pre
 
 export function createLayerStylePresetSlice<State extends PresetSliceState>(ports: LayerStylePresetPorts<State>): LayerStylePresetSlice {
   const { set, get, createId, customPresetLabel, applyLayerStylePreset } = ports;
+  const presetById = (presetId: string) => getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
   const saveLayerStylePreset = (candidate: LayerStylePreset): LayerStylePresetSaveResult => {
     const input = detachLayerStylePreset(candidate);
     if (!input || !input.id || !input.label.trim() || input.label !== input.label.trim().replace(/\s+/g, ' ') || !input.styles.length) {
@@ -164,9 +185,13 @@ export function createLayerStylePresetSlice<State extends PresetSliceState>(port
   };
   return {
     customLayerStylePresets: loadCustomLayerStylePresets(),
-    applyLayerStylePreset: (presetId, options) => {
-      const preset = getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
-      if (preset?.styles.length) applyLayerStylePreset(preset, options);
+    applyLayerStylePreset: (presetId, options, scale = 1) => {
+      const preset = presetById(presetId);
+      if (preset?.styles.length) applyLayerStylePreset(scaleLayerStylePreset(preset, scale), options);
+    },
+    swapLayerStylePreset: (presetId) => {
+      const preset = presetById(presetId);
+      if (preset?.styles.length) applyLayerStylePreset(preset, undefined, true);
     },
     saveCurrentLayerStylesAsPreset: label => {
       const layer = activeLayerOf(get().document);

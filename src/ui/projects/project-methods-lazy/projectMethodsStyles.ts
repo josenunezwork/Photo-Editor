@@ -5,7 +5,7 @@ import { CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY, SECONDARY, TINTED 
 export { CARD_KEEP, FOCUS_CARD, GHOST, GHOST_TOGGLE, PRIMARY, TINTED };
 export const BUTTON = SECONDARY;
 export const SECTION = 'grid gap-3 rounded bg-panel p-3';
-export const TOGGLE = `${SECONDARY} aria-pressed:bg-accent-surface`;
+export const TOGGLE = `${SECONDARY} aria-pressed:bg-accent-surface-strong`;
 
 export const MARGIN_MARK_PREVIEW_MIN_HEIGHT_PX = 28;
 export const MARGIN_MARK_PREVIEW_MAX_SCALE = 3;
@@ -31,3 +31,6 @@ export function marginMarkPreviewStyle(
     imageRendering: 'auto',
   };
 }
+
+/** A hairline on the photo's own frame, so a white photo keeps its edge on a white panel. The frame must be positioned. */
+export const PHOTO_EDGE = "after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-['']";

@@ -15,7 +15,7 @@ processed on your GPU, and written back out as ordinary browser downloads.
 A document is the unit the editor works on. It holds:
 
 - a **name**, a pixel **width** and **height**, and a **dpi** (authoring density);
-- **colour settings** and, when the source file carried one, the **embedded ICC profile** bytes;
+- **color settings** and, when the source file carried one, the **embedded ICC profile** bytes;
 - **guides** and **annotations** (document-space pinned notes);
 - an ordered **layer** list with groups, plus the **active layer**;
 - the current **selection**;
@@ -38,11 +38,11 @@ warning (see "Opening flat images").
   another size is open, **Use Open Document’s Size**;
 - **DPI**, accepting 1–1200;
 - a **Fill** choice: **Transparent**, **White**, **Foreground**, **Background**;
-- a **Create Document** button.
+- a **Create Canvas** button.
 
 A line under the title sums up the size, DPI and fill.
 
-Foreground and Background fills use the current colour swatches at the moment you press Create.
+Foreground and Background fills use the current color swatches at the moment you press Create.
 
 ### Canvas presets
 
@@ -51,13 +51,11 @@ The preset buttons set width, height and DPI — fill stays as you left it.
 | Preset | Size | DPI |
 | --- | --- | --- |
 | HD | 1920 × 1080 | 72 |
-| Print | 2550 × 3300 (US Letter) | 300 |
+| Letter | 2550 × 3300 (US Letter) | 300 |
 | Square | 2048 × 2048 | 72 |
 
-The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
-**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces these cards sit under **Without a project**, behind the **More ways to start**
-disclosure. Each tile's tooltip spells out the full setup, for example
-`Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
+The same three presets appear in the Project Hub's Start section, after **Quick Canvas**. **Letter** is
+**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces they are in **More ways to start ▸ Blank Canvas**.
 
 ### Quick Canvas and the new-tab button
 
@@ -77,6 +75,7 @@ The Project Hub is the front door. Its **Start** section is the same in both wor
 - **Import Folder…** sits beside it on browsers with a directory picker. It adds up to 5,000
   supported files from six folder levels to one project, without opening photo tabs.
 - **Try a sample** offers one sample photo and one sample project of six photos.
+  With no photo open, **Try a Sample** in Ask opens the same sample photo.
 - **More ways to start** — one disclosure, closed by default and remembered on this device — holds
   **New Project…**, **New Canvas…**, **Paste Photo**, **Open Folder in Tabs…**, **Quick Canvas**, the
   canvas presets, **Make Marketplace-Ready Images…**, **Prepare Image Sizes…** and **Open Sample
@@ -129,7 +128,9 @@ if the tab limit is reached partway through, the rest stay unopened with
 **File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
 the attempt is pending or needs attention. **Try Again** retries that same handle;
-**Choose Again…** lets you locate a file yourself when access is unavailable.
+**Choose Again…** lets you locate a file yourself when access is unavailable. When the file has been
+moved or deleted, **Remove from List** takes it off this list, along with its thumbnail and saved
+access. It never deletes the file itself.
 
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
 are remembered files to clear. With an empty list, focus starts on **Open…**.
@@ -157,15 +158,18 @@ open" when none is.
 - **One `.gimpshoproj`** → dispatched before any document sniffing to a Library project import, so
   it is never opened as a document and never placed.
 - **Several files** → each opens into its own tab, subject to the tab limit.
-- **Nothing supported** → `This file type is not supported. Drop an image, .gimpshop, .ora, or
-  .psd/.psb file.`
+- **Nothing supported** → one file is named with its reason and what to do. Several share
+  `None of these N files can be opened. The files are unchanged.` and the list of types that open.
 
 ### Place as Layer
 
-**File ▸ Place as Layer…** inserts an image above the active layer, centred, in the current
+**File ▸ Place as Layer…** inserts an image above the active layer, centered, in the current
 document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
+
+A logo you use often can live in a [brand kit](project-hub.md#brand-kits): **File ▸ Brand Kits…**, then
+**Place Logo**.
 
 ### Replace Contents
 
@@ -197,12 +201,15 @@ The tab strip sits above the canvas. Its parts, left to right: a **Projects** re
 (tooltip **Back to Projects**, or **Back to “<project>”** for a photo opened from a project), the tab
 list, **Open Documents**, and the **+** new-tab button.
 
-Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
+Each tab shows a dot and the document title. The dot turns accent-colored when that document has
 unsaved changes. It tracks the exact opened or saved state: undoing back to that state clears the
 unsaved mark, and redoing marks it unsaved again (including when older steps have been trimmed or
 coalesced). A project photo saved only to a file keeps its mark until its project has the edits.
 Hovering a tab shows its full name, the project it belongs to (with the photo's name there, when it
 differs) and the file it was opened from.
+
+Drag a tab along the strip to put it where you want it; a line shows where it will land, and **Esc** puts it back.
+With a tab focused, **Shift+←** and **Shift+→** move it one place.
 
 When tabs extend beyond the available width, previous/next controls or the mouse wheel reveal more of the row.
 The active tab stays visible when another editor action selects it without taking keyboard focus
@@ -210,8 +217,8 @@ away from that action. Reduced-motion preferences apply to tab scrolling.
 
 **Open Documents** lists full names, original tab positions, current/unsaved state and retained
 memory. Search by name or choose **Unsaved only** to narrow the list. Filtering keeps each tab's
-original position number. Selecting a result closes the navigator only after that tab becomes
-active; a refused switch leaves the list available. The same navigator is available in the Hub.
+original position number. Selecting a result closes the list only after that tab becomes
+active; a refused switch leaves the list available. The same list is available in the Hub.
 Its **Review Recovery Copies** action also works when no document is open.
 
 You can also open the finder through **Window → Open Documents…** or Search Commands, including
@@ -250,8 +257,8 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Close a document before opening another.**, and other open paths report `Up to 24 documents can stay open at
-  once. Save and close a tab before opening another.`
+  `Up to 24 documents can stay open at once. Save and close a tab before opening another.` **New Canvas…**, **Open…** and
+  **Open Folder in Tabs…** say so before they open anything, and other open paths report the same sentence.
 - There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
   this device, so how many large documents fit depends on the device.
 
@@ -263,11 +270,10 @@ pixels.
 
 Click a tab, or use the keyboard inside the tab list: **Left/Right arrow** move between tabs,
 **Home** and **End** jump to the first and last, **Delete** or **Backspace** closes the active tab.
-A switch confirms with `Switched to <title>`.
 
 The strip announces when an operation is busy. After a switch or close started from the strip,
 focus follows the document that actually remains active once the operation settles. A refused
-switch or cancelled close keeps the original active tab; moving focus elsewhere while waiting
+switch or canceled close keeps the original active tab; moving focus elsewhere while waiting
 preserves that choice. Retained-memory information remains a separate readout.
 
 An interrupted strip action can retain its intended document and the native reason beside the tabs.
@@ -280,20 +286,32 @@ viewport, active layer, selection, saved selections, and dirty state. Switching 
 through PNG or `.gimpshop`, so source precision, hidden pixels, and the full undo timeline stay
 live from tab to tab.
 
+### Document Info
+
+**File ▸ Document Info…** shows the open document's size, resolution, layers and color profile, the image file it was
+opened from, and where it is saved. A document opened from a project photo also shows the camera and saved versions.
+
 ### Closing
 
 Close with the tab's **×** (tooltip **Close Document**, or **Close Document (unsaved changes)** when
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
 
-A dirty tab raises the **Close Document** dialog: *Close “&lt;title&gt;”? Unsaved changes will be
-lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
+Right-click a tab, or press **Shift+F10** on it, for **Close Document**, **Close Others**, **Close to the
+Right**, **Close Saved** and **Duplicate**, plus **Show in “&lt;project&gt;”** for a project photo. The rows that
+close several tabs close them one at a time, each with its own question when it has unsaved changes;
+**Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
+with its own History and no link to the original's file or project. **File ▸ Duplicate Document** does the same for
+the open document. **Show in “&lt;project&gt;”** opens the project at that photo.
+
+A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
+lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
 
 **Save and Close** appears only for a project opened from a file on this device through the File
 System Access API; it is then the one primary, last, with **Close Without Saving · Cancel · Save and
-Close** in the footer. In Firefox and Safari, and for any new canvas, imported image or recovered
-tab, the dialog offers **Save a Copy…** instead (**Close Without Saving · Cancel · Save a Copy…**)
-with two short lines — *Save a copy to keep your work before closing.* and *Save a Copy downloads a file. This document stays open until you close it.* Choosing **Save a Copy…** sends
+Close** in the footer, and the dialog names the file it writes. In Firefox and Safari, and for any new canvas, imported image or recovered
+tab, the dialog offers **Save a Copy** instead (**Close Without Saving · Cancel · Save a Copy**)
+and says *Save a Copy downloads a file. This document stays open until you close it.* Choosing **Save a Copy** sends
 the copy to browser downloads and returns to the close decision with your unsaved state and recovery
 data intact until a confirmed on-disk write. A background tab whose opened file can be rechecked
 also offers **Save and Close**: it switches to that tab, saves its file, then closes it.
@@ -359,13 +377,13 @@ For documents opened outside a Library project, use these file commands.
   otherwise it downloads a copy.
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
   preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`) shown
-  only when the download name differs from what you typed, the note *"This downloads a copy, and
+  only when the download name differs from what you typed, the note *"This downloads a new file, and
   Save stops updating any file on this device that this document was opened from."*, and a
-  **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
+  **Save** button (**Save as Download** where the browser has no Save dialog; **Save Copy** for a photo from a project). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
-  After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
-  and any editor follow-up. Check browser downloads, then choose **Done**;
-  a new copy requires reopening Save As. **Cancel** remains available before submission.
+  After delivery, the dialog closes and a notice names the file and where it went. When the result is
+  uncertain, or the editor could not finish every step, the dialog stays open to say so until you
+  choose **Done**; saving again requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
 adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does
@@ -406,11 +424,11 @@ understands fails with a clear message rather than opening with silently dropped
 | `profiles/source.icc` | The embedded source ICC profile, when one exists |
 
 The manifest carries document id, name, width, height, dpi, guides, annotations (omitted entirely
-when there are none), active layer, revision, selection metadata, saved selections, colour settings,
+when there are none), active layer, revision, selection metadata, saved selections, color settings,
 and the saved viewport (zoom and pan). Each layer entry carries everything the model holds: type,
 visibility, lock, opacity, blend mode, offset, rotation, optional perspective quad, source and
 composited size, mask flags, the non-destructive effect stack, layer styles, text content, vector
-content, parent id, clipping flag, adjustment scope, collapse state, colour label, and — for a
+content, parent id, clipping flag, adjustment scope, collapse state, color label, and — for a
 raster built from a user-supplied file — its source provenance record (original name, type, byte
 size, and fingerprint), which is what the provenance inspector reads.
 
@@ -420,12 +438,21 @@ layers, masks, effects, styles, text metadata, guides, and pinned canvas annotat
 ### Reopening
 
 Opening a `.gimpshop` restores the document, the saved viewport, and the stored selections. Layer
-ids are remapped on import, so the same project file can be open in two tabs at once without the
-two copies colliding.
+ids are remapped on import, so a duplicate, or a newer version of the same file, can be open beside it without the
+two colliding. A photo saved at Fit opens at Fit in the window you have now; any other zoom and pan comes back as saved. A file from an older version does not say whether it was at Fit, so its zoom and pan come back as saved too.
 
 Reading is bounded, and a breach is an error, not a silent truncation: **512 MB** compressed
 archive, **4,096** entries, **512 MB** per expanded entry, **1 GiB** total expanded, and a
 **16 MB** manifest.
+
+A file over one of the three size limits is not lost. **This File Is Too Large to Open** lists what a copy
+would hold, and **Open a Copy** opens it as a new, unsaved document. Layers that fit open unchanged. When
+they do not all fit, the largest are reduced to between a half and an eighth of their width and height, in
+the same place on the canvas; one that still does not fit becomes an empty layer with “(left empty)” after
+its name. Effects on a reduced layer are scaled with it; live text and shapes on one change size if edited.
+The file itself is never written to. This works for `.gimpshop` and `.ora` files up to 4 GB, one
+file at a time. Damaged files, files with too many entries, and small files that unpack to more than the
+limits are still refused.
 
 Structural problems fail the load with a named error:
 
@@ -511,13 +538,13 @@ Open a `.psd` or `.psb` like any other document. Decoding uses the `ag-psd` libr
 | Smart objects | partial | none | Import with the Smart Object marker set and Photoshop's rendered preview as their pixels; the embedded PSB source is not read (see [Smart Objects](layers.md#smart-objects)) |
 | Layer effects | partial | partial | Eight effects round-trip as editable Layer Styles (details below); everything else is reported, not silently approximated |
 | Blend If | partial | partial | One channel selector round-trips; a file carrying a gray band *and* per-channel bands reports the extra bands as lossy |
-| Colour profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
+| Color profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
 | PSB (Large Document Format) | partial | none | Imports under the same size and memory limits as PSD; export always writes PSD |
-| CMYK and unsupported colour modes | partial | none | 8-bit CMYK imports as one flattened layer with approximate colours; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error |
+| CMYK and unsupported color modes | partial | none | 8-bit CMYK imports as one flattened layer with approximate colors; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error |
 
 Import warnings you may see summarized in the `Opened <file> · …` toast include ignored linked or
 embedded smart-object file references (no PSD path is ever dereferenced), flattened artboard
-metadata, colour-mode conversion, precision conversion, the assumed sRGB profile, omitted group
+metadata, color-mode conversion, precision conversion, the assumed sRGB profile, omitted group
 masks, secondary masks, non-editable vector masks, and — when no editable raster layers were
 available — a single flattened composite layer.
 
@@ -539,9 +566,9 @@ retained only as rendered pixels. Unsupported text without a rendered preview
 rejects the import and asks for a PSD re-saved with that preview.
 
 **Layer effects** are rebuilt as ordinary, editable **Layer Styles** rather than discarded. Drop
-shadow, inner shadow, outer glow, inner glow, bevel & emboss, stroke, colour overlay, and gradient
+shadow, inner shadow, outer glow, inner glow, bevel & emboss, stroke, color overlay, and gradient
 overlay all come across, several instances of one effect come across as several styles, and they
-arrive in Photoshop's own paint order — a layer with a stroke over a colour overlay still stacks
+arrive in Photoshop's own paint order — a layer with a stroke over a color overlay still stacks
 that way here. Angles are converted, not copied: this editor and Photoshop measure shadow and bevel
 angles differently, so a shadow that falls to the lower right in Photoshop falls to the lower right
 here even though the number in the Angle field differs. Sizes and distances given in inches or
@@ -555,15 +582,15 @@ in the import summary rather than approximated:
   fixed operator, so an effect whose blend mode was changed can look different.
 - **Contours, spread/choke, noise, jitter, technique, and bevel soften/altitude.**
 - **Gradients** keep their first and last stop only, and only the linear style.
-- **Strokes** filled with a gradient or pattern import as their solid colour.
-- **Colours stored as CMYK, HSB, Lab, or Grayscale** keep the style's default colour: those carry
-  ambiguous ranges in a PSD, and a wrong colour is worse than a stated one.
+- **Strokes** filled with a gradient or pattern import as their solid color.
+- **Colors stored as CMYK, HSB, Lab, or Grayscale** keep the style's default color: those carry
+  ambiguous ranges in a PSD, and a wrong color is worse than a stated one.
 
 Limits and refusals:
 
 - Over the size ceiling: `This Photoshop file is larger than the 512 MB import limit. The original is
   unchanged. Open a smaller copy.`
-- A file whose header or colour mode cannot be read is refused with the reason.
+- A file whose header or color mode cannot be read is refused with the reason.
 
 ### Exporting
 
@@ -597,17 +624,17 @@ routed to a Library import before any document sniffing, so it can never be mist
 Hub's Projects section on the imported project, with an **Import Complete** summary.
 
 It is a transfer path, not a guaranteed complete backup: unreadable or remote-only documents can be
-skipped, and per-document version history is excluded by design. Bounds are 512 MiB compressed,
-4,096 entries, 512 manifest documents, 512 MiB per expanded entry, and 1 GiB total expanded data.
+skipped, and per-document version history is excluded by design. Bounds are 5,000
+documents, 512 MiB per expanded entry, and 64 GiB in all.
 See the Projects chapter for the full workflow.
 
 ## Opening flat images
 
 The editor opens PNG, JPEG, WebP, GIF (first frame), BMP, AVIF, TIFF and HEIC/HEIF files. TIFF uses
 the editor's own decoder; BigTIFF is not supported. HEIC photos need an internet connection the first
-time, to fetch the decoder; the photo itself is decoded on this device. Other files the browser
-reports as `image/*` open if *your browser* can decode them. Folder scans see names only, so they
-find the types above plus the project formats.
+time, to fetch the decoder; the photo itself is decoded on this device. SVG, PDF, `.ai` and `.eps`
+files do not open: export them as PNG first. Folder scans see names only, so they find the types above
+plus the project formats.
 
 On open the app:
 
@@ -617,12 +644,27 @@ On open the app:
 - extracts and retains any embedded ICC profile, and says so when a profile other than sRGB was converted:
   `This photo’s colors (<profile name>) were converted to sRGB for editing.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
-  downscaled.
+  downscaled;
+- says what was left out: `“<name>” is animated. Only its first frame was opened.` for an animated GIF,
+  PNG, WebP or AVIF, and `This CMYK image has no color profile, so its colors were converted to RGB
+  approximately.` for a CMYK JPEG or TIFF without one.
 
-Camera **RAW files do not open**. CR2, NEF, ARW, DNG and similar containers are not decodable by
-browser codecs, and the RAW decoder decision (ADR 0011) is recorded as *"Accepted for qualification;
-distribution blocked"* — qualification work exists, but no RAW path ships. Dropping a RAW file gives
-you the unsupported-file-type message.
+### Camera RAW
+
+The editor opens camera RAW files in three formats: **DNG**, Nikon **NEF** and Sony **ARW**. The photo is developed on
+this device: upright, with the white balance the camera recorded, white highlights and a fixed tone curve. The result
+opens as an ordinary 8-bit photo; there are no RAW development controls, and the RAW file is never changed. The first
+one needs an internet connection, to fetch the decoder.
+
+- **DNG** covers mosaic, monochrome and linear files, uncompressed or with lossless compression. Lossy, JPEG XL and
+  floating-point DNG files do not open.
+- **NEF and ARW** open from cameras the decoder knows. They have been checked with a Nikon 1 J2 and a Sony A7S II; a
+  model it does not know, and the small NEF size, are refused.
+- **CR2, CR3, ORF, RW2, RAF, PEF** and other RAW formats do not open.
+
+A RAW the editor does not read tells you: *“name” is a camera RAW file the editor can’t read yet. The file is unchanged.
+Convert it to JPEG, PNG or TIFF, then open it.* The app never opens the small preview inside a RAW as if it were the photo.
+A DNG named `.tif` is read as the RAW it is.
 
 ## Exporting flat images
 
@@ -692,12 +734,12 @@ for live recovery controls and historical-report limits.
 | WebP | yes | no | |
 | AVIF | yes | no | Only offered when the browser can encode it |
 | TIFF | yes | yes | PackBits (lossless run-length) by default; 8-bit or 16-bit; density in tags 282/283/296 |
-| BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-metre |
+| BMP | flattened | no | 24-bit `BI_RGB`; alpha always flattened because BMP alpha handling is inconsistent across readers; density as pels-per-meter |
 | PDF | yes | yes | One page; page size derives from the document dpi; translucent pixels get an 8-bit DeviceGray `/SMask`; `/ICCBased` when a profile is embedded, `/DeviceRGB` otherwise; no dates or device data inferred |
 
 Encoded TIFF (tag 34675), PDF (`/ICCBased`), PNG (`iCCP`), JPEG (`APP2`), and WebP (`ICCP`) embed a
 generated sRGB ICC v2.1 profile by default so every reader interprets the converted sRGB pixels
-consistently. AVIF ships untagged. See [Saving, exporting, and delivery](saving-and-export.md#colour-at-the-output-boundary).
+consistently. AVIF ships untagged. See [Saving, exporting, and delivery](saving-and-export.md#color-at-the-output-boundary).
 
 The document's **dpi** is what fixes physical size. Scaling resamples the pixel grid without
 touching the density, so a 2550 × 3300 px document at 300 dpi exported at 50% becomes
@@ -716,7 +758,8 @@ coordinates and text. They travel with the project, never with the picture.
 
 ### Clipboard output
 
-**Search Commands (Cmd+K) → Copy to Clipboard** copies the composite as a native-size PNG. **Copy to Clipboard
+**Search Commands (Cmd+K) → Copy to Clipboard** copies the composite as a native-size PNG, or only the
+selected area when there is a selection. **Copy Pixels** in a layer's menu copies that layer alone. **Copy to Clipboard
 at Scale** (same place) offers 75%, 50%, and 25% variants, each with its own command id. **Edit ▸ Paste
 Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
@@ -793,7 +836,7 @@ cannot prove historical pixel identity that was never recorded. Unrelated malfor
 prevent a valid selected recovery copy from being restored.
 
 To remove only unwanted recovery copies, check them and choose **Delete…**. Either scope shows the
-names and supported subset before confirmation. Cancelling an all-offered review
+names and supported subset before confirmation. Canceling an all-offered review
 preserves your checked selection. Legacy archives and older tiled recovery copies without an exact
 saved identity remain restorable, but this review cannot delete them. Restoration does not guarantee
 their deletion. The result distinguishes deleted recovery copies, changed or
@@ -815,9 +858,8 @@ Automatic cleanup after restore uses the offered modern identity, including on r
 delete a replacement autosave. Older offers without that identity skip automatic deletion, even
 when restoration succeeds.
 
-Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
-24 session records), it normally clears when you save that tab's project or close its tab, and it
-never leaves your device. If cleanup fails, the completed save or close still stands and a warning
+Recovery is a safety net, not a save. The number of copies is limited only by free browser storage.
+It normally clears when you save that tab's project or close its tab, and it never leaves your device. If cleanup fails, the completed save or close still stands and a warning
 explains that a recovery copy remains. Retry is offered only when the editor can identify that exact
 recovery copy; older recovery copies without this identity stay stored and available to restore in the
 recovery prompt. Live tab switching, by contrast, is lossless — the two mechanisms are not
@@ -836,14 +878,33 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 - `recovery` or `autosave` → Review Recovery Copies…
 - `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
+- `duplicate document` → Duplicate Document
+- `revert`, `restore original` → Revert to Saved
+- `document info` → Document Info…
 - `sample` → Try Sample and the three guided tours
 
 ## What can go wrong
 
-**"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."** — The drop
-contained nothing openable. Camera RAW lands here.
+**"“`<name>`” is not a kind of file the editor opens. The file is unchanged. …"** — The message ends with
+the types that do open. A camera RAW the editor does not read ([Camera RAW](#camera-raw)), GIMP `.xcf` and drawings (SVG, PDF) each get their own sentence instead.
 
-**"“`<name>`” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again."** — The file could not be decoded.
+**"“`<name>`” is empty (0 bytes), so there is nothing to open. …"** — Usually a download or copy that never
+finished. Fetch the file again.
+
+**"“`<name>`” is 30000 × 30000 px, which is too large for this browser to open. …"** — Save a smaller copy
+in another application first.
+
+**"“`<name>`” holds nothing the editor recognizes as an image, whatever its name says. …"** — The name ends like an image but the
+contents are something else. A saved web page and a video are named as such.
+
+**"“`<name>`” could not be opened. It may be damaged or only partly downloaded. …"** — The file is an image,
+but it could not be decoded.
+
+**"“`<name>`” is too large to open, even in part. The file is unchanged."** — No layer fits, or the file breaks
+a limit that a copy cannot get around.
+
+**"“`<name>`” needs more graphics memory than this device has free. The file is unchanged. Close other documents, then open it again."** — The
+copy was stopped rather than opened with blank layers.
 
 **"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 
@@ -870,7 +931,7 @@ succeeded; some GPU or storage cleanup did not. The tab is gone and the target d
 downloaded, but the tab is no longer the document that was captured, so the save is not credited.
 Save again from the document you meant.
 
-**"This device cannot export at 16-bit color." / "16-bit TIFF exports use the photo's original size."** — Deep-colour export fails closed instead of
+**"This device cannot export at 16-bit color." / "16-bit TIFF exports use the photo's original size."** — Deep-color export fails closed instead of
 quietly degrading to 8-bit or resampling.
 
 **"`<FORMAT>` export does not carry copyright metadata."** — You asked a WebP, AVIF, or BMP export to
@@ -892,6 +953,6 @@ in your download folder before treating an export as delivered.
 - `docs/manual/overview.md` — the Project Hub, workspaces, and where files live.
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary, including "Unsupported Or Not Promised".
 - `docs/manual/project-hub.md` — Projects, versions, Library snapshots, and Cloud backup.
-- `docs/adr/0011-raw-ingest-wasm.md` — the RAW decision and why RAW does not ship.
-- `docs/adr/0017-color-managed-output.md` — the colour-managed output policy behind sRGB tagging and
+- `docs/adr/0011-raw-ingest-wasm.md` — the original RAW decision, amended by the camera RAW records after it.
+- `docs/adr/0017-color-managed-output.md` — the color-managed output policy behind sRGB tagging and
   16-bit TIFF.

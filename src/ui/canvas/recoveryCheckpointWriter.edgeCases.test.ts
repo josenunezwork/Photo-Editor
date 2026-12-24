@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import {
   autosaveProtectionForTab,
-  autosaveProtectionSnapshot,
   resetAutosaveProtection,
 } from '@/lib/platform/autosaveStatus';
+import { holdRecoveryCopy, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
+import { loadRecoverySession } from '@/lib/platform/sessionRecovery';
+import { autosaveProtectionSnapshot } from '@/lib/platform/autosaveProtection';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -42,6 +44,23 @@ describe('recoveryCheckpointWriter edge cases (with real sessionRecovery & autos
     resetAutosaveProtection();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('copies a saved tab while its file may be emptied, and sweeps the copy afterwards', async () => {
+    const tab = makeTab('tab-held', 'Saved poster', false);
+    const write = () => writeRecoveryCheckpointTabs(() => [tab], () => tab.session, {
+      readLayerPixels: () => solidPixels(),
+      readMaskPixels: () => null,
+      onLostMasks: () => undefined,
+      masks: { maskIsGone: () => false, reinstallMask: () => undefined, maskGeometryToken: () => '0' },
+    });
+    holdRecoveryCopy(tab.id, 'file-lost');
+    try {
+      await write();
+      await expect(loadRecoverySession(tab.id)).resolves.not.toBeNull();
+    } finally { releaseRecoveryCopy(tab.id, 'file-lost'); }
+    await write();
+    await vi.waitFor(async () => { expect(await loadRecoverySession(tab.id)).toBeNull(); });
   });
 
   // DEFECT D6: When pixels.prepareDocument(document) throws (for example, hydrating a paged

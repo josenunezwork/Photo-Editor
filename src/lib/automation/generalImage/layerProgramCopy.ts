@@ -27,7 +27,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   alternativeFix: Object.freeze({
     texture: 'Try the version that copies nearby texture',
     smoothFill: 'Try the smooth-fill version',
-    colourEdges: 'Try different edges for the new colour',
+    colourEdges: 'Try different edges for the new color',
     shadow: 'Try the other shadow',
     other: 'Try the next-best version',
     description: 'Shows the next-best version already made and checked on this computer for this part of the photo.',
@@ -50,11 +50,15 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   groundingMultipleMatches: (noun: string) => `I found several matches for “${noun}”.`,
   groundingPickOption: (pick: number, label: string) => `${pick}. ${label}`,
   groundingMissing: (noun: string) => `Couldn’t find “${noun}” in this photo, so that step was skipped.`,
-  groundingColourMismatch: (colour: string) => `The measured surface colour differs from the requested ${colour}.`,
+  groundingColourMismatch: (colour: string) => `The measured surface color differs from the requested ${colour}.`,
   groundingOutsideGrid: (rows: number, cols: number) => `The requested position or count is outside the measured ${rows} × ${cols} grid.`,
   groundingUnresolved: (noun: string) => `I couldn’t confirm which part matches “${noun}”. This edit was skipped.`,
   groundingCaptionLocation: 'Point to the caption so I can tell which text to remove.',
   planningStatus: 'Planning the edits…',
+  /** Sent to the planner once when its plan leaves out part of the request; never shown. */
+  coverageRepairNote: (parts: readonly string[]): string =>
+    `Your last plan left out: ${parts.map(part => `"${part}"`).join('; ')}. Return the whole plan again. Give each left-out part its own intent and layer or reframe, or list it in declined with the reason, and account for it in coverage.`,
+  coverageRepairJournal: (parts: readonly string[]): string => `The plan left out ${parts.map(part => `“${part}”`).join(', ')}. Asking for it once more.`,
   rememberedEdit: 'Remembered edit',
   rememberedStepsSummary: 'These steps are grounded on the current photo.',
   rememberedStep: (step: number) => `Reuse edit step ${step} where it serves the current request.`,
@@ -70,7 +74,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   cropTooLarge: 'The requested crop exceeds the supported canvas size.',
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
-  railCrossSectionUnavailable: 'I couldn’t match the moulding on both sides of the mark.',
+  railCrossSectionUnavailable: 'I couldn’t match the molding on both sides of the mark.',
   unresolvedRemovalDefect: 'The draft still shows a mark or seam that could not be removed safely.',
   markRemovalRepairRegressed: 'The repair left more of the removed mark visible than the current draft.',
   groundedMarkUnedited: 'A requested mark is unchanged.',
@@ -80,6 +84,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   partialDraftDetail: 'Some of the original detail may look different in this draft.',
   partialDraftResidue: 'You may still see a faint outline or an uneven patch where I made the edit.',
   partialDraftEditEffect: (note: string) => note ? `Part of the change isn’t visible yet: ${note}` : 'Part of the change isn’t visible yet.',
+  removalLeftStanding: (noun: string | null) => `The ${noun?.trim().replace(/^(?:the|an?)\s+/iu, '') || 'thing to remove'} is still in the picture.`,
   partialDraftIntent: (note: string) => note ? `The draft doesn’t fully match the request yet: ${note}` : 'The draft doesn’t fully match the request yet.',
   partialDraftUnconfirmedArea: 'I couldn’t confirm where to make part of the edit.',
   partialDraftUnfinished: 'I couldn’t complete every part of the edit.',
@@ -162,13 +167,15 @@ export function layerProgramDeclinedLine(part: Readonly<{ say: string; reason: s
   return `I didn’t ${declinedMidSentence(part.say)}: ${declinedMidSentence(part.reason)}.`;
 }
 
-/** A finished or partial summary followed by one sentence per declined part; with none, the summary unchanged. */
-export function layerProgramSummaryWithDeclined(
-  summary: string,
-  declined: readonly Readonly<{ say: string; reason: string }>[] | undefined,
-): string {
-  if (!declined?.length) return summary;
+/** One line for a part of the request the plan neither did nor declined, in the person's own words: "Not done: straighten." */
+export function layerProgramNotAddressedLine(part: string): string {
+  return `Not done: ${declinedPlainText(part)}.`;
+}
+
+/** A finished or partial summary followed by one sentence per part of the request left out; with none, the summary unchanged. */
+export function layerProgramSummaryWithLeftOut(summary: string, lines: readonly string[]): string {
+  if (!lines.length) return summary;
   const lead = summary.trim();
   const closed = !lead || /[.!?…]$/u.test(lead) ? lead : `${lead}.`;
-  return [closed, ...declined.map(layerProgramDeclinedLine)].filter(Boolean).join(' ');
+  return [closed, ...lines].filter(Boolean).join(' ');
 }

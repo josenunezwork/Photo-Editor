@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { ProjectFromNewerVersionError } from '@/lib/library/libraryDb';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { useProjectChanges } from '@/state/projectChangeOrder';
+import { useProjectChanges } from '@/state/projectUndoStack';
 import { documentFlag, documentRating } from './browserModel';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
@@ -42,7 +43,7 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
     const presses = run.current;
     if (presses.writes === 0) presses.failedId = null;
     presses.writes += 1;
-    const fail = () => { presses.failedId = id; setStatus({ error: true, message: COPY.metadataFailed }); setFailed({ id, edit }); };
+    const fail = (message: string = COPY.metadataFailed) => { presses.failedId = id; setStatus({ error: true, message }); setFailed({ id, edit }); };
     try {
       const store = useLibraryStore.getState();
       const result = await ('rating' in edit ? store.setDocumentRating(projectId, id, edit.rating) : store.setDocumentFlag(projectId, id, edit.flag));
@@ -57,7 +58,7 @@ export function useProjectGridMetadata(projectId: string, reserve: () => Reserva
           setFailed(null);
         }
       }
-    } catch { if (shown()) fail(); }
+    } catch (error) { if (shown()) fail(error instanceof ProjectFromNewerVersionError ? error.message : undefined); }
     finally { presses.writes -= 1; request?.finish(); }
   };
   // A saved note goes once its change is undone.

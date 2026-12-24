@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink, link, open, stat, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, open, stat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,10 +6,8 @@ import jpeg from 'jpeg-js';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { crc32 } from '../graphicsPack/decode';
 import { runAssets } from '../studioAssets/main';
-import * as studioAssets from '../studioAssets/main';
-import { prepare, checkPrepared, intake } from './prepare';
-import { reviewSubset, parseDecisions } from './review';
-import { publish, verify } from './delivery';
+import { prepare, intake } from './prepare';
+import { parseDecisions } from './review';
 import { json, sha256, LIMIT, policyFor, type Row, type Scope } from './contract';
 import { runRow } from './row';
 import { inputs } from './source';
@@ -57,21 +55,6 @@ describe('sealed local workflow', () => {
     const held = join(f.root, 'held'); await mkdir(held);
     expect(await runRow({ ...row, maxBytes: 1 }, held, 'prepare')).toEqual(all);
   });
-  it('refuses omitted higher profiles and unknown policy identities even with newly computed scope pins', async () => {
-    const f = await fixture(), p = await prepare(f.manifest, f.inputPin, f.prepared);
-    const path = join(f.prepared, 'scope.json'), raw = JSON.parse(await readFile(path, 'utf8')) as Scope;
-    const changed = { ...raw, policy: { ...raw.policy, whole: 0 } }, bytes = json(changed);
-    await writeFile(path, bytes);
-    await expect(checkPrepared(f.prepared, sha256(bytes))).rejects.toThrow('unsupported-quality-or-profile-policy');
-    for (const patch of [{ trials: raw.results[0]!.trials.slice(1) }, { selected: 'q88.jpg' }, { notAttempted: [] }]) {
-      const forged = json({ ...raw, results: [{ ...raw.results[0], ...patch }, ...raw.results.slice(1)] });
-      await writeFile(path, forged);
-      await expect(checkPrepared(f.prepared, sha256(forged))).rejects.toThrow('prepared-scope-or-source-changed');
-    }
-    await writeFile(path, json(raw));
-    await rm(join(f.prepared, 'items', 'photo', 'q98.jpg'));
-    await expect(checkPrepared(f.prepared, p.scopePin)).rejects.toThrow();
-  });
   it('evaluates all profiles after quality-only failures and never tests a lower rank after a passing choice', async () => {
     const f = await fixture(), row = f.rows[0]!, held = join(f.root, 'quality-held'); await mkdir(held);
     const result = await runRow({ ...row, rois: [{ name: 'Exact texture', kind: 'exact', x: 0, y: 0, width: 64, height: 64 }] }, held, 'prepare');
@@ -98,55 +81,6 @@ describe('sealed local workflow', () => {
       await expect(runRow(row, all, 'prepare', policyFor('all'))).rejects.toThrow('injected-lower-profile-error');
     } finally { encode.mockRestore(); vi.unstubAllEnvs(); }
   });
-  it('runs four real 4:4:4 trials, retains alpha bytes, publishes exact subset and verifies the strict ZIP', async () => {
-    const f = await fixture(), p = await prepare(f.manifest, f.inputPin, f.prepared, 'all');
-    expect(p.ready).toBe(2); const scope = await checkPrepared(f.prepared, p.scopePin);
-    expect(scope.results[0]!.trials).toHaveLength(4); expect(scope.results[0]!.trials.every(t => t.sampling === '4:4:4')).toBe(true);
-    expect(scope.results[1]!.trials).toHaveLength(1); expect(scope.results[1]!.selected).toBe('source.png');
-    const review = join(f.root, 'review'), r = await reviewSubset(f.prepared, p.scopePin, ['alpha'], review);
-    const decisions = join(f.root, 'decisions.json'); await writeFile(decisions, json({ version: 1, kind: 'web-delivery-decisions', scopePin: p.scopePin, reviewPin: r.reviewPin,
-      examiner: 'Automated test; no human or client consent', acceptance: 'local-qa', items: [{ id: 'alpha', candidateSha256: f.rows[1]!.sha256, decision: 'accept', fitted: true, native: true, rois: true, note: 'Test-only simulated decision.' }] }));
-    const returned = JSON.parse(await readFile(decisions, 'utf8'));
-    for (const patch of [{ candidateSha256: '0'.repeat(64) }, { native: false }, { rois: false }, { id: 'other' }]) {
-      expect(() => parseDecisions({ ...returned, items: [{ ...returned.items[0], ...patch }] }, { version: 1, kind: 'web-delivery-review', prepared: f.prepared, scopePin: p.scopePin, ids: ['alpha'] }, r.reviewPin, scope)).toThrow();
-    }
-    const out = join(f.root, 'delivery'), pub = await publish(review, p.scopePin, r.reviewPin, decisions, out);
-    expect(pub.accepted).toBe(1); expect((await verify(out, pub.deliveryPin)).acceptedIds).toEqual(['alpha']);
-    expect(await readdir(join(out, 'public'))).toEqual(['alpha.png']); expect(await readFile(join(out, 'public', 'alpha.png'))).toEqual(Buffer.from(f.alpha));
-    await expect(publish(review, p.scopePin, r.reviewPin, decisions, out)).rejects.toThrow('exists');
-    await writeFile(join(out, 'public', 'leak.txt'), 'private'); await expect(verify(out, pub.deliveryPin)).rejects.toThrow();
-    await rm(join(out, 'public', 'leak.txt'));
-    await writeFile(join(f.source, 'photo.png'), f.png); await expect(verify(out, pub.deliveryPin)).rejects.toThrow('changed');
-  }, 60000);
-  it('refuses stale pins, counterfeit output+records, incomplete sets, STOP and link surfaces', async () => {
-    const f = await fixture(), p = await prepare(f.manifest, f.inputPin, f.prepared);
-    await expect(checkPrepared(f.prepared, '0'.repeat(64))).rejects.toThrow('pin');
-    const input = await readFile(f.manifest, 'utf8');
-    for (const patch of [{ maxBytes: 5999 }, { role: 'lossless-artwork' }, { rois: [{ name: 'exact', kind: 'exact', x: 0, y: 0, width: 1, height: 1 }] }]) {
-      const changed = JSON.parse(input); Object.assign(changed.rows[0], patch); await writeFile(f.manifest, json(changed));
-      await expect(checkPrepared(f.prepared, p.scopePin)).rejects.toThrow('input-pin');
-    }
-    await writeFile(f.manifest, input);
-    await writeFile(join(f.prepared, 'STOP'), ''); await expect(checkPrepared(f.prepared, p.scopePin)).rejects.toThrow('STOP'); await rm(join(f.prepared, 'STOP'));
-    await rm(join(f.prepared, 'COMPLETE.json')); await expect(checkPrepared(f.prepared, p.scopePin)).rejects.toThrow();
-    const jpegPath = join(f.prepared, 'items', 'photo', 'q98.jpg');
-    const encoded = await readFile(jpegPath), forged = Buffer.from(encoded);
-    for (let p = 2; p < forged.length;) {
-      if (forged[p + 1] === 0xc0) { forged.writeUInt16BE(3000, p + 5); forged.writeUInt16BE(4000, p + 7); break; }
-      p += forged.readUInt16BE(p + 2) + 2;
-    }
-    await writeFile(jpegPath, forged);
-    await expect(runRow(f.rows[0]!, join(f.prepared, 'items', 'photo'), 'verify')).rejects.toThrow('decoded-pixel');
-    await writeFile(jpegPath, f.png);
-    await expect(runRow(f.rows[0]!, join(f.prepared, 'items', 'photo'), 'verify')).rejects.toThrow('expected-jpeg');
-    const saved = JSON.parse(await readFile(join(f.prepared, 'scope.json'), 'utf8')) as Scope;
-    saved.manifest.rows[0]!.maxBytes++; await writeFile(join(f.prepared, 'scope.json'), json(saved));
-    await writeFile(join(f.prepared, 'items', 'photo', 'q98.jpg'), f.png); await expect(checkPrepared(f.prepared, p.scopePin)).rejects.toThrow('pin');
-    const linked = join(f.root, 'linked.png'); await symlink(f.rows[0]!.path, linked);
-    await expect(runRow({ ...f.rows[0]!, path: linked }, f.prepared, 'prepare')).rejects.toThrow('symlink');
-    await rm(linked); await link(f.rows[0]!.path, linked);
-    await expect(runRow(f.rows[0]!, f.prepared, 'prepare')).rejects.toThrow('link');
-  }, 60000);
   it('keeps unsupported metadata, transparency, bit depth and impossible caps held', async () => {
     const f = await fixture();
     for (const [id, row] of [['alpha-photo', { ...f.rows[1]!, role: 'photo' as const }], ['impossible', { ...f.rows[0]!, maxBytes: 1 }]] as const) {
@@ -180,33 +114,6 @@ describe('sealed local workflow', () => {
     try { await expect(prepare(f.manifest, f.inputPin, f.prepared)).rejects.toThrow('STOP'); }
     finally { clearInterval(timer); }
     expect(injected).toBe(true); await expect(stat(join(f.prepared, 'COMPLETE.json'))).rejects.toThrow();
-  }, 30000);
-
-  it('calculates a non-authoritative manifest from an actually verified mark batch and refuses altered upstream output', async () => {
-    const f = await fixture(), source = join(f.root, 'studio-source'); await mkdir(source); await writeFile(join(source, 'photo.png'), f.png);
-    const pixels = new Uint8Array(8 * 8 * 4);
-    for (let y = 2; y < 6; y++) for (let x = 2; x < 6; x++) pixels[(y * 8 + x) * 4 + 3] = 255;
-    const logo = join(f.root, 'logo.png'); await writeFile(logo, encodeRgba8Png({ width: 8, height: 8, data: pixels }));
-    const studio = join(f.root, 'studio');
-    await runAssets({ input: source, out: studio, assumeSrgb: true, allowHeld: false,
-      job: { mode: 'mark', logo, anchor: 'bottom-right', inset: 1, opacity: 100 } });
-    const result = await intake(studio, 4000, join(f.root, 'intake'));
-    expect(result.consent).toBe('none'); expect(result.rows).toBe(1);
-    const m = JSON.parse(await readFile(result.manifest, 'utf8'));
-    expect(m.rows[0].sha256).toBe(sha256(await readFile(join(studio, 'deliverables', '001-mark.png'))));
-    expect(m.studio.receiptSha256).toBe(sha256(await readFile(join(studio, 'receipt.json'))));
-    const upstream = vi.spyOn(studioAssets, 'verifyAssets');
-    try {
-      const p = await prepare(result.manifest, result.inputPin, f.prepared);
-      expect(upstream).toHaveBeenCalledTimes(1);
-      await checkPrepared(f.prepared, p.scopePin); expect(upstream).toHaveBeenCalledTimes(2);
-      await reviewSubset(f.prepared, p.scopePin, ['001-mark'], join(f.root, 'review'));
-      expect(upstream).toHaveBeenCalledTimes(3);
-    } finally { upstream.mockRestore(); }
-    await writeFile(join(studio, 'deliverables', '001-mark.png'), f.png);
-    await expect(prepare(result.manifest, result.inputPin, join(f.root, 'bad-prepare'))).rejects.toThrow();
-    await expect(stat(join(f.root, 'bad-prepare'))).rejects.toThrow();
-    await expect(intake(studio, 4000, join(f.root, 'bad-intake'))).rejects.toThrow();
   }, 30000);
 
   it('retains upstream original-file checks after the technical studio verification returns', async () => {

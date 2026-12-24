@@ -4,6 +4,8 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 type Shadow = Extract<CreativeAssignmentOperationValueV1, { kind: 'floor-shadow' }>;
 export type ContactShadowV1 = Shadow & Readonly<{ softnessPermille: number }>;
 export const DEFAULT_SHADOW_SOFTNESS_V1 = 1000;
+/** How far one "softer" or "sharper" moves the shadow's edge, and one "a bit softer". */
+export const SHADOW_SOFTNESS_STEP_V1 = Object.freeze({ normal: 350, small: 150 });
 
 const PRODUCT = '(?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox))';
 const LOCATION = `(?:underneath(?: ${PRODUCT})?|(?:under|beneath) ${PRODUCT}|on the (?:floor|ground))`;
@@ -25,6 +27,19 @@ export function isContactShadowV1(operation: CreativeAssignmentOperationValueV1 
   return operation?.kind === 'floor-shadow' && operation.softnessPermille !== undefined;
 }
 
+const DRAFT_SHADOW = '(?:(?:the|this|that|my|your|any) )?(?:(?:soft|new|added|fake) )?(?:(?:contact|floor|ground|drop) )?shadow';
+const REMOVE_SHADOW = new RegExp([
+  `^(?:remove|undo|delete|erase|clear|lose|drop|ditch|kill|cancel|take (?:off|out|away)|get rid of) ${DRAFT_SHADOW}(?: (?:again|${LOCATION}))?$`,
+  `^take ${DRAFT_SHADOW} (?:off|out|away|back)$`,
+  `^(?:no(?: more)?|without) ${DRAFT_SHADOW}$`,
+  `^(?:i )?(?:do not|don't) (?:want|need|like) ${DRAFT_SHADOW}$`,
+].join('|'), 'u');
+
+/** “Remove the shadow”: one shadow, not “the shadows”, which name the photo's dark tones. */
+export function asksToRemoveShadowV1(wording: string): boolean {
+  return REMOVE_SHADOW.test(stripConversationalEdgesV1(wording));
+}
+
 const SHADOW_STEP = /^(?:(?<small>a (?:bit|little|touch)) )?(?<direction>stronger|darker|deeper|more|softer|sharper|lighter|subtler|gentler|less)(?: (?:(?:contact|floor|ground|drop) )?(?<named>shadow))?$/u;
 const MAKE_SHADOW_STEP = /^make (?<named>(?:the |this |that )?(?:(?:contact|floor|ground|drop) )?shadow) (?:(?<small>a (?:bit|little|touch)|slightly) )?(?<direction>softer|sharper)$/u;
 const SOFTEN_SHADOW = /^(?<direction>soften|sharpen) (?<named>(?:the |this |that )?(?:(?:contact|floor|ground|drop) )?shadow)(?: (?<small>a (?:bit|little|touch)|slightly))?$/u;
@@ -37,7 +52,7 @@ export function stepContactShadowV1(wording: string, current: Shadow, isLastChan
   if (direction === 'softer' || direction === 'soften' || direction === 'sharper' || direction === 'sharpen') {
     // Naming the shadow distinguishes edge softness from the draft's existing bare amount controls.
     if (current.softnessPermille === undefined && !match.named) return null;
-    const step = small ? 150 : 350;
+    const step = small ? SHADOW_SOFTNESS_STEP_V1.small : SHADOW_SOFTNESS_STEP_V1.normal;
     const softer = direction === 'softer' || direction === 'soften';
     const softnessPermille = Math.max(500, Math.min(2200,
       (current.softnessPermille ?? DEFAULT_SHADOW_SOFTNESS_V1) + (softer ? step : -step)));

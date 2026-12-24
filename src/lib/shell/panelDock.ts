@@ -1,5 +1,4 @@
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
-import { countNoun } from './copyFormat';
 import type { ExperienceMode } from './experienceMode';
 
 export function panelDockRestoreLabel(): string {
@@ -15,34 +14,35 @@ export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
 
 // Whole-row rounding returns unused default stack space to the Inspector.
 export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 45;
-export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 // The stack can use 83% for whole layer rows while the Inspector retains its header and a control row.
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 83;
-// A Pro panel header is 37 px with its rule; 64 px below one is a usable control row.
-export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 37;
+// A Pro panel header is 33 px with its rule; 64 px below one is a usable control row.
+export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 33;
+// An open Layers panel never gets less: its header, its controls and a first row. `Panel` holds the same number as a class.
+export const PRO_PANEL_DOCK_LAYERS_MIN_PX = 212;
 export const PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 export const PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX = 6 * PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 // The default adjustment offer covers the Inspector header and the primary tone controls
 // through the Levels output fields. Curves keeps its graph visible in the same space.
 // One number for every adjustment keeps the divider still between them.
 export const PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 320;
-// From this dock height a selected adjustment leaves Layers four whole rows instead of two.
-// 1280 × 720 gives a 612 px dock and 1440 × 900 a 792 px one.
+// Below this dock height Layers takes its everyday rows and Adjust the rest, so the divider stays put from layer to layer;
+// from it, Layers may grow to eight rows. 1280 × 720 gives a 612 px dock and 1440 × 900 a 792 px one.
 export const PRO_PANEL_DOCK_TALL_HEIGHT_PX = 760;
-// An open History and the Layers list each keep this many whole rows on a default desktop split.
+// Layers shows this many whole rows on a desktop dock, with or without an adjustment selected.
+export const PRO_PANEL_DOCK_LAYER_ROWS = 5;
+// An open History and the Layers list beside it each keep this many whole rows on a default desktop split.
 export const PRO_PANEL_DOCK_STACK_MIN_ROWS = 3;
-export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
-export const PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP = 12;
 
 const PANEL_DOCK_WIDTH_KEY = 'gimpshop:panelDockWidth';
 const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
-const PRO_PANEL_DOCK_SPLIT_KEY = 'gimpshop:proPanelDockSplit';
-const INSPECTOR_DISCLOSURE_KEY = 'gimpshop:inspectorDisclosure';
-const AUTOMATION_PANEL_COLLAPSED_KEY = 'gimpshop:automationPanelCollapsed';
+export const PRO_PANEL_DOCK_SPLIT_KEY = 'gimpshop:proPanelDockSplit';
+export const INSPECTOR_DISCLOSURE_KEY = 'gimpshop:inspectorDisclosure';
+export const AUTOMATION_PANEL_COLLAPSED_KEY = 'gimpshop:automationPanelCollapsed';
 
 // Dock preferences are conveniences: storage that is absent, blocked (the `localStorage` getter
 // itself throws) or full reads as "nothing saved" and drops the write.
-function readDockPref(key: string): string | null {
+export function readDockPref(key: string): string | null {
   try {
     return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
   } catch {
@@ -50,7 +50,7 @@ function readDockPref(key: string): string | null {
   }
 }
 
-function writeDockPref(key: string, value: string): void {
+export function writeDockPref(key: string, value: string): void {
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
   } catch {
@@ -64,10 +64,6 @@ export const AUTOMATION_PANEL_VISIBILITY_EVENT = 'gimpshop:automation-panel-visi
 /** Fired when the saved Pro dock divider is written or forgotten, so Reset Workspace can follow it. */
 export const PRO_PANEL_DOCK_SPLIT_EVENT = 'gimpshop:pro-panel-dock-split';
 
-function announceProPanelDockSplit(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(PRO_PANEL_DOCK_SPLIT_EVENT));
-}
-
 export type AutomationPanelCommand = 'focus' | 'hide' | 'show' | 'toggle';
 
 export interface AutomationPanelCommandEventDetail {
@@ -78,31 +74,8 @@ export interface AutomationPanelVisibilityEventDetail {
   collapsed: boolean;
 }
 
-export const INSPECTOR_DISCLOSURE_IDS = [
-  'looks',
-  'source-provenance',
-  'position',
-  'text-styles',
-  'text-handoff',
-  'layer-handoff',
-  'histogram',
-  'layer-effects',
-  'blend-if',
-] as const;
 export type InspectorDisclosureId = (typeof INSPECTOR_DISCLOSURE_IDS)[number];
 export type InspectorDisclosurePrefs = Record<InspectorDisclosureId, boolean>;
-
-export const DEFAULT_INSPECTOR_DISCLOSURE_PREFS: InspectorDisclosurePrefs = {
-  looks: true,
-  'source-provenance': false,
-  position: false,
-  'text-styles': false,
-  'text-handoff': false,
-  'layer-handoff': false,
-  histogram: false,
-  'layer-effects': false,
-  'blend-if': false,
-};
 
 export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator' | 'project' | 'channels';
 
@@ -123,26 +96,6 @@ export const PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
 
 export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDockPanelId[] {
   return mode === 'essentials' ? ESSENTIAL_PANEL_DOCK_PANEL_IDS : PANEL_DOCK_PANEL_IDS;
-}
-
-/**
- * The one Pro panel that just went from collapsed to open, so the dock can scroll it into view
- * (Window ▸ Panels can open a panel below the visible bottom of the dock). Null when nothing or
- * several panels opened at once (Show all panels, a reset), and always in Essentials.
- */
-export function panelDockPanelToReveal(
-  previous: Readonly<Record<PanelDockPanelId, boolean>>,
-  next: Readonly<Record<PanelDockPanelId, boolean>>,
-  mode: ExperienceMode,
-): PanelDockPanelId | null {
-  if (mode === 'essentials') return null;
-  let opened = null as PanelDockPanelId | null;
-  for (const panel of PANEL_DOCK_PANEL_IDS) {
-    if (!previous[panel] || next[panel]) continue;
-    if (opened) return null;
-    opened = panel;
-  }
-  return opened;
 }
 
 export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers';
@@ -196,17 +149,6 @@ export function loadAutomationPanelCollapsed(): boolean {
   return readDockPref(AUTOMATION_PANEL_COLLAPSED_KEY) !== 'false';
 }
 
-export function persistAutomationPanelCollapsed(collapsed: boolean): void {
-  writeDockPref(AUTOMATION_PANEL_COLLAPSED_KEY, collapsed.toString());
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent<AutomationPanelVisibilityEventDetail>(
-      AUTOMATION_PANEL_VISIBILITY_EVENT,
-      { detail: { collapsed } },
-    ));
-  }
-}
-
 export function dispatchAutomationPanelCommand(command: AutomationPanelCommand): void {
   // Since IMP30 the Agent Run goal mounts only inside the dedicated Agent
   // workspace (`AgentWorkspaceShell`), not the dock's Automation panel, so
@@ -255,38 +197,6 @@ export function isNarrowPanelDockWorkspace(width: number): boolean {
   return Number.isFinite(width) && width <= PANEL_DOCK_NARROW_MAX_WIDTH;
 }
 
-export function clampProPanelDockSplitPercent(percent: number): number {
-  if (!Number.isFinite(percent)) {
-    return PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
-  }
-
-  return Math.min(
-    PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
-    Math.max(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT, Math.round(percent)),
-  );
-}
-
-export function wholeLayerListHeight(available: number, rowHeight: number): number {
-  if (!Number.isFinite(available) || !Number.isFinite(rowHeight) || rowHeight <= 0) return 0;
-  return Math.max(0, Math.floor((available + 0.01) / rowHeight)) * rowHeight;
-}
-
-function desktopProPanelDockRows(available: number, chrome: number, row: number, layerCount: number): { ceiling: number; rows: number; rowsWithin: (limit: number) => number } {
-  // Layer rows come first on a desktop-height dock, to eight. `chrome` is everything in the stack
-  // group that is not a layer row, including the History and Color panels that keep their own
-  // headers in view. The Inspector group keeps all six of its headers and a control row when the
-  // rows leave that much; otherwise it keeps its own header and control row and scrolls to the
-  // rest. The divider never reports more than its stated maximum.
-  const ceiling = Math.max(0, Math.min(
-    available - PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
-    available * (PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.49) / 100,
-  ));
-  const wanted = Math.min(8, layerCount);
-  const rowsWithin = (limit: number) => Math.min(wanted, row > 0 ? wholeLayerListHeight(limit - chrome, row) / row : 0);
-  const rows = rowsWithin(available - PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX) >= wanted ? wanted : rowsWithin(ceiling);
-  return { ceiling, rows, rowsWithin };
-}
-
 export function defaultProPanelDockStackHeight(height: number, handle: number, chrome: number, row: number, layerCount = 7): number {
   const available = Math.max(0, height - handle);
   // Short windows retain the Inspector-first split; four rows need a desktop-height dock.
@@ -300,32 +210,6 @@ export function defaultProPanelDockStackHeight(height: number, handle: number, c
   }
   const { ceiling, rows } = desktopProPanelDockRows(available, chrome, row, layerCount);
   return Math.min(ceiling, chrome + rows * row);
-}
-
-// The spectrum gains 32 px across desktop heights while HEX and RGB keep their working space.
-export function proPanelDockColorHeight(height: number): number {
-  return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
-}
-
-// The History counters line ("2 undo · 1 redo", Memory) on one line at the dock's width.
-export const PRO_PANEL_DOCK_HISTORY_FOOTER_PX = 15;
-
-// History follows its newest step down to its counters line, so its body is the rows, the list's
-// 4 px padding, the 8 px gap, the counters line and 8 px below it: the view starts on a row's top
-// edge. Rows and the line round up to whole pixels so the top row is never a hair short.
-export function proPanelDockHistoryHeight(row: number, footer = PRO_PANEL_DOCK_HISTORY_FOOTER_PX): number {
-  return PRO_PANEL_DOCK_PANEL_HEADER_PX + PRO_PANEL_DOCK_STACK_MIN_ROWS * Math.ceil(row) + 4 + 8 + Math.ceil(footer) + 8;
-}
-
-/**
- * The stack's floor under a placed divider: Layers keeps 216 px, an open Color 84 px, a closed panel
- * its header, and an open History its reserve beside an open Layers (`historyReserve`), else 84 px.
- */
-export function proPanelDockUserStackMinimum(open: { layers: boolean; history: boolean; color: boolean; historyReserve: number | null }): number {
-  const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
-  return (open.layers ? 216 : header)
-    + (open.history ? open.historyReserve ?? 84 : header)
-    + (open.color ? 84 : header);
 }
 
 export interface ProPanelDockStackInput {
@@ -350,98 +234,9 @@ export interface ProPanelDockStackInput {
   historyFooter?: number;
 }
 
-/**
- * Default rows share the dock with the primary adjustment editor. The same offer for every
- * adjustment keeps its divider steady; a saved divider always takes precedence.
- */
-export function proPanelDockStackHeight(input: ProPanelDockStackInput): number | null {
-  if (input.userSplit) return null;
-  const { height, handle, row, layerCount, floor } = input;
-  const chrome = input.chrome + (input.colorOpen ? proPanelDockColorHeight(height) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0)
-    + (input.historyRow ? proPanelDockHistoryHeight(input.historyRow, input.historyFooter) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
-  // Whole pixels, rounded up: the Layers viewport reports an integer height, so a fractional
-  // stack under fractional chrome would come up a hair short of its last row.
-  const rowsFirst = Math.ceil(defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount));
-  if (!input.adjustmentSelected || height < 600) {
-    // On a desktop dock Layers keeps its minimum rows even where that leaves the Inspector only its
-    // header: the Inspector scrolls, and the divider gives it more. An open Color keeps its own offer.
-    const minimum = height < 600 || input.colorOpen ? 0 : Math.min(
-      Math.max(0, height - handle - PRO_PANEL_DOCK_PANEL_HEADER_PX),
-      Math.ceil(chrome + Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, layerCount) * row),
-    );
-    return Math.max(floor, rowsFirst, minimum);
-  }
-  const available = Math.max(0, height - handle);
-  const { ceiling, rows, rowsWithin } = desktopProPanelDockRows(available, chrome, row, layerCount);
-  const kept = Math.max(
-    height >= PRO_PANEL_DOCK_TALL_HEIGHT_PX ? 4 : 2,
-    rowsWithin(available - PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX),
-  );
-  return Math.max(floor, Math.ceil(Math.min(ceiling, chrome + Math.min(rows, kept) * row)));
-}
-
 export function hasSavedProPanelDockSplit(): boolean {
   const raw = readDockPref(PRO_PANEL_DOCK_SPLIT_KEY);
   return raw !== null && raw !== '' && Number.isFinite(Number(raw));
-}
-
-export function loadProPanelDockSplitPercent(): number {
-  const raw = readDockPref(PRO_PANEL_DOCK_SPLIT_KEY);
-  return raw ? clampProPanelDockSplitPercent(Number(raw)) : PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
-}
-
-export function persistProPanelDockSplitPercent(percent: number): void {
-  writeDockPref(PRO_PANEL_DOCK_SPLIT_KEY, clampProPanelDockSplitPercent(percent).toString());
-  announceProPanelDockSplit();
-}
-
-/** Forget the person's divider so the dock goes back to sizing its groups by need. */
-export function clearProPanelDockSplitPercent(): void {
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(PRO_PANEL_DOCK_SPLIT_KEY);
-  } catch {
-    // ignore storage availability errors
-  }
-  announceProPanelDockSplit();
-}
-
-function parseInspectorDisclosurePrefs(value: unknown): InspectorDisclosurePrefs {
-  if (!value || typeof value !== 'object') {
-    return { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
-  }
-
-  const candidate = value as Partial<Record<InspectorDisclosureId, unknown>>;
-
-  return INSPECTOR_DISCLOSURE_IDS.reduce<InspectorDisclosurePrefs>(
-    (prefs, section) => ({
-      ...prefs,
-      [section]: typeof candidate[section] === 'boolean'
-        ? candidate[section]
-        : DEFAULT_INSPECTOR_DISCLOSURE_PREFS[section],
-    }),
-    { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS },
-  );
-}
-
-export function loadInspectorDisclosurePrefs(): InspectorDisclosurePrefs {
-  try {
-    const raw = readDockPref(INSPECTOR_DISCLOSURE_KEY);
-    return raw ? parseInspectorDisclosurePrefs(JSON.parse(raw)) : { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
-  } catch {
-    return { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
-  }
-}
-
-export function persistInspectorDisclosurePrefs(prefs: InspectorDisclosurePrefs): void {
-  writeDockPref(INSPECTOR_DISCLOSURE_KEY, JSON.stringify(parseInspectorDisclosurePrefs(prefs)));
-}
-
-export function inspectorDisclosurePrefsWith(
-  prefs: InspectorDisclosurePrefs,
-  section: InspectorDisclosureId,
-  open: boolean,
-): InspectorDisclosurePrefs {
-  return prefs[section] === open ? prefs : { ...prefs, [section]: open };
 }
 
 /**
@@ -561,181 +356,7 @@ export interface PanelDockBadgeMeta {
   tooltip: string;
 }
 
-/**
- * Whether a badge's visible label carries information: a count above zero or a
- * kind, so a tab never repeats a fact that says nothing. The Essentials dock
- * tabs and the Pro panel headers (`Panel`) both read it. Every badge that has
- * nothing to say -- no document, no active layer, a "0/0" history or colour
- * count -- is the `muted` tone, so the tone is the rule. A hidden label leaves
- * the accessible name and tooltip whole.
- */
-export function panelDockBadgeShowsLabel(badge: { tone?: PanelDockBadgeMeta['tone'] }): boolean {
-  return badge.tone !== 'muted';
-}
-
-export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadgeInput): PanelDockBadgeMeta {
-  // This function is an if-chain whose fall-through returns the COLOUR badge, so a panel with no
-  // branch silently shows saved/recent colour counts in its header. Every id needs a case.
-  if (panel === 'channels') {
-    const label = input.channelSummaryLabel ?? 'RGB';
-    const detail = input.channelDetailLabel ?? 'Showing every channel';
-
-    return {
-      ariaLabel: detail,
-      label,
-      tone: label === 'RGB' ? 'muted' : 'notice',
-      tooltip: detail,
-    };
-  }
-
-  if (panel === 'layers') {
-    if (!input.hasDocument) {
-      return {
-        ariaLabel: 'No document open',
-        label: '0',
-        tone: 'muted',
-        tooltip: 'No document open',
-      };
-    }
-
-    const label = countNoun(input.layerCount, 'layer');
-    const visibleLabel = countNoun(input.visibleLayerCount, 'visible layer');
-    const hiddenLabel = countNoun(input.hiddenLayerCount, 'hidden layer');
-    const detail = label + ' in the document; ' + visibleLabel + ', ' + hiddenLabel;
-
-    return {
-      ariaLabel: detail,
-      label: input.layerCount.toString(),
-      tone: input.layerCount > 0 ? 'active' : 'muted',
-      tooltip: detail,
-    };
-  }
-
-  if (panel === 'properties') {
-    if (!input.activeLayerName || !input.activeLayerKind) {
-      return {
-        ariaLabel: 'No active layer',
-        label: '—',
-        tone: 'muted',
-        tooltip: 'No active layer selected',
-      };
-    }
-
-    const targetLabel = input.activeLayerKind === 'text'
-      ? 'Text'
-      : input.activeLayerKind === 'adjustment'
-        ? 'Adjustment'
-        : input.activeLayerKind === 'group'
-          ? 'Group'
-          : 'Raster';
-    const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
-    const label = countNoun(input.effectCount, 'adjustment');
-    const styleLabel = countNoun(input.styleCount, 'layer style');
-    const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
-
-    return {
-      ariaLabel: targetDescription + ', ' + detail,
-      // The count, not the layer kind: the panel body says "Adjustments", and a kind never changes as the person works.
-      label: input.effectCount.toString(),
-      tone: input.effectCount > 0 ? 'active' : 'muted',
-      tooltip: input.activeLayerName + ' · ' + detail,
-    };
-  }
-
-  if (panel === 'history') {
-    const undoLabel = countNoun(input.historyUndoCount, 'undo step');
-    const redoLabel = countNoun(input.historyRedoCount, 'redo step');
-    const memoryPercentLabel = input.historyMemoryPercentLabel?.trim();
-
-    return {
-      ariaLabel: undoLabel + ' and ' + redoLabel + (memoryPercentLabel ? ', history memory ' + memoryPercentLabel : ''),
-      // "12 steps", not "12/3": a slash reads as a fraction above a footer that says "12 undo · 3 redo".
-      label: countNoun(input.historyUndoCount, 'step'),
-      tone: input.historyUndoCount + input.historyRedoCount > 0 ? 'active' : 'muted',
-      // The tab tooltip opens beside the dock tabs, so it stays one short line; the memory share is
-      // in the History footer and the accessible name.
-      tooltip: input.historyUndoCount.toString() + ' undo · ' + input.historyRedoCount.toString() + ' redo',
-    };
-  }
-
-  if (panel === 'scopes') {
-    if (!input.hasDocument) {
-      return {
-        ariaLabel: 'No document open',
-        label: '—',
-        tone: 'muted',
-        tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
-      };
-    }
-
-    return {
-      // Always the same three, so there is nothing to print in the header.
-      ariaLabel: 'Waveform, parade and vectorscope',
-      label: '—',
-      tone: 'muted',
-      tooltip: 'Waveform, parade and vectorscope',
-    };
-  }
-
-  if (panel === 'navigator') {
-    if (!input.hasDocument) {
-      return {
-        ariaLabel: 'No document open',
-        label: '—',
-        tone: 'muted',
-        tooltip: 'Minimap of the composite; click or drag to recenter the view',
-      };
-    }
-
-    const coverageLabel = input.navigatorCoverageLabel?.trim();
-    const hasCoverage = Boolean(coverageLabel && coverageLabel !== 'No coverage');
-
-    return {
-      ariaLabel: hasCoverage
-        ? 'Navigate the document from a minimap, visible coverage ' + coverageLabel
-        : 'Navigate the document from a minimap',
-      label: hasCoverage ? coverageLabel as string : '—',
-      tone: hasCoverage ? 'neutral' : 'muted',
-      tooltip: hasCoverage
-        ? 'Minimap of the composite; visible coverage ' + coverageLabel + '; click or drag to recenter the view'
-        : 'Minimap of the composite; click or drag to recenter the view',
-    };
-  }
-
-  const savedLabel = countNoun(input.savedColorCount, 'palette color');
-  const recentLabel = countNoun(input.recentColorCount, 'recent color');
-
-  return {
-    ariaLabel: savedLabel + ' and ' + recentLabel,
-    // The header badge counts saved colors only; recent colors stay in the tooltip and aria label.
-    // A bare "8/0" read as a fraction.
-    label: input.savedColorCount.toString() + ' in palette',
-    tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
-    tooltip: savedLabel + ' and ' + recentLabel,
-  };
-}
-
-/** The Pro dock's lower group, top to bottom. Automation keeps its own collapse state. */
-export const PRO_PANEL_DOCK_LOWER_PANEL_IDS = ['properties', 'automation', 'scopes', 'navigator', 'channels', 'project'] as const;
 export type ProPanelDockLowerPanelId = (typeof PRO_PANEL_DOCK_LOWER_PANEL_IDS)[number];
-
-export function isProPanelDockLowerPanelId(value: unknown): value is ProPanelDockLowerPanelId {
-  return typeof value === 'string' && (PRO_PANEL_DOCK_LOWER_PANEL_IDS as readonly string[]).includes(value);
-}
-
-/**
- * The height, header included, at which each lower panel shows its first content block: the
- * Inspector's first section, one scope, the minimap, the composite and three channel rows, the
- * first recipes or projects. A panel just opened is never given less.
- */
-export const PRO_PANEL_DOCK_USABLE_PX: Record<ProPanelDockLowerPanelId, number> = {
-  properties: PRO_PANEL_DOCK_PANEL_HEADER_PX + 160,
-  automation: PRO_PANEL_DOCK_PANEL_HEADER_PX + 144,
-  scopes: PRO_PANEL_DOCK_PANEL_HEADER_PX + 168,
-  navigator: PRO_PANEL_DOCK_PANEL_HEADER_PX + 160,
-  channels: PRO_PANEL_DOCK_PANEL_HEADER_PX + 168,
-  project: PRO_PANEL_DOCK_PANEL_HEADER_PX + 144,
-};
 
 export interface ProPanelDockRoomPanel {
   id: ProPanelDockLowerPanelId;
@@ -749,6 +370,8 @@ export interface ProPanelDockRoomInput {
   groupHeight: number;
   /** Pixels the Layers stack holds above its own minimum; 0 under a divider the person placed. */
   stackSlack: number;
+  /** Pixels an open History above can give once the stack has none left (`proPanelDockHistorySlack`). */
+  historySlack?: number;
   /** Every lower panel, in dock order. */
   panels: readonly ProPanelDockRoomPanel[];
   /** The panel just opened or revealed. */
@@ -760,81 +383,44 @@ export interface ProPanelDockRoom {
   heights: Partial<Record<ProPanelDockLowerPanelId, number>>;
   /** Pixels the stack gives up for the lower group. */
   stackGive: number;
+  /** Of those, the pixels taken from History's rows. */
+  historyGive: number;
   /** Open panels collapsed to their headers to make room, lowest first. */
   collapse: ProPanelDockLowerPanelId[];
   /** Whether every open panel fits without scrolling the group. */
   fits: boolean;
 }
-
-/**
- * Room for the panel just opened in the Pro dock's lower group. The opened panel gets its usable
- * height; the room comes from the Inspector (down to its floor) or the Layers stack, whichever
- * holds more, then by collapsing the lowest other open panel to its header. Other open panels are
- * never squeezed below their usable height. The opened panel and the Inspector are never
- * collapsed. Collapsed headers
- * below the last open panel may scroll out of view. Spare height goes to the Inspector, as before.
- * Returns null without a focus, so a dock where nothing was just opened keeps its current layout.
- */
-export function proPanelDockRoom(input: ProPanelDockRoomInput): ProPanelDockRoom | null {
-  const { focus } = input;
-  const groupHeight = Math.max(0, Math.round(input.groupHeight));
-  const stackSlack = Math.max(0, Math.round(input.stackSlack));
-  if (!focus || !input.panels.some(panel => panel.id === focus && panel.open)) return null;
-  const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
-  const order = input.panels.map(panel => panel.id);
-  const wants: Partial<Record<ProPanelDockLowerPanelId, number>> = {};
-  const floors: Partial<Record<ProPanelDockLowerPanelId, number>> = {};
-  for (const panel of input.panels) {
-    if (!panel.open) continue;
-    const natural = panel.natural !== undefined && Number.isFinite(panel.natural)
-      ? Math.max(header, Math.round(panel.natural))
-      : Number.POSITIVE_INFINITY;
-    const want = Math.min(PRO_PANEL_DOCK_USABLE_PX[panel.id], natural);
-    wants[panel.id] = want;
-    // Only the Inspector gives height down to a floor; any other open panel keeps its usable
-    // height or is collapsed to its header, never left squeezed below what it can show.
-    floors[panel.id] = panel.id === 'properties' && panel.id !== focus ? Math.min(want, PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX) : want;
-  }
-  const open = new Set(input.panels.filter(panel => panel.open).map(panel => panel.id));
-  const collapse: ProPanelDockLowerPanelId[] = [];
-  // Squeeze the current open set; when even that leaves a deficit, collapse the lowest other
-  // panel and start over, so a panel squeezed for a neighbour that then closed gets its room back.
-  for (;;) {
-    const heights: Partial<Record<ProPanelDockLowerPanelId, number>> = {};
-    for (const id of open) heights[id] = wants[id];
-    let last = -1;
-    order.forEach((id, index) => { if (open.has(id)) last = index; });
-    const used = order.slice(0, last + 1).reduce((sum, id) => sum + (open.has(id) ? heights[id] ?? 0 : header), 0);
-    let stackGive = 0;
-    let deficit = used - groupHeight;
-    while (deficit > 0) {
-      let best = null as ProPanelDockLowerPanelId | null;
-      let bestSlack = 0;
-      for (const id of order) {
-        if (!open.has(id) || id === focus) continue;
-        const slack = (heights[id] ?? 0) - (floors[id] ?? 0);
-        if (slack > bestSlack) { best = id; bestSlack = slack; }
-      }
-      const stackLeft = stackSlack - stackGive;
-      if (stackLeft <= 0 && !best) break;
-      const take = Math.min(deficit, Math.max(stackLeft, bestSlack));
-      if (stackLeft > bestSlack) stackGive += take;
-      else if (best) heights[best] = (heights[best] ?? 0) - take;
-      deficit -= take;
-    }
-    if (deficit > 0) {
-      const lowest = [...order].reverse().find(id => open.has(id) && id !== focus && id !== 'properties');
-      if (lowest) {
-        open.delete(lowest);
-        collapse.push(lowest);
-        continue;
-      }
-    }
-    if (deficit < 0) {
-      // Spare height: the Inspector fills it, else the opened panel does.
-      const filler = open.has('properties') ? 'properties' : focus;
-      heights[filler] = (heights[filler] ?? 0) - deficit;
-    }
-    return { heights, stackGive, collapse, fits: deficit <= 0 };
-  }
+export const INSPECTOR_DISCLOSURE_IDS = [
+  'looks',
+  'source-provenance',
+  'position',
+  'text-styles',
+  'text-handoff',
+  'layer-handoff',
+  'histogram',
+  'layer-effects',
+  'blend-if',
+] as const;
+export function wholeLayerListHeight(available: number, rowHeight: number): number {
+  if (!Number.isFinite(available) || !Number.isFinite(rowHeight) || rowHeight <= 0) return 0;
+  return Math.max(0, Math.floor((available + 0.01) / rowHeight)) * rowHeight;
 }
+
+export function desktopProPanelDockRows(available: number, chrome: number, row: number, layerCount: number): { ceiling: number; rows: number; rowsWithin: (limit: number) => number; } {
+  // Layer rows come first on a desktop-height dock: to eight in a tall one, to the everyday five in a short one. `chrome` is everything in the stack
+  // group that is not a layer row, including the History and Color panels that keep their own
+  // headers in view. The Inspector group keeps all six of its headers and a control row when the
+  // rows leave that much; otherwise it keeps its own header and control row and scrolls to the
+  // rest. The divider never reports more than its stated maximum.
+  const ceiling = Math.max(0, Math.min(
+    available - PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
+    available * (PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.49) / 100
+  ));
+  const wanted = Math.min(available + 24 < PRO_PANEL_DOCK_TALL_HEIGHT_PX ? PRO_PANEL_DOCK_LAYER_ROWS : 8, layerCount);
+  const rowsWithin = (limit: number) => Math.min(wanted, row > 0 ? wholeLayerListHeight(limit - chrome, row) / row : 0);
+  const rows = rowsWithin(available - PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX) >= wanted ? wanted : rowsWithin(ceiling);
+  return { ceiling, rows, rowsWithin };
+}
+/** The Pro dock's lower group, top to bottom. Automation keeps its own collapse state. */
+export const PRO_PANEL_DOCK_LOWER_PANEL_IDS = ['properties', 'automation', 'scopes', 'navigator', 'channels', 'project'] as const;
+

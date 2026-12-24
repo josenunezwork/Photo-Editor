@@ -1,5 +1,8 @@
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
+import { EXIT_CODES_HELP, exitCodes } from '../run/exitCodes';
 import { batchWrite } from './batchJournal';
-import { classCascadeSpendCap } from './classCascadePaid';
+import { classCascadeSending, classCascadeSpendCap } from './classCascadePaid';
+import { CatalogueUsageError } from './spec';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
 import {
   dryRunFixCatalogue,
@@ -10,8 +13,8 @@ import {
   type ConsistencyInputFormats,
 } from './consistencyIO';
 
-export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--comparable-views FILE] [--include-webp | --formats png-jpeg|webp|all] [--concurrency N] [--dry-run]
-npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--concurrency N] [--dry-run]
+export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--hero FILE] [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware] [--keep-tone] [--comparable-views FILE] [--include-webp | --formats png-jpeg|webp|all] [--concurrency N] [--dry-run]
+npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR [--keep-tone] [--concurrency N] [--dry-run]
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABELS --cohort-mask-engine IMAGE --class-cascade [--spend-cap USD | --no-paid] [--paid-batch [--batch-wait-minutes N]] [--clean-plate-envelope]
 npm run catalogue:fix -- --input DIR --out EXISTING_CASCADE_DIR --collect-batch JOB_NAME|all-pending
@@ -19,22 +22,33 @@ npm run catalogue:fix -- --generated-clean-plate=preflight|pilot|continue --inpu
 npm run catalogue:fix -- --generated-clean-plate=keep --out REVIEW_DIR --case CASE_ID
 With --hero, explicit width, height and margin win. The report includes a reusable PresentationSpec.
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG by default, no symlinks.
+Files with such related names are matched in brightness. --keep-tone never changes light or color, whatever the names:
+no exposure, white balance or contrast change to the product. Give it to the report or to --report fix.
 Pass --include-webp to include WebP originals, or --formats all for PNG, JPEG, WebP, HEIC/HEIF, and DNG.
 Pass --dry-run on report or --report fix to list matched and skipped files without decoding or creating output.
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
---concurrency N uses 1–16 local workers for report and fix (default: one fewer than available CPUs, bounded to 1–4).
+Fix compares every corrected photo with its source and ends each as pass, look or held with a reason (verdict, reason and
+damage in manifest.json). Held: a part is gone, old backdrop is left, a pale part turned white, or lettering got ragged; its
+file is kept for inspection only. Held counts as review for the exit code.
+--concurrency N uses 1–16 local workers for report and fix (default: sized from the idle cores and free memory).
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
 For cohort-mask removal, --ghost-suppression requires --rail-extrusion and six distinct aligned scenes.
 It removes residual registered ink, blends seams, and checks the hardware before writing a result.
 Registered cohort removal supports --tone-harmonisation with --cohort-mask-engine IMAGE.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
-Destinations must be separate from originals. Use --resume to verify and continue a run.
+Destinations must be separate from originals. Running the same command again continues the run in --out:
+finished photos are kept, the others are made. --resume also continues with changed settings; --fresh makes every photo
+again. A picture that another one takes the place of is moved to .replaced-outputs/ in --out, never deleted (report and
+--report fix).
 Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
---class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.
+${QUALITY_CHOICE_ON ? `--class-cascade sends clean plates to Gemini only from a folder a person chose Best quality for, within that limit and at most $3.
+--paid or --spend-cap USD (default and maximum $3) counts for one run where nobody has chosen, and can lower a saved limit. --no-paid keeps
+it local. --quality ask|mac: choose again, or send nothing in this run. --paid-batch is not available with the choice.`
+  : '--class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.'}
 Each clean plate sends Google (gemini-nano-banana-3) one crop of the photo around the artwork at the photo's own resolution,
 at least 512 px a side and at most one megapixel, with a black and white mask of the same size and a fixed instruction.
 A photo that cannot take that crop is sent the earlier way (gemini-nano-banana-2.1): the artwork's box with its margin,
@@ -48,11 +62,15 @@ can end the run above the cap by that excess.
 Generated clean-plate pilot and continuation also contact Gemini and require --spend-cap USD (maximum $3).
 The default review set is the fixed 48. --review-set FILE may select other registered photos graded shopReady: false.
 Continuation requires --review FILE with eight { id, sha256, shopReady, note } verdicts. Keep writes a separate native PNG.
-Report and fix exit 0 when no rows need attention, 2 for skipped, review or clean-source rows, and 1 for usage or fatal errors.`;
+Report and fix exit 0 when no rows need attention, 2 for skipped, review or clean-source rows, and 1 for usage or fatal errors.
+${EXIT_CODES_HELP}
+Only report and --report fix write that folder; the other modes keep their own reports.`;
+const exit = exitCodes(process.argv.slice(2));
 async function main() {
-  const argv = process.argv.slice(2);
+  const { argv } = exit;
   if (argv.includes('--help')) { process.stdout.write(CONSISTENCY_USAGE + '\n'); return; }
   if (argv.some(arg => arg === '--generated-clean-plate' || arg.startsWith('--generated-clean-plate='))) {
+    exit.accepted();
     const { runGeneratedCleanPlate } = await import('./generatedCleanPlateCli');
     process.stdout.write(JSON.stringify(await runGeneratedCleanPlate(argv)) + '\n');
     return;
@@ -66,8 +84,10 @@ async function main() {
   }
   const options = new Map<string, string>();
   let resume = false;
+  let fresh = false;
   let dryRun = false;
   let includeWebp = false;
+  let keepTone = false;
   let formats: ConsistencyInputFormats | undefined;
   let onError: 'report-and-continue' | 'fail' | undefined;
   let wholeSet = false;
@@ -79,6 +99,7 @@ async function main() {
   let paid = false;
   let noPaid = false;
   let paidBatch = false;
+  let quality: 'ask' | 'mac' | undefined;
   let cleanPlateEnvelope = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   const setFormats = (raw: string | undefined) => {
@@ -95,7 +116,9 @@ async function main() {
       continue;
     }
     if (key === '--resume' && !resume) { resume = true; continue; }
+    if (key === '--fresh' && !fresh) { fresh = true; continue; }
     if (key === '--dry-run' && !dryRun) { dryRun = true; continue; }
+    if (key === '--keep-tone' && !keepTone) { keepTone = true; continue; }
     if (key === '--include-webp' && !includeWebp) { includeWebp = true; continue; }
     if (key === '--formats') { setFormats(argv[++i]); continue; }
     if (key.startsWith('--formats=')) { setFormats(key.slice('--formats='.length)); continue; }
@@ -106,6 +129,7 @@ async function main() {
     if (key === '--class-cascade' && !classCascade) { classCascade = true; continue; }
     if (key === '--paid' && !paid) { paid = true; continue; }
     if (key === '--no-paid' && !noPaid) { noPaid = true; continue; }
+    if (QUALITY_CHOICE_ON && key === '--quality' && !quality && (argv[i + 1] === 'ask' || argv[i + 1] === 'mac')) { quality = argv[++i] as 'ask' | 'mac'; continue; }
     if (key === '--paid-batch' && !paidBatch) { paidBatch = true; continue; }
     if (key === '--clean-plate-envelope' && !cleanPlateEnvelope) { cleanPlateEnvelope = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
@@ -119,6 +143,10 @@ async function main() {
     if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap', '--concurrency', '--collect-batch', '--batch-wait-minutes'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
   }
+  if (resume && fresh) throw new Error('--resume keeps finished photos and --fresh makes them again; choose one');
+  if (fresh && (options.has('--collect-batch') || removeSharedOverlay || options.has('--text-census') || options.has('--cohort-mask-engine'))) {
+    throw new Error('--fresh is supported only for consistency report and --report fix');
+  }
   if (includeWebp && formats !== undefined) throw new Error('Cannot combine --include-webp with --formats');
   const inputFormats: ConsistencyInputFormats = formats ?? (includeWebp ? 'webp' : 'png-jpeg');
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
@@ -126,6 +154,7 @@ async function main() {
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
   const collectBatch = options.get('--collect-batch');
+  if (keepTone && (collectBatch !== undefined || removeSharedOverlay)) throw new Error('--keep-tone applies only to the consistency report and --report fix');
   if (dryRun && (collectBatch !== undefined || options.has('--cohort-mask-engine') || options.has('--text-census') || options.has('--text-artwork') || removeSharedOverlay)) {
     throw new Error('--dry-run is supported only for consistency report and --report fix');
   }
@@ -135,6 +164,7 @@ async function main() {
   if (collectBatch !== undefined) {
     const input = options.get('--input');
     if (!input || options.size !== 3 || classCascade || paid || noPaid || paidBatch) throw new Error('--collect-batch takes only --input, --out and its value');
+    exit.accepted();
     const { collectCatalogueBatch } = await import('./catalogueRemovalCascade');
     process.stdout.write(JSON.stringify(await collectCatalogueBatch(input, out, collectBatch)) + '\n');
     return;
@@ -151,7 +181,9 @@ async function main() {
   if (paidBatch && !classCascade) throw new Error('--paid-batch requires --class-cascade');
   if (paidBatch && noPaid) throw new Error('--paid-batch cannot be combined with --no-paid');
   if (cleanPlateEnvelope && (!classCascade || noPaid)) throw new Error('--clean-plate-envelope requires --class-cascade with paid clean plates');
-  const spendCap = classCascadeSpendCap({ classCascade, paid, noPaid, spendCap: explicitSpendCap });
+  const paidFlags = { classCascade, paid: paid || paidBatch, noPaid, spendCap: explicitSpendCap };
+  classCascadeSpendCap(paidFlags);
+  if (quality && (!classCascade || paid || noPaid || explicitSpendCap !== undefined)) throw new Error('--quality requires --class-cascade and cannot be combined with --paid, --no-paid or --spend-cap');
   if (classCascade && (resume || railExtrusion || ghostSuppression || toneHarmonisation)) {
     throw new Error('--class-cascade runs all local refinements and requires a fresh output');
   }
@@ -164,11 +196,14 @@ async function main() {
       throw new Error('Cohort mask removal requires --remove-shared-overlay, --input, --out, --text-census, --text-artwork and a local worker image.');
     }
     if (classCascade) {
+      const { spendCap, ...sending } = await classCascadeSending(input, { ...paidFlags, paidBatch, ...(quality ? { quality } : {}) });
+      exit.accepted();
       const { removeCatalogueClassCascade } = await import('./catalogueRemovalCascade');
-      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch,
+      const summary = await removeCatalogueClassCascade(input, out, textCensus, textArtwork, cohortMaskEngine, spendCap, { paidBatch, ...sending,
         ...(cleanPlateEnvelope ? { cleanPlateRoute: 'envelope' as const } : {}),
         ...(waitMinutes === undefined ? {} : { batchWaitMs: Math.round(Number(waitMinutes) * 60_000) }) });
       process.stdout.write(JSON.stringify(summary) + '\n');
+      if (sending.door && 'quality' in summary && summary.quality) process.stderr.write((await import('../quality/cropDoor')).cropLines(summary.quality).join('\n') + '\n');
       if ('pendingBatchJob' in summary) {
         process.stderr.write(`Batch job ${summary.pendingBatchJob} is still pending (reservation held). On-device results were written. `
           + `Collect with: npm run catalogue:fix -- --input ${input} --out ${out} --collect-batch ${summary.pendingBatchJob}\n`);
@@ -176,6 +211,7 @@ async function main() {
       if (onError !== 'report-and-continue' && (summary.held || summary.needsCleanSource)) process.exitCode = 2;
       return;
     }
+    exit.accepted();
     const { runCatalogue } = await import('./run');
     process.stdout.write(await runCatalogue({ cohort: { input, out, census: textCensus, artwork: textArtwork,
       workerImage: cohortMaskEngine, railExtrusion, ghostSuppression, toneHarmonisation } }));
@@ -186,6 +222,7 @@ async function main() {
     if (!removeSharedOverlay || !input || !textCensus || !textArtwork || options.size !== 4 || wholeSet || toneAnchors) {
       throw new Error('Shared text removal requires --remove-shared-overlay, --input, --out, --text-census and --text-artwork');
     }
+    exit.accepted();
     const { removeSharedCatalogueText } = await import('./cohortTextIO');
     process.stdout.write(await removeSharedCatalogueText(input, out, textCensus, textArtwork));
     return;
@@ -193,8 +230,9 @@ async function main() {
   if (removeSharedOverlay) {
     const input = options.get('--input');
     if (!input || options.size !== 2 || wholeSet || toneAnchors) throw new Error('Shared overlay removal accepts only --input and --out');
+    exit.accepted();
     const { removeSharedCatalogueOverlays } = await import('./sharedOverlayIO');
-    const result = await removeSharedCatalogueOverlays(input, out, resume);
+    const result = await removeSharedCatalogueOverlays(input, out, true);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError === 'fail' && (result.failed || result.abstained)) process.exitCode = 2;
     return;
@@ -207,7 +245,9 @@ async function main() {
       process.stdout.write(JSON.stringify(plan) + '\n');
       return;
     }
-    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options));
+    const concurrency = concurrencyFrom(options);
+    exit.accepted();
+    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrency, { fresh }, keepTone);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.skipped || result.needsReview || result.needsCleanSource)) process.exitCode = 2;
   } else {
@@ -237,8 +277,10 @@ async function main() {
       process.stdout.write(JSON.stringify(plan) + '\n');
       return;
     }
+    const concurrency = concurrencyFrom(options);
+    exit.accepted();
     const result = await reportCatalogue(options.get('--input')!, out, policy, wholeSet ? 'whole-set' : 'product-groups',
-      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrencyFrom(options), inputFormats);
+      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrency, inputFormats, { fresh }, keepTone);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.errors || result.unverifiedViews)) process.exitCode = 2;
   }
@@ -250,4 +292,4 @@ function concurrencyFrom(options: ReadonlyMap<string, string>): number | undefin
   if (!/^\d+$/u.test(value) || count < 1 || count > 16) throw new Error('--concurrency must be an integer from 1 to 16');
   return count;
 }
-main().catch(error => { process.stderr.write(String(error) + '\n'); process.exitCode = 1; });
+main().catch(error => { exit.threw(error); process.stderr.write((error instanceof CatalogueUsageError ? error.message : String(error)) + '\n'); process.exitCode = 1; });

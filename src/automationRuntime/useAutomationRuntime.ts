@@ -249,7 +249,7 @@ export function useAutomationRuntime(): AutomationRuntime {
     },
     editor: {
       addTextLayer: (request, authority) => addTextLayer(request, documentMutationOptions(authority)),
-      applyLayerStylePreset: (presetId, authority) => applyLayerStylePreset(presetId, documentMutationOptions(authority)),
+      applyLayerStylePreset: (presetId, authority, scale) => applyLayerStylePreset(presetId, documentMutationOptions(authority), scale),
       applyLookPreset: (presetId, authority) => applyLookPreset(presetId, documentMutationOptions(authority)),
       applyCapturedLookPreset: (preset, authority) => applyCapturedLookPreset(preset, documentMutationOptions(authority)),
       applyTextStylePreset: (presetId, authority) => applyTextStylePreset(presetId, documentMutationOptions(authority)),
@@ -258,6 +258,10 @@ export function useAutomationRuntime(): AutomationRuntime {
         return document ? { documentId: document.id, revision: document.revision } : null;
       },
       getDocumentName: () => useEditorStore.getState().document?.name ?? null,
+      getDocumentSize: () => {
+        const document = useEditorStore.getState().document;
+        return document ? { width: document.width, height: document.height } : null;
+      },
       hasDocument: () => useEditorStore.getState().document !== null,
       measureAdaptiveTarget: () => {
         const document = useEditorStore.getState().document;

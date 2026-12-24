@@ -7,6 +7,7 @@ import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib
 import type { LocalMethodCandidate, LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
 import { validateLocalMethodMarkEvidence } from '@/lib/automation/generalImage/methodLocalSubject';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { MethodRunAnswers } from '@/lib/automation/generalImage/methodRunAnswers';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { CataloguePlacedMarkMeasurement } from '@/lib/automation/generalImage/catalogueSetSummary';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -21,10 +22,12 @@ import {
 import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmissionError, type MethodSubjectAdmission } from './methodSubjectAdmission';
 import { startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { openLocalObjectModel, type LocalModelName } from '../marketplaceBatch/localObjectModel';
-import { SHARED_OBJECT_MODEL_UNAVAILABLE, type SharedObjectModelPort } from './sharedObjectModel';
+import { workerProgram } from '../batchBuild/built';
+import { OWN_PROCESS_GROUP, SHARED_OBJECT_MODEL_UNAVAILABLE, type SharedObjectModelPort } from './sharedObjectModel';
 import { measureCaptionPhoto, type CaptionPhoto, type CaptionPhotoMeasure } from './methodRecurringCaptions';
 import { METHOD_SAM_PHOTO_BUDGET_MS, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
+import type { ReleasePersonReader, ReleasePersonReading } from './releasePersonCheck';
 
 interface MethodWorkContext {
   readonly catalogueRelease?: boolean;
@@ -35,6 +38,7 @@ interface MethodWorkContext {
   readonly parameters: LocalMethodParameters;
   readonly baseline?: number;
   readonly allowSmaller?: boolean;
+  readonly answers?: MethodRunAnswers;
   readonly matteDirectory?: string;
   readonly markSet?: BrandMarkSet;
   readonly capabilitySetSummaries?: Readonly<Record<string, Uint8Array>>;
@@ -98,6 +102,8 @@ async function encodeMethodOutputs(...args: Parameters<typeof encodeLocalMethodO
 }
 let wasmEncodeFailureLogged = false;
 
+const rounded = (value: number) => Math.round(value * 10_000) / 10_000;
+
 async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
   subjectSupport?: () => Promise<CatalogueSubjectSupport>,
   capabilitySessions?: () => Promise<ReadonlyMap<string, LocalMethodCapabilitySessionHandle> | undefined>,
@@ -126,9 +132,8 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
   const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const box = candidate?.transform.placedBox;
-  const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size') && candidate && box
-    ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
-    : undefined;
+  const fill = candidate && box ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height) : undefined;
+  const outputFill = keptOwnSize || framingFallback?.kind === 'keep-size' || framingFallback?.kind === 'limited-enlargement' ? fill : undefined;
   return { status: heldLogo ? 'needs-check' as const : result.status, receipt,
     ...(result.holdReason ? { holdReason: result.holdReason } : {}),
     outputs: candidate && 'methodDigest' in receipt ? await encodeMethodOutputs(candidate, method, receipt) : [],
@@ -137,6 +142,8 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
       scale: candidate.transform.scale } } : {}),
     ...(framingFallback && candidate ? { fallback: framingFallback.kind, outputWidth: candidate.width, outputHeight: candidate.height } : {}),
     ...(outputFill !== undefined ? { outputFill } : {}),
+    ...(work.answers?.smallPhotos && framingFallback && candidate && fill !== undefined
+      ? { smallPhoto: { scale: rounded(candidate.transform.scale), margin: rounded((1 - fill) / 2) } } : {}),
     ...(keptOwnSize ? { keptOwnSize: true as const } : {}) };
 }
 export async function executeMethodWork(work: MethodWork, colorDecoder?: () => Promise<BrowserColorDecoder>,
@@ -267,11 +274,14 @@ interface WorkerContext {
 type Request =
   | { readonly type: 'prepare'; readonly photo: MethodSetPhoto }
   | { readonly type: 'caption'; readonly photo: CaptionPhoto }
-  | { readonly type: 'execute'; readonly photo: MethodPhoto; readonly context?: WorkerContext };
+  | { readonly type: 'execute'; readonly photo: MethodPhoto; readonly context?: WorkerContext }
+  /** The release's person check of one original, on the models this worker already uses. */
+  | ({ readonly type: 'person'; readonly input: string; readonly method: unknown; readonly source: string } & Pick<WorkerContext, 'sharedSegmenter' | 'sharedObjectModel'>);
 type Reply =
   | { readonly type: 'prepared'; readonly photo: PreparedMethodSetPhoto | null }
   | { readonly type: 'captioned'; readonly photo: CaptionPhotoMeasure }
   | { readonly type: 'executed'; readonly result: MethodWorkResult }
+  | { readonly type: 'person'; readonly reading: ReleasePersonReading }
   | { readonly type: 'admission-error'; readonly changes: readonly string[] }
   | { readonly type: 'error'; readonly reason: string };
 /**
@@ -414,8 +424,9 @@ export interface MethodWorkerOptions {
 }
 
 function forkMethodWorker(): MethodWorkerChild {
-  return fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
-    [fileURLToPath(import.meta.url), '--method-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
+  const [program, ...args] = workerProgram(fileURLToPath(import.meta.url));
+  return fork(program,
+    [...args, '--method-worker'], { ...OWN_PROCESS_GROUP, serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
       // Workers share the parent's decoded-source cache, so a photo decoded in one pass is read back in the next.
       env: { ...process.env, ...decodedSourceCacheForkEnv() } }) as MethodWorkerChild;
 }
@@ -507,6 +518,7 @@ function launchMethodWorker(options: MethodWorkerOptions) {
 export function createMethodWorker(options: MethodWorkerOptions = {}) {
   let child: ReturnType<typeof launchMethodWorker> | undefined;
   let configured = false;
+  const sharing = { ...(options.segmenter ? { sharedSegmenter: true } : {}), ...(options.objectModel ? { sharedObjectModel: true } : {}) };
   const request = async (makeRequest: () => Request) => {
     if (!child?.connected) {
       await child?.close();
@@ -530,11 +542,16 @@ export function createMethodWorker(options: MethodWorkerOptions = {}) {
       return reply.photo;
     },
     async execute(photo: MethodPhoto, context: WorkerContext) {
-      const shared = { ...context, ...(options.segmenter ? { sharedSegmenter: true } : {}), ...(options.objectModel ? { sharedObjectModel: true } : {}) };
+      const shared = { ...context, ...sharing };
       const reply = await request(() => ({ type: 'execute', photo, ...(configured ? {} : { context: shared }) }));
       if (reply.type !== 'executed') throw new Error('Unexpected method worker reply.');
       configured = true;
       return reply.result;
+    },
+    async person(input: string, method: unknown, source: string) {
+      const reply = await request(() => ({ type: 'person', input, method, source, ...sharing }));
+      if (reply.type !== 'person') throw new Error('Unexpected method worker reply.');
+      return reply.reading;
     },
     async close() { await child?.close(); },
   };
@@ -596,6 +613,7 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
   const getDecoder = () => decoder ??= startBrowserColorDecoder();
   let context: WorkerContext | undefined;
   let subject: ReturnType<typeof openCatalogueSubjectSupport> | undefined;
+  let people: Promise<ReleasePersonReader> | undefined;
   let capabilityHandles: ReturnType<typeof openMethodCapabilitySessions> | undefined;
   const segments = new Map<number, { resolve(response: MethodSamResponse): void; reject(error: Error): void }>();
   const objects = new Map<number, { resolve(output: Float32Array): void; reject(error: Error): void }>();
@@ -608,6 +626,7 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
     for (const waiter of objects.values()) waiter.reject(new Error(SHARED_OBJECT_MODEL_UNAVAILABLE));
     objects.clear();
     await Promise.allSettled([
+      people?.then(reader => reader.close()),
       capabilityHandles?.then(handles => handles.close()),
       subject?.then(opened => opened.close()),
       decoder?.then(opened => opened.close()),
@@ -623,6 +642,15 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
   const segmenter = parentSegmenter(send, segments);
   const runModel = parentObjectRunner(send, objects);
 
+  const openSubject = (run: Pick<MethodWorkContext, 'method' | 'matteDirectory'>, sharedSegmenter: boolean, sharedObjectModel: boolean | undefined) =>
+    subject ??= openCatalogueSubjectSupport({ method: run.method,
+      ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}), ...(sharedSegmenter ? { segmenter } : {}) }).then(opened => {
+      // The support's own models are lazy and never compiled here: both run on the parent's shared child.
+      if (!sharedObjectModel || !opened.support.objectModel) return opened;
+      const objectModel = openLocalObjectModel({ runModel });
+      return { support: { ...opened.support, objectModel }, close: async () => { objectModel.close(); await opened.close(); } };
+    });
+
   async function respond(request: Request): Promise<Reply> {
     if (request.type === 'prepare') {
       return { type: 'prepared', photo: await prepareMethodSetPhoto(request.photo, getDecoder) };
@@ -630,20 +658,22 @@ export function serveMethodWorker(parent: MethodWorkerParent, options: {
     if (request.type === 'caption') {
       return { type: 'captioned', photo: await measureCaptionPhoto(request.photo, getDecoder) };
     }
+    if (request.type === 'person') {
+      const { input, method, source, sharedSegmenter, sharedObjectModel } = request;
+      const reader = await (people ??= import('./releasePersonCheck').then(({ openReleasePersonReader }) => openReleasePersonReader(input, method, undefined, {
+        // Closed with the worker: Method's photos use the same ones.
+        support: async () => (await openSubject({ method }, Boolean(sharedSegmenter), sharedObjectModel)).support,
+        decoder: getDecoder, ...(sharedObjectModel ? { runModel } : {}),
+      })));
+      return { type: 'person', reading: await reader.read(source) };
+    }
     context ??= request.context;
     if (!context) throw new Error('Method worker context is missing.');
     const { run, subjectAdmission, sharedSegmenter, sharedObjectModel } = context;
     const result = await execute({ ...run, ...request.photo }, getDecoder,
       async () => {
         // A shared run asks the parent only when the parent admitted SAM 3.1, so the two admissions stay equal.
-        const shared = sharedSegmenter && subjectAdmission.sam31.enabled ? { segmenter } : {};
-        const { support } = await (subject ??= openCatalogueSubjectSupport({ method: run.method,
-          ...(run.matteDirectory ? { matteDirectory: run.matteDirectory } : {}), ...shared }).then(opened => {
-          // The support's own models are lazy and never compiled here: both run on the parent's shared child.
-          if (!sharedObjectModel || !opened.support.objectModel) return opened;
-          const objectModel = openLocalObjectModel({ runModel });
-          return { support: { ...opened.support, objectModel }, close: async () => { objectModel.close(); await opened.close(); } };
-        }));
+        const { support } = await openSubject(run, Boolean(sharedSegmenter && subjectAdmission.sam31.enabled), sharedObjectModel);
         assertMethodSubjectAdmission(subjectAdmission, methodSubjectAdmission(support));
         return support;
       },

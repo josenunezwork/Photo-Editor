@@ -173,7 +173,8 @@ export function startProjectIdlePrep(initial: LibraryProject, options: ProjectId
       return;
     }
     project = current;
-    await pruneProjectPhotoPrep(project, signal);
+    // Photos this build cannot read are missing from `documents`, not removed, so their prepared data stays.
+    if (!project.unreadablePhotos?.length) await pruneProjectPhotoPrep(project, signal);
     const visible = new Set(options.visiblePhotoIds());
     const refs = project.documents.filter(ref => projectPhotoPrepKey(project.id, ref));
     const ordered = [...refs.filter(ref => visible.has(ref.id)), ...refs.filter(ref => !visible.has(ref.id))];

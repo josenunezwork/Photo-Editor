@@ -1,26 +1,18 @@
-import { Info } from 'lucide-react';
-import { useState } from 'react';
-
-import { Tooltip } from '@/ui/primitives';
 import { BLEND_F, getBlendModeDefinition } from '@/engine/blendModes';
 import type { Layer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { layerHasBackdrop } from './layerBlendPictures';
 import { LAYER_BLEND_MODE_WORKFLOW_COPY as COPY } from './layerBlendModeWorkflowCopy';
+import { LayerInfoMark } from './LayerInfoMark';
 
 export function LayerBlendModeExplanation({ layer }: { readonly layer: Layer | null }) {
-  const [open, setOpen] = useState(false);
+  const covered = useEditorStore(({ document }) => Boolean(layer && document && layerHasBackdrop(document, layer)));
   if (!layer || layer.type === 'adjustment') return null;
   const mode = getBlendModeDefinition(layer.blendMode);
   const removesBackdrop = mode.fIndex === BLEND_F.ERASE || mode.fIndex === BLEND_F.SPLIT || mode.fIndex === BLEND_F.COLOR_ERASE;
-  if (!mode.compositeAtop && !removesBackdrop) return null;
-  const explanation = removesBackdrop ? COPY.removesBackdrop(mode.label) : COPY.backdrop(mode.label);
-  return <div className="shrink-0 text-[11px] text-secondary" role="note">
-    <Tooltip content={explanation} side="left"
-      open={open} onOpenChange={setOpen}>
-      <button aria-label={explanation} className="focus-ring flex h-6 w-6 items-center justify-center rounded text-left transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11"
-        onClick={(event) => { event.preventDefault(); setOpen(true); }} type="button">
-        <Info aria-hidden="true" className="h-3.5 w-3.5" />
-        <span className="sr-only">{removesBackdrop ? COPY.removesBackdropSummary : COPY.backdropSummary}</span>
-      </button>
-    </Tooltip>
-  </div>;
+  if (!removesBackdrop && (!mode.compositeAtop || covered)) return null;
+  return <LayerInfoMark
+    summary={removesBackdrop ? COPY.removesBackdropSummary : COPY.backdropSummary}
+    words={removesBackdrop ? COPY.removesBackdrop(mode.label) : COPY.backdrop(mode.label)}
+  />;
 }

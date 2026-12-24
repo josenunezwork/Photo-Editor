@@ -6,6 +6,7 @@ import {
 } from '@/engine/ops/presets';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 
@@ -18,6 +19,7 @@ export interface LookPresetPreview {
   presetLabel: string;
   presetSignature: string;
   renderRevision: number;
+  strength: number;
 }
 
 export interface LookPresetPreviewSummary {
@@ -27,7 +29,7 @@ export interface LookPresetPreviewSummary {
 }
 
 export type LookPresetPreviewRequest =
-  | { kind: 'show'; layerId: string; preset: OpPreset }
+  | { kind: 'show'; layerId: string; preset: OpPreset; /** 0..1, 1 when omitted. */ strength?: number }
   | { kind: 'hide'; layerId: string; presetId: string }
   | { kind: 'clear' };
 
@@ -54,6 +56,7 @@ export function createLookPresetPreview(
   preset: OpPreset,
   renderRevision: number,
   adaptation?: LookPhotoAdaptation | null,
+  strength = 1,
 ): LookPresetPreview | null {
   if (!isTransientRenderRevision(renderRevision) || !previewTarget(document, layerId)) {
     return null;
@@ -63,6 +66,7 @@ export function createLookPresetPreview(
     preset,
     opPresetInstanceKey(document.id, document.revision, layerId, preset.id),
     adaptation,
+    strength,
   );
 
   if (nodes.length === 0) {
@@ -78,6 +82,7 @@ export function createLookPresetPreview(
     presetLabel: preset.label,
     presetSignature: presetSignature(preset),
     renderRevision,
+    strength,
   };
 }
 
@@ -86,6 +91,7 @@ export function lookPresetPreviewMatches(
   document: Document,
   layerId: string,
   preset: OpPreset,
+  strength = 1,
 ): boolean {
   return preview !== null
     && preview.documentId === document.id
@@ -93,6 +99,7 @@ export function lookPresetPreviewMatches(
     && preview.layerId === layerId
     && preview.presetId === preset.id
     && preview.presetSignature === presetSignature(preset)
+    && preview.strength === strength
     && isTransientRenderRevision(preview.renderRevision)
     && previewTarget(document, layerId) !== null;
 }
@@ -125,13 +132,6 @@ export function documentForLookPresetPreview(
     return document;
   }
 
-  const targetIndex = document.layers.indexOf(target);
-  const layers = [...document.layers];
-  layers[targetIndex] = { ...target, effects: [...target.effects, ...preview.nodes] };
-
-  return {
-    ...document,
-    layers,
-    revision: preview.renderRevision,
-  };
+  const added = addAdjustments(document, target.id, preview.nodes);
+  return added.ok ? { ...added.document, revision: preview.renderRevision } : document;
 }

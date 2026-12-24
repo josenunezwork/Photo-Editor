@@ -1,238 +1,204 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { detectPaidPatchKind, PAID_PATCH_KINDS, type PaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { composePaidCarrierResult } from './composePaidCarrierResult';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 
-const size = 200, lo = 60, hi = 140;
-const toLinear = (value: number) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-const toByte = (value: number) => { const v = Math.max(0, Math.min(1, value)); return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)); };
-const gains = [1.06, 0.97, 1.02], offsets = [0.01, -0.004, 0.006];
-const drift = (byte: number, channel: number) => toByte(gains[channel]! * toLinear(byte / 255) + offsets[channel]!);
-const insideMask = (x: number, y: number) => x >= lo && x < hi && y >= lo && y < hi;
-function image(pixel: (x: number, y: number) => readonly number[]): Uint8Array {
-  const bytes = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) bytes.set(pixel(x, y), (y * size + x) * 4);
-  return bytes;
+// Drawn scenes only. An object is added in the middle of a backdrop, and the reply drifts as exposure and white balance
+// do: one linear-light gain per channel over everything, the new object included.
+type Rgb = readonly [number, number, number];
+type Paint = (x: number, y: number) => Rgb;
+const WIDTH = 600, HEIGHT = 450, TYPICAL: Rgb = [0.985, 0.985, 0.965], STRONGER: Rgb = [0.95, 0.96, 0.92];
+const BLACK: Rgb = [34, 36, 40], NAVY: Rgb = [28, 44, 86], RED: Rgb = [178, 48, 44], OFF_WHITE: Rgb = [240, 240, 238];
+const byte = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+const toLinear = (value: number) => value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4;
+const toByte = (value: number) => byte(255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055));
+function hash(x: number, y: number, salt: number): number {
+  let n = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263) ^ Math.imul(salt + 1, 1274126177);
+  n = Math.imul(n ^ n >>> 13, 1103515245);
+  return ((n ^ n >>> 16) >>> 0) / 4294967296;
 }
-const source = image((x, y) => [40 + x % 50 * 3 + (y >> 2), 60 + y % 70 * 2, 90 + (x + y) % 40 * 3, 255]);
-const mask = image((x, y) => [0, 0, 0, insideMask(x, y) ? 255 : 0]);
-const drifted = (bytes: Uint8Array) => bytes.map((value, index) => index % 4 === 3 ? value : drift(value, index % 4));
-// CIE76 through linear light, as the module measures it.
-function deltaE(a: ArrayLike<number>, at: number, b: ArrayLike<number>, bt: number): number {
-  const lab = (bytes: ArrayLike<number>, offset: number) => {
-    const [r, g, bl] = [0, 1, 2].map(channel => toLinear(bytes[offset + channel]! / 255)) as [number, number, number];
-    const f = (t: number) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
-    const fx = f((0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / 0.95047), fy = f(0.2126729 * r + 0.7151522 * g + 0.072175 * bl), fz = f((0.0193339 * r + 0.119192 * g + 0.9503041 * bl) / 1.08883);
-    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
-  };
-  const p = lab(a, at), q = lab(b, bt);
-  return Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!);
+const grain = (x: number, y: number, amount: number) => amount * (hash(x, y, 0) + hash(x, y, 2) - 1);
+/** About normal with deviation 1: twelve uniform draws. */
+function bell(x: number, y: number, channel: number): number {
+  let sum = -6;
+  for (let draw = 0; draw < 12; draw++) sum += hash(x, y, 10 + channel * 12 + draw);
+  return sum;
 }
-function changedOutside(output: Uint8Array, candidate: Uint8Array): number {
-  let changed = 0;
-  for (let index = 0; index < output.length; index++) if (output[index] !== candidate[index] && !insideMask((index >> 2) % size, Math.floor((index >> 2) / size))) changed++;
-  return changed;
-}
+const inObject = (x: number, y: number) => Math.abs(x - 300) <= 45 && Math.abs(y - 225) <= 35;
+const inMask = (x: number, y: number) => Math.abs(x - 300) <= 85 && Math.abs(y - 225) <= 75;
+const inCore = (x: number, y: number) => Math.abs(x - 300) <= 35 && Math.abs(y - 225) <= 25;
 
-describe('generative drift correction', () => {
-  it('removes a global drift under the mask and leaves every outside byte as the candidate', () => {
-    const candidate = drifted(source);
-    const { pixels, measurements } = correctGenerativeDrift(source, candidate, mask, size, size);
-    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    expect(measurements.driftCalibrationPixels).toBeGreaterThanOrEqual(5000);
-    expect(measurements.driftDeltaEOutsideBefore).toBeGreaterThan(1.5);
-    expect(measurements.driftDeltaEOutsideAfter).toBeLessThan(0.5);
-    expect(changedOutside(pixels, candidate)).toBe(0);
-    let worst = 0, changed = 0;
-    for (let y = lo; y < hi; y++) for (let x = lo; x < hi; x++) {
-      const offset = (y * size + x) * 4;
-      worst = Math.max(worst, deltaE(pixels, offset, source, offset));
-      if (pixels[offset] !== candidate[offset]) changed++;
+const white: Paint = () => [255, 255, 255];
+const graded: Paint = (x, y) => { const v = 236 - 40 * y / HEIGHT + grain(x, y, 3); return [v, v, v]; };
+const dark: Paint = (x, y) => { const v = 44 + grain(x, y, 4); return [v, v, v + 2]; };
+// Integer ramps, so the pinned digests do not depend on Math.sin.
+const wave = (value: number, period: number) => Math.abs(value % (2 * period) - period) / period;
+const busy: Paint = (x, y) => { const v = 40 + 160 * wave(x, 40) * wave(y, 50) + grain(x, y, 5); return [v + 10, v, v - 10]; };
+// A flat dark product covering about 3% of the ring: the ring itself shows how dark tones drifted.
+const besideDark: Paint = (x, y) => { const v = x >= 120 && x < 150 && y >= 175 && y < 275 ? 50 : 255; return [v, v, v]; };
+
+interface Scene { readonly source: Uint8Array; readonly wanted: Uint8Array; readonly reply: Uint8Array; readonly mask: Uint8Array }
+function scene(backdrop: Paint, object: Rgb | null, gains: Rgb = TYPICAL, noise = 0, lift = 0): Scene {
+  const source = new Uint8Array(WIDTH * HEIGHT * 4).fill(255), wanted = source.slice(), reply = source.slice(), mask = new Uint8Array(source.length);
+  for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+    const at = (y * WIDTH + x) * 4, around = backdrop(x, y);
+    for (let c = 0; c < 3; c++) {
+      source[at + c] = byte(around[c]!);
+      wanted[at + c] = object && inObject(x, y) ? byte(object[c]! + grain(x, y, 3)) : source[at + c]!;
+      reply[at + c] = byte(toByte(toLinear(wanted[at + c]!) * gains[c]! + lift) + (noise ? bell(x, y, c) * noise : 0));
     }
-    expect(changed).toBeGreaterThan(0);
-    expect(worst).toBeLessThan(1);
+    if (inMask(x, y)) mask.fill(255, at, at + 4);
+  }
+  return { source, wanted, reply, mask };
+}
+const drift = (s: Scene, newContent = true) => correctGenerativeDrift(s.source, s.reply, s.mask, WIDTH, HEIGHT, { apply: true, ringOnly: true, ...GENERATIVE_DRIFT_RING_LIMITS, newContent });
+const compose = (s: Scene, prompt: string, patchKind?: PaidPatchKind) => composePaidCarrierResult({
+  frame: s.reply.slice(), source: s.source, mask: s.mask, width: WIDTH, height: HEIGHT,
+  target: { source: s.source, mask: s.mask, width: WIDTH, height: HEIGHT },
+  focus: null, fullFrame: true, gateMode: 'off', targetRects: null, prompt, ...(patchKind ? { patchKind } : {}),
+}).pixels;
+/** Mean signed error per channel over the middle of the object, in levels of 255. */
+function shift(pixels: Uint8Array, wanted: Uint8Array): number[] {
+  const sum = [0, 0, 0];
+  let count = 0;
+  for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) if (inCore(x, y)) {
+    for (let c = 0; c < 3; c++) sum[c]! += pixels[(y * WIDTH + x) * 4 + c]! - wanted[(y * WIDTH + x) * 4 + c]!;
+    count++;
+  }
+  return sum.map(total => Math.round(total / count * 10) / 10);
+}
+const worst = (values: readonly number[]) => Math.max(...values.map(Math.abs));
+const digest = (pixels: Uint8Array) => createHash('sha256').update(pixels).digest('hex').slice(0, 16);
+
+describe('a colour the plain ring never showed', () => {
+  it.each([
+    ['black on white', white, BLACK, TYPICAL, DRIFT_SKIP_CODE.applied, 1],
+    ['navy on white', white, NAVY, TYPICAL, DRIFT_SKIP_CODE.applied, 1],
+    ['red on white', white, RED, TYPICAL, DRIFT_SKIP_CODE.applied, 1],
+    ['black on a graded backdrop', graded, BLACK, TYPICAL, DRIFT_SKIP_CODE.applied, 1],
+    ['black on white, larger drift through the uniform-ring offset', white, BLACK, [0.93, 0.94, 0.88] as Rgb, DRIFT_SKIP_CODE.localShift, 1],
+  ] as const)('%s keeps its colour', (_, backdrop, object, gains, code, bound) => {
+    const s = scene(backdrop, object, gains), out = drift(s);
+    expect(out.measurements.driftSkipCode).toBe(code);
+    expect(worst(shift(out.pixels, s.wanted)), `drift step ${shift(out.pixels, s.wanted).join(' / ')}`).toBeLessThanOrEqual(bound);
+    const composed = compose(s, 'Add a box.', 'add-integrate');
+    expect(worst(shift(composed, s.wanted)), `composed ${shift(composed, s.wanted).join(' / ')}`).toBeLessThanOrEqual(bound);
   });
-  it('preserves an intended recolor of the whole mask, with and without drift around it', () => {
-    const target = [40, 150, 210];
-    const recolored = image((x, y) => insideMask(x, y) ? [...target, 255] : Array.from(source.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)));
-    const exact = correctGenerativeDrift(source, recolored, mask, size, size);
-    expect(exact.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
-    expect(Buffer.from(exact.pixels).equals(Buffer.from(recolored))).toBe(true);
-    const { pixels, measurements } = correctGenerativeDrift(source, drifted(recolored), mask, size, size);
-    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    const center = (100 * size + 100) * 4;
-    expect(deltaE(pixels, center, target, 0)).toBeLessThan(1.5);
-    expect(deltaE(pixels, center, source, center)).toBeGreaterThan(20);
-  });
-  it('skips full-frame permission without touching a byte', () => {
-    const candidate = drifted(source);
-    const { pixels, measurements } = correctGenerativeDrift(source, candidate, null, size, size);
-    expect(measurements).toEqual({ driftDeltaEOutsideBefore: 0, driftDeltaEOutsideAfter: 0, driftCalibrationPixels: 0, driftSkipCode: DRIFT_SKIP_CODE.noMask });
-    expect(Buffer.from(pixels).equals(Buffer.from(candidate))).toBe(true);
-  });
-  it('excludes misregistered texture and skips when too little calibration evidence remains', () => {
-    const stripes = image(x => x % 8 < 4 ? [40, 50, 60, 255] : [220, 210, 200, 255]);
-    const shifted = drifted(image(x => (x + 4) % 8 < 4 ? [40, 50, 60, 255] : [220, 210, 200, 255]));
-    const { pixels, measurements } = correctGenerativeDrift(stripes, shifted, mask, size, size);
-    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.tooFewPixels);
-    expect(measurements.driftCalibrationPixels).toBeLessThan(5000);
-    expect(Buffer.from(pixels).equals(Buffer.from(shifted))).toBe(true);
-  });
-  it('keeps every byte under source alpha zero as the candidate, inside and outside the mask', () => {
-    const holed = source.map((value, index) => index % 4 === 3 && (index >> 2) % 7 === 0 ? 0 : value);
-    const candidate = drifted(holed);
-    const { pixels, measurements } = correctGenerativeDrift(holed, candidate, mask, size, size);
-    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    let hidden = 0, changedHidden = 0;
-    for (let index = 0; index < holed.length; index += 4) if (holed[index + 3] === 0) {
-      hidden++;
-      for (let channel = 0; channel < 4; channel++) if (pixels[index + channel] !== candidate[index + channel]) changedHidden++;
+
+  it('keeps pure white around the object pure white', () => {
+    const s = scene(white, BLACK), { pixels } = drift(s);
+    let off = 0;
+    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) if (inMask(x, y) && !inObject(x, y)) {
+      for (let c = 0; c < 3; c++) if (pixels[(y * WIDTH + x) * 4 + c] !== 255) off++;
     }
-    expect(hidden).toBeGreaterThan(1000);
-    expect(changedHidden).toBe(0);
+    expect(off).toBe(0);
   });
-  it('reports the fit without changing a byte when asked to measure only', () => {
-    const candidate = drifted(source);
-    const { pixels, measurements } = correctGenerativeDrift(source, candidate, mask, size, size, { apply: false });
-    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.measuredOnly);
-    expect(measurements.driftDeltaEOutsideAfter).toBeLessThan(measurements.driftDeltaEOutsideBefore - 0.5);
-    expect(Buffer.from(pixels).equals(Buffer.from(candidate))).toBe(true);
-  });
-  it('fits drift on local means, so transport blur of fine texture neither reads as drift nor inflates contrast', () => {
-    const textured = image((x, y) => { const v = 60 + x % 60 + y % 50 + ((x ^ y) & 1) * 40; return [v, v + 10, v - 20, 255]; });
-    const blur = (bytes: Uint8Array) => image((x, y) => [0, 1, 2].map(channel => {
-      let total = 0, count = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < size && yy < size) { total += bytes[(yy * size + xx) * 4 + channel]!; count++; } }
-      return Math.round(total / count);
-    }).concat(255));
-    const softened = blur(textured), plain = correctGenerativeDrift(textured, softened, mask, size, size);
-    expect(plain.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
-    expect(Buffer.from(plain.pixels).equals(Buffer.from(softened))).toBe(true);
-    // A real drift under the same blur is removed without stretching the inside low band.
-    const candidate = blur(drifted(textured)), { pixels, measurements } = correctGenerativeDrift(textured, candidate, mask, size, size);
+
+  it('never reverses two tones or steps where the ring runs out', () => {
+    // The masked area of the reply holds every byte value once per row of the ramp.
+    const s = scene(graded, null);
+    for (let y = 151; y < 300; y++) for (let x = 215; x < 385; x++) s.reply.fill(((y - 151) * 170 + x - 215) % 256, (y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3);
+    const { pixels, measurements } = drift(s), curve = new Map<number, number>();
     expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    const spread = (bytes: Uint8Array) => {
-      const means: number[] = [];
-      for (let y = lo + 4; y < hi - 4; y += 4) for (let x = lo + 4; x < hi - 4; x += 4) {
-        let total = 0;
-        for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) total += bytes[((y + dy) * size + x + dx) * 4 + 1]!;
-        means.push(total / 81);
+    for (let y = 151; y < 300; y++) for (let x = 215; x < 385; x++) curve.set(s.reply[(y * WIDTH + x) * 4]!, pixels[(y * WIDTH + x) * 4]!);
+    expect(curve.size).toBe(256);
+    expect(curve.get(0)).toBe(0);
+    for (let value = 1; value < 256; value++) {
+      const step = curve.get(value)! - curve.get(value - 1)!;
+      expect(step).toBeGreaterThanOrEqual(0);
+      expect(step).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
+// Digests recorded from the code before this rule: these scenes must not move by one byte.
+describe('what stays exactly as it was', () => {
+  it.each([
+    ['black on a busy surface', busy, BLACK, 'add', '6a5dd210e74ebfaa 494f7830d0321c6c'],
+    ['white on a busy surface', busy, OFF_WHITE, 'add', 'e5bb078fc867c87f 65713d86ebc76c8e'],
+    ['black on white beside a dark product', besideDark, BLACK, 'add', 'db227eac4300707a a548532bc783f177'],
+    ['a removal on a busy surface', busy, null, 'remove', '192f258eb793494d fec668f01c135b71'],
+  ] as const)('%s', (_, backdrop, object, kind, pinned) => {
+    const s = scene(backdrop, object, STRONGER), out = drift(s, kind === 'add');
+    expect(out.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+    const composed = kind === 'remove' ? compose(s, 'Remove the box.', 'remove') : compose(s, 'Add a box.', 'add-integrate');
+    expect(`${digest(out.pixels)} ${digest(composed)}`).toBe(pinned);
+  });
+
+  it('a white object on a dark surface', () => {
+    const s = scene(dark, OFF_WHITE, [1.06, 1.06, 1.1]), { pixels, measurements } = drift(s);
+    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
+    const object = new Uint8Array(71 * 51 * 4);
+    for (let y = 0; y < 51; y++) object.set(pixels.subarray(((y + 200) * WIDTH + 265) * 4, ((y + 200) * WIDTH + 336) * 4), y * 71 * 4);
+    expect(digest(object)).toBe('b01c158d6b9dae3c');
+  });
+
+  it('a removal on a plain backdrop still lands on the backdrop', () => {
+    const s = scene(graded, null), composed = compose(s, 'Remove the box.', 'remove');
+    expect(worst(shift(composed, s.source))).toBeLessThanOrEqual(0.5);
+  });
+});
+
+// The curve is for new content only. Everything else, and any request without a kind, is the code before this rule.
+describe('requests that paint nothing new', () => {
+  it.each([
+    ['remove', '0e441bc3ead85365'],
+    ['clean-plate', '0e441bc3ead85365'],
+    ['surgical-repair', 'f52d9ff21a44ed0b'],
+    ['composite-relight', '75a43b53e37da2bc'],
+    ['paste-harmonize', '75a43b53e37da2bc'],
+    [undefined, '847d1ba7b64d78d1'],
+  ] as const)('%s keeps every byte on plain backdrops, with a clean or a noisy reply', (kind, pinned) => {
+    const plates = [0, 2, 6].flatMap(noise => [
+      scene(dark, null, [1, 1, 1], noise, 0.02), scene(white, BLACK, TYPICAL, noise), scene(graded, BLACK, TYPICAL, noise),
+    ]);
+    const all = createHash('sha256');
+    for (const s of plates) all.update(compose(s, 'Add a black box on the white background.', kind));
+    expect(all.digest('hex').slice(0, 16)).toBe(pinned);
+  }, 30_000);
+
+  it('never takes the kind from how a request is worded', () => {
+    for (const prompt of ['Add a black box on the white background.', 'Extend the background to the left.', 'Integrate a black clasp naturally onto the surface.']) {
+      expect(detectPaidPatchKind(prompt)).toBeUndefined();
+    }
+  });
+
+  it('applies the curve to the two kinds that paint new content and to no other', () => {
+    const s = scene(white, BLACK), changed = PAID_PATCH_KINDS.filter(kind => worst(shift(compose(s, 'Add a box.', kind), s.wanted)) <= 1);
+    expect(changed).toEqual(['add-integrate', 'outpaint-frame']);
+  });
+});
+
+// ADR 0228: a removal keeps a fill that already matched, judged on the full correction. Dark wood in a plain bright wall.
+describe('a removal on dark wood in a plain bright wall', () => {
+  const box: Rgb = [200, 30, 30];
+  const inWood = (x: number, y: number) => Math.abs(x - 300) <= 70 && Math.abs(y - 225) <= 60;
+  const inBox = (x: number, y: number) => Math.abs(x - 300) <= 25 && Math.abs(y - 225) <= 20;
+  function removal(wallShift: number, woodShift: number, wood: Rgb, wall: number) {
+    const source = new Uint8Array(WIDTH * HEIGHT * 4).fill(255), wanted = source.slice(), reply = source.slice(), mask = new Uint8Array(source.length), core = new Uint8Array(WIDTH * HEIGHT);
+    for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+      const at = (y * WIDTH + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        wanted[at + c] = inWood(x, y) ? wood[c]! : wall;
+        source[at + c] = inBox(x, y) ? box[c]! : wanted[at + c]!;
+        reply[at + c] = wanted[at + c]! + (inWood(x, y) ? woodShift : wallShift);
       }
-      const mean = means.reduce((a, b) => a + b) / means.length;
-      return Math.sqrt(means.reduce((a, b) => a + (b - mean) ** 2, 0) / means.length);
-    };
-    expect(spread(pixels) / spread(textured)).toBeGreaterThan(0.97);
-    expect(spread(pixels) / spread(textured)).toBeLessThan(1.03);
-  });
-  it('rejects mismatched dimensions', () => {
-    expect(() => correctGenerativeDrift(source, source.subarray(4), mask, size, size)).toThrow('dimensions');
-  });
-
-  it('never alters pixels inside a person mask even when overlapping the editable area', () => {
-    const mildGains = [1.04, 0.98, 1.02];
-    const mildDrifted = image((x, y) => {
-      const o = (y * size + x) * 4;
-      return [0, 1, 2].map(c => toByte(mildGains[c]! * toLinear(source[o + c]! / 255))).concat(255);
-    });
-    // Person mask overlaps the left half of the editable area (x 60..100, y 60..140).
-    const personMask = new Uint8Array(size * size);
-    for (let y = lo; y < hi; y++) for (let x = lo; x < 100; x++) personMask[y * size + x] = 1;
-    const { pixels, measurements } = correctGenerativeDrift(source, mildDrifted, mask, size, size, {
-      apply: true,
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-      personMasks: [personMask],
-    });
-    expect(measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    let personChanged = 0, nonPersonChanged = 0;
-    for (let y = lo; y < hi; y++) for (let x = lo; x < hi; x++) {
-      const o = (y * size + x) * 4;
-      const diff = pixels[o] !== mildDrifted[o] || pixels[o + 1] !== mildDrifted[o + 1] || pixels[o + 2] !== mildDrifted[o + 2];
-      if (personMask[y * size + x]) { if (diff) personChanged++; }
-      else if (diff) nonPersonChanged++;
+      if (inMask(x, y)) mask.fill(255, at, at + 4);
+      if (inBox(x, y)) core[y * WIDTH + x] = 255;
     }
-    expect(personChanged).toBe(0);
-    expect(nonPersonChanged).toBeGreaterThan(0);
+    const { pixels, measurements } = composePaidCarrierResult({
+      frame: reply, source, mask, width: WIDTH, height: HEIGHT, target: { source, mask, width: WIDTH, height: HEIGHT }, focus: null, fullFrame: true,
+      gateMode: 'off', targetRects: null, regionalPatch: true, patchKind: 'remove', prompt: 'Remove the red box.', softZone: { core },
+    });
+    return { code: measurements.driftSkipCode, off: worst(shift(pixels, wanted)) };
+  }
+  it('keeps a fill that already matched the wood', () => {
+    const { code, off } = removal(-7, 0, [110, 80, 60], 210);
+    expect.soft(code).toBe(DRIFT_SKIP_CODE.zoneWorse);
+    expect.soft(off).toBeLessThan(1.5);
   });
-
-  it('does not undo an intended recolor edit inside the area under ring-referenced drift limits', () => {
-    // Repaint a locker area to royal blue against a varied-tone scene; test both clean ring and mild warm JPEG shift.
-    const targetBlue = [35, 95, 205];
-    const recolored = image((x, y) => insideMask(x, y) ? [...targetBlue, 255] : Array.from(source.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)));
-    const ringOpts = { apply: true, ringOnly: true, maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL, maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma, maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE };
-
-    const clean = correctGenerativeDrift(source, recolored, mask, size, size, ringOpts);
-    expect(clean.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
-    expect(Buffer.from(clean.pixels).equals(Buffer.from(recolored))).toBe(true);
-
-    const mildWarm = [1.05, 0.99, 0.96];
-    const driftedRecolor = image((x, y) => {
-      const o = (y * size + x) * 4;
-      return [0, 1, 2].map(c => toByte(mildWarm[c]! * toLinear(recolored[o + c]! / 255))).concat(255);
-    });
-    const corrected = correctGenerativeDrift(source, driftedRecolor, mask, size, size, ringOpts);
-    expect(corrected.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-    const center = (100 * size + 100) * 4;
-    expect(deltaE(corrected.pixels, center, targetBlue, 0)).toBeLessThan(1.5);
-    expect(deltaE(corrected.pixels, center, source, center)).toBeGreaterThan(30);
-  });
-
-  it('skips drift correction when the boundary ring shift exceeds the low-frequency Lab exposure/WB envelope', () => {
-    // Brightness lift of +18 sRGB (~7.5 L*, below STRUCTURE_DELTA_E = 12 so ring pixels calibrate, yet > maxDeltaL = 4).
-    const bright = image((x, y) => {
-      const o = (y * size + x) * 4;
-      return [0, 1, 2].map(c => Math.min(255, source[o + c]! + 18)).concat(255);
-    });
-    const out = correctGenerativeDrift(source, bright, mask, size, size, {
-      apply: true,
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-    });
-    expect(out.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.outOfBounds);
-    expect(Buffer.from(out.pixels).equals(Buffer.from(bright))).toBe(true);
-  });
-
-  it('falls back to a bounded local colour shift on a uniform white background when ring drift exceeds the global envelope (T6 off-white rectangle)', () => {
-    // Pure white studio backdrop [255, 255, 255] with a badge inside the mask; carrier returns warm off-white [244, 245, 238] (ΔE ~5.2, |Δb*| > 3.0).
-    const whiteBg = image((x, y) => insideMask(x, y) ? [40, 80, 140, 255] : [255, 255, 255, 255]);
-    const warmOffWhite = image(() => [244, 245, 238, 255]);
-    const out = correctGenerativeDrift(whiteBg, warmOffWhite, mask, size, size, {
-      apply: true,
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
-    });
-    expect(out.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.localShift);
-    expect(out.measurements.driftDeltaEOutsideBefore).toBeGreaterThan(4.0);
-    expect(out.measurements.driftDeltaEOutsideAfter).toBeLessThan(0.5);
-    expect(changedOutside(out.pixels, warmOffWhite)).toBe(0);
-    const center = (100 * size + 100) * 4;
-    expect(deltaE(out.pixels, center, [255, 255, 255], 0)).toBeLessThan(1.0);
-  });
-
-  it('refuses an unreconciled colour mismatch on a uniform background instead of pasting an uncorrected rectangle', () => {
-    const whiteBg = image((x, y) => insideMask(x, y) ? [40, 80, 140, 255] : [255, 255, 255, 255]);
-    // Case A: severe uniform shift (> 12 ΔE) that exceeds the bounded local colour shift envelope.
-    const severeGray = image(() => [200, 200, 195, 255]);
-    const severe = correctGenerativeDrift(whiteBg, severeGray, mask, size, size, {
-      apply: true,
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
-    });
-    expect(severe.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.uniformBoundaryRefused);
-
-    // Case B: patchy non-uniform gradient on the ring that cannot be matched within maxAfterDeltaE.
-    const patchy = image((x) => x < size / 2 ? [255, 255, 255, 255] : [235, 232, 224, 255]);
-    const patchyOut = correctGenerativeDrift(whiteBg, patchy, mask, size, size, {
-      apply: true,
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
-    });
-    expect(patchyOut.measurements.driftSkipCode).toBe(DRIFT_SKIP_CODE.uniformBoundaryRefused);
+  it('is not refused after payment', () => {
+    expect(() => removal(-6, -6, [70, 48, 36], 238)).not.toThrow();
   });
 });

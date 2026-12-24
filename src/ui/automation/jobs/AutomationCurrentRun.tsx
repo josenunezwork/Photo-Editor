@@ -9,9 +9,9 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import {
   automationJobBatchProgress,
   automationJobDisplayName,
-  automationJobLateCancelNotice,
   automationJobSelectedTargetCount,
 } from './automationJobsViewModel';
+import { automationJobLateCancelNotice } from './automationJobsDialogModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AUTOMATION_CURRENT_RUN_COPY, AUTOMATION_CURRENT_RUN_STALE_COPY, AUTOMATION_CURRENT_RUN_TITLE } from './automationCurrentRunCopy';
 import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
@@ -103,7 +103,7 @@ function categoryClass(
   if (category === 'terminal')
     return 'border-border bg-panel-raised text-secondary';
   if (category === 'running')
-    return 'border-accent bg-accent-surface text-primary';
+    return 'border-transparent bg-control-fill text-primary';
   if (category === 'paused')
     return 'border-warn-border bg-warn-surface text-primary';
   return 'border-border bg-panel-raised text-secondary';
@@ -134,7 +134,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           aria-labelledby="automation-current-run-title"
         >
           <h2
-            className="text-sm font-semibold"
+            className="text-[13px] font-semibold leading-5"
             id="automation-current-run-title"
           >
             {AUTOMATION_CURRENT_RUN_TITLE}
@@ -158,7 +158,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           aria-labelledby="automation-current-run-title"
         >
           <h2
-            className="text-sm font-semibold"
+            className="text-[13px] font-semibold leading-5"
             id="automation-current-run-title"
           >
             {AUTOMATION_CURRENT_RUN_TITLE}
@@ -182,7 +182,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           aria-labelledby="automation-current-run-title"
         >
           <h2
-            className="text-sm font-semibold"
+            className="text-[13px] font-semibold leading-5"
             id="automation-current-run-title"
           >
             {AUTOMATION_CURRENT_RUN_TITLE}
@@ -215,7 +215,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2
-              className="text-sm font-semibold text-primary"
+              className="text-[13px] font-semibold leading-5 text-primary"
               id="automation-current-run-title"
             >
               {AUTOMATION_CURRENT_RUN_TITLE}

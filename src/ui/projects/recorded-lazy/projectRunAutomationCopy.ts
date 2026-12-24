@@ -1,18 +1,16 @@
-import { countNoun } from '@/lib/shell/copyFormat';
-
-/** The project menu's "Run Automation…" label; its own module so the menu does not load the automation code. */
-export const PROJECT_RUN_AUTOMATION_MENU_COPY = Object.freeze({
-  label: 'Run Automation…',
-  /** "No photo", not "nothing": an automation with approved samples saves its method before any export. */
-  detail: 'You review the results; no photo is saved until you export',
-});
+import { countNoun, countText } from '@/lib/shell/copyFormat';
+import { PROJECT_RUN_AUTOMATION_MENU_COPY } from '@/ui/projects/recorded-lazy/projectRunAutomationMenuCopy';
 
 export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   label: PROJECT_RUN_AUTOMATION_MENU_COPY.label,
   title: 'Run Automation',
   description: 'You review the results before anything is kept.',
-  empty: 'No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps….',
+  empty: 'No automations yet. Press Record in the History panel, edit a photo, then Stop. Steps from Save These Steps… are under Apply Recorded Steps…',
   unreadable: 'Your saved automations couldn’t be read.',
+  loading: 'Loading automations…',
+  steps: (count: number) => countNoun(count, 'step'),
+  /** Beside a listed automation the project run refuses; choosing it says why. */
+  cannotRun: 'Can’t run on a project',
   close: 'Close',
   dismiss: 'Close',
   openInEditor: 'Open in Editor',
@@ -33,13 +31,35 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   heldGroup: (sentence: string, count: number) => `${sentence} · ${countNoun(count, 'photo')}`,
   /** The recorded needs-the-app sentence, worded to match the button beside it. */
   heldNeedsEditor: 'This step needs the editor',
+  /**
+   * Offered beside photos held only because text is placed on a product the run couldn't find. The choice is this
+   * run's: every photo in scope runs with it, and the saved automation keeps its own place.
+   */
+  wholePhoto: 'Place on the Whole Photo Instead',
+  wholePhotoHelp: 'Runs every photo in this run with the text placed on the whole photo. The saved automation doesn’t change.',
+  /** The step's line once chosen, and the run's note with the way back. */
+  wholePhotoStep: (say: string) => `${say} (on the whole photo, this run only)`,
+  wholePhotoOn: 'This run places text on the whole photo, not on the product.',
+  wholePhotoOff: 'Place on the Product',
   recipeRun: 'Run on Photos',
+  /** Runs the first photo through the same runner and keeps its row, so the rest can follow. */
+  recipeTryOne: 'Try on One Photo',
+  recipeRunOthers: (left: number) => left === 1 ? 'Run on the Other Photo' : `Run on the Other ${left}`,
+  recipeAgain: 'Run Again',
+  /** Ends an export. A run going over photos is stopped: the photos it finished stay. */
   recipeCancel: 'Cancel',
+  recipeStop: 'Stop',
+  /**
+   * Both are true because the run and its rows live only in the open window. "No photo", not "nothing": a method and
+   * its review list are kept once the person saves them.
+   */
+  whileRunning: 'Closing this window stops the run.',
+  afterRun: 'No photo is saved until you export. Closing this window clears these results.',
   /** After a stop: runs only the photos that have no result yet; the finished ones stay. */
   recipeContinue: (left: number) => `Continue (${left} left)`,
   /** Under More after a stop: clears the results and runs every photo again. */
   recipeStartOver: 'Start Over',
-  recipeStopped: (done: number, total: number) => `Stopped after ${done} of ${countNoun(total, 'photo')}.`,
+  recipeStopped: (done: number, total: number) => `Stopped after ${countText(done)} of ${countNoun(total, 'photo')}.`,
 });
 
 /**
@@ -47,8 +67,7 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
  * as screen-reader text and as the tooltip, so no count, reason or promise is lost.
  */
 export const PROJECT_RUN_SHORT_COPY = Object.freeze({
-  photos: (count: number) => countNoun(count, 'photo'),
-  ready: (count: number) => `${count} ready`,
+  ready: (count: number) => `${countText(count)} ready`,
   held: (count: number) => `${count} held`,
   readyTitle: 'Ready',
   heldTitle: 'Held',
@@ -78,7 +97,7 @@ export const PROJECT_RUN_RAIL_COPY = Object.freeze({
   pick: 'Pick and approve samples',
   notRun: 'Not run yet',
   running: 'Running',
-  left: (count: number) => `${count} left`,
+  left: (count: number) => `${countText(count)} left`,
   allChecked: 'All checked',
   nothingHeld: 'Nothing held',
   noneReady: 'Nothing ready yet',

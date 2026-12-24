@@ -1,5 +1,5 @@
 import type { LibraryHydrationFailure } from '@/state/libraryStore';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { snapshotStorageUnavailableMessage } from '@/ui/projects/projectSnapshotModel';
 import type { HubProjectStatusKind } from './hubProjectStatus';
 
@@ -32,10 +32,12 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   loading: 'Loading projects…',
   loadingLong: 'Still reading your projects on this device.',
   emptyTitle: 'No projects yet',
-  emptyDescription: 'A project is a set of product photos you edit together. Drop a folder here to start one.',
+  emptyDescription: 'Drop a folder of photos here to edit them as a set.',
   newProject: 'New Project…',
   createFirst: 'New Project…',
   createFirstEmpty: 'New Project…',
+  startFromTemplate: 'Start from a Template…',
+  findEmpty: (text: string) => `No projects are named “${text.trim()}”.`,
   importFolderPrimary: 'Import Folder…',
   importFolder: 'Import Folder…',
   importingFolder: 'Reading Folder…',
@@ -51,11 +53,14 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   },
   dropHint: 'Drop photos here to start a project, or onto a project to add to it.',
   sortNeedsYou: 'Needs you first',
-  sortLabel: 'Sort',
+  sortProjects: 'Sort projects',
+  sortedBy: (order: string) => `Sort projects: ${order}`,
   sortUpdated: 'Last edited',
+  sortOpened: 'Last opened',
   sortName: 'Name',
   projectGridName: 'Projects',
   sortCreated: 'Date created',
+  sortCount: 'Most photos',
   sortSize: 'Stored size',
   statusFilterGroup: 'Filter projects by status',
   statusChipLabel: (kind: HubProjectRollupKind): string => STATUS_CHIP_LABELS[kind],
@@ -110,14 +115,14 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
    * the page title, so it carries the numbers alone ("30", "12 of 30").
    */
   projectCountLabel: (shown: number, total: number, cloud: number): string => {
-    const base = shown === total ? total.toString() : `${shown.toString()} of ${total.toString()}`;
-    return cloud > 0 ? `${base} · ${cloud.toString()} in cloud` : base;
+    const base = shown === total ? countText(total) : `${countText(shown)} of ${countText(total)}`;
+    return cloud > 0 ? `${base} · ${countText(cloud)} in cloud` : base;
   },
   /** The top bar shows `projectCountLabel`'s bare numbers; a screen reader still hears the words ("30 projects", "12 of 30 projects", "30 projects · 5 in cloud"). */
   projectCountSpoken: (label: string): string => {
-    const match = /^(\d+)(?: of (\d+))?((?: · .*)?)$/.exec(label);
+    const match = /^([\d,]+)(?: of ([\d,]+))?((?: · .*)?)$/.exec(label);
     if (!match) return label;
-    const total = Number(match[2] ?? match[1]);
+    const total = Number((match[2] ?? match[1]!).replaceAll(',', ''));
     const head = match[2] === undefined ? countNoun(total, 'project') : `${match[1]!} of ${countNoun(total, 'project')}`;
     return `${head}${match[3]!}`;
   },

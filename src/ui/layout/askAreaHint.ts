@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import type { AskAreaFinderState, AskAreaHintMode } from '@/lib/shell/toolHints';
+import type { AskAreaFinderState, AskAreaHintMode } from '@/lib/shell/statusHints';
 import { useEditorStore } from '@/state/editorStore';
 
-/** The `ToolHintContext` fields the editor chrome reads from Ask's area state. */
+/** The `StatusHintContext` fields the editor chrome reads from Ask's area state. */
 export interface AskAreaHint {
   readonly askAreaToolMode: AskAreaHintMode;
   readonly askAreaFinder: AskAreaFinderState;
@@ -92,7 +92,7 @@ export function finishAskAreaMarking(): void {
 }
 
 /**
- * Ask's armed Point or Brush mode, for `ToolHintContext`. Idle until the Ask
+ * Ask's armed Point or Brush mode, for `StatusHintContext`. Idle until the Ask
  * workspace has opened, and idle again once it is neither open nor retained:
  * the Ask shell (and the canvas overlay that takes the clicks) unmounts then
  * without resetting the area state, so a leftover mode no longer means anything.
@@ -100,7 +100,7 @@ export function finishAskAreaMarking(): void {
 export function useAskAreaHint(): AskAreaHint {
   const askMounted = useAgentWorkspaceStore((state) => state.open || state.retained);
   // A primitive key, not the document: a slider tick replaces the document and
-  // must not re-render the chrome (Toolbar.fanout.test.tsx pins that).
+  // must not re-render the chrome.
   const photoKey = useEditorStore((state) => (state.document
     ? state.document.id + ':' + String(state.document.width) + '/' + String(state.document.height)
     : null));

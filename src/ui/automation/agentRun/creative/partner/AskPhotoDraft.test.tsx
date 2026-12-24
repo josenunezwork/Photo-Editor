@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { AskDraftBar, askKeepHistoryName, type AskDraftBarProps } from './AskPhotoDraft';
+import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_RESULT_BAR_COPY } from './askResultBarCopy';
 import { ASK_COPY } from './askCopy';
@@ -15,6 +16,7 @@ import { beginAskAreaPendingRequest, cancelAskAreaPendingRequest, getAskAreaRawS
 import type { AskBeforeImage, AskExperienceProps, AskMessage, AskPhotoPorts } from './askPresentationTypes';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 // The surfaces these tests read load behind lazy seats; fetch them first so they draw at once, as after Ask paints.
 beforeAll(() => Promise.all([preloadAskOpenSurfaces(), preloadEngineDoorBody()]));
@@ -76,11 +78,12 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
   });
 
   it('reads the before picture once the person starts asking, so the first draft of a session has one to wipe from', async () => {
+    skippableClock();
     const photo = ports();
     const live = creativeAssignmentViewFixtureV1();
     const rendered = render(<AskExperience {...props(live, { photo })} />);
     // A session that never asks never renders the photo for a picture.
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    await act(async () => { await passTime(300); });
     expect(photo.captureBefore).not.toHaveBeenCalled();
     rendered.rerender(<AskExperience {...props(live, { photo, draft: { text: 'warmer', context: null } })} />);
     await waitFor(() => expect(photo.captureBefore).toHaveBeenCalled());
@@ -222,13 +225,14 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
   });
 
   it('does not wipe under reduced motion', async () => {
+    skippableClock();
     const animate = vi.fn();
     Object.defineProperty(HTMLCanvasElement.prototype, 'animate', { configurable: true, value: animate });
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
     try {
       const checked = await creativeAssignmentCheckedViewFixtureV1();
       const rendered = render(<AskExperience {...props(creativeAssignmentViewFixtureV1())} />);
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+      await act(async () => { await passTime(300); });
       rendered.rerender(<AskExperience {...props(checked)} />);
       expect(workspace.querySelector('[data-ask-before-layer]')).toBeNull();
       expect(animate).not.toHaveBeenCalled();
@@ -309,39 +313,6 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
 });
 
 describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
-  it('reads as the person’s words, then Ask’s line; the interpretation lives in Pro’s More Options, with no Put in Box rows', async () => {
-    const initialMode = useEditorStore.getState().experienceMode;
-    useEditorStore.setState({ experienceMode: 'pro' });
-    onTestFinished(() => { useEditorStore.setState({ experienceMode: initialMode }); });
-    const checked = { ...await creativeAssignmentCheckedViewFixtureV1(), reply: { kind: 'draft' as const, text: 'Warmer, +48 %', parts: [] } };
-    render(<AskExperience {...props(checked, { onUseRequestAsDraft: vi.fn(() => ({ code: 'staged' as const })) })} />);
-    for (const gone of [ASK_COPY.fullSizeDraft, 'Request 1', 'Review This Draft']) {
-      const visible = screen.queryAllByText(gone).filter(element => !element.closest('.sr-only') && !element.classList.contains('sr-only'));
-      expect(visible, gone).toEqual([]);
-    }
-    const words = screen.getByRole('listitem', { name: 'Request 1' });
-    const reply = within(document.querySelector('[data-ask-conversation-scroll]')!).getByText('Warmer, +48 %.');
-    expect(words.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(reply.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const options = screen.getByText(ASK_COPY.moreOptions).closest('details')!;
-    expect(within(options).queryByRole('button', { name: 'Put in Box: Request 1' })).toBeNull();
-    expect(within(options).getByText(ASK_COPY.interpretation)).not.toBeNull();
-    expect(screen.getAllByText(ASK_COPY.interpretation)).toHaveLength(1);
-    // The interpretation list stays folded under the real stylesheet, where `hidden` alone loses to `grid`.
-    const disclosure = within(options).getByRole('button', { name: ASK_COPY.interpretation });
-    const understood = document.getElementById(disclosure.getAttribute('aria-controls')!)!;
-    expect(understood.className.split(/\s+/)).toContain('hidden');
-    expect(understood.className.split(/\s+/)).not.toContain('grid');
-    fireEvent.click(disclosure);
-    expect(understood.hidden).toBe(false);
-    expect(understood.className.split(/\s+/)).toContain('grid');
-    expect(understood.className.split(/\s+/)).not.toContain('hidden');
-    // Each clause shows only what to do next, never the support state paired with an internal assessment.
-    expect(understood.textContent).not.toContain(' · ');
-    expect(understood.textContent).not.toContain('Edit verified');
-    // The request keeps its number as its name for assistive technology and Latest Request.
-    expect(screen.getByRole('listitem', { name: 'Request 1' })).not.toBeNull();
-  });
 
   it('Enter in the empty box right after a draft lands does nothing, and Keep is never the default', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
@@ -364,7 +335,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
       reply: { kind: 'draft', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone, parts: [] },
     };
     const history: readonly AskMessage[] = [
-      { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 1 },
+      { id: 'm1', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48%.', replyDrafted: true, requestOrdinal: 1 },
       { id: 'm2', role: 'user', text: 'undo that', requestOrdinal: 2 },
     ];
     const mounted = render(<AskExperience {...props(restoredView, { messages: history })} />);
@@ -384,7 +355,7 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     // Keep “brighter”, draft “warmer”, press “Undo that” (which drafts the photo back), then type “undo”.
     const history: readonly AskMessage[] = [
       { id: 'm1', role: 'user', text: 'Make it brighter', reply: 'Brighter, +0.35 EV.', replyDrafted: true, requestOrdinal: 1 },
-      { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true, requestOrdinal: 2 },
+      { id: 'm2', role: 'user', text: 'Make it warmer', reply: 'Warmer, +48%.', replyDrafted: true, requestOrdinal: 2 },
       // After a Keep, “Undo that” answers “Back to what you kept.” (j-askundo).
       { id: 'm3', role: 'user', text: 'Undo that', reply: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.backToKept, replyDrafted: true, requestOrdinal: 3 },
       { id: 'm4', role: 'user', text: 'undo', requestOrdinal: 4 },
@@ -541,17 +512,6 @@ it('mounts AskVersionsStrip in place of the old Local/Enhanced pill toggle along
   expect(workspace.querySelector('[data-ask-zero-outside-badge="true"]')).toBeNull();
 });
 
-describe('Ask Keep History name', () => {
-  it('names the step as the bar names the draft, shortened by the bar\'s own shortener, with the whole name kept', () => {
-    expect(askKeepHistoryName('Blurred, 7.2 px.')).toEqual({ label: 'Ask: Blurred, 7.2 px', full: 'Ask: Blurred, 7.2 px' });
-    const long = 'Warmer, +26 %, brighter, +12 %, more contrast, +8 %, sharper, 0.4 px';
-    const named = askKeepHistoryName(long);
-    expect(named.full).toBe(`Ask: ${long}`);
-    expect(named.label.length).toBeLessThan(named.full.length);
-    expect(named.label.startsWith('Ask: Warmer, +26 %')).toBe(true);
-  });
-});
-
 it('turns Before off while a Keep settles and back on once it has', () => {
   const onHoldChange = vi.fn();
   const input: AskDraftBarProps = {
@@ -678,23 +638,6 @@ describe('the bar reads at a glance (glyphs, state marks, press, one ready beat)
     expect(keepButton.textContent).toBe(ASK_COPY.keep);
   });
 
-  it('marks the state beside the name by shape, with the words unchanged', () => {
-    const input = base();
-    const rendered = render(<AskDraftBar {...input} />);
-    const status = () => workspace.querySelector<HTMLElement>('[data-ask-draft-status]')!;
-    // At rest there is no status at all: no "Draft" word and no dot.
-    expect(status()).toBeNull();
-    expect(workspace.querySelector('[data-ask-draft-live-dot]')).toBeNull();
-    rendered.rerender(<AskDraftBar {...checking(input)} />);
-    expect(status().textContent).toBe(ASK_COPY.checking);
-    expect(status().querySelector('[data-energy-mark="proving"]')).not.toBeNull();
-    rendered.rerender(<AskDraftBar {...input} keep={{ ...input.keep, canKeep: false, pending: true }} />);
-    expect(status().querySelector('[data-energy-mark="keeping"]')).not.toBeNull();
-    rendered.rerender(<AskDraftBar {...input} holding />);
-    expect(status().firstElementChild).toBeNull();
-    expect(within(bar()!).getByRole('button', { name: ASK_COPY.before }).querySelector('[data-ask-draft-bar-glyph-held="true"]')).not.toBeNull();
-  });
-
   it('presses in under the pointer, and only Keep lifts', () => {
     render(<AskDraftBar {...base()} />);
     const keepButton = within(bar()!).getByRole('button', { name: ASK_COPY.keep });
@@ -777,40 +720,44 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(bar()!.querySelector('[data-ask-result-parts-list]')).toBeNull();
   });
 
-  it('puts × only on the newest part and calls the withdrawal once when clicked', () => {
-    const graph = makeGraph([
-      { kind: 'temperature', instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 },
-      { kind: 'brightness-contrast', instanceId: 'op-bc', scope: whole, brightnessPermille: 0, contrastPermille: 150 },
-      { kind: 'vignette', instanceId: 'op-vig', scope: whole, vignettePermille: -240 },
-    ]);
-    const onWithdrawNewest = vi.fn();
-    render(<AskDraftBar {...base({ graph, onWithdrawNewest })} />);
-    const removes = bar()!.querySelectorAll<HTMLButtonElement>('[data-ask-result-part-remove]');
-    expect(removes).toHaveLength(1);
-    expect(removes[0]!.getAttribute('data-ask-result-part-remove')).toBe('op-vig');
-    fireEvent.click(removes[0]!);
-    expect(onWithdrawNewest).toHaveBeenCalledTimes(1);
-  });
+  describe('× on the last part', () => {
+    const light = (shadowsPermille: number) => ({ kind: 'shadows-highlights' as const, instanceId: 'op-sh', scope: whole, shadowsPermille, highlightsPermille: 0 });
+    const warm = { kind: 'temperature' as const, instanceId: 'op-warm', scope: whole, temperaturePermille: 230, tintPermille: 0 };
+    const bright = { kind: 'exposure' as const, instanceId: 'op-ev', scope: whole, exposureMilliEv: 350 };
+    const empty = { ...makeGraph([warm]), operations: [] };
+    const removes = () => [...bar()!.querySelectorAll<HTMLButtonElement>('[data-ask-result-part-remove]')];
+    const refine = (previewWords?: (text: string) => ReturnType<typeof makeGraph> | null, busy = false) => ({
+      busy, onSend: vi.fn(), onScope: vi.fn(), onTryAgain: vi.fn(), ...(previewWords ? { previewWords } : {}) });
 
-  it('mounts the refine row above the bar and below versions when both exist', () => {
-    const onSend = vi.fn();
-    const onNudge = vi.fn();
-    const onScope = vi.fn();
-    const onTryAgain = vi.fn();
-    render(<AskDraftBar {...base({
-      draftComparison: { active: 'local', localLabel: 'On device', enhancedLabel: 'Enhanced', onSelect: vi.fn() },
-      refine: { hasMark: false, scalable: true, onSend, onNudge, onScope, onTryAgain },
-    })} />);
-    const above = workspace.querySelector<HTMLElement>('[data-ask-result-above="true"]')!;
-    const strip = within(above).getByRole('group', { name: 'Versions' });
-    const refineRow = above.querySelector<HTMLElement>('[data-ask-refine-row="true"]')!;
-    expect(refineRow).not.toBeNull();
-    expect(strip.compareDocumentPosition(refineRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The bar holds no amount here, so Less and More sit behind More….
-    fireEvent.keyDown(within(refineRow).getByRole('button', { name: 'More ways to refine this draft' }), { key: 'Enter' });
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Less' }));
-    expect(onSend).toHaveBeenCalledExactlyOnceWith('A bit less');
-    expect(onNudge).toHaveBeenCalledExactlyOnceWith(-0.25);
+    it('sends "Undo that" when the newest request holds that part alone', () => {
+      const port = refine(text => text === 'Undo that' ? makeGraph([bright]) : null);
+      render(<AskDraftBar {...base({ graph: makeGraph([bright, light(200)]), refine: port })} />);
+      expect(removes().map(node => node.getAttribute('aria-label'))).toEqual(['Remove Shadows +20%']);
+      fireEvent.click(removes()[0]!);
+      expect(port.onSend).toHaveBeenCalledExactlyOnceWith('Undo that');
+    });
+
+    it('names the part when "Undo that" would take the whole request back', () => {
+      const port = refine(text => text === 'Undo the shadows' ? makeGraph([warm, bright]) : empty);
+      render(<AskDraftBar {...base({ graph: makeGraph([warm, bright, light(200)]), refine: port })} />);
+      fireEvent.click(removes()[0]!);
+      expect(port.onSend).toHaveBeenCalledExactlyOnceWith('Undo the shadows');
+    });
+
+    it('offers no × when no words take out that part alone, while Ask is busy, or with nothing to read the words', () => {
+      const graph = makeGraph([bright, light(200)]);
+      // Everything goes; a part stays but moves; the part itself stays.
+      for (const left of [empty, makeGraph([{ ...bright, exposureMilliEv: 200 }]), graph]) {
+        const view = render(<AskDraftBar {...base({ graph, refine: refine(() => left) })} />);
+        expect(removes()).toEqual([]);
+        view.unmount();
+      }
+      for (const port of [refine(() => makeGraph([bright]), true), refine()]) {
+        const view = render(<AskDraftBar {...base({ graph, refine: port })} />);
+        expect(removes()).toEqual([]);
+        view.unmount();
+      }
+    });
   });
 
   it('leaves Less and More out of the refine row when the bar holds its own amount', () => {
@@ -822,7 +769,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect([...refineRow.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Only Here', 'Try Again']);
   });
 
-  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', () => {
+  it('gives the bar seat to AskKeptPill for Kept and Discarded without replaying the old ghost exit', async () => {
     const onUndo = vi.fn();
     const onBringBack = vi.fn();
     const rendered = render(<AskDraftBar {...base({ settled: { kind: 'kept', key: 'k1', onUndo } })} />);
@@ -831,25 +778,15 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(seat.getAttribute('data-ask-draft-bar')).toBe('true');
     const keptPill = seat.querySelector<HTMLElement>('[data-ask-kept-pill="kept"]')!;
     expect(keptPill).not.toBeNull();
+    await passSwapHold();
     fireEvent.click(within(keptPill).getByRole('button', { name: 'Undo' }));
     expect(onUndo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskDraftBar {...base({ settled: { kind: 'discarded', key: 'd1', onBringBack } })} />);
     const discardedPill = workspace.querySelector<HTMLElement>('[data-ask-kept-pill="discarded"]')!;
     expect(discardedPill).not.toBeNull();
+    await passSwapHold();
     fireEvent.click(within(discardedPill).getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(workspace.querySelector('[data-ask-draft-bar-ghost]')).toBeNull();
   });
-});
-
-it('draws the 1:1 loupe button at Ask’s 1.5 px stroke, not the default 2 px', () => {
-  render(<AskDraftBar {...{
-    name: 'Brightened selected area', keepLabel: ASK_COPY.keep, onDiscard: vi.fn(), discardDisabled: false,
-    beforeAvailable: true, holding: false, onHoldChange: vi.fn(),
-    keep: { canKeep: true, checking: false, pending: false, samePhoto: false, reason: null, failure: null, keep: vi.fn() },
-    spotlight: { frameId: 'first', capture: vi.fn() },
-  } as AskDraftBarProps} />);
-  const svg = screen.getByRole('button', { name: ASK_COPY.seamLoupe }).querySelector('svg')!;
-  // absoluteStrokeWidth scales the attribute so the drawn line is 1.5 px at 14 px: 1.5 * 24 / 14.
-  expect(Number(svg.getAttribute('stroke-width'))).toBeCloseTo(1.5 * 24 / 14, 5);
 });

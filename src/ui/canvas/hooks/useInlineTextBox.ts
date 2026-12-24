@@ -1,57 +1,145 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 
-import { createRasterLayer, createTextContent, startingTextFontSize, type TextContent } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import { createRasterLayer, createTextContent, findLayerById, startingTextFontSize, type TextContent } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
+import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
+import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
-import { createTextDraftSession, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { createTextDraftSession, redoTextDraft, resizeTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { readableTextInk } from '@/lib/text/textInk';
+import { textLayerNameFromContent } from '@/lib/text/textLayerName';
+import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/editorStateHelpers';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
+import type { CanvasActions, InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
+import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
+import { textLayerGoneMessage } from '@/ui/canvas/textEditCopy';
 
 import type { InlineTextEditState } from './interactionTypes';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 
 interface Ports {
   editRef: MutableRefObject<InlineTextEditState | null>;
   sessionRef: MutableRefObject<TextDraftSession | null>;
   setEdit: (edit: InlineTextEditState) => void;
+  /** The draft's native input: its selection says which letters a style choice is for. */
+  inputRef?: MutableRefObject<HTMLTextAreaElement | null>;
+  onStyleRefused?: (reason: TextRunFormatFailure) => void;
+  /** The photo's pixels under a rect, as shown; null when they cannot be read. */
+  readUnder?: (document: Document, rect: RectShape) => { readonly data: ArrayLike<number> } | null;
 }
 
-/**
- * Without a drag mark (arrow keys), box-handle updates closer together than this
- * belong to one step.
- */
-const BOX_RESIZE_DRAG_GAP_MS = 400;
+/** New text's color: the one the person chose, else whichever default reads on the photo under the text. */
+function newTextColor(document: Document, box: RectShape, readUnder: Ports['readUnder']): string {
+  const { foregroundColor, recentColors } = useEditorStore.getState();
+  // A pick lands in Recent Colors, so the default color found there was chosen by hand and stays.
+  if (!readUnder || foregroundColor !== DEFAULT_FOREGROUND_COLOR || recentColors.includes(DEFAULT_FOREGROUND_COLOR)) return foregroundColor;
+  try { return readableTextInk(box, rect => readUnder(document, rect), DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR) ?? foregroundColor; }
+  catch { return foregroundColor; }
+}
+
+/** The draft with the selection the person sees now; a caret moved since the last edit is not in the session yet. */
+function atLiveSelection(session: TextDraftSession, input: HTMLTextAreaElement | null | undefined): TextDraftSession {
+  if (!input || input.value !== session.current.currentText.content) return session;
+  return setTextDraftSelection(session, { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection });
+}
+
+/** Without a drag mark (arrow keys, a scrubbed figure, the color picker), updates of one kind closer together than this belong to one step. */
+const STREAM_GAP_MS = 400;
 
 /** A handle drag's first update opens a new Undo step; later updates of that drag join it. */
 export type TextBoxDragMark = 'start' | 'move';
 
-function isBoxResize(patch: TextDraftLayout): boolean {
-  const keys = Object.keys(patch);
-  return keys.length > 0 && keys.every(key => key === 'boxWidth' || key === 'boxHeight');
+/** Fields a drag, a scrub or an open color picker streams. Bold, font and the like are single choices, each its own step. */
+const STREAMED: Readonly<Partial<Record<keyof TextDraftLayout, string>>> = {
+  boxWidth: 'box', boxHeight: 'box', x: 'origin', y: 'origin',
+  color: 'color', fontSize: 'fontSize', letterSpacing: 'letterSpacing', lineHeight: 'lineHeight',
+};
+
+/** What a patch streams, or null when it is a single choice; only changes of one kind share an Undo step. */
+function streamOf(patch: TextDraftLayout): string | null {
+  const kinds = new Set((Object.keys(patch) as Array<keyof TextDraftLayout>).map(key => STREAMED[key] ?? null));
+  if (kinds.size === 1) return [...kinds][0]!;
+  // A left or top handle moves the origin with the edge it holds.
+  return [...kinds].every(kind => kind === 'box' || kind === 'origin') ? 'box' : null;
 }
 
+const sameText = (a: TextContent, b: TextContent) => [...new Set([...Object.keys(a), ...Object.keys(b)])]
+  .every((key) => Object.is(a[key as keyof TextContent], b[key as keyof TextContent]));
+
 /** Box and type-size changes belong to the same local transaction as typing. */
-export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
-  // The session a box resize produced. Typing, Undo, Redo or a style change replaces the
+export function useInlineTextBox({ editRef, inputRef, onStyleRefused, readUnder, sessionRef, setEdit }: Ports) {
+  // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
   // session object, so the next drag can never fold into a step it did not start.
-  const lastBoxResize = useRef<{ readonly at: number; readonly session: TextDraftSession } | null>(null);
-  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
+  const lastStream = useRef<{ readonly at: number; readonly kind: string; readonly session: TextDraftSession } | null>(null);
+  const change = useCallback((kind: string | null, drag: TextBoxDragMark | undefined, apply: (session: TextDraftSession, joins: boolean) => TextDraftSession) => {
     const edit = editRef.current;
-    const session = sessionRef.current;
-    if (!edit || !session || session.composition) return;
+    if (!edit || !sessionRef.current || sessionRef.current.composition) return;
+    const session = atLiveSelection(sessionRef.current, inputRef?.current);
     const now = performance.now();
-    const resize = isBoxResize(patch);
-    if (drag === 'start') lastBoxResize.current = null;
-    const previous = lastBoxResize.current;
-    const joins = previous !== null && previous.session === session
-      && (drag === 'move' || (drag === undefined && now - previous.at <= BOX_RESIZE_DRAG_GAP_MS));
-    const coalesce = resize && joins;
-    const next = updateTextDraftLayout(session, patch, { coalesce });
+    if (drag === 'start') lastStream.current = null;
+    const previous = lastStream.current;
+    const joins = previous !== null && previous.kind === kind && previous.session === session
+      && (drag === 'move' || (drag === undefined && now - previous.at <= STREAM_GAP_MS));
+    const next = apply(session, joins);
     if (next === session) return;
-    lastBoxResize.current = resize ? { at: now, session: next } : null;
+    lastStream.current = kind ? { at: now, kind, session: next } : null;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
+  }, [editRef, inputRef, sessionRef, setEdit]);
+  const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark) => {
+    change(streamOf(patch), drag, (session, joins) => updateTextDraftLayout(session, patch, {
+      coalesce: joins, onRefused: onStyleRefused, range: partialTextRange(session.current.currentText.content, session.current.selection),
+    }));
+  }, [change, onStyleRefused]);
+  /** A corner of the frame scales every letter, whatever is selected. */
+  const resizeText = useCallback((text: TextContent, drag?: TextBoxDragMark) => {
+    change('scale', drag, (session, joins) => resizeTextDraft(session, text, joins));
+  }, [change]);
+
+  /** Puts back a drag of the frame or the text that is still held; false when none is. */
+  const dropDrag = useCallback((): boolean => {
+    const edit = editRef.current;
+    const session = sessionRef.current;
+    if (!edit || !session || !dropCanvasDrag()) return false;
+    // The handle put the text back as part of the drag's own step, which now changes nothing: it goes too.
+    const put = sessionRef.current;
+    const earlier = put?.past.at(-1)?.currentText;
+    if (put && put !== session && earlier && sameText(earlier, put.current.currentText)) {
+      sessionRef.current = { ...put, past: put.past.slice(0, -1) };
+      setEdit({ ...editRef.current ?? edit });
+    }
+    return true;
   }, [editRef, sessionRef, setEdit]);
+
+  /** Moves one step through the draft's own history: typing, style and box changes alike. */
+  const stepHistory = useCallback((intent: 'undo' | 'redo') => {
+    const edit = editRef.current;
+    const session = sessionRef.current;
+    if (!edit || !session) return;
+    if (intent === 'undo' && dropDrag()) return;
+    const before = atLiveSelection(session, inputRef?.current);
+    const next = intent === 'undo' ? undoTextDraft(before) : redoTextDraft(before);
+    if (next === before) return;
+    sessionRef.current = next;
+    const { currentText, selection, spliceCount } = next.current;
+    // A fresh object each step: the input re-applies the caret only when this identity changes.
+    setEdit({ ...edit, currentText, draft: currentText.content, restoreSelection: { ...selection }, splices: next.splices.slice(0, spliceCount) });
+  }, [dropDrag, editRef, inputRef, sessionRef, setEdit]);
+
+  /** The same change the options bar's Bold and Italic buttons make: the selected letters, or all of them, and the default for new text. */
+  const toggleStyle = useCallback((style: 'bold' | 'italic') => {
+    if (!sessionRef.current) return;
+    const { currentText: text, selection } = atLiveSelection(sessionRef.current, inputRef?.current).current;
+    // Letters that differ all turn on first, as in any text editor.
+    const on = textStyleSummary(text, partialTextRange(text.content, selection))[style] !== true;
+    changeLayout(style === 'bold' ? { bold: on, fontWeight: on ? 700 : 400 } : { italic: on });
+    useEditorStore.getState().updateToolOptions(style === 'bold' ? { textBold: on } : { textItalic: on });
+  }, [changeLayout, inputRef, sessionRef]);
 
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     const next = state.toolOptions;
@@ -82,12 +170,17 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     const y = Math.max(0, Math.min(document.height - 1, Math.round(rect.y)));
     const boxWidth = Math.max(1, Math.min(Math.round(rect.w) - (x - Math.round(rect.x)), document.width - x));
     const boxHeight = Math.max(1, Math.min(Math.round(rect.h) - (y - Math.round(rect.y)), document.height - y));
+    const fontSize = state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize;
+    // A click has no box yet, and a drawn one can be far larger than its caption: judge a short first line or two.
+    const color = newTextColor(document, { x, y, w: Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width - x),
+      h: Math.min(bounded ? boxHeight : Infinity, Math.ceil(fontSize * options.textLineHeight * (bounded ? 2 : 1)), document.height - y) }, readUnder);
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
       ...createTextContent(document.width, document.height),
-      align: options.textAlign, bold: options.textBold, color: state.foregroundColor,
-      content: options.textContent, fontFamily: options.textFontFamily,
-      fontSize: state.textFontSizeAutomatic ? startingTextFontSize(document.width, document.height) : options.textFontSize,
+      align: options.textAlign, bold: options.textBold, color,
+      // Nothing to clear first: the placeholder shows until a letter is typed, and an untouched box leaves nothing behind.
+      content: '', fontFamily: options.textFontFamily,
+      fontSize,
       fontWeight: options.textBold ? 700 : 400,
       italic: options.textItalic, letterSpacing: options.textLetterSpacing, lineHeight: options.textLineHeight,
       x, y,
@@ -98,9 +191,59 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, splices: [], newLayer: layer });
-  }, [sessionRef, setEdit]);
+  }, [readUnder, sessionRef, setEdit]);
 
-  return { beginPlacement, changeLayout };
+  return { beginPlacement, changeLayout, dropDrag, resizeText, stepHistory, toggleStyle };
+}
+
+/** Tells the options bar and the Inspector the draft's style and which letters are selected, as either changes. */
+export function useInlineTextStylePublication({ edit, inputRef, publish }: {
+  edit: InlineTextEditState | null;
+  inputRef: MutableRefObject<HTMLTextAreaElement | null>;
+  publish: (style: TextContent | null, scope?: InlineTextStyleScope | null) => void;
+}) {
+  useLayoutEffect(() => {
+    if (!edit) { publish(null); return undefined; }
+    const text = edit.currentText;
+    const report = () => {
+      const input = inputRef.current;
+      const range = input && input.value === text.content
+        ? partialTextRange(text.content, { start: input.selectionStart, end: input.selectionEnd }) : null;
+      publish(text, { layerId: edit.layerId, range });
+    };
+    report();
+    // Both events: browsers differ on which one a selection set from code (a drag over the letters) fires.
+    const { ownerDocument } = inputRef.current ?? { ownerDocument: globalThis.document };
+    ownerDocument.addEventListener('selectionchange', report, true);
+    ownerDocument.addEventListener('select', report, true);
+    return () => {
+      ownerDocument.removeEventListener('selectionchange', report, true);
+      ownerDocument.removeEventListener('select', report, true);
+    };
+  }, [edit, inputRef, publish]);
+  useEffect(() => () => publish(null), [publish]);
+}
+
+/**
+ * Edit ▸ Undo and the History panel step the draft too. Undoing the document instead would replace the
+ * one the draft must commit against, and the words could then not be applied.
+ */
+export function useInlineTextHistoryPublication({ edit, sessionRef, showToast, stepHistory }: {
+  edit: InlineTextEditState | null;
+  sessionRef: MutableRefObject<TextDraftSession | null>;
+  showToast: CanvasActions['showToast'];
+  stepHistory: (intent: 'undo' | 'redo') => void;
+}) {
+  // Every session change is followed by a new edit, so reading the session here is never a render behind.
+  const session = edit ? sessionRef.current : null;
+  const open = session !== null;
+  const settled = session?.composition === null;
+  const canUndo = settled && session.past.length > 0;
+  const canRedo = settled && session.future.length > 0;
+  useLayoutEffect(() => open
+    ? publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo, canRedo, step: stepHistory,
+      refuseDocumentUndo: () => { inlineTextDraftAdmission({ hasInlineTextDraft: () => true, showToast }).admitEdit(); } })
+    : undefined, [canRedo, canUndo, open, showToast, stepHistory]);
 }
 
 /**
@@ -150,12 +293,14 @@ export function useInlineTextFocus({ active, inputRef, onHistoryIntent }: {
       inputRef.current?.focus({ preventScroll: true });
     };
     const onPointerDown = () => { returnPending.current = false; };
-    window.addEventListener('keydown', onKeyDown, true);
+    const removeKeyDown = addCanvasKeyListener(window, 'keydown', onKeyDown, {
+      capture: true, runsBehindHub: 'forgets a pending focus return on every key; it moves focus only when the Hub is closed',
+    });
     window.addEventListener('focusin', onFocusIn);
     window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       returnPending.current = false;
-      window.removeEventListener('keydown', onKeyDown, true);
+      removeKeyDown();
       window.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('pointerdown', onPointerDown, true);
     };
@@ -164,17 +309,63 @@ export function useInlineTextFocus({ active, inputRef, onHistoryIntent }: {
   return focusInlineText;
 }
 
+/**
+ * The edit against today's document. Something else landing on the photo (an Ask Keep, a late result) must not strand
+ * the words: the edit carries on while its own text is as it was, and goes on as new text once its layer is gone. Any
+ * other change leaves it as it stands, for Commit to refuse and keep open.
+ */
+export function rebasedInlineText(edit: InlineTextEditState, document: Document): InlineTextEditState {
+  if (edit.newLayer || document === edit.expectedDocument || document.id !== edit.documentId) return edit;
+  const layer = findLayerById(document.layers, edit.layerId);
+  if (layer) return edit.baseText && layer.text === edit.baseText ? { ...edit, baseRevision: document.revision, expectedDocument: document } : edit;
+  const gone = findLayerById(edit.expectedDocument.layers, edit.layerId);
+  const { x, y } = (gone && trySourceToDocumentPoint(gone, edit.currentText)) ?? edit.currentText;
+  const newLayer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
+  newLayer.text = { ...edit.currentText, x, y };
+  return { ...edit, baseRevision: document.revision, baseText: undefined, currentText: newLayer.text, expectedDocument: document, layerId: newLayer.id, newLayer };
+}
+
+/** Carries the open edit onto the document as it is now, and returns the edit that stands. */
+export function useSettledInlineText({ composingRef, editRef, sessionRef, setEdit, toastRef, visibilityTargetRef }: {
+  composingRef: MutableRefObject<boolean>;
+  editRef: MutableRefObject<InlineTextEditState | null>;
+  sessionRef: MutableRefObject<TextDraftSession | null>;
+  setEdit: (edit: InlineTextEditState) => void;
+  toastRef: MutableRefObject<(message: string, tone: 'info') => void>;
+  visibilityTargetRef: MutableRefObject<unknown>;
+}) {
+  return useCallback((live: Document | null): InlineTextEditState | null => {
+    const edit = editRef.current;
+    const session = sessionRef.current;
+    if (!edit || !live || !session) return edit;
+    const next = rebasedInlineText(edit, live);
+    if (next === edit) return edit;
+    if (!next.newLayer) { setEdit(next); return next; }
+    // An edit nobody typed in has no words to keep, so it closes with its layer.
+    if (session.past.length === 0 && !session.composition) return edit;
+    visibilityTargetRef.current = null;
+    composingRef.current = false;
+    // The native input mounts again for the new layer; without its selection it would select every word.
+    const placed = { ...next, initialSelection: session.current.selection };
+    sessionRef.current = createTextDraftSession(next.currentText, session.current.selection);
+    toastRef.current(textLayerGoneMessage, 'info');
+    setEdit(placed);
+    return placed;
+  }, [composingRef, editRef, sessionRef, setEdit, toastRef, visibilityTargetRef]);
+}
+
 /** A new layer is published only by Commit, so Cancel and typing have no History. */
 export function commitInlineTextPlacement(edit: InlineTextEditState, text: TextContent): TextSpliceCommitStatus {
   const before = useEditorStore.getState();
-  if (before.document !== edit.expectedDocument) return 'document-stale';
+  // New text rests on nothing in the photo, so a photo that changed meanwhile still takes the words.
+  if (before.document?.id !== edit.documentId) return 'document-stale';
   if (!text.content.trim()) return 'unchanged';
   const { x, y, ...options } = text;
-  try { before.addTextLayer({ ...options, position: { x, y } }); }
+  try { before.addTextLayer({ ...options, name: textLayerNameFromContent(text.content), position: { x, y } }); }
   catch { return 'publication-unconfirmed'; }
   const after = useEditorStore.getState();
   const layer = after.document?.layers.find(candidate => candidate.id === after.activeLayerId);
-  return layer?.text?.content === text.content && !before.document.layers.some(candidate => candidate.id === layer.id)
+  return layer?.text?.content === text.content && !before.document?.layers.some(candidate => candidate.id === layer.id)
     && after.history.undoStack.at(-1) !== before.history.undoStack.at(-1)
     ? 'committed' : 'publication-unconfirmed';
 }

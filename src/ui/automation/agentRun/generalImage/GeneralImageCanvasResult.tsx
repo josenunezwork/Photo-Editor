@@ -2,7 +2,8 @@ import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { generalImageResultPresentation, type GeneralImageResultLineInput } from './generalImageResultLine';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
+import { nativeLayerKey, resultImageElementPixels, ResultScreenCanvas, useResultScreenLayers } from './resultScreenCanvas';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -13,7 +14,6 @@ import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskResultBar, type AskResultBarStatus } from '@/ui/automation/agentRun/creative/partner/AskResultBar';
 import { AskVersionsStrip, type AskVersion } from '@/ui/automation/agentRun/creative/partner/AskVersionsStrip';
 import { ASK_VERSION_ORIGINAL_ID } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
@@ -21,7 +21,7 @@ import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPi
 import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
-import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
+import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplitControls';
 import {
   generalImageAreaClipPath,
   generalImageAreaCropFrame,
@@ -34,19 +34,23 @@ import {
   useGeneralImageScaledPreview,
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
+import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep, PILL_DOT, PILL_OF } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
-import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
+import { publishEnergyPhotoTone } from '@/ui/automation/agentRun/creative/partner/askEnergyEffects';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
+import { BUTTON_ICON_MINI, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
 const KEEP_PROGRESS_DELAY_MS = 300;
-// Read at render, not at module load: Ask's copy module sits in another chunk that may not have initialised yet.
-const compactResultClass = (base: string) => base.replace('min-h-11', 'min-h-8').replace('px-3 py-2', 'px-2 py-1') + ' h-8 whitespace-nowrap';
+// The result bar's own quiet button (AskResultBar's Before and Discard): filled only while the loupe is open.
+const LOUPE_TOGGLE_CLASS = 'btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex h-8 min-w-8 items-center justify-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary [@media(pointer:coarse)]:min-w-11';
 
 // Progress and the result overlap while checking; either one keeps ordinary canvas suggestions out of the way.
 function useDraftPresence(presented: boolean): void {
@@ -142,6 +146,8 @@ export interface GeneralImageCanvasResultProps {
   readonly loupeEnhancedPixels?: GeneralImagePixels | null;
   /** Notifies the host while the person hovers or focuses Keep so background upgrades stay non-disruptive. */
   readonly onKeepInteractionChange?: (interacting: boolean) => void;
+  /** The bar has just come back where the Discarded pill was: Keep and Discard wait a moment. */
+  readonly seatHeld?: 'held' | false;
   /** Holds the left-to-right arrival wipe while the person is away so returning plays the reveal. */
   readonly holdReveal?: boolean;
   readonly onKeep: () => void;
@@ -595,7 +601,8 @@ export function GeneralImageCanvasProgress({
       // A floor width with the clock pinned right keeps both ends still as the words and clock change; a new place glides.
       // One transition list, so the move does not drop the exit fade (each duration collapses under reduced motion).
       style={{ left: pill.centre, top: pill.top, transform: 'translateX(-50%)', transition: 'left var(--mo-swap) var(--ease-out), top var(--mo-swap) var(--ease-out), opacity var(--mo-exit) var(--ease-out)' }}>
-      <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
+      {/* The step's own glyph, still: the photo's edge already carries the moving light. */}
+      {pill.step ? <GeneralImagePhaseGlyph step={pill.step} status="live" paused={false} still /> : null}
       <span className="text-left font-medium">{pill.label}</span>
       {pill.trailing ? <span className="numeric ml-auto tabular-nums text-secondary">{pill.trailing}</span> : null}
     </div> : null}
@@ -643,9 +650,11 @@ interface ResultPicture {
   readonly slot: 0 | 1;
 }
 
-function CanvasResultPicture({ picture, shown, muted, before, split, viewport, bounds, documentSize, onDecoded, onDecodeFailed }: {
+function CanvasResultPicture({ picture, shown, muted, before, split, viewport, bounds, documentSize, frame, onDecoded, onDecodeFailed }: {
   picture: ResultPicture;
   shown: boolean;
+  /** The photo's box in the workspace, where the canvas-drawn result is placed. */
+  frame: { left: number; top: number; width: number; height: number };
   /** Drawn at reduced emphasis while its keep check is still pending. */
   muted: boolean;
   before: boolean;
@@ -662,9 +671,17 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   const area = useGeneralImageAreaPreview(capture, pixels);
   const downscaled = capture?.scaledPhoto?.downscaled;
   const scaled = useGeneralImageScaledPreview(capture, area.areaEdit ? null : pixels);
-  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : pixels);
+  const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : picture.framed ? pixels : resultImageElementPixels(pixels));
   const url = area.areaEdit ? area.patchUrl : downscaled ? scaled.previewUrl : fullUrl;
   const native = useGeneralImageNativePreview(capture, shown ? pixels : null, viewport, bounds);
+  // The shown result is drawn as the canvas draws the kept photo; the image element stays for its name, for the first
+  // picture and as the fallback, and lets go of its decoded pixels once the drawing is up.
+  const screenLayers = useResultScreenLayers(shown && !picture.framed, capture, pixels, documentSize, native);
+  const [screenKeys, setScreenKeys] = useState<readonly string[] | null>(null);
+  const onScreenShown = useCallback((keys: readonly string[] | null) => setScreenKeys(keys), []);
+  const drawnOnScreen = shown && screenKeys !== null && screenLayers !== null;
+  // The sharp image element stays until the canvas really shows that same patch; a patch that fails keeps it.
+  const nativeDrawn = drawnOnScreen && native.url !== null && screenKeys.includes(nativeLayerKey(native.url));
 
   useLayoutEffect(() => {
     const element = image.current;
@@ -685,11 +702,14 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   const clipPath = area.areaEdit
     ? generalImageAreaClipPath(area.areaEdit.cropRect, documentSize.width, split, before)
     : `inset(0 0 0 ${String(before ? 100 : split)}%)`;
+  const fade = { opacity: muted ? DRAFT_PENDING_OPACITY : undefined, transition: 'opacity var(--motion-slow) var(--ease-out)' };
   return <>
-    <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={url} draggable={false}
-      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled ? '' : ' checkerboard'}`}
-      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden', opacity: muted ? DRAFT_PENDING_OPACITY : undefined, transition: 'opacity var(--motion-slow) var(--ease-out)' }} />
-    {shown && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
+    <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={drawnOnScreen ? undefined : url} draggable={false}
+      data-general-image-drawn-on-canvas={drawnOnScreen || undefined}
+      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled || drawnOnScreen ? '' : ' checkerboard'}`}
+      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden', ...fade, ...(drawnOnScreen ? { opacity: 0 } : {}) }} />
+    {screenLayers ? <ResultScreenCanvas layers={screenLayers} frame={frame} split={split} before={before} style={fade} onShown={onScreenShown} /> : null}
+    {shown && !nativeDrawn && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
   </>;
 }
 
@@ -919,7 +939,7 @@ function GeneralImageCanvasLoupe({
       ref={toggleRef}
       type="button"
       data-general-image-loupe-toggle="true"
-      className={compactResultClass(ASK_CONTROL_CLASS)}
+      className={LOUPE_TOGGLE_CLASS}
       aria-label={COPY.loupeOpen}
       aria-pressed={open}
       aria-controls={id}
@@ -957,14 +977,14 @@ function GeneralImageCanvasLoupe({
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <div role="group" aria-label={COPY.loupeRegion} className="inline-flex items-center gap-1">
+        <div role="group" aria-label={COPY.loupeRegion} className={SEGMENT_TRACK}>
           {modes.map(item => (
             <button
               key={item}
               type="button"
               data-general-image-loupe-mode={item}
               aria-pressed={effectiveMode === item}
-              className={`focus-ring rounded px-2 py-0.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${effectiveMode === item ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+              className={BUTTON_SEGMENT}
               onClick={() => setMode(item)}
             >
               {labelForMode(item)}
@@ -974,7 +994,7 @@ function GeneralImageCanvasLoupe({
         <button
           type="button"
           aria-label={COPY.loupeClose}
-          className="focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+          className={BUTTON_ICON_MINI}
           onClick={() => { setOpen(false); toggleRef.current?.focus(); }}
         >
           <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round"><path d={ASK_BARE_CROSS_PATH} /></svg>
@@ -1007,7 +1027,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, seatHeld = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
   // Read once: a seed is for the draft this layer mounts with, never a later one.
   const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
   const seededFor = useRef(seed?.candidateId ?? null);
@@ -1307,7 +1327,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} data-general-image-reveal-from={revealFrom ?? undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown} muted={keepCheckPending && !before}
-        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
+        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} frame={frame} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
       {/* Mounted at rest too, so the keep or checking light fades out instead of vanishing. */}
       <EnergyEdge view={showKeepProgress ? askEnergyForKeep(true, keepProgress) : provingDraft && shown && !before ? askEnergyForPhotoStep('checking') : askEnergyForKeep(false, keepProgress)}
@@ -1333,7 +1353,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
-      <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
+      <EnergyMark view={askEnergyForKeep(true, keepProgress)} ask={false} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric ml-auto tabular-nums text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
@@ -1342,7 +1362,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
     {showControls ? <AskResultBar label={COPY.bar} name={resultName?.trim() || COPY.resultName} status={status}
       before={{ showing: before, available: true, onChange: showBefore, inspect: loupeGlyph }}
       discard={{ onDiscard, disabled: busy }}
-      keep={{ onKeep, canKeep: keepable && !busy && !swapPending, pending: keeping, checking: keepCheckPending, hidden: keepLabel === null, beat: keepBeat,
+      keep={{ onKeep, canKeep: keepable && !busy && !swapPending, pending: keeping, checking: keepCheckPending, hidden: keepLabel === null, beat: keepBeat, seatHeld,
         ...(onKeepInteractionChange ? { onInteractionChange: onKeepInteractionChange } : {}) }}
       above={<>{strip}{refine}</>}
       checkLine={checkLine}

@@ -1638,6 +1638,11 @@ toward full opacity (real marker/airbrush build-up).
    `cov += (1-cov)*mask*flow` (airbrush). `GL_MAX` approximates the ordinary ceiling only when `flow=1`.
 3. Composite `color.rgb` with alpha `= cov * image_opacity` over the layer in premultiplied-linear src-over.
 
+**Where our brush departs from GIMP.** Below Flow 100% the ceiling is soft: the first dab lays the flow, then
+overlapping dabs keep adding `(1-cov)*mask*b`, so scrubbing in one stroke builds toward Opacity.
+`b = 1-(1-flow)^(spacing/2)` makes a pass worth the same at any spacing (`coverageAfterDab` in
+`src/tools/paint/brush.ts`, mirrored in the sequential dab shader in `src/engine/gpuPaint.ts`).
+
 ## 6.4 Pencil vs Paintbrush vs Eraser
 
 - **Pencil** forces a **hard threshold** on the brush mask (binarized, `hardness` ignored, aliased); CONSTANT by default.
@@ -1808,6 +1813,9 @@ at `r = 1`, the initially picked-up pixels persist. Zero coverage leaves the can
 GIMP's `flow = 0` case only (no mixing with the foreground brush color) and does not implement GIMP's no-erasing
 option. It works through an evolving 8-bit sRGB CPU buffer and preserves the sampled alpha through the same
 coverage interpolation.
+
+Up to Spacing 25% dabs land at most 2% of the size apart, at the same `r`: the pickup slips back by `1 - r` of each
+gap, so the drag length does not change. GIMP stamps once per pitch, which repeats any finer detail like beads.
 
 Source: GIMP master (consulted 2026-08-05), `app/paint/gimpsmudge.c`, accumulator update and paint-buffer blend.
 

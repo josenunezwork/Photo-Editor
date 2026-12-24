@@ -1,5 +1,5 @@
 import { isSupportedOpPresetNode } from '@/engine/ops/presets';
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
@@ -155,25 +155,25 @@ export function effectPresetSaveMeta(
 
   if (groupLayer) {
     return {
-      ariaLabel: 'Group effects cannot be saved as an effect preset',
+      ariaLabel: 'Group effects cannot be saved as a look',
       disabled: true,
-      tooltip: 'Group effects cannot be saved as a reusable effect preset',
+      tooltip: 'Group effects cannot be saved as a reusable look',
     };
   }
 
   if (total === 0) {
     return {
-      ariaLabel: 'Add an effect before saving an effect preset',
+      ariaLabel: 'Add an effect before saving a look',
       disabled: true,
-      tooltip: 'Add an effect before saving a reusable effect preset',
+      tooltip: 'Add an effect before saving a reusable look',
     };
   }
 
   if (supported === 0) {
     return {
-      ariaLabel: 'No effects on this layer can be saved as an effect preset',
+      ariaLabel: 'No effects on this layer can be saved as a look',
       disabled: true,
-      tooltip: '3D LUTs and unsupported effects cannot be saved in a reusable effect preset',
+      tooltip: '3D LUTs and unsupported effects cannot be saved in a reusable look',
     };
   }
 
@@ -181,9 +181,9 @@ export function effectPresetSaveMeta(
   const excluded = total - supported;
 
   return {
-    ariaLabel: 'Save ' + count + ' as an effect preset',
+    ariaLabel: 'Save ' + count + ' as a look',
     disabled: false,
-    tooltip: 'Save ' + count + ' from this layer as a reusable effect preset'
+    tooltip: 'Save ' + count + ' from this layer as a reusable look'
       + (excluded > 0 ? '; ' + effectCountLabel(excluded) + ' excluded' : ''),
   };
 }
@@ -210,7 +210,7 @@ export function effectPresetSearchEmptyState(query: string): EffectPresetSearchE
 
   return {
     actionLabel: 'Clear Search',
-    body: 'No look presets match “' + trimmed + '”. Clear Search to show every look preset.',
+    body: 'No looks match “' + trimmed + '”.',
     title: 'No matching looks',
   };
 }
@@ -221,7 +221,7 @@ export function emptyEffectQuickStartOptions(): EffectQuickStartOption[] {
 
     return {
       category: definition.category,
-      label: definition.label,
+      label: opDisplayLabel(definition.type),
       type,
     };
   });

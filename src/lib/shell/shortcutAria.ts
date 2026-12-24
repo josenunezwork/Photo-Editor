@@ -17,6 +17,7 @@ const PRIMARY_SHORTCUT_KEYS = [
   'redo',
   'selectAll',
   'selectNone',
+  'reselect',
   'selectInvert',
   'newLayer',
   'duplicateLayer',

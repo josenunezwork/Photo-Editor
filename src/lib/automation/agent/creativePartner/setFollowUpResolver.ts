@@ -130,6 +130,11 @@ const HUE_WORD_TO_SEXTANT: Readonly<Record<string, number>> = {
   pink: 5,
 };
 
+/** A change told to go everywhere ("a bit less on all"): the words without it are the whole-set change they name. */
+const WHOLE_SET_TAIL = /\s+(?:on|for|to|in|across)\s+(?:all(?:\s+of\s+(?:them|these|those|the\s+(?:photos|drafts)))?|all\s+(?:the\s+)?(?:photos|drafts|images)|everything|every\s?one|every\s+(?:photo|draft|image)|each(?:\s+(?:one|photo|draft))?|them(?:\s+all)?|these|the\s+(?:whole\s+)?(?:set|lot))$/iu;
+/** Leaving a photo out in passing: "not this one", "all but #3", "leave the mug alone". */
+const LEAVE_OUT = /^(?:(?:but\s+|just\s+)?not|except(?:\s+for)?|(?:all|everything|every\s?one)\s+(?:but|except(?:\s+for)?)|leave|don't\s+(?:change|touch|do|edit)|do\s+not\s+(?:change|touch|do|edit))\s+(.+?)(?:\s+(?:alone|out|be|as\s+(?:it\s+is|is|it\s+was|they\s+are)))?$/iu;
+
 const UNPROVABLE_OBJECT_NOUNS = new Set([
   'shoe', 'shoes', 'sneaker', 'sneakers', 'boot', 'boots', 'heel', 'heels',
   'bag', 'handbag', 'backpack', 'purse', 'wallet',
@@ -148,6 +153,9 @@ function medianValue(values: readonly number[]): number {
 }
 
 function normalizeAdjustmentWords(raw: string): string {
+  // "2 is blurry" states a fault; read without its verb, "blurry" would ask for blur.
+  const corrected = photoComplaintCorrectionWords(raw);
+  if (corrected !== raw) return corrected;
   const cleaned = raw
     .replace(/^(?:is|are|looks?|feels?|seems?|came out|turned out)\s+/iu, '')
     .replace(/\s+(?:only|instead|please)$/iu, '')
@@ -248,8 +256,19 @@ function resolveAttributeTarget(
   const pool = activeTiles.length > 0 ? activeTiles : tiles;
   if (pool.length === 0) return null;
 
+  // 0. The photos' own names, which the person reads under each one: "the honey jar", "the mugs".
+  const named = /^the\s+([\p{L}\p{N}' -]{2,60})$/u.exec(lower)?.[1]?.replace(/\s+(?:one|photo|image|draft)s?$/u, '').trim();
+  if (named) {
+    const nameOf = (tile: AskSetTileDescriptor) => ` ${tile.name.toLowerCase().replace(/\.[a-z]{3,4}$/u, '').replace(/[^\p{L}\p{N}']+/gu, ' ').trim()} `;
+    const exact = tiles.filter(tile => nameOf(tile).includes(` ${named} `));
+    if (exact.length === 1) return { status: 'unique', ordinals: [exact[0]!.ordinal] };
+    const singular = named.replace(/s$/u, '');
+    const plural = named === singular ? [] : tiles.filter(tile => nameOf(tile).includes(` ${singular} `) || nameOf(tile).includes(` ${named} `));
+    if (plural.length > 0) return { status: 'unique', ordinals: plural.map(tile => tile.ordinal) };
+  }
+
   // 1. Measured warmth / coolness / brightness / darkness descriptors.
-  const metricMatch = /^(?:the\s+)?(warmest|coolest|coldest|brightest|lightest|darkest|warm|warmer|cool|cooler|cold|bright|brighter|dark|darker)\s+(?:one|photo|tile|image|portrait|product)$/iu.exec(
+  const metricMatch = /^(?:the\s+)?(warmest|coolest|coldest|brightest|lightest|darkest|warm|warmer|cool|cooler|cold|bright|brighter|dark|darker)\s+(?:one|photo|tile|image|portrait|product)(s?)$/iu.exec(
     lower,
   );
   if (metricMatch) {
@@ -282,8 +301,9 @@ function resolveAttributeTarget(
     const med = medianValue(scored.map(s => s.score));
     const threshold = isWarmAxis ? 0.035 : 0.055;
     const standouts = scored.filter(s => (wantHigh ? s.score - med >= threshold : med - s.score >= threshold));
-    if (standouts.length === 1) {
-      return { status: 'unique', ordinals: [standouts[0]!.ordinal] };
+    // "The dark ones" means every one that stands out; "the dark one" asks which when several do.
+    if (standouts.length === 1 || (standouts.length > 1 && metricMatch[2] !== '')) {
+      return { status: 'unique', ordinals: standouts.map(s => s.ordinal).sort((a, b) => a - b) };
     }
     if (standouts.length > 1) {
       return { status: 'ambiguous', candidates: standouts.map(s => s.ordinal) };
@@ -335,6 +355,12 @@ function resolveAttributeTarget(
   return null;
 }
 
+/** "This one" with no photo named before it: the question lists every number, and its answer completes the change. */
+function askWhich(pendingAction: SetFollowUpAction, targetPhrase: string, maxOrdinal: number): SetFollowUpResolution {
+  const candidateOrdinals = Array.from({ length: maxOrdinal }, (_, index) => index + 1);
+  return { kind: 'clarify-once', pending: { pendingAction, candidateOrdinals, originalTargetPhrase: targetPhrase }, candidateOrdinals, targetPhrase };
+}
+
 /**
  * Resolves a follow-up instruction against the numbered review grid (`1..N`), measured photo
  * attributes, or conversation focus. Ambiguous or unprovable object descriptions ask once with
@@ -346,7 +372,8 @@ export function resolveSetFollowUp(
   state: SetFollowUpConversationState,
 ): SetFollowUpResolution | null {
   if (typeof rawText !== 'string' || !rawText.trim() || tiles.length === 0) return null;
-  const text = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
+  const spoken = stripConversationalEdgesV1(repairAskSpellingV1(rawText).text);
+  const text = spoken.replace(WHOLE_SET_TAIL, '') || spoken;
   if (!text) return null;
   const maxOrdinal = tiles.length;
 
@@ -455,17 +482,16 @@ export function resolveSetFollowUp(
   }
 
   // 3. Skip / include specific target(s) ("skip #4", "skip the third one", "include #4").
-  const skipIncludeMatch = /^(skip|exclude|leave out|omit|include|keep)\s+(.+?)(?:\s+only)?$/iu.exec(text);
+  const leftOut = LEAVE_OUT.exec(text);
+  const skipIncludeMatch = leftOut ? [text, 'skip', leftOut[1]!] : /^(skip|exclude|leave out|omit|include|keep)\s+(.+?)(?:\s+only)?$/iu.exec(text);
   if (skipIncludeMatch && !/^keep\s+all$/iu.test(text)) {
     const verb = skipIncludeMatch[1]!.toLowerCase();
     const isInclude = verb === 'include' || verb === 'keep';
     const action: SetFollowUpAction = isInclude ? { type: 'include' } : { type: 'skip' };
     const targetPhrase = skipIncludeMatch[2]!.trim();
 
-    if (/^(?:that|this)\s+(?:one|photo|tile|image)$/iu.test(targetPhrase)) {
-      if (state.lastFocusedOrdinals.length === 0) {
-        return { kind: 'no-matching-tiles', reason: 'no-prior-focus', maxOrdinal };
-      }
+    if (/^(?:that|this)(?:\s+(?:one|photo|tile|image|draft))?$/iu.test(targetPhrase)) {
+      if (state.lastFocusedOrdinals.length === 0) return askWhich(action, targetPhrase, maxOrdinal);
       return {
         kind: 'resolved',
         ordinals: state.lastFocusedOrdinals,
@@ -504,7 +530,7 @@ export function resolveSetFollowUp(
   const subjectPredicate = /^(.+?)\s+(?:is|are|looks?|feels?|seems?|came out|turned out)\s+(.+)$/iu.exec(text);
   if (subjectPredicate) {
     targetPhrase = subjectPredicate[1]!.trim();
-    rawAdjustment = subjectPredicate[2]!.trim();
+    rawAdjustment = `is ${subjectPredicate[2]!.trim()}`;
   }
 
   if (!targetPhrase) {
@@ -541,10 +567,8 @@ export function resolveSetFollowUp(
     const words = normalizeAdjustmentWords(rawAdjustment);
     const action: SetFollowUpAction = { type: 'adjust', words };
 
-    if (/^(?:that|this)\s+(?:one|photo|tile|image)$/iu.test(targetPhrase)) {
-      if (state.lastFocusedOrdinals.length === 0) {
-        return { kind: 'no-matching-tiles', reason: 'no-prior-focus', maxOrdinal };
-      }
+    if (/^(?:that|this)(?:\s+(?:one|photo|tile|image|draft))?$/iu.test(targetPhrase)) {
+      if (state.lastFocusedOrdinals.length === 0) return askWhich(action, targetPhrase, maxOrdinal);
       return {
         kind: 'resolved',
         ordinals: state.lastFocusedOrdinals,

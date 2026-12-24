@@ -5,6 +5,7 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { projectMethodRunLookRefusal, type ProjectMethodKeepPorts } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { lookWithBackground, tenPhotoKeepProject } from '@/lib/automation/project/jobs/projectMethodKeepTestFixtures';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 import { readSavedProjectMethods, saveProvenProjectMethod } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 
 // Keep All Ready from the page with the real Keep and the real saved-look library; only the page's surroundings
@@ -78,6 +79,29 @@ it('keeps 6 and counts the 4 drafts made before the look changed, through the re
   page.ready = current;
   expect(await keepAllReadyOnPage(actions, s.project, 'current-run')).toEqual({ requested: 6, kept: 6, earlierLook: 0, editorUpdated: 0 });
   expect(s.commands()).toBe(6);
+});
+
+it('Keep and Keep All leave the project’s Undo and Redo exactly as they were', async () => {
+  const { keepAllReadyOnPage } = await import('./catalogueKeepAllReady');
+  const s = await tenPhotoKeepProject(saveProvenProjectMethod);
+  const version = await sampleTestVersion();
+  await s.save(version);
+  page.ready = await s.run('run', version, [0, 1, 2]);
+  await onPage(s, ['run']);
+  const { id, createdAt } = s.project;
+  const rate = async (after: number) => (await recordedWrite(id, async () => null, () => ({ projectId: id, createdAt, field: 'rating' as const,
+    changes: [{ id: s.project.documents[0]!.id, before: null, after }] }))).change!;
+  try {
+    const rated = await rate(2), undone = await rate(3);
+    takeBackProjectChange(undone);
+    expect(await keepAllReadyOnPage(actions, s.project, 'run', { onlyOrdinals: new Set([0]) })).toMatchObject({ requested: 1, kept: 1 });
+    expect(await keepAllReadyOnPage(actions, s.project, 'run', { onlyOrdinals: new Set([1, 2]) })).toMatchObject({ requested: 2, kept: 2 });
+    expect(s.commands()).toBe(3);
+    expect(newestProjectChange(id, createdAt)).toBe(rated);
+    expect(newestTakenBackChange(id, createdAt)).toBe(undone);
+  } finally {
+    clearProjectChanges(id);
+  }
 });
 
 it('does not count drafts as made before a look change when an editor update and its re-proof are all that happened', async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -31,8 +32,10 @@ const ASK_SET_SOURCE_FILES = [
   'useAskSetInspection.ts',
   'useAskSetKeepUndo.ts',
   'useAskSetPreparation.ts',
+  'useAskSetReviewLeave.ts',
   'useAskSetEngine.ts',
   'useAskSetTiles.ts',
+  'host/useAskSetFixIngress.ts',
   '../../../../hooks/useRealUnmount.ts',
 ];
 
@@ -227,6 +230,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
     expect(turnStep).toBe(1);
 
     // Click the REAL visible whole-photo button in the REAL GeneralImageTaskHost wrapper!
+    await passSwapHold();
     fireEvent.click(wholePhotoButton);
 
     await waitFor(() => expect(grantCalls).toHaveLength(1));
@@ -236,6 +240,7 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
 
     // Result arrives ready; clicking ordinary Keep retires the task & whole-photo grant at the worker.
     const keepButton = await screen.findByRole('button', { name: GENERAL_IMAGE_COPY.keep });
+    await passSwapHold();
     fireEvent.click(keepButton);
 
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));

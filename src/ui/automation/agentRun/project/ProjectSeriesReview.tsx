@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSeriesReviewDecisionRequestV1, ProjectSeriesReviewDecisionResultV1, ProjectSeriesReviewLoadResultV1 } from '@/lib/automation/agent/project/projectSeriesReview';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { PROJECT_SERIES_CATEGORY_COPY, PROJECT_SERIES_FINDING_COPY, PROJECT_SERIES_REVIEW_COPY as COPY } from './projectSeriesCopy';
 import { projectSeriesReviewRowsV1 } from './projectSeriesReviewModel';
 
@@ -109,7 +110,7 @@ export function ProjectSeriesReview({ jobId, loadItems, readProject, onDecision 
     <ol aria-label={COPY.results} className="mt-2 max-h-56 space-y-1 overflow-y-auto">
       {rows.map((row) => {
         const title = row.title ?? COPY.target(row.item.ordinal);
-        return <li key={row.item.ordinal}><button aria-label={COPY.inspect(title)} aria-pressed={selected?.item.ordinal === row.item.ordinal} className="focus-ring min-h-7 w-full rounded border border-border px-2 py-1.5 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || undefined} onClick={() => { if (!pending) setSelectedOrdinal(row.item.ordinal); }} type="button">
+        return <li key={row.item.ordinal}><button aria-label={COPY.inspect(title)} aria-pressed={selected?.item.ordinal === row.item.ordinal} className="focus-ring min-h-7 w-full rounded border border-border px-2 py-1.5 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || undefined} onClick={() => { if (!pending) setSelectedOrdinal(row.item.ordinal); }} type="button">
           <span className="block break-words">{title}</span><span className="block text-[11px] text-secondary">{row.incomplete ? COPY[`${row.incomplete}Label`] : PROJECT_SERIES_CATEGORY_COPY[row.category]}</span>
         </button></li>;
       })}
@@ -133,7 +134,7 @@ export function ProjectSeriesReview({ jobId, loadItems, readProject, onDecision 
       {selected.item.reviewDecision === 'kept' ? <p className="mt-2 text-[12px] text-secondary">{COPY.keptAlready}</p> : null}
       {!selected.incomplete ? <><p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.restoreBoundary}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button className="btn btn-solid focus-ring mo-press min-h-7 flex-1 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after || selected.item.reviewDecision === 'kept'} onClick={() => void decide('kept')} type="button">{pending ? COPY.saving : COPY.keep}</button>
+        <button className="btn btn-solid focus-ring mo-press min-h-7 flex-1 rounded border border-action-border bg-action px-2 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after || selected.item.reviewDecision === 'kept'} onClick={() => void decide('kept')} type="button"><SteadyLabel busy={pending} rest={COPY.keep} working={COPY.saving} /></button>
         <button className="btn btn-quiet focus-ring mo-press min-h-7 flex-1 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || loading || undefined} disabled={needsReconciliation || !selected.expectation || !shownComparison?.before || !shownComparison.after} onClick={() => void decide('put-back')} type="button">{COPY.putBack}</button>
       </div></> : null}
     </div> : null}

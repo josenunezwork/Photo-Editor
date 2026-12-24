@@ -28,7 +28,7 @@ src/
     select/          # selection-tool algorithms and geometry
   ui/                # React components
     layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
-    panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
+    panels/          # LayersPanel, AdjustPanel, HistoryPanel, ColorPanel
       text-format-lazy/ # first-use selected-word formatting review
       color-comparison-lazy/ # first-use comparison of explicitly captured colors
     canvas/          # eager entry set: CanvasView, action context, optional loader, transient lifecycle
@@ -59,7 +59,6 @@ src/
             activity/ # factual assignment and durable job outcomes
             demonstration/ # explicit manual-edit interpretation review
             host/     # stable Ask subscription and private canvas-session entry
-      agentShift/     # scheduled browser-shift status and operator controls
       aiTreatment/    # editor overlay for CLI treatment runs
       jobs/           # durable automation-job and current-run surfaces
       projectMission/ # project recipe runner and batch model
@@ -68,13 +67,18 @@ src/
     dialogs/         # shared editor dialogs
     hooks/           # shared React UI hooks
     hosted/          # optional hosted-access and Cloud-backup UI
+    icons/           # the drawings that replace the library's, split by whether start-up may load them
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery
-      catalogue-check-lazy/ # storefront preview and on-device catalogue findings
+      catalogue-check-lazy/ # on-device photo measurements and the Check Consistency dialog
       duplicates-lazy/ # on-device duplicate matching and removal review
+      deliverables-lazy/ # project destinations: strip, export window, report
+      home-lazy/       # project templates and the long projects list
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
+      overview-lazy/ # the project page's stage row, what happened while away, and delivery problems
+      products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
@@ -106,7 +110,6 @@ src/
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
-      benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       project/        # project planning, treatment handoff, and durable jobs/
@@ -135,6 +138,9 @@ src/
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
+    run/             # what happened in one run, photo by photo, for the app, the command line, and other programs
+      contract/      # the versioned run-v1 format: types, reason codes, checks, reader, and writer
+        samples/     # one small finished run in that format
     security/        # browser security, credential boundaries, and image worker origin admission
     segmentation/    # bounded data protocol for optional paired native SAM inference
     selection/       # selection adjust and HUD helpers
@@ -161,8 +167,6 @@ so moving an eager module under the prefix would make the Merge pixel-op chunk b
 `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
 `guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
 eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
-`vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
-belonging to one production module.
 
 **Loose files in `src/lib/automation/agent`, on purpose.** Three prefix pins in `vite.config.ts`
 hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.

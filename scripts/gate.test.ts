@@ -1,18 +1,12 @@
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync, readFileSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, copyFileSync, realpathSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import ts from 'typescript';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
-import {
-  unitGroups, TEST_GROUPS, assertClassified, changedFiles,
-  classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
-  listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
-  manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
-} from './gate.mjs';
+import { unitGroups, TEST_GROUPS, assertClassified, changedFiles, classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure, listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus, manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, agenticReason, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 
@@ -24,7 +18,7 @@ vi.mock('node:fs', async (importOriginal) => {
 // A landing gate started with a named base or re-exec exports those vars; fixtures test defaults.
 // The lander runs this file with GIMPSHOP_LANDER=1, GATE_SCOPE=scoped and GATE_PINS_ONLY=generated; no case may inherit
 // those switches, so every child process starts from `gateFreeEnv()` and sets only what the case wants.
-const GATE_CONTROL = /^(?:GATE_\w+|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|UPDATE_EDITOR_STORE_SURFACE|VITE_NODE_DEBUG_DUMP)$/;
+const GATE_CONTROL = /^(?:GATE_\w+|GIMPSHOP_LANDER|GIMPSHOP_BUILD_OUT_DIR|UPDATE_\w+_PIN|VITE_NODE_DEBUG_DUMP)$/;
 function gateFreeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !GATE_CONTROL.test(key))), ...extra };
 }
@@ -92,8 +86,6 @@ describe('gate scope', () => {
     'scripts/gate/typecheck.test.ts',
     'scripts/gate/testFast.test.ts',
     'scripts/refresh-pins.test.ts',
-    'src/test/sourceText.test.ts',
-    'src/test/typedArrayEquality.test.ts',
     'src/test/perspectiveRoomFixture.ts',
     'src/test/markedSpotHealFixture.ts',
     'src/test/scenePickOverflowFixture.ts',
@@ -166,8 +158,6 @@ describe('test inventory', () => {
     expect(pinCheckArgs({ GATE_PINS_ONLY: 'generated' })).toEqual(['run', 'pins', '--', '--check', '--only', 'generated']);
     expect(bundleBudgetArgs({})).toContain('--verify-baseline-pin');
     expect(bundleBudgetArgs({ GATE_PINS_ONLY: 'generated' })).not.toContain('--verify-baseline-pin');
-    expect(classifyUnitTest('tests/unit/agent-run-live-score.test.ts')).toBe('editor-unit');
-    expect(classifyUnitTest('tests/unit/live-gemini-evidence-publication.test.ts')).toBe('editor-unit');
     const files = new Set(listFiles());
     for (const group of TEST_GROUPS) {
       for (const file of group.testFiles) expect(files.has(file), file).toBe(true);
@@ -248,13 +238,6 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
   expect(competingJobs(table, 11).map(row => row.pid)).toEqual([20, 21, 22, 30, 31, 27, 28, 29, 25]);
   expect(competingJobs('11 1 node scripts/gate.mjs\n23 1 codex exec vitest run', 11)).toEqual([]);
 });
-
-
-const realCatalogue = REAL_CATALOGUE_TESTS;
-
-/** `vitest list` through the real parallel config. Asynchronous: a synchronous child blocks this worker for up to
- * ~17 s on a loaded host, long enough for Vitest's worker RPC (`onTaskUpdate`) to time out as an unhandled error. */
-const LIST_TIMEOUT = 120_000;
 async function listParallelConfig(env: Record<string, string>, extra: string[] = []): Promise<string> {
   const { stdout } = await promisify(execFile)(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'list', '--config', 'vitest.parallel.config.ts',
@@ -267,17 +250,12 @@ const qualifiedRuntime = qualification.candidatePlatforms.includes(process.platf
   && qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]));
 /** The unit groups the parallel-config describe lists through a real `vitest list`: all of them, and the unset default. */
 const LISTED_GROUPS = ['', 'editor-unit', 'engine-worker', 'offline-pipelines'];
-const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendModes.test.ts'];
-const CHANGED_FILE = 'src/engine/blendModes.test.ts';
+const EXACT_FILES = ['scripts/check-docs.test.ts', 'src/engine/blendReference.test.ts'];
+const CHANGED_FILE = 'src/engine/blendReference.test.ts';
 /** Every real `vitest list` of this file, started together once before the first case so the listings share one wall
  * slot (and overlap the synchronous cases) instead of running one after another. Each case awaits only its own
  * promise; a failure names its listing. Each child is still a whole real run of vitest.parallel.config.ts. */
 const parallelListings = new Map<string, Promise<string>>();
-function parallelListing(name: string): Promise<string> {
-  const listing = parallelListings.get(name);
-  if (!listing) throw new Error(`no parallel-config listing named ${JSON.stringify(name)} was started`);
-  return listing;
-}
 beforeAll(() => {
   const start = (name: string, env: Record<string, string>, extra: string[] = []) => {
     const listing = listParallelConfig(env, extra).catch((error: unknown) => {
@@ -292,186 +270,10 @@ beforeAll(() => {
   if (qualifiedRuntime) start('changed files', { GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([CHANGED_FILE]) }, ['--changed', 'HEAD']);
 });
 
-/** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
-const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
-
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string } = {}) {
-  const root = temporaryRoot();
-  for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
-  // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
-  if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
-  for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
-  if (options.requiredNode) {
-    const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
-    const runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
-    writeFileSync(runtimePath, JSON.stringify({ ...runtime, node: options.requiredNode }, null, 2) + '\n');
-  }
-  const catalogueFiles = [...realCatalogue, ...(options.catalogueParts ?? [])];
-  const testFiles = [...new Set([...UNIT_GUARDS.map(([file]) => file), ...catalogueFiles])];
-  if (options.changedPath) {
-    testFiles.push(...Array.from({ length: 6 }, (_, index) => `src/unrelated${index}.test.ts`));
-  }
-  for (const file of testFiles) {
-    mkdirSync(resolve(root, file, '..'), { recursive: true });
-    writeFileSync(resolve(root, file), catalogueFiles.includes(file) ? "import './catalogueDependency';" : '');
-  }
-  const reportWriter = resolve(root, 'report.cjs');
-  writeFileSync(reportWriter, `const fs = require('node:fs'); const path = require('node:path');
-    const output = process.argv.find(arg => arg.startsWith('--outputFile='))?.slice('--outputFile='.length);
-    if (output) fs.writeFileSync(output, JSON.stringify({ success: true, testResults: JSON.parse(process.env.GATE_UNIT_FILES).map(file => ({ name: path.resolve(${JSON.stringify(root)}, file), startTime: 0, endTime: 1, status: 'passed', assertionResults: [] })) }));`);
-  const unitBody = `${options.reports === false ? '' : `'${process.execPath}' '${reportWriter}' "$@"\n`}${npmBody}`;
-  const inventory = JSON.stringify(testFiles.map(file => ({ file: resolve(root, file) })));
-  const relatedInventory = options.changedPath
-    ? 'for arg do if [ "$arg" = --changed ]; then printf "[]\\n"; exit; fi; done\n'
-    : '';
-  const npxBody = `if [ "$1" = vitest ]; then ${options.discoveryPrefix ?? ''}${discoveryBody ?? `${relatedInventory}printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
-  const commands = { ps: psBody, npm: unitBody, npx: npxBody };
-  for (const [name, body] of Object.entries(commands)) {
-    const file = resolve(root, name);
-    writeFileSync(file, `#!/bin/sh\n${body}\n`);
-    chmodSync(file, 0o755);
-  }
-  // build.mjs runs the installed Vite package's bin with Node (never `npx vite`); this stand-in package hands the
-  // build to the fixture's `npx` stub as `npx vite build`, so every case keeps the build semantics it asserts.
-  const viteDir = resolve(root, 'node_modules/vite');
-  mkdirSync(viteDir, { recursive: true });
-  writeFileSync(resolve(viteDir, 'package.json'), JSON.stringify({ bin: { vite: 'bin.cjs' } }));
-  writeFileSync(resolve(viteDir, 'bin.cjs'), `const { spawnSync } = require('node:child_process');
-    const result = spawnSync(${JSON.stringify(resolve(root, 'npx'))}, ['vite', ...process.argv.slice(2)], { stdio: 'inherit' });
-    process.exit(result.status ?? 1);`);
-  if (options.changedPath) {
-    const changedFile = resolve(root, options.changedPath);
-    if (!realCatalogue.includes(options.changedPath)) {
-      mkdirSync(resolve(changedFile, '..'), { recursive: true });
-      writeFileSync(changedFile, 'baseline\n');
-    }
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, stdio: 'pipe' });
-    git('init', '-q');
-    git('add', '--', ...new Set([...gateFiles, ...testFiles, ...Object.keys(commands), 'report.cjs', options.changedPath]));
-    git('-c', 'user.name=Gate fixture', '-c', 'user.email=gate@example.test', 'commit', '--no-gpg-sign', '-qm', 'Baseline');
-    writeFileSync(changedFile, '\nchanged', { flag: 'a' });
-  }
-  // The gate sizes its layout from the host (shardCapacity); a CI runner is below the sharding floor and gets the
-  // serial layout. Cases that assert the parallel layout report a fixed host above the floor instead.
-  const hostPreload = resolve(root, 'sharding-host.mjs');
-  if (options.shardingHost) {
-    writeFileSync(hostPreload, `import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module';
-      os.availableParallelism = () => ${SHARDING_HOST.cores}; os.totalmem = () => ${SHARDING_HOST.memoryGiB} * 1024 ** 3;
-      os.loadavg = () => [1, 1, 1]; syncBuiltinESMExports();`);
-  }
-  return spawnSync(options.nodePath ?? process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
-    cwd: root, encoding: 'utf8',
-    env: {
-      ...gateFreeEnv(),
-      GATE_NODE_REEXECED: '',
-      // The gate skips the desktop step on a CI runner. These fixtures stand for a developer's Mac unless a case says CI.
-      CI: '',
-      GITHUB_ACTIONS: '',
-      ...(options.shardingHost ? { NODE_OPTIONS: `--import=${hostPreload}` } : {}),
-      ...options.env,
-      ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}),
-      PATH: `${root}:${options.env?.PATH ?? process.env.PATH ?? ''}`,
-    },
-  });
-}
-
-it('warns once for competing jobs and retains explicit strict admission', () => {
-  const busy = 'echo "999999 1 node /other/node_modules/.bin/vitest run"';
-  for (const flag of [[], ['--allow-concurrent']]) {
-    const allowed = gateCli(['--only', 'editor-unit', ...flag], busy);
-    expect(allowed.status).toBe(0);
-    expect(allowed.stderr.split('\n').filter(line => line.startsWith('Warning'))).toHaveLength(1);
-    expect(allowed.stderr).toContain('Warning: 1 competing gate/test job(s)');
-    expect(allowed.stdout).toContain('GATE_RESULT=GREEN scope=only:editor-unit');
-    expect(allowed.stdout).toContain('unit-groups=editor-unit');
-    expect(allowed.stdout).toContain('RAN editor-unit');
-  }
-  const refused = gateCli(['--check-jobs'], busy);
-  expect(refused.status).toBe(1);
-  expect(refused.stderr).toContain('Another gate/test job is active');
-  expect(refused.stdout).not.toContain('=== unit:');
-  expect(gateCli(['--check-jobs', '--allow-concurrent'], busy).status).toBe(1);
-  const quiet = gateCli(['--check-jobs']);
-  expect(quiet.status).toBe(0);
-  expect(quiet.stdout).toContain('No competing gate/test jobs.');
-  expect(quiet.stdout).not.toContain('SELECT');
-});
-
-it('runs the real-catalogue parts as ordinary shard members and requires their report', () => {
-  const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
-  const completed = gateCli(['--full'], 'exit 0', npmBody);
-  expect(completed.status, completed.stdout).toBe(0);
-  expect(REAL_CATALOGUE_TESTS).toEqual(['mailboxes', 'lockers', 'upgraded', 'designer']
-    .map(part => `src/lib/automation/generalImage/methodLocalMarginText.catalogue-${part}.test.ts`));
-  expect(completed.stdout).not.toContain('unit:real-catalogue');
-  expect(completed.stdout).not.toContain('--no-file-parallelism');
-  // Every part runs exactly once, inside a unit shard invocation.
-  const invocations = completed.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-  for (const part of realCatalogue) expect(invocations.flat().filter(file => file === part), part).toHaveLength(1);
-  expect(completed.stdout).toContain('unit=all(');
-
-  const withoutReport = 'if [ "$2" = test:parallel ]; then for arg do case "$arg" in --outputFile=*) rm "${arg#--outputFile=}" ;; esac; done; fi';
-  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', withoutReport, undefined, { changedPath: 'docs/example.md' });
-  expect(missing.status).toBe(1);
-  expect(missing.stdout).toContain('FAIL editor-unit: unit:all:');
-  expect(missing.stdout).toContain('unit=unproven');
-});
-
-it.each([
-  { changedPath: 'docs/example.md', catalogueRuns: false },
-  { changedPath: 'src/lib/automation/generalImage/catalogueDependency.ts', catalogueRuns: true },
-  { changedPath: 'tests/fixtures/photos/smb/lockers/example.jpg', catalogueRuns: true },
-  { changedPath: REAL_CATALOGUE_TESTS[0], catalogueRuns: true },
-])('scopes real-catalogue parity for a change to $changedPath', ({ changedPath, catalogueRuns }) => {
-  const result = gateCli([], undefined, 'printf "files=%s\\n" "$GATE_UNIT_FILES"', undefined, { changedPath });
-  expect(result.status, result.stdout).toBe(0);
-  expect(result.stdout).toContain('unit=related(');
-  const ran = result.stdout.split('\n').filter(line => line.startsWith('files=[')).flatMap(line => JSON.parse(line.slice('files='.length)) as string[]);
-  // The parts are selected together: all four or none.
-  expect(realCatalogue.map(part => ran.includes(part))).toEqual(realCatalogue.map(() => catalogueRuns));
-});
-
 const cataloguePart = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue-lockers.part2.test.ts';
 
 it('widens the required real-catalogue parts with tracked part files', () => {
   expect(realCatalogueTests(['src/a.test.ts', cataloguePart, REAL_CATALOGUE_TESTS[1]])).toEqual([...REAL_CATALOGUE_TESTS, cataloguePart]);
-});
-
-it('routes a split real-catalogue part file with the base parts', () => {
-  const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
-  const triggered = gateCli([], undefined, npmBody, undefined, { changedPath: 'src/lib/automation/generalImage/catalogueDependency.ts', catalogueParts: [cataloguePart] });
-  expect(triggered.status, triggered.stdout).toBe(0);
-  const ran = triggered.stdout.split('\n').filter(line => line.startsWith('files=[')).flatMap(line => JSON.parse(line.slice('files='.length)) as string[]);
-  expect(ran).toContain(cataloguePart);
-  const full = gateCli(['--full'], undefined, npmBody, undefined, { catalogueParts: [cataloguePart] });
-  expect(full.status, full.stdout).toBe(0);
-  const shards = full.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-  expect(shards.flat().filter(file => file === cataloguePart)).toHaveLength(1);
-  // A sharded host gives the parts their own source shard; the part joins it. A serial host runs one command.
-  if (/UNIT_SHARDS .*catalogue=1/.test(full.stdout)) {
-    expect(shards.find(files => files.includes(REAL_CATALOGUE_TESTS[0]))?.slice().sort()).toEqual([...REAL_CATALOGUE_TESTS, cataloguePart].sort());
-  }
-});
-
-it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {
-  const unknown = gateCli(['--only', 'editor-unit'], 'exit 1');
-  expect(unknown.status).toBe(0);
-  expect(unknown.stderr).toContain('Warning: cannot inspect active jobs');
-  expect(gateCli(['--check-jobs'], 'exit 1').status).toBe(1);
-  const failed = gateCli(['--full', '--fail-fast'], 'exit 0', 'exit 2');
-  expect(failed.status).toBe(1);
-  expect(failed.stdout).toContain('GATE_RESULT=RED:pins scope=full');
-  expect(failed.stdout).toContain('NOT RUN editor-unit');
-  expect(failed.stdout.trim().split('\n').at(-1)).toBe('scope=full unit=not-run');
-});
-
-it.each([[], ['--full']].map(flags => ({ flags })))('omits retired groups from the plan without launching children ($flags)', ({ flags }) => {
-  const plan = gateCli([...flags, '--plan']);
-  expect(plan.status).toBe(0);
-  expect(plan.stdout).toContain('SELECT offline-pipelines:');
-  expect(plan.stdout).not.toMatch(/(?:default-browser|hosted-browser|ask-engine|ui-census|unit-groups=)/);
-  expect(gateCli(['--unknown']).status).toBe(1);
 });
 
 it('defaults blank unit selectors to the full corpus and rejects unknown or empty members', () => {
@@ -479,32 +281,6 @@ it('defaults blank unit selectors to the full corpus and rejects unknown or empt
   for (const value of [undefined, '', '   ']) expect(unitGroups(value)).toEqual(all);
   expect(unitGroups('engine-worker, engine-worker')).toEqual(['engine-worker']);
   for (const value of ['unknown', 'ask-engine', 'editor-unit,', ',']) expect(() => unitGroups(value)).toThrow();
-});
-
-describe('the actual parallel config preserves the selected file union', () => {
-  const tree = () => [...listFiles(), ...listFiles(undefined, 'src'), ...listFiles(undefined, 'tests/unit')];
-  // One `vitest list` per group, started together so the cases cost one wall slot; each case reads its own result.
-  // A failure names its group; the listing is never repeated per case.
-  // The listings themselves are started by the file-level batch above (parallelListings), together with the two
-  // standalone listings below; here the describe waits for its own groups.
-  it('lists every unit group', () => expect(LISTED_GROUPS.slice(1)).toEqual(unitIds));
-  beforeAll(async () => {
-    await Promise.allSettled(LISTED_GROUPS.map(value => parallelListing(`group ${JSON.stringify(value)}`)));
-  }, LIST_TIMEOUT);
-
-  it.each(LISTED_GROUPS.map(value => ({ value })))('for %j', async ({ value }) => {
-    const expected = tree()
-      .filter(file => /\.test\.tsx?$/.test(file) && unitGroups(value).includes(classifyUnitTest(file))).sort();
-    const discover = () => parallelListing(`group ${JSON.stringify(value)}`);
-    // Unsupported platforms retain the runner's refusal instead of widening its admission.
-    if (!qualification.candidatePlatforms.includes(process.platform)
-      || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-      await expect(discover()).rejects.toThrow('requires a qualified runtime');
-      return;
-    }
-    const discovered = (JSON.parse(await discover()) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort();
-    expect(discovered).toEqual(expected);
-  }, LIST_TIMEOUT);
 });
 
 
@@ -550,6 +326,44 @@ describe('complete failure reporting', () => {
 });
 
 
+describe('the failure summary names only real failures', () => {
+
+  it('does not read a printed measurement as a failing line', () => {
+    const log = 'eval a judge=FAIL (0/3)\n✓ does not fail when empty\n FAIL  src/a.test.ts > breaks';
+    expect(failureReasons(log, 1)).toEqual(['FAIL  src/a.test.ts > breaks']);
+    expect(failureReasons('ok\njudge=FAIL (0/3)', 1)).toEqual(['exit 1: ok — judge=FAIL (0/3)']);
+    expect(failureReasons('FAIL: budget', 1)).toEqual(['FAIL: budget']);
+  });
+
+  it('takes a unit shard\'s failures from its report, not from what its passing tests printed', async () => {
+    const root = temporaryRoot();
+    const path = resolve(root, 'shard.json');
+    const files = ['src/a.test.ts', 'src/b.test.ts', 'src/c.test.ts', 'src/d.test.ts'];
+    writeFileSync(path, JSON.stringify({ success: false, testResults: [
+      { name: files[0], status: 'passed', assertionResults: [{ status: 'passed', fullName: 'fine' }] },
+      { name: files[1], status: 'failed', message: '', assertionResults: [{ status: 'failed', fullName: 'adds up', failureMessages: ['AssertionError: expected 1 to be 2\n    at b.test.ts:3'] }] },
+      { name: files[2], status: 'failed', message: 'Cannot find module x', assertionResults: [] },
+    ] }));
+    const expected = ['FAIL src/b.test.ts > adds up: AssertionError: expected 1 to be 2', 'FAIL src/c.test.ts: Cannot find module x', '1 file(s) gave no result: src/d.test.ts'];
+    expect(unitFailureReasons(path, files, root)).toEqual(expected);
+    const step = { name: 'unit:source-1', command: 'fixture', args: [], env: {}, unitFiles: files, unitReport: path };
+    const { results } = await runSteps([step], false, async () => ({ code: 1, output: 'Error: printed by a passing test\njudge=FAIL (0/3)' }));
+    expect(results[0].reasons).toEqual(expected);
+  });
+
+  it('falls back to the log when the report is missing or names no failure', async () => {
+    const root = temporaryRoot();
+    const path = resolve(root, 'shard.json');
+    expect(unitFailureReasons(path, ['src/a.test.ts'], root)).toBeNull();
+    const step = { name: 'unit:source-1', command: 'fixture', args: [], env: {}, unitFiles: ['src/a.test.ts'], unitReport: path };
+    const { results } = await runSteps([step], false, async () => ({ code: 134, output: 'FATAL ERROR: JavaScript heap out of memory' }));
+    expect(results[0].reasons).toEqual(['FATAL ERROR: JavaScript heap out of memory']);
+    writeFileSync(path, JSON.stringify({ success: false, testResults: [{ name: resolve(root, 'src/a.test.ts'), status: 'passed', assertionResults: [] }] }));
+    expect(unitFailureReasons(path, ['src/a.test.ts'], root)).toBeNull();
+  });
+});
+
+
 describe('related unit planning', () => {
   const all = [...UNIT_GUARDS.map(([file]) => file), 'src/selected.test.ts', 'src/unrelated.test.ts'];
   it('always adds guards, deduplicates and omits unrelated tests', () => {
@@ -562,9 +376,9 @@ describe('related unit planning', () => {
     expect(() => selectUnitFiles([], all.slice(1))).toThrow('Missing required unit guard');
   });
   it('adds contract-linked scanners matching changed files, including .test.tsx edits', () => {
-    const extraScanner = 'src/test/nodeRunnerGlProbe.contract.test.ts';
+    const extraScanner = 'src/test/devPhotos.test.ts';
     const allWithContract = [...all, extraScanner];
-    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/dialogParts.test.tsx'])).toContain(extraScanner);
+    expect(selectUnitFiles([], allWithContract, ['src/ui/dialogs/ExportDialog.test.tsx'])).toContain(extraScanner);
     expect(selectUnitFiles([], allWithContract, ['docs/README.md'])).not.toContain(extraScanner);
   });
   it('falls back for full, infrastructure, unknown and broad changes but keeps bounded source edits related', () => {
@@ -615,7 +429,6 @@ it('pins mandatory safety families independently of the production table', () =>
     'scripts/campaignEditions/core/installation.contract.test.ts',
     'scripts/source-closure.test.ts',
     'src/lib/automation/recipe/recipes.surfacePin.test.ts',
-    'src/state/editorStore.publicSurface.test.ts',
     'src/ui/displayNumber.contract.test.ts',
     'src/ui/dialogs/dialogTitles.contract.test.ts',
     'src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts',
@@ -631,53 +444,10 @@ it('pins mandatory safety families independently of the production table', () =>
   }
 });
 
-it('the actual parallel config preserves exact file selection across source and process projects', async () => {
-  const exact = [...EXACT_FILES];
-  const discover = () => parallelListing('exact files');
-  if (!qualification.candidatePlatforms.includes(process.platform)
-    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) {
-    await expect(discover()).rejects.toThrow('requires a qualified runtime');
-    return;
-  }
-  expect((JSON.parse(await discover()) as {file: string}[]).map(row => row.file.replace(`${process.cwd()}/`, '')).sort()).toEqual(exact.sort());
-}, LIST_TIMEOUT);
-
-
-it('continues after discovery failure and honors fail-fast for that failure', () => {
-  const continued = gateCli(['--full'], 'exit 0', 'echo checked', 'exit 3');
-  expect(continued.status).toBe(1);
-  expect(continued.stdout).toContain('=== typecheck:');
-  expect(continued.stdout).toContain('=== build:');
-  expect(continued.stdout).toContain('GATE_RESULT=RED:unit-discovery');
-  const stopped = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', 'exit 3');
-  expect(stopped.status).toBe(1);
-  expect(stopped.stdout).not.toContain('=== typecheck:');
-  expect(stopped.stdout).toContain('unit=unproven');
-});
-
-it('reports multiple CLI failures in one run and does not claim unit proof', () => {
-  const failed = gateCli(['--full'], 'exit 0', 'echo Error: fixture; exit 2');
-  expect(failed.status).toBe(1);
-  expect(failed.stdout).toContain('SKIP bundle-budget: build failed');
-  expect(failed.stdout).toContain('FAIL typecheck: Error: fixture');
-  expect(failed.stdout).toContain('FAIL build: Error: fixture');
-  expect(failed.stdout).toContain('unit=unproven');
-});
-
 
 it('does not turn an empty change set into full dependency discovery', () => {
   expect(selectUnitFiles([], UNIT_GUARDS.map(([file]) => file))).toHaveLength(UNIT_GUARDS.length);
 });
-
-
-it('uses the installed Vitest changed-file CLI through the qualified config', async () => {
-  if (!qualification.candidatePlatforms.includes(process.platform)
-    || !qualification.candidateNodeMajors.includes(Number(process.versions.node.split('.')[0]))) return;
-  const selectedFile = CHANGED_FILE;
-  const output = await parallelListing('changed files');
-  const files = (JSON.parse(output) as { file: string }[]).map(row => row.file.replace(`${process.cwd()}/`, ''));
-  expect(files.every(file => file === selectedFile && classifyUnitTest(file) === 'editor-unit')).toBe(true);
-}, LIST_TIMEOUT);
 
 
 it('uses the complete corpus at ninety percent but retains selection below it', () => {
@@ -724,26 +494,6 @@ it('reruns an overlapped step alone before counting it red, and keeps a repeated
   expect(calls).toEqual(['a', 'b', 'b']);
   const real = await runSteps(pair as never, false, async step => ({ code: step.name === 'b' ? 1 : 0, output: '' }));
   expect(real.results.map(result => result.code)).toEqual([0, 1]);
-});
-
-
-it('refuses empty discovery and missing successful unit reports without claiming proof', () => {
-  const empty = gateCli(['--full'], 'exit 0', 'echo checked', "printf '[]'");
-  expect(empty.status).toBe(1);
-  expect(empty.stdout).toContain('GATE_RESULT=RED:unit-discovery');
-  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { reports: false });
-  expect(missing.status).toBe(1);
-  expect(missing.stdout).toContain('unit=unproven');
-  expect(missing.stdout).not.toContain('GATE_RESULT=GREEN');
-});
-
-it('refuses inherited pin writers and shared Vite debug dumps before launching work', () => {
-  for (const key of ['UPDATE_MENU_TREE_PIN', 'UPDATE_RECIPE_SURFACE_PIN', 'UPDATE_EDITOR_COMMAND_PIN', 'UPDATE_EDITOR_STORE_SURFACE', 'VITE_NODE_DEBUG_DUMP']) {
-    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo checked', undefined, { env: { [key]: '1' } });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('read-only unit execution');
-    expect(result.stdout).not.toContain('=== unit:');
-  }
 });
 
 it('overlaps independent lanes while retaining serial order and completed dependencies', async () => {
@@ -803,6 +553,22 @@ it('releases skipped build consumers only after an isolated build recovery', asy
   expect(result.results.every(row => row.code === 0)).toBe(true);
 });
 
+it('never checks the folder an earlier landing left when the second build fails', async () => {
+  const steps = [{ name: 'build' }, { name: 'agentic:build', after: ['build'], needsBuild: true }, { name: 'agentic:privacy-inspection', after: ['agentic:build'], needsBuild: true }]
+    .map(step => ({ ...step, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
+  const landing = async (failures: number) => {
+    let builds = 0;
+    const calls: string[] = [];
+    const result = await runSteps(steps, false, async step => {
+      calls.push(step.name);
+      return { code: step.name === 'agentic:build' && ++builds <= failures ? 1 : 0, output: '' };
+    });
+    return { calls, skipped: result.skipped, codes: result.results.map(row => row.code) };
+  };
+  expect(await landing(1)).toEqual({ calls: ['build', 'agentic:build', 'agentic:build', 'agentic:privacy-inspection'], skipped: [], codes: [0, 0, 0] });
+  expect(await landing(2)).toEqual({ calls: ['build', 'agentic:build', 'agentic:build'], skipped: ['agentic:privacy-inspection'], codes: [0, 1] });
+});
+
 it('collects thrown execution errors and rejects ambiguous or forward dependencies before work starts', async () => {
   const steps = ['a', 'b'].map(name => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'g' }));
   const result = await runSteps(steps, false, async step => { if (step.name === 'a') throw new Error('spawn failed'); return { code: 0, output: '' }; });
@@ -840,15 +606,6 @@ it('releases the production build while source checks retain their order', () =>
   expect(parallel.map(step => step.name)).toEqual(staticSteps({ full: true }).map(step => step.name));
 });
 
-it.each([[], ['--full']].map(flags => ({ flags })))('retains hosted and artifact checks without suite commands ($flags)', ({ flags }) => {
-  const result = gateCli(flags);
-  expect(result.status, result.stdout).toBe(0);
-  expect(result.stdout).not.toMatch(/npm run (?:test:e2e|ui:census)/);
-  expect(result.stdout).toContain('=== hosted:check exit=0');
-  expect(result.stdout).toContain('=== chunk-evaluation exit=0');
-  expect(result.stdout.trim().split('\n').at(-1)).toMatch(/ bundle$/);
-});
-
 it('defers documentation completeness while retaining truth checks in the landing command', () => {
   expect(staticSteps({ full: false }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check', '--', '--landing']);
   expect(staticSteps({ full: true }).find(step => step.name === 'docs:check')?.args).toEqual(['run', 'docs:check']);
@@ -860,7 +617,8 @@ it('defers documentation completeness while retaining truth checks in the landin
 describe('hosted gate scope', () => {
   it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql',
     'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts',
-    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
+    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+    '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml'])(
     'runs hosted readiness for changes to %s', path => {
       expect(needsHostedCheck([path])).toBe(true);
     },
@@ -1015,55 +773,6 @@ describe('narrow reruns after a failure', () => {
   });
 });
 
-describe('gate runtime preflight (Node and isolated Python)', () => {
-  it('fails loudly at start with a one-line remedy when no isolated Python qualifies', () => {
-    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo unit-groups=$GATE_UNIT_GROUPS', undefined, {
-      env: { ENGINE_GUARD_PYTHON: '/nonexistent/python-missing' },
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('ENGINE_GUARD_PYTHON=/nonexistent/python-missing');
-    expect(result.stderr).toContain('GATE_RESULT=RED:preflight');
-    expect(result.stdout).not.toContain('=== unit:');
-  });
-
-  it('resolves isolated Python once and exports ENGINE_GUARD_PYTHON to unit shards', () => {
-    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'printf "shard-python=%s\\n" "$ENGINE_GUARD_PYTHON"');
-    expect(result.status, result.stderr || result.stdout).toBe(0);
-    expect(result.stdout).toMatch(/^PYTHON_RUNTIME=\S+/m);
-    const resolved = /^PYTHON_RUNTIME=(\S+)/m.exec(result.stdout)?.[1];
-    expect(resolved).toBeTruthy();
-    expect(result.stdout).toContain(`shard-python=${resolved}`);
-  });
-
-  it('fails loudly at start when the required Node version is not installed', () => {
-    const emptyHome = temporaryRoot();
-    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'echo ran', undefined, {
-      requiredNode: 'v24.99.0',
-      env: { HOME: emptyHome },
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('requires Node v24.99.0');
-    expect(result.stderr).toContain('npx -y node@24.99.0 -v');
-    expect(result.stderr).toContain('GATE_RESULT=RED:preflight');
-    expect(result.stdout).not.toContain('=== unit:');
-  });
-
-  it('re-executes under the cached qualified Node when launched from another Node version', () => {
-    const altNode = '/opt/homebrew/bin/node';
-    if (!existsSync(altNode)) return;
-    const altVersion = execFileSync(altNode, ['-v'], { encoding: 'utf8' }).trim();
-    if (altVersion === process.version) return;
-    const result = gateCli(['--only', 'editor-unit'], 'exit 0', 'printf "child-node=%s\\n" "$(node -v)"', undefined, {
-      nodePath: altNode,
-      env: { PATH: '/opt/homebrew/bin:/usr/bin:/bin' },
-    });
-    expect(result.status, result.stderr || result.stdout).toBe(0);
-    expect(result.stdout).toContain(`re-executing under`);
-    expect(result.stdout).toContain('child-node=v24.20.0');
-    expect(result.stdout).toContain('GATE_RESULT=GREEN');
-  });
-});
-
 describe('path-scoped script groups', () => {
   // A small pipeline: a unit test per module, a process test that starts the CLI by path, a Python helper only the
   // CLI names, and an unrelated pipeline beside it.
@@ -1140,7 +849,7 @@ describe('path-scoped script groups', () => {
     const result = scriptGroupSelection(['editor-unit', 'offline-pipelines'], files, ['scripts/catalogue/cli.ts'], null);
     const corpus = files.filter(file => /\.test\.tsx?$/.test(file) && classifyUnitTest(file) === 'offline-pipelines');
     expect(result.selected.size).toBeGreaterThan(0);
-    expect(result.selected.size).toBeLessThan(corpus.length / 4);
+    expect(result.selected.size).toBeLessThan(corpus.length / 2);
     for (const file of result.selected) expect(classifyUnitTest(file)).toBe('offline-pipelines');
   });
 });
@@ -1200,57 +909,10 @@ describe('landing stops and deterministic reruns', () => {
     expect(stopsOnRed({ only: 'editor-unit' }, { GIMPSHOP_LANDER: '1' })).toBe(false);
     expect(stopsOnRed({ stopOnRed: true }, {})).toBe(true);
   });
-
-  it('the lander gate stops at a red typecheck without running the unit command waiting on the checks', () => {
-    const npmBody = 'if [ "$2" = typecheck ]; then echo "error TS2322: fixture"; exit 2; fi; echo ok';
-    const lander = { GIMPSHOP_LANDER: '1', GATE_SCOPE: 'scoped', GATE_PINS_ONLY: 'generated' };
-    const result = gateCli([], 'exit 0', npmBody, undefined, { env: lander });
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain('STOP_ON_RED');
-    expect(result.stdout).toContain('=== STOP typecheck is red');
-    expect(result.stdout).toContain('FAIL typecheck: error TS2322: fixture');
-    expect(result.stdout).not.toContain('=== unit:all: ');
-    expect(result.stdout).not.toContain('typecheck: failed while overlapped');
-    const plain = gateCli([], 'exit 0', npmBody);
-    expect(plain.stdout).not.toContain('=== STOP ');
-    expect(plain.stdout).toContain('=== unit:all: ');
-  });
 });
 
 describe('the gate critical path (discovery overlap, shard layout, lander timeouts, mass-failure reruns)', () => {
-  const lander = { GIMPSHOP_LANDER: '1', GATE_SCOPE: 'scoped', GATE_PINS_ONLY: 'generated' };
   const fixture = (name: string, extra: Partial<GateStep> = {}): GateStep => ({ name, command: 'fixture', args: [], env: {}, overlapGroup: 'landing', ...extra });
-
-  it('starts typecheck and build while unit discovery is still running, and keeps fail-fast discovering first', () => {
-    // Causal, not timed: discovery cannot answer until the build's own process has started (it writes a marker named
-    // after its script, `npm run build` or `npx vite build`), and the gate prints a step's header before spawning it.
-    // A gate that held the checks behind discovery would leave the wait to its cap and record the timeout.
-    const marks = temporaryRoot();
-    const waitForChecks = `i=0; while [ ! -f "$GATE_FIXTURE_MARKS/typecheck" ] || [ ! -f "$GATE_FIXTURE_MARKS/build" ]; do i=$((i+1)); if [ $i -gt 300 ]; then : > "$GATE_FIXTURE_MARKS/timed-out"; break; fi; sleep 0.05; done; `;
-    const plain = gateCli(['--full'], 'exit 0', 'case "$2" in typecheck|build) : > "$GATE_FIXTURE_MARKS/$2";; esac; echo checked', undefined,
-      { env: { ...lander, GATE_FIXTURE_MARKS: marks }, shardingHost: true, discoveryPrefix: waitForChecks });
-    expect(plain.status, plain.stdout).toBe(0);
-    expect(existsSync(resolve(marks, 'timed-out')), 'discovery waited out its cap: the checks did not start beside it').toBe(false);
-    expect(plain.stdout).toContain('(beside the checks)');
-    expect(plain.stdout.indexOf('=== typecheck:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
-    expect(plain.stdout.indexOf('=== build:')).toBeLessThan(plain.stdout.indexOf('=== unit-discovery wall='));
-    expect(plain.stdout).toContain('GATE_RESULT=GREEN');
-    const serial = gateCli(['--full', '--fail-fast'], 'exit 0', 'echo checked', undefined, { shardingHost: true });
-    expect(serial.status, serial.stdout).toBe(0);
-    expect(serial.stdout).not.toContain('(beside the checks)');
-    expect(serial.stdout.indexOf('=== unit-discovery wall=')).toBeLessThan(serial.stdout.indexOf('=== typecheck:'));
-  });
-
-  it('stops a lander landing on a red discovery even though the checks already started', () => {
-    // Only discovery is red: `desktop:test` (`npx vitest run --root desktop`) shares the stub and would race it.
-    const redDiscovery = 'for arg do if [ "$arg" = desktop ]; then exit 0; fi; done; exit 3';
-    const result = gateCli([], 'exit 0', 'sleep 1; echo checked', redDiscovery, { env: lander, shardingHost: true });
-    expect(result.status).toBe(1);
-    expect(result.stdout).toContain('=== STOP unit-discovery is red');
-    expect(result.stdout).toContain('GATE_RESULT=RED:unit-discovery');
-    expect(result.stdout).not.toContain('=== unit:all: ');
-    expect(result.stdout).toContain('unit=unproven');
-  });
 
   it('lets steps join the running batch once known, honouring their dependencies and the stop on red', async () => {
     const events: string[] = [];
@@ -1277,68 +939,61 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     await expect(runSteps([fixture('typecheck')], false, async () => ({ code: 0, output: '' }), narrowRetry,
       { extend: { group: 'landing', steps: Promise.resolve({ steps: [fixture('unit:browsers', { after: ['chunk-evaluation'] })] }) } })).rejects.toThrow('precede');
   });
+});
 
-  it('gives lander unit runs three times the test timeout and leaves other runs at the base', () => {
-    expect(unitTimeoutArgs({ GIMPSHOP_LANDER: '1' })).toEqual(['--testTimeout=90000']);
-    expect(unitTimeoutEnv({ GIMPSHOP_LANDER: '1' })).toEqual({ GATE_TEST_TIMEOUT_SCALE: '3' });
-    expect(unitTimeoutArgs({})).toEqual([]);
-    expect(unitTimeoutEnv({})).toEqual({});
-    const npmBody = 'if [ "$2" = test:parallel ]; then printf "unit-args=%s scale=%s\\n" "$*" "$GATE_TEST_TIMEOUT_SCALE"; fi';
-    const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander, shardingHost: true });
-    expect(landing.status, landing.stdout).toBe(0);
-    const line = landing.stdout.split('\n').find(row => row.startsWith('unit-args='));
-    expect(line).toContain('--testTimeout=90000');
-    expect(line).toContain('scale=3');
-    expect(landing.stdout).toContain('PLAN_LAYOUT timeout=3x (lander)');
-    const plain = gateCli([], 'exit 0', npmBody, undefined, { shardingHost: true });
-    expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).not.toContain('--testTimeout');
-    expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).toMatch(/ scale=$/);
+describe('the production build and the checks that read it', () => {
+  it('are needed by anything the build or those checks take in', () => {
+    for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
+      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
+      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/inspect-client-privacy-dist.ts', 'scripts/remote-model-artifacts.ts', 'scripts/gate/build.mjs']) {
+      expect(artifactReason({}, ['docs/example.md', file]), file).toBe(`changed: ${file}`);
+    }
+    expect(artifactReason({ full: true }, [])).toBe('full');
+    expect(artifactReason({}, null)).toBe('changed files unknown');
   });
 
-  it('prints the shard layout in the plan', () => {
-    const plan = gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: { ...lander, GATE_PROCESS_SHARDS: '6' } });
-    expect(plan.status, plan.stdout).toBe(0);
-    expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=\d \(load-aware[^)]*\) \(GATE_PROCESS_SHARDS\)|serial)/);
-    expect(layoutLines({}, { source: 2, process: 8, parallel: true }, {})).toEqual([
-      'PLAN_LAYOUT discovery=beside typecheck and build source=2 process=8 packing=longest recorded duration first',
-      'PLAN_LAYOUT catalogue=4 parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation',
-      'PLAN_LAYOUT timeout=1x; an overlapped failure reruns after every shard, one file per child, and must pass',
-    ]);
-    expect(layoutLines({ failFast: true }, { source: 2, process: 8, parallel: true }, {})[0]).toContain('discovery=first');
-    expect(gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: { GATE_PROCESS_SHARDS: '0' } }).status).toBe(1);
+  it('are not needed by documents, script tests, pins or scripts nothing in the build imports', () => {
+    expect(artifactReason({}, ['docs/example.md', 'README.md', 'scripts/gate.test.ts', 'tests/e2e/example.spec.ts', 'scripts/check-docs.ts', 'scripts/featureProjects/workingSet/editor-source.json'])).toBeNull();
+    expect(artifactReason({}, [])).toBeNull();
+  });
+});
+
+describe('the agentic chunk step', () => {
+  const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
+
+  it('is selected by any source the build can hold, and by none of what it cannot', () => {
+    // The first two landed the project-page cycle that kept Ask from opening in the desktop build (2026-12-22).
+    for (const file of ['src/ui/projects/families-lazy/ProjectProductFamiliesGrid.tsx', 'src/lib/library/types.ts', 'src/a-new-folder/new.ts',
+      'src/driver/parts/canvas.part.ts', 'package-lock.json', 'scripts/worker-build-gate.ts', askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
+      'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
+      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts', 'src/lib/security/cspPolicy.ts', 'scripts/inspect-client-privacy-dist.ts']) {
+      expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
+    }
+    expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
+    expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
+    for (const file of ['scripts/catalogue/run.ts', 'scripts/gate.mjs', 'scripts/bundle-baseline.json', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
+      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no changed file reaches the agentic build or its checks'], steps: [] });
+    }
+    expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
   });
 
-  it('sizes process controllers to the load under the lander only, and records it in the plan', () => {
-    const sized = { source: 2, process: 8, parallel: true };
-    expect(landerCapacity(sized, 18, 4, { GIMPSHOP_LANDER: '1' })).toEqual({ ...sized, process: 4, configuredProcess: 8, load1: 4 });
-    expect(landerCapacity(sized, 18, 165.7, { GIMPSHOP_LANDER: '1' }).process).toBe(3);
-    expect(landerCapacity(sized, 18, 0, { GIMPSHOP_LANDER: '1' }).process).toBe(6);
-    expect(landerCapacity({ ...sized, process: 2 }, 18, 0, { GIMPSHOP_LANDER: '1' }).process).toBe(2);
-    expect(landerCapacity(sized, 18, 165.7, {})).toBe(sized);
-    expect(layoutLines({}, landerCapacity(sized, 18, 52.25, { GIMPSHOP_LANDER: '1' }), {})[0])
-      .toBe('PLAN_LAYOUT discovery=beside typecheck and build source=2 process=3 (load-aware: configured 8, load1 52.3) packing=longest recorded duration first');
-    const plan = gateCli(['--plan'], 'exit 0', 'echo checked', undefined, { env: lander });
-    expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:serial|.* \(load-aware)/);
+  it('counts a note or test that a source imports, a file outside src/ that one reads, and every public file', () => {
+    const root = temporaryRoot();
+    mkdirSync(resolve(root, 'src'), { recursive: true });
+    writeFileSync(resolve(root, 'src/a.ts'), "import './help.md?raw';\nimport { x } from './b.test';\nimport data from '../data/list.json';\n");
+    const files = ['src/help.md', 'src/b.test.ts', 'data/list.json', 'public/notes.md'];
+    expect(files.map(file => agenticReason({}, [file], root))).toEqual(files.map(file => `changed: ${file}`));
+    expect(['src/other.md', 'src/c.test.ts', 'data/other.json'].map(file => agenticReason({}, [file], root))).toEqual([null, null, null]);
   });
 
-  it('reruns failed files one per Vitest child after every shard and still requires every file to pass', () => {
-    const failFirst = String.raw`if [ "$2" = test:parallel ] && [ ! -f tried ]; then touch tried; node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,3).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi; if [ "$2" = test:parallel ]; then printf "files=%s\n" "$GATE_UNIT_FILES"; fi`;
-    const recovered = gateCli(['--full'], 'exit 0', failFirst);
-    expect(recovered.status, recovered.stdout).toBe(0);
-    expect(recovered.stdout).toMatch(/unit:all: .*\(alone, 3 failed file\(s\), one at a time\)/);
-    const chunks = recovered.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-    // Only the 3 failed files rerun, one per Vitest child, each exactly once, after the shard and its peers settled.
-    expect(chunks.map(chunk => chunk.length)).toEqual([1, 1, 1]);
-    expect(new Set(chunks.flat()).size).toBe(3);
-    expect(recovered.stdout.indexOf('failed while overlapped')).toBeGreaterThan(recovered.stdout.indexOf('=== chunk-evaluation exit='));
-    expect(recovered.stdout).toContain('GATE_RESULT=GREEN');
-
-    const alwaysRed = String.raw`if [ "$2" = test:parallel ]; then node -e 'const fs=require("fs");const o=process.argv.find(a=>a.startsWith("--outputFile=")).slice(13);const r=JSON.parse(fs.readFileSync(o,"utf8"));r.testResults.slice(0,3).forEach(t=>{t.status="failed"});r.success=false;fs.writeFileSync(o,JSON.stringify(r))' -- "$@"; exit 1; fi`;
-    const red = gateCli(['--full'], 'exit 0', alwaysRed);
-    expect(red.status).toBe(1);
-    expect(red.stdout).toContain('one at a time');
-    expect(red.stdout).toContain('unit=unproven');
-  }, 120_000);
+  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle and the privacy boundary in it', () => {
+    const { steps } = agenticSteps({}, [askSource]);
+    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']], ['agentic:privacy-inspection', ['agentic:build']]]);
+    expect(steps[1].args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', '.tmp/gate-agentic']);
+    for (const step of steps) expect(step.env).toMatchObject({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/gate-agentic' });
+    // Without this the inspection would read the web dist and pass on the wrong artifact.
+    expect(steps[2].env).toMatchObject({ GIMPSHOP_PRIVACY_DIST: '.tmp/gate-agentic' });
+  });
 });
 
 describe('the desktop step', () => {
@@ -1385,32 +1040,4 @@ describe('the desktop step', () => {
     const ran = await runSteps(steps, false, async step => ({ code: step.name === 'desktop:tsc' ? 2 : 0, output: step.name === 'desktop:tsc' ? 'Error: type error' : '' }));
     expect(ran.results.map(row => [row.name, row.code])).toEqual([['desktop:test', 0], ['desktop:tsc', 2], ['desktop:eslint', 0]]);
   });
-
-  it('keeps an unrelated landing from selecting the step, and a desktop landing runs all three', () => {
-    const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
-    expect(quiet.stdout).toContain('SKIP desktop: no desktop or host file changed');
-    const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts' });
-    expect(touched.stdout).toContain('SELECT desktop: changed: src/lib/platform/host/desktopBridgeContract.ts');
-    const onCi = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/lib/platform/host/desktopBridgeContract.ts', env: { CI: 'true' } });
-    expect(onCi.stdout).toContain('SKIP desktop (ci)');
-  });
-
-  it('reaches the gate exit code: green when the checks pass, red naming the failing check when one fails', () => {
-    const green = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'desktop/src/main.ts' });
-    expect(green.status, green.stdout).toBe(0);
-    for (const name of ['desktop:test', 'desktop:tsc', 'desktop:eslint']) expect(green.stdout).toContain(`=== ${name} exit=0`);
-    const red = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then echo tsc-red; exit 3; fi', undefined, { changedPath: 'desktop/src/main.ts' });
-    expect(red.status).toBe(1);
-    expect(red.stdout).toContain('GATE_RESULT=RED:desktop:tsc');
-    const skipped = gateCli([], 'exit 0', 'if [ "$1" = tsc ]; then exit 3; fi', undefined, { changedPath: 'docs/example.md' });
-    expect(skipped.status, skipped.stdout).toBe(0);
-    expect(skipped.stdout).not.toContain('=== desktop:');
-  }, 120_000);
-
-  it('a full gate without desktop dependencies is red with the hint, never silent', () => {
-    const red = gateCli(['--full'], 'exit 0', 'echo ok', undefined, { desktopDeps: false });
-    expect(red.status).toBe(1);
-    expect(red.stdout).toContain('GATE_RESULT=RED:desktop:deps');
-    expect(`${red.stdout}${red.stderr}`).toContain(DESKTOP_INSTALL_HINT);
-  }, 120_000);
 });

@@ -13,7 +13,7 @@ export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'set-strength' | '
 export type CreativeAssignmentReplyPartV1 = Readonly<{ quality: string; direction: 'more' | 'less' }>;
 /**
  * MAGIC1 L5: Ask's own reply, derived from the request's words and the graph it produced, never from
- * a model. `draft` describes the change on the photo ("Warmer, +48 %", "Brighter and more contrast",
+ * a model. `draft` describes the change on the photo ("Warmer, +48%", "Brighter and more contrast",
  * "Matte Fade look", "A little less warm"); `hint` says what to ask instead when nothing changed
  * ("Say what to change first, …"). The text is the one product sentence the domain writes
  * (`replyLine.ts` holds all of it); a surface shows it as given.
@@ -22,8 +22,9 @@ export type CreativeAssignmentReplyV1 =
   /**
    * MAGIC1 L2: `skipped` lists, in the person's words, the parts of a partly understood request that
    * Ask did not do; the text already names them. Absent when everything asked for was done.
+   * `change` is then the text without them: what is on the photo.
    */
-  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[]; skipped?: readonly string[] }>
+  | Readonly<{ kind: 'draft'; text: string; parts: readonly CreativeAssignmentReplyPartV1[]; skipped?: readonly string[]; change?: string }>
   /**
    * A hint means the request changed nothing: the draft on the photo (if any) is still shown and
    * still keepable, and no decision was raised. MAGIC1 L2 adds `needs-area`, `unclear` (nothing could
@@ -35,6 +36,8 @@ export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }>
 export interface CreativeAssignmentViewV1 {
   /** A failed local follow-up returned to the earlier checked, unkept draft. */
   readonly retainedDraftAfterRefusal?: true;
+  /** The photo under the current draft has layers, or an edge beyond the canvas, that centring and a floor shadow cannot use. */
+  readonly photoNeedsFlattening?: boolean;
   readonly sessionId: string;
   readonly assignmentId: string;
   readonly viewRevision: number;

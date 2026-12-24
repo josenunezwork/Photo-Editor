@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, readFile, writeFile, rm, realpath, link, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,12 @@ import { unzipSync } from 'fflate';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { prepare, render, publish, verify, stop, type Job, type Render } from './workflow';
 import { framing, selection, hash, json, type Framing, type Selection } from './contract';
+// The tool's own source digest and page script cannot change while this file runs. Each step reads hundreds of files for
+// them again, which took most of the time here and passed the hook's limit on a busy machine: read them once.
+vi.mock('./io', async original => { const io = await original<typeof import('./io')>(); let once: Promise<string> | undefined;
+  return { ...io, implementation: () => once ??= io.implementation() }; });
+vi.mock('./presentation', async original => { const page = await original<typeof import('./presentation')>(); let once: Promise<string> | undefined;
+  return { ...page, script: () => once ??= page.script() }; });
 let root: string, job: Job, result: Render, frames: Framing, choices: Selection;
 const ts = [{ name: 'landscape', width: 12, height: 8 }, { name: 'square', width: 10, height: 10 }];
 const read = async <T>(name: string): Promise<T> => JSON.parse(await readFile(join(root, name), 'utf8')) as T;
@@ -19,7 +25,7 @@ beforeAll(async () => {
     width: p.width, height: p.height, orientation: 1, regions: p.status === 'admitted' ? [{ left: 1, top: 1, right: 29, bottom: 19 }] : [],
     focus: null, margin: 0, grant: p.status === 'admitted', scope: 'Synthetic test subject' })) };
   await writeFile(join(root, 'framing.json'), json(frames));
-});
+}, 30_000);
 afterAll(async () => { await rm(root, { recursive: true, force: true }); });
 describe.sequential('checked ordinary workflow', () => {
   it('verifies prepare, renders once per photo with ready siblings, seals only selected bytes and exact ZIP', async () => {
@@ -68,5 +74,28 @@ describe.sequential('checked ordinary workflow', () => {
     await symlink(join(root, 'input/photo.png'), join(root, 'linked/photo.png')); await expect(prepare(join(root, 'linked'), ts, join(root, 'symlink-job'))).rejects.toThrow();
     const source = join(root, 'input/photo.png'), bytes = await readFile(source); await writeFile(source, bytes);
     await expect(verify(join(root, 'job'))).rejects.toThrow('snapshot'); expect(await readFile(source)).toEqual(bytes);
+  });
+  it('crops from a supplied mask with no person, and holds a photo whose mask is for another size', async () => {
+    const paint = (width: number, height: number, inside: (x: number, y: number) => boolean) => { const data = new Uint8Array(width * height * 4).fill(255);
+      for (let i = 0; i < width * height; i++) if (!inside(i % width, Math.floor(i / width))) data.fill(0, i * 4, i * 4 + 3); return encodeRgba8Png({ width, height, data }); };
+    for (const folder of ['shop', 'masks']) await mkdir(join(root, folder));
+    for (const name of ['left+mug@2x.png', 'other.png', 'unmarked.png']) await writeFile(join(root, 'shop', name), paint(300, 200, () => true));
+    await writeFile(join(root, 'masks/left_mug_2x.png'), paint(300, 200, (x, y) => x >= 20 && x < 90 && y >= 60 && y < 140));
+    // Another photo's mask, although a Mac opens it as unmarked.png.
+    await writeFile(join(root, 'masks/Unmarked.png'), paint(300, 200, x => x < 50));
+    await writeFile(join(root, 'masks/other.png'), paint(200, 200, x => x < 50));
+    const prepared = await prepare(join(root, 'shop'), [{ name: 'square', width: 100, height: 100 }], join(root, 'masked'), undefined, { maskDir: join(root, 'masks'), boxesPath: null });
+    expect(prepared.status).toBe(2); expect(prepared.results.map(r => r.verdict)).toEqual(['pass', 'held', 'look']);
+    expect(prepared.results[1]!.reason).toContain('mask-size-mismatch');
+    expect(await render(join(root, 'masked'), null, join(root, 'masked-render'))).toMatchObject({ planned: 3, ready: 1 });
+    const rows = (await read<Render>('masked-render/plan.json')).rows; expect(rows[0]!.crop).toEqual({ left: 0, top: 0, right: 200, bottom: 200 });
+    // The mask misses an item that the crop's new right edge slices at x = 200.
+    const verdict = async () => (await read<{ photos: { verdict: string; reason: string | null }[] }>('masked-render/report.json')).photos[0]!;
+    expect(await verdict()).toMatchObject({ verdict: 'pass', reason: null });
+    await writeFile(join(root, 'shop/left+mug@2x.png'), paint(300, 200, (x, y) => x < 180 || x > 220 || y < 80 || y > 120));
+    await prepare(join(root, 'shop'), [{ name: 'square', width: 100, height: 100 }], join(root, 'sliced'), undefined, { maskDir: join(root, 'masks'), boxesPath: null });
+    expect((await render(join(root, 'sliced'), null, join(root, 'sliced-render'))).results[0]).toMatchObject({ verdict: 'look', reason: expect.stringContaining('crop-cuts-through-something: square') });
+    await writeFile(join(root, 'masks/left_mug_2x.png'), paint(300, 200, x => x > 200));
+    await expect(render(join(root, 'sliced'), null, join(root, 'stale-mask'))).rejects.toThrow('supplied-marks-changed');
   });
 });

@@ -1,4 +1,4 @@
-import { primaryKeyName } from '@/lib/layer/layerMeta';
+import { primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName, currentPlatformLabel } from '@/lib/shell/shortcutLabels';
 
 /** What the mask thumbnail does with each modifier, spelled with the platform's key names. */
@@ -22,21 +22,23 @@ export const MASK_PROPERTIES_COPY = {
   close: 'Close mask properties',
   maskTarget: 'Paint goes to the mask',
   pixelTarget: 'Paint goes to the pixels',
+  actions: 'Mask actions',
   edits: 'Mask settings',
   off: 'Mask is off',
   enable: 'Enable Mask',
+  turnOff: 'Turn Mask Off',
   invert: 'Invert Mask',
   feather: 'Mask feather (px)',
   density: 'Mask density (%)',
   linked: 'Unlink Mask',
   unlinked: 'Link Mask',
   view: 'Mask view',
-  viewLabel: 'View',
   photo: 'Photo',
+  photoHint: 'The photo with the mask applied',
   alone: 'Alone',
   aloneHint: 'The mask in black and white: black is hidden',
   overlay: 'Overlay',
-  overlayHint: 'The photo with hidden areas in red',
+  overlayHint: 'The photo with hidden areas in color',
   copy: 'Copy Mask',
   copyTo: 'Copy mask to layer',
   copyOpen: 'Copy Mask…',

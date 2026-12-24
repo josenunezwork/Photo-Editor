@@ -25,7 +25,7 @@ Two things it is not:
 - It is not a cloud service. See the next section.
 
 The **Help ▸ About GIMPshop Web** dialog shows the running version and build SHA, and describes the
-app as a "A photo editor that runs in your browser".
+app as "A photo editor that runs in your browser", open source under the MIT License.
 
 ## Everything happens on your device
 
@@ -42,7 +42,7 @@ visit. On-demand payloads are deliberately fetched only when needed rather than 
 on-device segmentation model and its device-selected LiteRT runtime (~26 MB on first use of
 **Select ▸ Subject** or Marketplace cutouts), the optional 176 MB on-device object segmentation model
 (used by Looks that separate a product from its background, only after explicit download consent),
-Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and any future RAW
+Ask’s `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-ships.md)), and the camera RAW
 decoder. The worker caches each on that first load, so they keep working offline afterwards.
 
 **The network exceptions are explicit:**
@@ -64,11 +64,10 @@ decoder. The worker caches each on that first load, so they keep working offline
 1. **Open the app.** You land on the **Project Hub**, a full-screen home rather than an empty
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
-2. **Get an image on screen.** On **Start**, press **Choose Photos…** or drop photos anywhere: one photo
-   opens in the editor, several become a project. **Import Folder…** makes a project from a folder.
+2. **Get an image on screen.** On **Start**, press **Choose Photos…** or drop photos anywhere. One photo
+   opens in the editor; several dropped together become a project, and several chosen each open in a tab. **Import Folder…** makes a project from a folder.
    To look around before using your own photos, **Try a sample** offers one sample photo and one
-   sample project. **More ways to start** holds the rest: **New Project…**, **New Canvas…** (choose
-   size, DPI, and fill), **Paste Photo**, **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
+   sample project. **More ways to start** holds the rest: **New Project…**, **Paste Photo**, **Blank Canvas ▸ Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
    document) and **Open Sample Document**, a layered demo with groups, a mask, live effects, layer
    styles, and editable text.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
@@ -110,8 +109,8 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
 - **Recents** — recent files as thumbnail cards with one-click reopen. The list keeps your twelve
   most-recent files.
 - **Start** — the drop area with **Open File**, then New Canvas, Paste Photo and Open Sample
-  Document; folder import, quick canvas, the sample document and canvas presets under **More starting
-  options**.
+  Document; folder import, quick canvas, the sample document and canvas presets under **More ways to
+  start**.
 
 Project cards and pages show the next thing waiting and link directly to it. **Activity** appears
 when work is running or has stopped, with links back to the project or its results.
@@ -142,7 +141,7 @@ There are two presentations of the same editor.
 Picker, Zoom, and Hand directly on the toolbar; the rest stay in **More tools** with their normal
 shortcuts. Its right dock is a compact **Focus Dock** with four tabs — Layers, Adjust, History,
 Color — where only the selected panel is shown and it gets the full dock height. The status bar
-carries a short **Hint** line, and a contextual action bar over the canvas offers the best live next
+carries a short **Hint** line, and a next-steps strip over the canvas offers the best live next
 steps with a **More actions** button into Search Commands.
 
 **Pro** puts every tool on the toolbar and adds the Automation, Scopes, Navigator, and Project dock
@@ -160,7 +159,7 @@ converts a file.
 - the **Essentials** / **Pro** control in the top bar (its accessible name reads
   "Switch to *X* workspace. Current workspace: *Y*.");
 - **Search Commands (Cmd+K) → Use Essentials Workspace** or **Use Pro Workspace**;
-- **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
+- **Edit ▸ Preferences…** under **Workspace**, which shows the chosen option's first sentence —
   Essentials: "Shows the core tools and panels. Your photos, history and shortcuts are the same in both."; Pro: "Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both."
 
 The choice is saved locally on this device and is not embedded in project files. A browser profile
@@ -181,7 +180,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   strip scrolls horizontally while the workspace and Search Commands controls stay fixed and
   reachable, and the canvas/panel grid itself stays contained to the viewport. When the row is too
   narrow to show every menu name, arrows appear on either side of it — **Show earlier menus** and
-  **Show later menus** page the row, and each greys out when there is nothing further that way. A
+  **Show later menus** page the row, and each grays out when there is nothing further that way. A
   long menu is bounded by the space below its trigger and scrolls, rather than running past the
   bottom of the window. On the right: the **Ask** button (accessible name **Open Ask**), the hosted
   account button

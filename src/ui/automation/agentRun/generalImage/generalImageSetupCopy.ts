@@ -13,7 +13,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   stepRequest: 'Your Request',
   stepShare: 'Sharing',
   /** The one sentence before Start; every fact in it is stated in full under **What leaves this device**. */
-  sharingSummary: (recipient: string | null) => `Start sends your request and the photo’s name and size to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
+  sharingSummary: (recipient: string | null) => `Start sends your request, the photo’s name and size, and the names, places and colours of things in it to ${recipient ?? 'the engine’s model'}, with model charges up to your spending limit. The photo and previews of it stay on this computer unless you turn on a choice below.`,
   whatIsShared: 'What leaves this device',
   engineNotRunning: 'The engine is not running.',
   engineNotRunningDesktop: 'The image engine isn’t running.',
@@ -64,13 +64,13 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   remove: 'Remove',
   sharing: 'Sharing and Allowance',
   noSharing: 'No image bytes leave this device before Start.',
-  modelSharing: 'Start sends your prompt and image names/dimensions to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
+  modelSharing: 'Start sends your prompt, image names/dimensions and the names, places and colours of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   previews: 'Share previews of your photo with the model provider',
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after Start. Shared maps can increase model usage within your spending limit.',
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original request’s mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice. An empty reply from the service may retry once within your image-service limit.',
   imageServiceConsent: 'Let the image service edit this photo',
-  imageServiceConsentMeaning: (service: string) => `The image service (${service}) may receive your whole photo or a crop.`,
+  imageServiceConsentMeaning: (service: string) => `The image service (${service}) may receive your whole photo or crops of it, sometimes with an outline of where to edit, and an instruction based on your words. For a removal, it can name the object and up to three things near it.`,
   imageServiceUnavailable: 'The image service is unavailable. The engine can still use local editing tools.',
   maximumCost: 'Image-service reservation limit',
   raiseLimitTo: (minimum: string) => `Raise Limit to ${minimum}`,
@@ -281,7 +281,7 @@ export function generalImageTimeLeftCopy(deadlineAt: number | null, now: number)
 }
 
 export function generalImageUsedCountCopy(value: number, maximum: number, noun: string): string {
-  const nounOnly = countNoun(maximum, noun).replace(/^\d+\s/, '');
+  const nounOnly = countNoun(maximum, noun).replace(/^[\d,]+\s/, '');
   return `${Math.max(0, Math.floor(value))} / ${maximum} ${nounOnly} used`;
 }
 

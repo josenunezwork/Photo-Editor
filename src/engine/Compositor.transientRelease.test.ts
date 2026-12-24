@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
 import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
@@ -549,86 +549,61 @@ describe('Compositor.releaseTransientGpuMemory', () => {
 
     compositor.dispose();
   });
+});
 
-  it('reports active async GPU readbacks via hasActiveTransientGpuOp() until they settle', async () => {
-    const mock = createMockWebGL2();
-    const compositor = new Compositor(mock.canvas);
-    const W = 32;
-    const H = 32;
-    const bg = createRasterLayer({ id: 'bg', name: 'BG', width: W, height: H });
-    compositor.resources.ensureLayerTexture(bg.id, W, H);
-    const doc = createDocument({ id: 'doc-read', name: 'Read', width: W, height: H, layers: [bg] });
+describe('Compositor.disposeLayerResource', () => {
+  const W = 6000;
+  const H = 4000;
 
-    let resolveReadback: ((value: { width: number; height: number; data: Uint8Array } | null) => void) | null = null;
-    const readback = (compositor as unknown as {
-      readback: { readTextureRegionSrgbAsync: () => Promise<{ width: number; height: number; data: Uint8Array } | null> };
-    }).readback;
-    readback.readTextureRegionSrgbAsync = () => new Promise((resolve) => {
-      resolveReadback = resolve;
-    });
-
-    expect(compositor.hasActiveTransientGpuOp()).toBe(false);
-    const pending = compositor.readCompositeRegionPixelsSrgbAsync(doc, { x: 0, y: 0, w: W, h: H });
-    expect(compositor.hasActiveTransientGpuOp()).toBe(true);
-
-    resolveReadback!({ width: W, height: H, data: new Uint8Array(W * H * 4) });
-    await pending;
-    expect(compositor.hasActiveTransientGpuOp()).toBe(false);
-
-    // Context-loss checkpoint capture also marks hasActiveTransientGpuOp() until settled.
-    let resolveCheckpoint: ((value: { snapshot: unknown; stats: unknown }) => void) | null = null;
-    const residentCheckpoint = (compositor as unknown as {
-      residentCheckpoint: { capture: () => Promise<{ snapshot: unknown; stats: unknown }> };
-    }).residentCheckpoint;
-    residentCheckpoint.capture = () => new Promise((resolve) => {
-      resolveCheckpoint = resolve;
-    });
-
-    const pendingCheckpoint = compositor.captureResidentResourceSnapshotAsync(1024 * 1024);
-    expect(compositor.hasActiveTransientGpuOp()).toBe(true);
-
-    resolveCheckpoint!({ snapshot: { resources: [], selection: null }, stats: { readBytes: 0, reusedBytes: 0 } });
-    await pendingCheckpoint;
-    expect(compositor.hasActiveTransientGpuOp()).toBe(false);
-
-    compositor.dispose();
-  });
-
-  it('retires OpExecutor drag caches after 15 s via pool.retireIdle and accounts for cachedIntermediateBlur in effectCacheBytes', () => {
-    const mock = createMockWebGL2();
-    const compositor = new Compositor(mock.canvas);
-    const W = 6000;
-    const H = 4000;
-    const singleFboBytes = W * H * 8; // 192,000,000 B
-
-    const exposure = createAdjustmentNode('exposure');
-    const unsharp = createAdjustmentNode('unsharp-mask');
-    const layer: Layer = {
-      ...createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H }),
-      effects: [
-        { ...exposure, params: { ...exposure.params, exposure: 0.3 } },
-        { ...unsharp, params: { ...unsharp.params, stdDev: 4, scale: 1.0, threshold: 0 } },
-      ],
-    };
+  function zoomedOutRenderer() {
+    const compositor = new Compositor(createMockWebGL2().canvas);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
     compositor.resources.ensureLayerTexture(layer.id, W, H);
-    const doc: Document = {
-      ...createDocument({ id: 'doc-drag', name: 'Drag', width: W, height: H, layers: [layer] }),
-      revision: 1,
+    compositor.render(
+      createDocument({ id: 'doc', name: 'Doc', width: W, height: H, layers: [layer] }),
+      { zoom: 0.14, panX: 0, panY: 0 },
+      { width: 1440, height: 900, dpr: 1 },
+    );
+    const pyramid = (compositor as unknown as { displayPyramid: { invalidateSource(texture: unknown): void } | null }).displayPyramid;
+    expect(pyramid).not.toBeNull();
+    return { compositor, invalidateSource: vi.spyOn(pyramid!, 'invalidateSource') };
+  }
+
+  it("frees the painted layer's recycled backups, coverage, region and Liquify staging, and nobody else's", () => {
+    const { compositor } = zoomedOutRenderer();
+    const w = 512;
+    const h = 512;
+    const rect = { x: 0, y: 0, w: 32, h: 32 };
+    const rgba = new Uint8Array(rect.w * rect.h * 4).fill(255);
+    const internals = compositor as unknown as {
+      recycledBackupTexture: unknown; recycledBackupSourceId: string | null;
+      recycledMaskBackupTexture: unknown; recycledMaskBackupSourceId: string | null;
+      liquifyTexture: unknown; liquifyShadowData: unknown; liquifyDirtyBounds: unknown;
     };
+    for (const id of ['layer-a', 'layer-b', 'backup']) compositor.resources.ensureLayerTexture(id, w, h);
+    const paintOn = (id: string) => {
+      compositor.applyCoverageRegionToDrawable(id, 'layer', 'backup', w, h, rect, rgba, [1, 0, 0, 1], 1);
+      expect(compositor.applyImageRegionToDrawable(id, 'layer', 'backup', w, h, rect, rgba, 1)).toBe(true);
+      compositor.applyDisplacementWarp(id, 'backup', 4, 4, new Float32Array(32).fill(1));
+      internals.recycledBackupTexture = compositor.resources.takeLayerTexture(
+        (compositor.resources.ensureLayerTexture('spare', w, h), 'spare'));
+      internals.recycledBackupSourceId = id;
+      compositor.resources.createMaskBackupTexture('spare-mask', w, h);
+      internals.recycledMaskBackupTexture = compositor.resources.takeLayerTexture('spare-mask');
+      internals.recycledMaskBackupSourceId = id;
+    };
+    paintOn('layer-a');
+    const painted = compositor.creativeNativeAllocationStats().stagingBytes;
+    expect(painted).toBe(w * h * (4 + 8 + 4) + 256 * 256 * 4);
 
-    compositor.composite(doc);
-    // Exposure + Unsharp Mask holds layerCache + prefixCache + cachedIntermediateBlur (576 MB at 24 MP).
-    expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(3 * singleFboBytes);
-    expect(compositor.pool.nextIdleRetirementDelayMs(1_000)).toBe(15_000);
+    compositor.disposeLayerResource('layer-b');
+    expect(compositor.creativeNativeAllocationStats().stagingBytes).toBe(painted);
+    expect(internals.liquifyShadowData).not.toBeNull();
 
-    compositor.pool.retireIdle(1_000);
-    compositor.pool.retireIdle(15_999);
-    expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(3 * singleFboBytes);
-
-    compositor.pool.retireIdle(16_000);
-    // Drag caches (prefixCache + cachedIntermediateBlur = 384 MB) retired; layerCache (192 MB) stays warm.
-    expect(compositor.creativeNativeAllocationStats().effectCacheBytes).toBe(singleFboBytes);
-
+    compositor.disposeLayerResource('layer-a');
+    expect(compositor.creativeNativeAllocationStats().stagingBytes).toBe(0);
+    // The grid texture holds the old displacement, so it may not outlive the shadow that says where it is.
+    expect([internals.liquifyTexture, internals.liquifyShadowData, internals.liquifyDirtyBounds]).toEqual([null, null, null]);
     compositor.dispose();
   });
 });

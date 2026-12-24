@@ -1,6 +1,7 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
+import { finishProjectRemovals, journalProjectRemoval, rememberRemovedOriginals, removePhotoPrep } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
@@ -14,14 +15,18 @@ interface MaintenanceRows {
   values: readonly unknown[];
   projects: LibraryProject[];
   unreadableLinkedTileIds?: ReadonlySet<string>;
+  foreignProjectIds?: ReadonlySet<string>;
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
 }
 interface MaintenancePort {
   transact<T>(action: (rows: MaintenanceRows, store: IDBObjectStore) => T, deleteCreativeProjectId?: string): Promise<T>;
   readRows(): Promise<unknown[]>;
+  openLibrary(): Promise<IDBDatabase>;
   deleteCleanupMarker(operationId: string): Promise<void>;
   projectIncarnation(rows: MaintenanceRows, id: string): string | null;
+  /** Throws for a project this build cannot fully read, so it is never reported as gone. */
+  projectForWrite(rows: MaintenanceRows, id: string): LibraryProject | undefined;
   readProjectIncarnation(id: string): Promise<string | null>;
   projectIncarnationKey(id: string): IDBValidKey;
   projectSyncConsentKey(id: string): IDBValidKey;
@@ -211,7 +216,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     expectedDeletedAt?: number,
   ): Promise<ProjectDeletionCommit | null> {
     return port.transact((rows, store) => {
-      const project = rows.projects.find((candidate) => candidate.id === id);
+      const project = port.projectForWrite(rows, id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
@@ -219,6 +224,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const referencedAfter = collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
+      journalProjectRemoval(store, rows.values, project);
       const claims = claimDroppedProjectTiles(
         store,
         rows,
@@ -240,12 +246,13 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     expectedDeletedAt?: number,
   ): Promise<LibraryProject | null> {
     const deletion = await port.transact((rows, store) => {
-      const project = rows.projects.find((candidate) => candidate.id === id);
+      const project = port.projectForWrite(rows, id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
       const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
       journalProjectSeriesCleanup(rows, store, id, incarnation, capture);
       store.delete(id);
+      journalProjectRemoval(store, rows.values, project);
       port.journalDroppedTiles(
         store,
         rows,
@@ -288,19 +295,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       if (!deferred) await automationJobsDatabase.cancelSeriesDraftCleanupV1(capture);
       return null;
     }
-    void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
-    // The project's record goes with it (never at the soft delete, which can be restored). It retries once, then queues.
-    try {
-      const { removeProjectRecordOrQueue } = await import('@/lib/automation/project/record/deleteProjectRecord');
-      await removeProjectRecordOrQueue(automationJobsDatabase, { projectId: project.id, projectCreatedAt: project.createdAt });
-    } catch {
-      // The record code did not load: queue the removal under the key `deleteProjectRecord.ts` drains, without importing it.
-      try {
-        const pendingKey = 'gimpshop.recordRemovalPending.v1';
-        const pending: unknown = JSON.parse(globalThis.localStorage.getItem(pendingKey) ?? '[]');
-        globalThis.localStorage.setItem(pendingKey, JSON.stringify([...(Array.isArray(pending) ? pending : []), { projectId: project.id, projectCreatedAt: project.createdAt }]));
-      } catch { /* Storage refused too: the rows hold no pictures and stay until a later removal. */ }
-    }
+    await finishProjectRemovals(port.openLibrary);
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
       clearAskPhotoConversation(key);
@@ -377,6 +372,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   ): Promise<ProjectMutationResult> {
     const result = await removeProjectDocument(projectId, documentId, updatedAt, now, guard);
     if (result.status === 'changed') {
+      await removePhotoPrep(result.project, [documentId]);
       const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
       clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
@@ -398,6 +394,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
   ): Promise<ProjectBatchRemovalResult> {
     const result = await removeProjectDocuments(projectId, documentIds, updatedAt, now, guards);
     if (result.status === 'changed') {
+      await removePhotoPrep(result.project, result.removedIds);
       for (const documentId of result.removedIds) {
         const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
         clearAskPhotoConversation(key);
@@ -433,7 +430,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
-        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        const project = port.projectForWrite(rows, projectId);
         if (!project) return { status: 'missing', removedIds: [] } as const;
         const removed = project.documents.filter((document) => requested.has(document.id));
         if (removed.length === 0) return { status: 'no-op', project, removedIds: [] } as const;
@@ -448,6 +445,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         port.assertProjectStorable(next);
         const projectsAfter = replaceProjectRow(rows.projects, next);
         store.put(next);
+        rememberRemovedOriginals(store, rows.values, project, removed);
         port.journalDroppedTiles(
           store,
           rows,
@@ -466,7 +464,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const claimNow = Date.now();
         const leaseOwner = `document-remove-batch:${projectId}:${claimNow}`;
         const outcome = await port.transact((rows, store) => {
-          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          const project = port.projectForWrite(rows, projectId);
           if (!project) return { result: { status: 'missing', removedIds: [] } as const, claims: [] as TileDeletionClaim[] };
           const removed = project.documents.filter((document) => requested.has(document.id));
           if (removed.length === 0) return { result: { status: 'no-op', project, removedIds: [] } as const, claims: [] as TileDeletionClaim[] };
@@ -481,6 +479,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           port.assertProjectStorable(next);
           const projectsAfter = replaceProjectRow(rows.projects, next);
           store.put(next);
+          rememberRemovedOriginals(store, rows.values, project, removed);
           const claims = claimDroppedProjectTiles(
             store,
             rows,
@@ -514,7 +513,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
-        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        const project = port.projectForWrite(rows, projectId);
         if (!project) return { status: 'missing' } as const;
         const removed = project.documents.find((document) => document.id === documentId);
         if (!removed) return { status: 'no-op', project } as const;
@@ -527,6 +526,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         port.assertProjectStorable(next);
         const projectsAfter = replaceProjectRow(rows.projects, next);
         store.put(next);
+        rememberRemovedOriginals(store, rows.values, project, [removed]);
         port.journalDroppedTiles(
           store,
           rows,
@@ -545,7 +545,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const claimNow = Date.now();
         const leaseOwner = `document-remove:${projectId}:${documentId}:${claimNow}`;
         const outcome = await port.transact((rows, store) => {
-          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          const project = port.projectForWrite(rows, projectId);
           if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
           const removed = project.documents.find((document) => document.id === documentId);
           if (!removed) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };
@@ -558,6 +558,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           port.assertProjectStorable(next);
           const projectsAfter = replaceProjectRow(rows.projects, next);
           store.put(next);
+          rememberRemovedOriginals(store, rows.values, project, [removed]);
           const claims = claimDroppedProjectTiles(
             store,
             rows,
@@ -594,7 +595,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
-        const project = rows.projects.find((candidate) => candidate.id === projectId);
+        const project = port.projectForWrite(rows, projectId);
         if (!project) return { status: 'missing' } as const;
         const next = transform(project);
         if (!next || next === project) return { status: 'no-op', project } as const;
@@ -619,7 +620,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const claimNow = Date.now();
         const leaseOwner = `${reason}:${projectId}:${claimNow}`;
         const outcome = await port.transact((rows, store) => {
-          const project = rows.projects.find((candidate) => candidate.id === projectId);
+          const project = port.projectForWrite(rows, projectId);
           if (!project) return { result: { status: 'missing' } as const, claims: [] as TileDeletionClaim[] };
           const next = transform(project);
           if (!next || next === project) return { result: { status: 'no-op', project } as const, claims: [] as TileDeletionClaim[] };
@@ -814,6 +815,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     physicalTileIds: readonly string[],
     now = Date.now(),
   ): Promise<TileIntegrityReconcileReport> {
+    void finishProjectRemovals(port.openLibrary);
     const physical = new Set(physicalTileIds);
     return port.transact((rows, store) => {
       const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);

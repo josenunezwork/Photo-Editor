@@ -16,6 +16,7 @@ interface ProjectSyncRows {
   readonly values: readonly unknown[];
   readonly projects: LibraryProject[];
   readonly unreadableLinkedProjects?: ReadonlyMap<string, LibraryProject>;
+  readonly foreignProjectIds?: ReadonlySet<string>;
 }
 
 interface ProjectSyncSidecarPort {
@@ -146,7 +147,8 @@ function sameProjectSyncMetaV1(
   return left.enabled === right.enabled && left.syncedAt === right.syncedAt
     && left.remoteRev === right.remoteRev && left.lastError === right.lastError
     && left.replacedRemoteAt === right.replacedRemoteAt
-    && left.remoteCopyState === right.remoteCopyState;
+    && left.remoteCopyState === right.remoteCopyState
+    && JSON.stringify(left.acknowledgedDocuments) === JSON.stringify(right.acknowledgedDocuments);
 }
 
 /** Optional Cloud policy composed only with the Library owner's closed transaction port. */
@@ -317,7 +319,7 @@ export function createProjectSyncSidecars(port: ProjectSyncSidecarPort) {
           || !sameProjectSyncMetaV1(project.sync, fence.expectedSync)) {
           return { status: 'conflict', reason: !consent ? 'malformed-consent' : 'disabled' };
         }
-      } else if (rows.unreadableLinkedProjects?.has(projectId) || rows.projects.some((project) => project.id === projectId)) {
+      } else if (rows.unreadableLinkedProjects?.has(projectId) || rows.foreignProjectIds?.has(projectId) || rows.projects.some((project) => project.id === projectId)) {
         return { status: 'conflict', reason: 'disabled' };
       }
       const existing = readProjectSyncOperationV2(rows, projectId);

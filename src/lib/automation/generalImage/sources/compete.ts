@@ -13,7 +13,7 @@ import { comparableProductFacts } from '@/lib/automation/generalImage/productRev
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import { detectOpenBevelRim } from './bevelRimCleanup';
 import { computeRing, DEFAULT_MATTE_BAND_PX, projectWriteScope, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsDonorBevelRim, type BevelRimExclusion, admitBevelRim, constrainMatteWrites, groundedMarkWriteScope, protectedMarkWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import type { Size } from '@/lib/marketplace/types';
 import { arrowText } from '@/lib/shell/copyFormat';
 import type {
@@ -67,7 +67,7 @@ import {
   type GeneratedDraftTaskKind,
   type GeneratedVsLocalSelection,
 } from './generatedDraftSelection';
-import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals } from './removalDraftSignals';
+import { buildRemovalSurroundModel, compareRemovalDrafts, measureRemovalDraftSignals, type RemovalDraftDecision } from './removalDraftSignals';
 import {
   GENERAL_IMAGE_DONOR_PHASE_REFUSAL,
   GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
@@ -204,6 +204,14 @@ export interface LayerCompetitionResult {
   readonly rankDecision: CandidateRankDecision | null;
   readonly boundaryFluxWitnesses?: number;
   readonly finalists?: LayerCompetitionFinalists;
+  /** Set when a contested removal was decided from measurements: the rule, and the two proposal ids it compared. */
+  readonly finalistChoice?: RemovalFinalistChoice;
+}
+
+export interface RemovalFinalistChoice {
+  readonly decidedBy: Exclude<RemovalDraftDecision, 'tie'> | 'mark-ink';
+  readonly leader: string;
+  readonly challenger: string;
 }
 
 // ── 2. Candidate classification ──────────────────────────────────────────
@@ -630,6 +638,8 @@ export interface RunLayerCompetitionInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly localRemovalScope?: (source: Source) => CandidateWriteScope | undefined;
+  /** When set, only pixels inside this matte count toward `coversUnnamedProduct` (excludes on-device extra rim/shadow). */
+  readonly productCoverCounted?: ResolvedMatte;
   readonly renderNative?: (proposal: ProposedLayerCandidate, matte: ResolvedMatte,
     runSource: RunSourceFn, limit?: Uint8Array) => Promise<CompositedLayerSource | null>;
   /** Development replay opts in and supplies the retained patch's scoped native source check. */
@@ -688,9 +698,11 @@ function coversUnnamedProduct(
   input: RunLayerCompetitionInput, source: Source, matte: ResolvedMatte, limit?: Uint8Array,
 ): ProductRemovalCover | null {
   const { stage } = input;
-  return stage && isProductCoverCheckedSource(source, input.intent)
-    ? localRemovalProductCover(stage.atlas, stage.grid, input.baseRaster, matte, input.layer.where, input.intent, limit)
-    : null;
+  if (!stage || !isProductCoverCheckedSource(source, input.intent)) return null;
+  const own = input.productCoverCounted && resolvedMatteWriteAlpha(input.productCoverCounted, input.baseRaster, matte.roi);
+  const measured = own?.length === matte.alpha.length
+    ? { roi: matte.roi, alpha: matte.alpha.map((value, i) => own[i] ? value : 0) } : matte;
+  return localRemovalProductCover(stage.atlas, stage.grid, input.baseRaster, measured, input.layer.where, input.intent, limit);
 }
 
 async function renderCompetingSources(
@@ -1328,7 +1340,8 @@ export function uniqueCandidateLabels(
   return changed ? Object.freeze({ kept: Object.freeze(kept), labels }) : null;
 }
 
-interface PhysicalCandidate {
+/** One ranked draft. Exported with the three finalist steps below so draftChoiceEval.ts replays this code, not a copy of it. */
+export interface PhysicalCandidate {
   readonly candidate: RenderedLayerCandidate;
   readonly penalty: number;
   readonly axes: readonly number[];
@@ -1404,7 +1417,7 @@ function rankPhysicalCandidates(input: RunLayerCompetitionInput, candidates: rea
   return { ranked, witnesses: witnesses.length };
 }
 
-function leadsOnEveryAxis(leader: PhysicalCandidate, challenger: PhysicalCandidate): boolean {
+export function leadsOnEveryAxis(leader: PhysicalCandidate, challenger: PhysicalCandidate): boolean {
   const { score } = leader.candidate;
   if (score.targetCoverage?.some(target => target.changedPixels < target.admittedPixels)
     || score.ringMatch?.residualInkChroma?.residualPixels || leader.outerInkResidualPixels > 0
@@ -1421,19 +1434,24 @@ const inkPixels = (entry: PhysicalCandidate) =>
  * draft without a model call. The challenger replaces the measured leader only when `compareRemovalDrafts` prefers it
  * and it keeps no more residual mark ink than the leader. Only a signal tie (`null`) goes on to the pairwise ranker.
  */
-function chooseRemovalFinalist(
-  input: RunLayerCompetitionInput, leader: PhysicalCandidate, challenger: PhysicalCandidate, sigmaFlat: number | null,
-): RenderedLayerCandidate | null {
+export function chooseRemovalFinalist(
+  input: Pick<RunLayerCompetitionInput, 'baseRaster' | 'matte'>, leader: PhysicalCandidate, challenger: PhysicalCandidate, sigmaFlat: number | null,
+): Readonly<{ winner: RenderedLayerCandidate; choice: RemovalFinalistChoice }> | null {
   const { baseRaster, matte } = input;
   const model = buildRemovalSurroundModel(baseRaster, matte);
   const sigma = sigmaFlat ?? 1;
   const measure = (entry: PhysicalCandidate) => measureRemovalDraftSignals(baseRaster, entry.candidate.raster, matte, model, sigma);
   const { challengerWins, decidedBy } = compareRemovalDrafts(measure(leader), measure(challenger));
   if (decidedBy === 'tie') return null;
-  return challengerWins && inkPixels(challenger) <= inkPixels(leader) ? challenger.candidate : leader.candidate;
+  const keepsMoreInk = challengerWins && inkPixels(challenger) > inkPixels(leader);
+  return {
+    winner: challengerWins && !keepsMoreInk ? challenger.candidate : leader.candidate,
+    choice: Object.freeze({ decidedBy: keepsMoreInk ? 'mark-ink' : decidedBy,
+      leader: leader.candidate.proposal.id, challenger: challenger.candidate.proposal.id }),
+  };
 }
 
-function finalistDisagreement(before: Raster, left: Raster, right: Raster, roi: PixelRect) {
+export function finalistDisagreement(before: Raster, left: Raster, right: Raster, roi: PixelRect) {
   const histogram = new Uint32Array(256);
   let count = 0, peak = -1, x = roi.x, y = roi.y;
   for (let py = roi.y; py < roi.y + roi.height; py++) {
@@ -1717,6 +1735,7 @@ export async function runLayerCompetition(
     chosenWinner: RenderedLayerCandidate,
     finalReview: Awaited<ReturnType<typeof reviewFinalists>> | null,
     pendingFinalists?: LayerCompetitionFinalists,
+    finalistChoice?: RemovalFinalistChoice,
   ): LayerCompetitionResult => {
     const shownWinner = withLabel(chosenWinner, chosenWinner);
     const winner = withLabel(grainFinishes.get(chosenWinner)?.() ?? chosenWinner, chosenWinner);
@@ -1734,6 +1753,7 @@ export async function runLayerCompetition(
       rankDecision: finalReview?.decision ?? null,
       boundaryFluxWitnesses: physical.witnesses,
       ...(pendingFinalists ? { finalists: pendingFinalists } : {}),
+      ...(finalistChoice ? { finalistChoice } : {}),
     });
   };
 
@@ -1746,7 +1766,7 @@ export async function runLayerCompetition(
 
   const signalWinner = contested && leader && challenger && kind === 'removal' && (input.rankCandidates || input.deferRanking)
     ? chooseRemovalFinalist(input, leader, challenger, sigmaFlat) : null;
-  if (signalWinner) return buildResult(signalWinner, null);
+  if (signalWinner) return buildResult(signalWinner.winner, null, undefined, signalWinner.choice);
 
   if (contested && leader && challenger) {
     const rank = async (

@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { MenuBar } from '@/ui/layout/MenuBar';
+import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
+import type { PaletteCommand } from './commandPaletteCore';
+import { commandPaletteDisplayTitle, commandPaletteRowPlace } from './commandPaletteCopy';
+import { SEARCH_ONLY_PHRASES, searchPaletteCommands, searchPhraseKey } from './commandPaletteSearch';
+
+/**
+ * Sixty things a person types, against the very list MenuBar hands Search Commands: the rows only a person may run and
+ * the folded panel rows are in it, which the automation registry's list leaves out.
+ */
+const palette = vi.hoisted(() => ({ latest: [] as readonly unknown[] }));
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/layout/CommandPalette', () => ({
+  CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => { palette.latest = commands; return null; },
+}));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({ NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null }));
+
+const original = useEditorStore.getState();
+type EditorPatch = Partial<ReturnType<typeof useEditorStore.getState>>;
+let commands: readonly PaletteCommand[] = [];
+async function listWith(state: EditorPatch): Promise<readonly PaletteCommand[]> {
+  palette.latest = [];
+  act(() => useEditorStore.setState({ document: createBlankDocument(20, 20), experienceMode: 'pro', hubOpen: false, showPanels: true, ...state }));
+  render(<EditorCommandRegistryProvider><MenuBar /></EditorCommandRegistryProvider>);
+  fireEvent.keyDown(window, { key: 'k', metaKey: true });
+  const latest = () => palette.latest as readonly PaletteCommand[];
+  await waitFor(() => expect(latest().find((command) => command.title === 'Image Size')?.keywords).toContain('resample'), { timeout: 20_000 });
+  const list = latest();
+  cleanup();
+  return list;
+}
+const collapsed = (open: readonly string[]) => Object.fromEntries(
+  Object.keys(original.collapsedPanels).map((panel) => [panel, !open.includes(panel)])) as typeof original.collapsedPanels;
+beforeAll(async () => {
+  commands = await listWith({ appearance: { ...original.appearance, theme: 'system' }, collapsedPanels: collapsed(['layers', 'properties']) });
+}, 60_000);
+afterAll(() => act(() => useEditorStore.setState(original)));
+
+const rows = (query: string, list = commands) => searchPaletteCommands(list, query, [], commandPaletteDisplayTitle).matches;
+const named = (command: PaletteCommand) => `${command.group} > ${command.title}`;
+
+/** The search, then the command it must list first. */
+const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
+  ['brush', 'Tools > Brush'],
+  ['type tool', 'Tools > Text'],
+  ['hand tool', 'Tools > Hand'],
+  ['dodge', 'Tools > Dodge / Burn'],
+  ['quick selection', 'Tools > Quick Selection'],
+  ['marquee', 'Tools > Marquee'],
+  ['eyedropper', 'Tools > Color Picker'],
+  ['spot healing brush', 'Tools > Healing Brush'],
+  ['levels', 'Image > Levels'],
+  ['curves', 'Image > Curves'],
+  ['liquify', 'Tools > Liquify'],
+  ['free transform', 'Edit > Free Transform'],
+  ['deselect', 'Select > None'],
+  ['layer mask', 'Layer > Add Mask'],
+  ['clipping mask', 'Layer > Create Clipping Mask'],
+  ['blend mode', 'Window > Go to Layers Panel'],
+  ['opacity', 'Window > Go to Layers Panel'],
+  ['drop shadow', 'Layer > Add Contact Shadow'],
+  ['layer style', 'Window > Go to Adjust Panel'],
+  ['smart object', 'Layer > Convert to Smart Object'],
+  ['color range', 'Select > Color Range'],
+  ['content aware fill', 'Edit > Content-Aware Fill'],
+  ['select subject', 'Select > Subject'],
+  ['merge visible', 'Layer > Merge Visible'],
+  ['adjustments', 'Window > Go to Adjust Panel'],
+  ['canvas size', 'Image > Canvas Size'],
+  ['make smaller', 'Image > Image Size'],
+  ['make bigger', 'Image > Image Size'],
+  ['dark mode', 'View > Dark'],
+  ['light mode', 'View > Light'],
+  ['theme', 'View > Light'],
+  ['undo', 'Edit > Undo'],
+  ['export png', 'File > Quick Export PNG'],
+  ['save as jpg', 'File > Export Image'],
+  ['remove background', 'Select > Replace Background'],
+  ['black and white', 'Image > Black & White'],
+  ['rotate left', 'Image > Rotate 90° CCW'],
+  ['full screen', 'View > Zen Mode'],
+  ['new tab', 'File > New'],
+  ['upscale', 'Image > Image Size'],
+  ['side by side', 'View > Two Up'],
+  ['switch tab', 'Window > Open Documents'],
+  ['print', 'File > Export Image'],
+  ['remove person', 'Tools > Healing Brush'],
+  ['layers', 'Window > Go to Layers Panel'],
+  ['show layers panel', 'Window > Go to Layers Panel'],
+  ['history', 'Window > Show History Panel'],
+  ['color panel', 'Window > Show Color Panel'],
+  ['histogram', 'View > Histogram'],
+  ['hide panels', 'View > Hide Panels'],
+  ['levls', 'Image > Levels'],
+  ['exprot', 'File > Export Image'],
+  ['tranform', 'Edit > Free Transform'],
+  ['brihgtness', 'Image > Brightness-Contrast'],
+  ['liqify', 'Tools > Liquify'],
+  ['gaus', 'Filter > Gaussian Blur'],
+  ['expo', 'Image > Exposure'],
+  ['satur', 'Image > Hue-Saturation'],
+  ['sel subj', 'Select > Subject'],
+];
+
+describe('sixty things a person types into Search Commands', () => {
+  it('lists the command they mean first', () => {
+    expect(SIXTY).toHaveLength(59);
+    expect(SIXTY.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(SIXTY);
+  });
+
+  it('leaves "make brighter" to Ask, which changes the photo itself', () => {
+    expect(rows('make brighter')).toEqual([]);
+  });
+
+  it('lists each panel once while it is hidden, and Hide beside Go to while it shows', () => {
+    const windowRows = (query: string) => rows(query).filter((match) => match.command.group === 'Window' && match.command.title.endsWith('Panel')).map((match) => match.command.title);
+    expect(windowRows('history panel')).toEqual(['Show History Panel']);
+    expect(windowRows('layers panel')).toEqual(['Hide Layers Panel', 'Go to Layers Panel']);
+    for (const query of ['focus history panel', 'go to history panel', 'show history panel']) expect(named(rows(query)[0]!.command)).toBe('Window > Show History Panel');
+  });
+
+  it('dims the appearance in use and says so, whether the app follows the system or not', async () => {
+    const inUse = (list: readonly PaletteCommand[]) => list.filter((command) => command.disabledReason === 'Already in use').map((command) => command.title);
+    expect(inUse(commands)).toEqual(['System']);
+    const dark = await listWith({ appearance: { ...original.appearance, theme: 'dark' } });
+    expect(inUse(dark)).toEqual(['Dark']);
+    expect(rows('dark mode', dark).slice(0, 2).map((match) => [match.command.title, match.command.enabled])).toEqual([['Dark', false], ['Light', true]]);
+  }, 60_000);
+
+  it('never lists a command with its own reason not to run above a runnable one, once past the ones the words name', () => {
+    for (const [query] of SIXTY) {
+      const listed = rows(query).filter((match) => match.score < 10 && match.score >= 3).map((match) => match.command.enabled);
+      expect(listed.lastIndexOf(true) < (listed.includes(false) ? listed.indexOf(false) : listed.length), query).toBe(true);
+    }
+  });
+
+  it('knows where the menus keep a command, submenu and all', () => {
+    const place = (title: string, groupNamed = false) => commandPaletteRowPlace(commands.find((command) => command.title === title)!, groupNamed);
+    expect(place('Dark')).toBe('View › Appearance');
+    expect(place('Dark', true)).toBe('Appearance');
+    expect(place('Open')).toBe('File');
+    expect(place('Open', true)).toBeNull();
+  });
+
+  it('sends every search-only phrase to a command the menus register', () => {
+    const known = new Set(commands.flatMap((command) => [command.title, ...(command.aliasTitles ?? [])].map((title) => searchPhraseKey(command.group, title))));
+    const targets = Object.values(SEARCH_ONLY_PHRASES).flat().map((target) => searchPhraseKey(...target.split(' > ') as [string, string]));
+    expect(targets.filter((target) => !known.has(target))).toEqual([]);
+  });
+});

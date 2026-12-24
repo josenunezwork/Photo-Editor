@@ -128,7 +128,7 @@ const server = spawn(
 try {
   await waitForServer(ORIGIN);
   const distHtml = await (await fetch(ORIGIN)).text();
-  const entryFile = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(distHtml)[1].replace(/^\.\//, '');
+  const entryFile = /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(distHtml)[1].replace(/^\.\//, '');
   const bootPreloads = [...distHtml.matchAll(/<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+\.js)["']/gi)].map(
     (m) => m[1].replace(/^\.\//, ''),
   );
@@ -286,7 +286,8 @@ try {
             }
             const controllerMs = performance.now();
             const manifest = await (await fetch('./precache-manifest.json')).json();
-            const absUrls = manifest.map((u) => new URL(u, location.origin + '/').href);
+            // The worker keeps the page once, as `./`, and never answers yes for its second name.
+            const absUrls = manifest.filter((u) => u !== './index.html').map((u) => new URL(u, location.origin + '/').href);
             while (true) {
               const ok = await new Promise((resolve) => {
                 const ch = new MessageChannel();

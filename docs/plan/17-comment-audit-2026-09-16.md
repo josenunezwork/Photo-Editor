@@ -247,7 +247,7 @@ ADDING a word** — six modules carry negative regexes over their *whole source,
 
 | File(s) | Pin | What it pins | Rule |
 | --- | --- | --- | --- |
-| `src/ui/automation/AgentOutputWorkspace.tsx:108` | `src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts:43` | the literal `// A new route is a new human-review boundary.` as a `sourceRegion` startMarker [J verified] | byte-exact; rewording throws `Missing start marker` |
+| `src/ui/automation/AgentOutputWorkspace.tsx:108` | `qr1ExhaustiveDeps.behavior.test.ts:43` | the literal `// A new route is a new human-review boundary.` as a `sourceRegion` startMarker [J verified] | byte-exact; rewording throws `Missing start marker` |
 | `src/ui/canvas/CanvasView.tsx:2214` | `transientResourcePlaneWiring.contract.test.ts:30` — `source.indexOf('CR1 — ends the active speculative frame')` [J verified] | the **round tag itself** | a blanket "strip `CR1 —`" sweep goes red |
 | `CanvasView.tsx:2248`, `:6346`, `:6491` | `transientResourcePlaneWiring.contract.test.ts:103`, `transientDocumentPreviewWiring.contract.test.ts:247`, `CanvasView.agentLook.test.tsx`, `agentDocumentGeometry.gateway.test.ts:18` [b4 §2.1] | four comment phrases | phrase-exact |
 | `AppShell.tsx`, `MenuBar.tsx`, `CanvasView.tsx` (**whole source**) | `agentLookBoundary.contract.test.ts:109–112` — `eagerSource.includes('agentLook') === false`, same for `'AgentLook'` [J verified] | the *absence* of a string | never write `agentLook` in a comment in these three files |
@@ -263,7 +263,7 @@ ADDING a word** — six modules carry negative regexes over their *whole source,
 | **25 files ≥ 1,500 lines** under `src/` + `scripts/` | `scripts/check-section-maps.ts` [J read in full] | the literal header `// SECTION MAP (ADR 0068 — deliberately large; do not split for size)`, the terminator matched by `/^\s*\/\/ Search for "── N\." to jump\./u`, entry count == banner count, **and entry title == banner title** | never renumber, retitle or drop; the "Readers that parse this file as text:" clause rides on the *gated terminator line* — keep the prefix byte-exact |
 | 10 more `src/ui/**` files | `agentRun/workspace/copy.policy.test.ts` anchors on `// ── 1.` [b4 §2.1] | banner text | phrase-exact |
 | `scripts/check-bundle-budget.ts` | `MenuBar.commandPaletteBoundary.test.ts:7` — `not.toContain` on **code** strings [b6] | code only | comments are free, but the file must stay > 1,500 lines or the SECTION MAP requirement flips |
-| `src/lib/shell/toolStatus.ts:1009–1022` | `toolStatus.test.ts` re-parses the width out of the class; **Tailwind's scanner reads source** [b5 F4] | literal class text inside the comment | the comment text is build input |
+| `src/lib/shell/toolOptionControls.ts:1009–1022` | `toolStatus.test.ts` re-parses the width out of the class; **Tailwind's scanner reads source** [b5 F4] | literal class text inside the comment | the comment text is build input |
 | 6 spec-cited comment blocks: `agentBrowserProviderTurn.ts:113`, `:288`; `benchmarkBaselineRow.ts:47`; `designCouncilBoard.ts:110–114`; `tasteMemory.ts:1–24`; `labBlindReview.ts:53`, `:599–606` | `.codex/imp61e-provider-cliffs.md`, `.codex/rh1-consumer-audit/baseline-candidates.txt`, `.codex/north-star-agent-experience.md`, `.codex/ax4-authority-round.md`, `.codex/cr5-the-fan.md`, `.codex/cc8-*`, `.codex/ux3-*` [b3 §5] | comment blocks cited by line | any edit **above** these lines shifts the citation |
 | 59 (`src/ui`) + 8 (`lib/automation`) `eslint-disable … -- reason` | CLAUDE.md | the reason after `--` | never delete, even a verbatim duplicate |
 | `src/lib/text/text.ts:206–235`; ~15 `src/lib/pixelOps/*` headers | none | a known-defect record with no PLAN item; the **only** record of retinex/NLM/Perona/XDoG/Kuwahara (`GIMP_ALGORITHMS.md` covers none) [b5] | do not cut to hit a number |
@@ -364,7 +364,7 @@ standard on safe ground before L2 applies it to ~69 headers at once.
    (*"CP15 R107 (a mid-batch cancel can lose the race with its runner on the shipped artifact)"*),
    `:209` closes it, `:217` assigns the lane [J verified]. The finding survives only in its weaker
    form: R107 is a lane id, resolvable in one ledger and nowhere else.
-2. **b1 G3's path is wrong.** The pin is at `src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts:43`,
+2. **b1 G3's path is wrong.** The pin is at `qr1ExhaustiveDeps.behavior.test.ts:43`,
    not `.../agentRun/shared/...`. The pin itself is real and byte-exact [J verified].
 3. **b1 F2 undercounts.** `Refunds are run-scoped` appears at **8** sites, not 6 (add `:9682`,
    `:12139`); `ADR 0024 amendment…` at **7** (add `:12128`); `IMP15 lane F…` at **6** including a

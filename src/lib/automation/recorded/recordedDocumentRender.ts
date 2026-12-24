@@ -8,6 +8,7 @@
 
 import { createTextContent, resolveRunStyle, type TextContent } from '@/model/Layer';
 import { normalizeHexColor } from '@/lib/color/color';
+import { isGenericFontFamily, pageFontIsReady } from '@/lib/text/fontPresence';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1, type RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
 
@@ -71,9 +72,11 @@ function ownedPixels(data: Uint8ClampedArray): Uint8Array {
 
 async function buildPagePainter(): Promise<RecordedTextPainterV1> {
   const { fragmentFontShorthand, measureTextInkBounds, paintText } = await import('@/lib/text/text');
-  const { resolveRunStyle } = await import('@/model/Layer');
   return {
-    fontReady: (text) => document.fonts.check(fragmentFontShorthand(resolveRunStyle(text, undefined)), text.content),
+    fontReady: (text) => {
+      const style = resolveRunStyle(text, undefined);
+      return pageFontIsReady(fragmentFontShorthand(style), style.fontFamily, text.content);
+    },
     inkBounds: (text) => measureTextInkBounds(text),
     // renderTextToPixels' own steps, except a missing 2D context throws instead of returning blank pixels, and
     // the canvas is shrunk afterwards so a long run does not keep one full-size backing store per photo.
@@ -264,14 +267,12 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   return { status: 'rendered', raster: { width, height, data: flat } };
 }
 
-const GENERIC_FAMILIES = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif',
-  'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong', '-apple-system', 'blinkmacsystemfont']);
 /** The family that is actually missing, as a one-family CSS list: the first family of the list the painter can't use alone. */
 function missingFamily(painter: Pick<RecordedTextPainterV1, 'fontReady'>, text: TextContent): string {
   const list = resolveRunStyle(text, undefined).fontFamily;
   const families = recordedFontFamiliesV1(list);
   // Generic families (serif, system-ui…) are always there; a quoted one would name a font, so they are skipped.
-  const missing = families.find(family => !GENERIC_FAMILIES.has(family.toLowerCase())
+  const missing = families.find(family => !isGenericFontFamily(family)
     && !painter.fontReady({ ...text, fontFamily: recordedQuoteFontFamilyV1(family) }));
   return missing !== undefined ? recordedQuoteFontFamilyV1(missing) : list.trim();
 }

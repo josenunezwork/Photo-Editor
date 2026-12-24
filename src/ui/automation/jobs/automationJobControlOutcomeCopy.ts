@@ -1,11 +1,12 @@
 import { countNoun } from '@/lib/shell/copyFormat';
-import { NO_TIME, exactTimeText, exactTimeTitle } from '@/lib/shell/timeFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 import type {
   AutomationJobControlCommand,
   AutomationJobSavedControlState,
 } from './automationJobControlOutcomes';
-import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsCopy';
+import { automationJobEarliestStartTime } from './automationJobEarliestStartTime';
+import { AUTOMATION_JOBS_RESUME_SAVED_COPY } from './automationJobsDialogCopy';
 
 export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   latestHeading: 'Latest Run Control Result',
@@ -19,9 +20,9 @@ export const AUTOMATION_JOB_CONTROL_OUTCOME_COPY = {
   unconfirmed: 'The control result is unconfirmed. The change may have been saved before the call ended. Check Saved State before deciding what to do next.',
   cancelPending: 'Cancel requested. Its saved result is pending; a running one must reach a safe checkpoint before it can stop.',
   cancelPendingAtRead: 'The Cancel call was still pending when this read began. Its result remains unconfirmed by this read.',
-  cancelUnconfirmed: 'The returned record does not show a cancelled state or a recorded Cancel request. The result remains unconfirmed. Check Saved State before deciding what to do next.',
+  cancelUnconfirmed: 'The returned record does not show a canceled state or a recorded Cancel request. The result remains unconfirmed. Check Saved State before deciding what to do next.',
   cancelRecorded: 'The returned record is still running and contains a Cancel request for a safe checkpoint. This return does not confirm that the run has stopped.',
-  cancelSettled: 'The returned record is cancelled. This return does not establish which request cancelled it or whether earlier effects occurred.',
+  cancelSettled: 'The returned record is canceled. This return does not establish which request canceled it or whether earlier effects occurred.',
   cancelAfterSuccess: 'The returned record succeeded before cancellation could apply. The Cancel request is recorded; it did not prevent that completion.',
   cancelAfterFailure: 'The returned record failed before cancellation could apply. The Cancel request is recorded; it did not prevent that failure or undo earlier effects.',
   acknowledgementUnconfirmed: 'The returned record does not contain an alert acknowledgement. The acknowledgement result remains unconfirmed. Check Saved State before deciding what to do next.',
@@ -99,14 +100,6 @@ export function automationJobControlRefusalText(status: 'missing' | 'corrupt' | 
 
 export function automationJobSavedStateTime(value: number): string {
   return exactTimeText(value);
-}
-
-export function automationJobEarliestStartTime(value: number): string {
-  if (exactTimeTitle(value) === undefined) return NO_TIME;
-  return new Date(value).toLocaleString(undefined, {
-    year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
-    second: '2-digit', timeZoneName: 'longOffset', hour12: false,
-  });
 }
 
 export function automationJobControlAnnouncement(jobName: string, text: string): string {

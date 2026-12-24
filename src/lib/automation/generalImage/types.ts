@@ -43,7 +43,18 @@ export const GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE = 'general-image-preserva
 /** The worker understands a service request's `pasteZone`. An older worker refuses a request with an unknown field. */
 export const GENERAL_IMAGE_PASTE_ZONE_HEADER = 'X-Gimpshop-Paste-Zone';
 export const GENERAL_IMAGE_PASTE_ZONE_FEATURE = 'general-image-paste-zone-v1';
-export interface GeneralImageWorkerStatus { readonly pasteZone?: true }
+/** The worker understands a service request's `markedPhotoShare` and then prefers a window that is a crop of the photo. */
+export const GENERAL_IMAGE_MARKED_PHOTO_HEADER = 'X-Gimpshop-Marked-Photo';
+export const GENERAL_IMAGE_MARKED_PHOTO_FEATURE = 'general-image-marked-photo-v1';
+export interface GeneralImageWorkerStatus { readonly pasteZone?: true; readonly markedPhoto?: true }
+/** The person's photo behind a service request, for measuring how much of it a window shows (`sentPhotoShare.ts`). */
+export interface GeneralImageMarkedPhoto {
+  /** How much of the person's photo `photo` is: 1, or less when it is already a crop around their area. */
+  readonly share: number;
+  readonly photo: GeneralImagePixels;
+  /** Where that photo lies in the request's source when the source is a framed or extended canvas. */
+  readonly transform: import('./framing').GeneralImageFrameTransform | null;
+}
 export { GENERAL_IMAGE_LIMITS };
 /** Bounds for an explicit per-task model-call cap (experiments); a task without one uses GENERAL_IMAGE_LIMITS.maxModelCalls. */
 export const GENERAL_IMAGE_MODEL_CALL_CAP_BOUNDS = /*#__PURE__*/ Object.freeze({ min: 8, max: 48 });
@@ -459,7 +470,7 @@ export interface GeneralImageSamePhotoReference {
   readonly pixelSha256: string;
   readonly purpose?: string;
 }
-export interface GeneralImageServiceRequest { readonly framedInput?: import('./framing').GeneralImageFramedServiceInput; readonly surgicalCheckpoint?: GeneralImagePixels; readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly samePhotoReference?: GeneralImageSamePhotoReference; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly quality?: 'low' | 'high'; readonly cropOnly?: true; readonly patchKind?: import('./paidPatchPrompt').PaidPatchKind; /** A crop-only removal's soft zone on the source grid (RGBA): red nonzero = core (always replaced), green nonzero = protected (never written, kept out of the drift fit), blue nonzero anywhere = the area the reply may be written over instead of the mask (local composition only, never sent); the mask minus the core is weighted by the carrier composition before its seam blend and pixel lock. */ readonly softZone?: GeneralImagePixels; /** A crop-only removal's write labels for the local composition (pasteZone.ts), read only after the reply and never sent to a provider; they replace the soft zone there. */ readonly pasteZone?: import('./pasteZone').GeneralImagePasteZone | 'too-complex'; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
+export interface GeneralImageServiceRequest { /** Only in work the person marked an area for: how much of their photo `source` is (above 0, at most 1). The image service then sends less than nearly the whole photo whenever a smaller window works. */ readonly markedPhotoShare?: number; /** Inside the worker only: `markedPhotoShare` with the photo itself. Never on the wire. */ readonly markedPhoto?: GeneralImageMarkedPhoto; readonly framedInput?: import('./framing').GeneralImageFramedServiceInput; readonly surgicalCheckpoint?: GeneralImagePixels; readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly samePhotoReference?: GeneralImageSamePhotoReference; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly quality?: 'low' | 'high'; readonly cropOnly?: true; readonly patchKind?: import('./paidPatchPrompt').PaidPatchKind; /** A crop-only removal's soft zone on the source grid (RGBA): red nonzero = core (always replaced), green nonzero = protected (never written, kept out of the drift fit), blue nonzero anywhere = the area the reply may be written over instead of the mask (local composition only, never sent); the mask minus the core is weighted by the carrier composition before its seam blend and pixel lock. */ readonly softZone?: GeneralImagePixels; /** A crop-only removal's write labels for the local composition (pasteZone.ts), read only after the reply and never sent to a provider; they replace the soft zone there. */ readonly pasteZone?: import('./pasteZone').GeneralImagePasteZone | 'too-complex'; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 export interface GeneralImageImageUsage {
   readonly textInputTokens: number;
   readonly imageInputTokens: number;
@@ -503,7 +514,7 @@ export interface GeneralImageImageEditDispatch {
   readonly rect: GeneralImageInspectionRect;
   readonly sentWidth: number;
   readonly sentHeight: number;
-  readonly provider: 'openai' | 'gemini';
+  readonly provider: 'openai' | 'gemini' | 'agy';
   readonly scope: 'area' | 'whole-photo';
 }
 export type GeneralImageImageEditDispatchListener = (dispatch: GeneralImageImageEditDispatch) => void;
@@ -551,7 +562,11 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
   ): Promise<import('./sceneSamProtocol').GeneralImageSceneSamResult>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   experimentBatch?(request: GeneralImageExperimentBatchRequest, signal: AbortSignal, onBranch?: GeneralImageExperimentBranchListener): Promise<GeneralImageExperimentBatchResult>;
-  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener): Promise<GeneralImageServiceResult>;
+  /**
+   * `refuseRepeat`: an automatic second try, which the engine must not send when its final body equals any request already
+   * posted in the same run. `run`: caller's id for the person's run (new turn or Try Again); omitted by older callers.
+   */
+  imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, options?: Readonly<{ refuseRepeat?: true; run?: string }>): Promise<GeneralImageServiceResult>;
   authorizeWholePhoto?(request: import('./editScope').GeneralImageWholePhotoGrantRequest, signal: AbortSignal): Promise<import('./editScope').GeneralImageWholePhotoGrantResult>;
   prepareMethodRegion?(request: GeneralImageMethodRegionPreparationRequest, signal: AbortSignal, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): Promise<GeneralImageMethodRegionPreparationResult>;
   region?(request: GeneralImageRegionRequest<GeneralImageAsset>, signal: AbortSignal): Promise<GeneralImageRegionResult>;
@@ -567,7 +582,12 @@ export interface GeneralImageCaptureOptions { readonly selection: 'ignore' | 'ed
 export interface GeneralImageCapture { readonly binding: GeneralImageSourceBinding; readonly asset: GeneralImageAsset; readonly selectionMask?: GeneralImageAsset; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion; readonly canonicalRegionKey?: string; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sourceKey: string | null; readonly areaEdit?: AreaEditCropPlan; readonly scaledPhoto?: WholePhotoScalePlan }
 /** A canvas-issued capability that restores a checked resource on a freshly captured source. */
 export type GeneralImageDeferredResource = (binding: GeneralImageSourceBinding, signal: AbortSignal) => Promise<string | null>;
-export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null; pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' }>;
+/**
+ * How a Keep ended. `invalid`: refused before anything started. `running`: an earlier Keep of this result has not ended
+ * yet. `already-kept`: an earlier Keep landed. `uncertain`: this Keep or an earlier one may have landed. Only `invalid`,
+ * `failed` and `cancelled` prove that the photo is as it was.
+ */
+export type GeneralImagePublication = Readonly<{ status: 'published'; historyEntryId: string; layerId: string; form: GeneralImagePublicationForm; binding: GeneralImageSourceBinding; sourceKey: string | null; pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }> | Readonly<{ status: 'invalid'; reason?: string }> | Readonly<{ status: 'stale' | 'cancelled' | 'unavailable' | 'failed' | 'uncertain' | 'running' | 'already-kept' }>;
 /** Local canvas authority for an editable project save. This never enters a worker request. */
 export type GeneralImageProjectKeepMutation = Pick<import('@/state/editorStore').DocumentMutationOptions, 'isolationToken' | 'deferHistoryCleanup'>;
 export interface GeneralImageCanvasPort {
@@ -575,6 +595,8 @@ export interface GeneralImageCanvasPort {
   /** Reads local native pixels in the bound source grid, relative to the crop for an area capture. */
   readOperationCrop?(binding: GeneralImageSourceBinding, crop: import('./areaEdit').AreaEditRect, signal: AbortSignal): Promise<Uint8Array | null>;
   readAreaWriteScope?(binding: GeneralImageSourceBinding, signal: AbortSignal): Promise<Readonly<{ alpha: Uint8Array; size: { width: number; height: number }; nativeRect?: import('./areaEdit').AreaEditRect }> | null>;
+  /** Whether `region` is what the person has marked on the open photo now. A later turn can still carry an earlier turn's area. */
+  isMarkedNow?(region: import('./pixelLock').CanonicalApprovedRegion): Promise<boolean>;
   publish(input: Readonly<{ binding: GeneralImageSourceBinding; pixels: GeneralImagePixels; name: string; form: GeneralImagePublicationForm; upscaleKeep?: import('./upscale').GeneralImageUpscaleKeep; frameKeep?: import('./framing').GeneralImageFrameKeep; canonicalRegionKey?: string | null; areaEdit?: boolean; wholePhotoScope?: import('./editScope').GeneralImageKeepWholePhotoScope | null; localProgramKeep?: import('./editScope').GeneralImageLocalProgramKeepConditions | null; onUndo?: () => void; signal: AbortSignal }>, mutation?: GeneralImageProjectKeepMutation): Promise<GeneralImagePublication>;
   registerCanonicalRegion?(input: Readonly<{ binding: GeneralImageSourceBinding; region: import('./pixelLock').CanonicalApprovedRegion; baseRegionKey?: string | null; origin?: import('./editScope').GeneralImageAreaOrigin; workingCoordinates?: boolean; isCurrent?: () => boolean }>): Promise<string | null>;
   deferCanonicalRegion?(binding: GeneralImageSourceBinding, key: string): Promise<GeneralImageDeferredResource | null>;
@@ -616,6 +638,16 @@ export interface GeneralImageTaskInput {
   /** Local recipe scope chosen when the task starts. It is never sent in a model request. */
   readonly programMemoryProjectId?: string;
   readonly skipProgramMemory?: boolean;
+  /** The person marked an area for this request, and a later turn dropped it because it covers the whole photo. Browser-local. */
+  readonly startedFromMarkedArea?: true;
+  /** For a task that belongs to a chat: the last request the person typed there (readNewestRequest). Browser-local. */
+  readonly lastTyped?: () => string;
+  /**
+   * Parts of the request an earlier turn left out of the result this task builds on, shown until a plan does them.
+   * `keptDirections`: the source is a kept photo, so the goal and that many directions are already in it and only later
+   * ones are checked. Browser-local; never sent in a model request.
+   */
+  readonly earlierRequest?: Readonly<{ declined: readonly string[]; notAddressed: readonly string[]; keptDirections?: number }>;
   readonly nativeSourceSize?: Readonly<{ width: number; height: number }>; readonly assignmentId?: string; readonly assignmentAllowanceMicros?: number; readonly assignmentModelAllowanceMicros?: number; readonly assignmentTotalAllowanceMicros?: number; readonly candidateCount?: 1 | 3; readonly approvedImageReferences?: readonly GeneralImageApprovedImageReferenceInput[]; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly canonicalRegionKey?: string | null; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean }
 export type GeneralImageTaskPhase = 'idle' | 'planning' | 'experimenting' | 'reviewing' | 'needs-input' | 'ready' | 'partial' | 'unsupported' | 'expired' | 'stopped' | 'held' | 'failed' | 'publishing' | 'published';
 export type GeneralImageSpendLedgerHealth = 'ready' | 'unreadable' | 'locked';
@@ -890,6 +922,13 @@ export interface RegionalRepairWitnessRead {
 }
 
 export interface GeneralImageTaskView {
+  /**
+   * The request parts this task's plan left out: declined lines with their reasons, and parts it never mentioned, in the
+   * person's words. Set by a plan turn and kept through strength steers and follow-ups. `unknown`: the planner gave no
+   * account of the request, so only plainly named edits were checked. `unclear`: skipped words that ask for no edit the host
+   * can name; receipt only.
+   */
+  readonly goalCoverage?: Readonly<{ state: 'accounted' | 'unknown'; declined: readonly string[]; notAddressed: readonly string[]; unclear: readonly string[] }>;
   readonly paidRescueTrace?: readonly PaidRescueTraceEvent[];
   readonly regionalRepairTrace?: readonly RegionalRepairTraceEvent[];
   /** Fringe growth applied to removal mattes in this run's grounding (receipt data only). Attempts are on layerProgram.attempts. */

@@ -1,4 +1,5 @@
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';
@@ -14,12 +15,16 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { Switch } from '@/ui/primitives/Switch';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, hasPendingRasterCommit, liveRasterGestureSettled, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutcome, type AskSetTarget, type KeptAskLook } from './askSetLook';
@@ -45,7 +50,7 @@ function returnFocusToComposerIfUnclaimed() {
     const claimed = active instanceof HTMLElement && active.isConnected
       && active !== globalThis.document.body && active !== globalThis.document.documentElement
       && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
-    if (!claimed) askComposerForFocus()?.focus();
+    if (!claimed) focusUnlessTyping(askComposerForFocus());
   });
 }
 
@@ -268,6 +273,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const preparingStatus = preparingProgress && preparingProgress.key === preparationKey && preparingProgress.total > 0
     ? `Preparing previews: ${COPY.progress(preparingProgress.done, preparingProgress.total)}…`
     : COPY.preparing;
+  // Keep N, Stop and Done share one seat: a separate late click on Stop or Done must not keep.
+  const slotHeld = useHeldAfterSwap(running ? 'stop' : outcomes ? 'done' : 'keep');
   return <Dialog open icon={Sparkles} tone="ask" title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) { preparationAbort.current?.abort(); onClose(); } }} dismissable={!running && !adding}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] tabular-nums text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
@@ -275,10 +282,10 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
           The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
       {running ? <button className={ASK_CONTROL_CLASS} aria-disabled={stopping ? true : undefined}
-          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}>{stopping ? COPY.stopping : COPY.stop}</button>
+          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}><SteadyLabel busy={stopping !== null} rest={COPY.stop} working={COPY.stopping} /></button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
-        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
-          onKeyDown={ignoreHeldEnter} onClick={() => { if (!adding) previewTabs.trackRun(apply()); }}>{COPY.keepCount(previewCount)}</button>}
+        : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount}
+          onKeyDown={ignoreHeldEnter} {...busyRefusal(adding || slotHeld, () => { previewTabs.trackRun(apply()); })}>{COPY.keepCount(previewCount)}</button>}
     </>}>
     <div className="grid gap-4" data-ask-set-sheet="true">
       <p className="text-[13px] text-primary">{COPY.lookLabel}: {look.name}</p>
@@ -314,7 +321,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             checked={!!target.preview && selected.has(target.id)}
             disabled={!target.preview || running || adding || preparing || !!outcomes}
             className="min-w-0"
-            rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10"
+            rowClassName="relative !grid w-full min-w-0 items-start gap-1 [&_input]:absolute [&_input]:left-1.5 [&_input]:top-1.5 [&_input]:z-10 [&_input:not(:checked)]:bg-[var(--bg-floating)]"
             label={<>
               <span className="block aspect-square overflow-hidden rounded bg-canvas">
                 {target.preview ? <img alt="" src={target.preview.url} className="h-full w-full object-contain" /> : null}
@@ -334,12 +341,12 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       {fileFailures.map((name, index) => <p key={`${name}-${index}`} className="text-[12px] text-secondary">{name}: {COPY.capacity}</p>)}
       {!running && failures.length > 0 ? <ul className="text-[12px] text-secondary">{failures.map(item => <li key={item.id}>{item.name}: {item.reason}</li>)}</ul> : null}
       <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-        <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className="control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
+        <label className="grid gap-1 text-[12px]">{COPY.recipeName}<input value={recipeName} maxLength={120} className={FIELD_CLASS.panel} onChange={event => { setRecipeName(event.target.value); setRecipeMessage(null); setSavedRecipeId(null); }} /></label>
         <button type="button" disabled={!recipeName.trim()} aria-disabled={running || adding || recipeMessage === COPY.recipeSaved || undefined} className={ASK_CONTROL_CLASS}
           onClick={() => { if (running || adding || recipeMessage === COPY.recipeSaved) return; try { const recipe = saveAskSetRecipe(look, recipeName); setSavedRecipeId(recipe?.id ?? null); setRecipeMessage(recipe ? COPY.recipeSaved : COPY.recipeFailed); } catch { setRecipeMessage(COPY.recipeFailed); } }}>{COPY.recipe}</button>
       </div>
       <p className="text-[12px] text-secondary">{COPY.recipeMeaning}</p>
-      {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className="control-field focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro" /></label> : null}
+      {savedRecipeId ? <label className="grid gap-1 text-[12px]">{COPY.recipeId}<input readOnly value={savedRecipeId} onFocus={event => event.currentTarget.select()} className={TEXT_FIELD_CLASS.panel} /></label> : null}
       {recipeMessage ? <p role="status" className="text-[12px] text-secondary">{recipeMessage}</p> : null}
     </div>
   </Dialog>;

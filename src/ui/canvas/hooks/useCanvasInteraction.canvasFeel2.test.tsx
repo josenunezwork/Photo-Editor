@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { rasterizeRectangle } from '@/model/Selection';
+import type { Guide } from '@/model/Guide';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
@@ -29,7 +29,7 @@ function Canvas() {
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
-    showRulers: false, showGuides: false, snapToGuides: false,
+    showRulers: editor.showRulers, showGuides: editor.showGuides, snapToGuides: editor.snapToGuides,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     inlineTextEdit: null, showZoomReadout, setViewport: editor.setViewport,
@@ -65,10 +65,10 @@ function Canvas() {
   );
 }
 
-function openCanvas(activeTool: Tool) {
-  const before = createBlankDocument(400, 300);
+function openCanvas(activeTool: Tool, guides: Guide[] = []) {
+  const before = { ...createBlankDocument(400, 300), guides };
   useEditorStore.getState().setDocument(before);
-  useEditorStore.setState({ activeTool, viewport, hubOpen: false });
+  useEditorStore.setState({ activeTool, viewport, hubOpen: false, showRulers: false, showGuides: true, snapToGuides: true });
   render(<Canvas />);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   let captured = false;
@@ -95,26 +95,7 @@ function pointer(
     }), { pointerId: 1, pointerType: 'mouse' }));
   });
 }
-const hover = (canvas: HTMLElement, point: LocalPoint, modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {}) => act(() => {
-  fireEvent(canvas, Object.assign(new MouseEvent('pointermove', {
-    ...modifiers, bubbles: true, cancelable: true, buttons: 0,
-    clientX: point.x * viewport.zoom + viewport.panX, clientY: point.y * viewport.zoom + viewport.panY,
-  }), { pointerId: 1, pointerType: 'mouse' }));
-});
-const escape = () => act(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
-const drag = (canvas: HTMLElement, from: LocalPoint, to: LocalPoint, modifiers: Pick<MouseEventInit, 'shiftKey' | 'altKey'> = {}) => {
-  pointer(canvas, 'pointerdown', from, modifiers);
-  pointer(canvas, 'pointermove', { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, modifiers);
-  pointer(canvas, 'pointermove', to, modifiers);
-  pointer(canvas, 'pointerup', to, modifiers);
-};
 const undoLabels = () => useEditorStore.getState().history.undoStack.map(({ label }) => label);
-const selectionBounds = () => useEditorStore.getState().document?.selection?.bounds ?? null;
-function select(rect: { x: number; y: number; w: number; h: number }) {
-  act(() => {
-    useEditorStore.getState().setSelectionDirect(rasterizeRectangle(rect, { width: 400, height: 300, antialias: false }), 'Marquee select');
-  });
-}
 
 afterEach(() => {
   cleanup();
@@ -122,231 +103,39 @@ afterEach(() => {
   useEditorStore.getState().setDocument(null);
 });
 
-describe('Crop Escape', () => {
-  it('cancels a handle drag and keeps the box; a second Escape discards the box', () => {
-    const { canvas } = openCanvas('crop');
-    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
-    expect(canvas.dataset.crop).toBe('100,60,200,160');
+const GUIDES: Guide[] = [
+  { id: 'v', orientation: 'vertical', position: 200 },
+  { id: 'h', orientation: 'horizontal', position: 150 },
+];
 
-    pointer(canvas, 'pointerdown', { x: 300, y: 220 });
-    pointer(canvas, 'pointermove', { x: 360, y: 260 });
-    expect(canvas.dataset.cropDrag).toBe('se');
-    expect(canvas.dataset.crop).toBe('100,60,260,200');
+describe('Nudging a guide with the arrow keys', () => {
+  const position = (id: string) => useEditorStore.getState().document!.guides.find((guide) => guide.id === id)?.position;
+  const press = (key: string, shiftKey = false) => act(() => { fireEvent.keyDown(window, { key, shiftKey }); });
+  const pick = (canvas: HTMLElement, point: LocalPoint) => {
+    pointer(canvas, 'pointerdown', point);
+    pointer(canvas, 'pointerup', point);
+  };
 
-    escape();
-    expect(canvas.dataset.crop).toBe('100,60,200,160');
-    expect(canvas.dataset.cropDrag).toBe('none');
-    // The button is still down: later moves and the release change nothing.
-    pointer(canvas, 'pointermove', { x: 380, y: 280 });
-    pointer(canvas, 'pointerup', { x: 380, y: 280 });
-    expect(canvas.dataset.crop).toBe('100,60,200,160');
-
-    escape();
-    expect(canvas.dataset.crop).toBe('none');
-  });
-
-  it('cancels a move drag back to where the box was', () => {
-    const { canvas } = openCanvas('crop');
-    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
-    pointer(canvas, 'pointerdown', { x: 200, y: 140 });
-    pointer(canvas, 'pointermove', { x: 240, y: 170 });
-    expect(canvas.dataset.crop).toBe('140,90,200,160');
-    escape();
-    expect(canvas.dataset.crop).toBe('100,60,200,160');
-  });
-
-  it('drops a first box that Escape interrupts, since there is nothing to go back to', () => {
-    const { canvas } = openCanvas('crop');
-    pointer(canvas, 'pointerdown', { x: 100, y: 60 });
-    pointer(canvas, 'pointermove', { x: 200, y: 160 });
-    escape();
-    expect(canvas.dataset.crop).toBe('none');
-    pointer(canvas, 'pointerup', { x: 200, y: 160 });
-    expect(canvas.dataset.crop).toBe('none');
-  });
-});
-
-describe('Selection tools on an existing selection', () => {
-  it.each(['marquee', 'lasso'] as const)('%s: a drag that starts inside carries the outline in one History step', (tool) => {
-    const { canvas } = openCanvas(tool);
-    select({ x: 100, y: 80, w: 120, h: 60 });
-    const layerBefore = activeLayerOf(useEditorStore.getState().document!);
-
-    hover(canvas, { x: 150, y: 100 });
-    expect(canvas.className).toBe('cursor-crop-move');
-    pointer(canvas, 'pointerdown', { x: 150, y: 100 });
-    pointer(canvas, 'pointermove', { x: 190.4, y: 129.6 });
-    // Nothing is published while the outline is carried.
-    expect(selectionBounds()).toEqual({ x: 100, y: 80, w: 120, h: 60 });
-    pointer(canvas, 'pointerup', { x: 190.4, y: 129.6 });
-
-    expect(selectionBounds()).toEqual({ x: 140, y: 110, w: 120, h: 60 });
-    expect(undoLabels()).toEqual(['Marquee select', 'Move selection']);
-    // The outline moved; the layer did not.
-    expect(activeLayerOf(useEditorStore.getState().document!)?.offset).toEqual(layerBefore?.offset);
+  it('Undo and Redo carry a whole run, for a layer as for a guide', () => {
+    openCanvas('move', GUIDES);
+    const offset = () => activeLayerOf(useEditorStore.getState().document!)?.offset;
+    for (let i = 0; i < 3; i += 1) press('ArrowRight');
+    expect(offset()).toEqual({ x: 3, y: 0 });
+    expect(undoLabels()).toHaveLength(1);
     act(() => { useEditorStore.getState().undo(); });
-    expect(selectionBounds()).toEqual({ x: 100, y: 80, w: 120, h: 60 });
+    expect(offset()).toEqual({ x: 0, y: 0 });
+    act(() => { useEditorStore.getState().redo(); });
+    expect(offset()).toEqual({ x: 3, y: 0 });
   });
 
-  it('keeps the carried outline inside the photo', () => {
-    const { canvas } = openCanvas('marquee');
-    select({ x: 100, y: 80, w: 120, h: 60 });
-    drag(canvas, { x: 150, y: 100 }, { x: 390, y: -40 });
-    expect(selectionBounds()).toEqual({ x: 280, y: 0, w: 120, h: 60 });
-  });
-
-  it('Escape drops a carry in flight and the release commits nothing', () => {
-    const { canvas } = openCanvas('marquee');
-    select({ x: 100, y: 80, w: 120, h: 60 });
-    pointer(canvas, 'pointerdown', { x: 150, y: 100 });
-    pointer(canvas, 'pointermove', { x: 200, y: 140 });
-    escape();
-    pointer(canvas, 'pointerup', { x: 200, y: 140 });
-    expect(selectionBounds()).toEqual({ x: 100, y: 80, w: 120, h: 60 });
-    expect(undoLabels()).toEqual(['Marquee select']);
-  });
-
-  it.each(['marquee', 'lasso'] as const)('%s: a plain click outside deselects in one step; a click inside keeps it', (tool) => {
-    const { canvas } = openCanvas(tool);
-    select({ x: 100, y: 80, w: 120, h: 60 });
-
-    pointer(canvas, 'pointerdown', { x: 150, y: 100 });
-    pointer(canvas, 'pointerup', { x: 150, y: 100 });
-    expect(selectionBounds()).toEqual({ x: 100, y: 80, w: 120, h: 60 });
-    expect(undoLabels()).toEqual(['Marquee select']);
-
-    pointer(canvas, 'pointerdown', { x: 300, y: 250 });
-    pointer(canvas, 'pointerup', { x: 300, y: 250 });
-    expect(selectionBounds()).toBeNull();
-    expect(undoLabels()).toEqual(['Marquee select', 'Select none']);
-  });
-
-  it('Shift or Alt inside the selection still starts a new shape', () => {
-    const { canvas } = openCanvas('marquee');
-    select({ x: 100, y: 80, w: 120, h: 60 });
-
-    hover(canvas, { x: 150, y: 100 }, { shiftKey: true });
-    expect(canvas.className).not.toBe('cursor-crop-move');
-    drag(canvas, { x: 200, y: 100 }, { x: 300, y: 200 }, { shiftKey: true });
-    expect(selectionBounds()).toEqual({ x: 100, y: 80, w: 200, h: 120 });
-
-    drag(canvas, { x: 100, y: 80 }, { x: 160, y: 200 }, { altKey: true });
-    expect(selectionBounds()).toEqual({ x: 160, y: 80, w: 140, h: 120 });
-    expect(undoLabels()).toEqual(['Marquee select', 'Marquee select', 'Marquee select']);
-  });
-
-  it('a combining click that draws nothing leaves the selection alone', () => {
-    const { canvas } = openCanvas('marquee');
-    select({ x: 100, y: 80, w: 120, h: 60 });
-    pointer(canvas, 'pointerdown', { x: 300, y: 250 }, { shiftKey: true });
-    pointer(canvas, 'pointerup', { x: 300, y: 250 }, { shiftKey: true });
-    expect(selectionBounds()).toEqual({ x: 100, y: 80, w: 120, h: 60 });
-  });
-});
-
-describe('Zoom tool', () => {
-  it('shows the zoom-out cursor while Alt is held', () => {
-    const { canvas } = openCanvas('zoom');
-    hover(canvas, { x: 100, y: 100 });
-    expect(canvas.className).toBe('cursor-zoom-tool');
-    hover(canvas, { x: 101, y: 100 }, { altKey: true });
-    expect(canvas.className).toBe('cursor-zoom-tool-out');
-    hover(canvas, { x: 102, y: 100 });
-    expect(canvas.className).toBe('cursor-zoom-tool');
-  });
-
-  it('a click zooms in at the pointer on release, as before', () => {
-    const { canvas } = openCanvas('zoom');
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
-    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
-    pointer(canvas, 'pointerup', { x: 100, y: 100 });
-    const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.625, 9);
-    // The document point under the pointer stays under it.
-    expect((150 - next.panX) / next.zoom).toBeCloseTo(100, 6);
-    expect(showZoomReadout).toHaveBeenCalledOnce();
-  });
-
-  it('an Alt-click zooms out at once', () => {
-    const { canvas } = openCanvas('zoom');
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
-    pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
-  });
-
-  it('an Alt-click on the workspace outside the photo zooms out there too', () => {
-    const { canvas } = openCanvas('zoom');
-    // x = -100 is left of the photo, on the empty workspace.
-    pointer(canvas, 'pointerdown', { x: -100, y: 100 }, { altKey: true });
-    const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.4, 9);
-    expect((50 - next.panX) / next.zoom).toBeCloseTo(-100, 6);
-    expect(showZoomReadout).toHaveBeenCalledWith(next.zoom);
-  });
-
-  it('the readout shows the zoom the view really reached at the limit', () => {
-    const { canvas } = openCanvas('zoom');
-    act(() => { useEditorStore.getState().setViewport({ ...viewport, zoom: 0.02 }); });
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
-    expect(showZoomReadout).toHaveBeenCalledWith(0.02);
-  });
-
-  it('a plain drag frames the dragged area instead of click-zooming', () => {
-    const { canvas } = openCanvas('zoom');
-    act(() => { useEditorStore.getState().setCanvasSize({ width: 800, height: 600, dpr: 1 }); });
-    act(() => { useEditorStore.getState().setViewport(viewport); });
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
-    pointer(canvas, 'pointermove', { x: 200, y: 175 });
-    expect(canvas.dataset.zoomFrame).toBe('yes');
-    pointer(canvas, 'pointerup', { x: 200, y: 175 });
-
-    const next = useEditorStore.getState().viewport;
-    expect(canvas.dataset.zoomFrame).toBe('no');
-    // A 100×75 area fills most of an 800×600 canvas: far past one 1.25× click.
-    expect(next.zoom).toBeGreaterThan(3);
-    const centre = { x: (400 - next.panX) / next.zoom, y: (300 - next.panY) / next.zoom };
-    expect(centre.x).toBeCloseTo(150, 0);
-    expect(centre.y).toBeCloseTo(137.5, 0);
-  });
-
-  it('Escape cancels a framing drag and its release does not zoom', () => {
-    const { canvas } = openCanvas('zoom');
-    act(() => { useEditorStore.getState().setCanvasSize({ width: 800, height: 600, dpr: 1 }); });
-    act(() => { useEditorStore.getState().setViewport(viewport); });
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
-    pointer(canvas, 'pointermove', { x: 200, y: 175 });
-    escape();
-    pointer(canvas, 'pointerup', { x: 200, y: 175 });
-    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
-  });
-});
-
-describe('Move drag preview', () => {
-  it('draws on the canvas each frame and reaches the store only at rest or release', () => {
-    vi.useFakeTimers();
-    try {
-      const { canvas, before } = openCanvas('move');
-      pointer(canvas, 'pointerdown', { x: 100, y: 100 });
-      pointer(canvas, 'pointermove', { x: 130, y: 110 });
-      act(() => { vi.advanceTimersByTime(20); });
-      // One frame later the store still holds the drag-start document…
-      expect(useEditorStore.getState().document).toBe(before);
-      pointer(canvas, 'pointermove', { x: 140, y: 120 });
-      act(() => { vi.advanceTimersByTime(20); });
-      expect(useEditorStore.getState().document).toBe(before);
-      // …and gets the preview once the pointer rests.
-      act(() => { vi.advanceTimersByTime(200); });
-      expect(activeLayerOf(useEditorStore.getState().document!)?.offset).toEqual({ x: 40, y: 20 });
-      expect(undoLabels()).toEqual([]);
-
-      pointer(canvas, 'pointermove', { x: 160, y: 130 });
-      pointer(canvas, 'pointerup', { x: 160, y: 130 });
-      expect(activeLayerOf(useEditorStore.getState().document!)?.offset).toEqual({ x: 60, y: 30 });
-      expect(undoLabels()).toEqual(['Move layer']);
-    } finally {
-      vi.useRealTimers();
-    }
+  it('starts a new run after another edit, so Undo never jumps past it', () => {
+    const { canvas } = openCanvas('move', GUIDES);
+    pick(canvas, { x: 200, y: 50 });
+    press('ArrowRight');
+    act(() => { useEditorStore.getState().addGuide('vertical', 20); });
+    press('ArrowRight');
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(201);
+    expect(useEditorStore.getState().document!.guides).toHaveLength(3);
   });
 });

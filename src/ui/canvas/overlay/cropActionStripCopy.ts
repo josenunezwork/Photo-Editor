@@ -2,7 +2,6 @@ export const cropActionStripCopy = {
   custom: 'Custom',
   customWidth: 'Custom aspect width',
   customHeight: 'Custom aspect height',
-  flip: 'Flip',
   straighten: 'Straighten',
   resetAngle: 'Reset to 0°',
   resetAngleIdle: 'Not turned',
@@ -31,11 +30,17 @@ export const cropActionStripCopy = {
   heightField: 'Height',
   /** A typed number the box cannot hold: "Width must be 1 px or more." The crop is left as it was. */
   belowMinimum: (field: string, minimum: number) => `${field} must be ${minimum} px or more.`,
-  liveHint: 'Arrows move the box 1 px, Shift+arrows 10 px · Enter applies · Esc cancels',
+  liveHint: 'Drag outside the frame to turn · Arrows nudge · Enter or a double-click applies · Esc cancels',
+  /** Goes before the hint while the box keeps a ratio. */
+  locked: (ratio: string) => `Locked to ${ratio}`,
   analysing: 'Looking for a horizon…',
   apply: 'Apply crop',
   applyText: 'Apply',
   applyHint: 'Apply crop (Enter)',
+  /** Apply's tooltip while the box is still the whole, unturned photo. */
+  applyIdle: 'Nothing to crop yet',
+  more: 'More crop settings',
+  moreHint: 'Position, Draw horizon and empty corners',
   cancel: 'Cancel crop',
   cancelText: 'Cancel',
   cancelHint: 'Cancel crop (Esc)',

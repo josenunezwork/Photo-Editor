@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import type { GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImagePresentedPhase } from './generalImageRecoveryContext';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
-import { ENGINE_FAIL_FAST, engineFailFastGuard, engineProviderOutcome, isEngineProviderError, isEngineProviderFailure, nextEngineFailFastState, type EngineFailFastState } from './engineFailFastGuard';
+import { ENGINE_FAIL_FAST, engineErrorLimit, engineFailFastGuard, engineProviderOutcome, engineStopLimit, isEngineProviderError, isEngineProviderFailure, nextEngineFailFastState, type EngineFailFastState } from './engineFailFastGuard';
 
 const MINUTE = 60_000;
 const empty: EngineFailFastState = { failures: [], paused: false };
@@ -152,11 +153,11 @@ describe('engineFailFastGuard with a wall clock set back (fix round 3)', () => {
 describe('isEngineProviderFailure', () => {
   it('does not count a refusal of the request itself (fix round 1), only the provider failing', () => {
     const refused = { phase: 'failed', terminalReason: 'provider-unavailable', candidates: [], steps: [] } as unknown as GeneralImageTaskView;
-    for (const cause of ['allowance-exhausted', 'request-too-large', 'schema-rejected', 'call-over-limit', 'provider-rejected'] as const) {
+    for (const cause of ['allowance-exhausted', 'request-too-large', 'schema-rejected', 'call-over-limit', 'provider-rejected', 'provider-quota'] as const) {
       expect(isEngineProviderFailure({ ...refused, modelRefusalCause: cause })).toBe(false);
       expect(isEngineProviderFailure({ ...refused, phase: 'partial', modelRefusalCause: cause })).toBe(false);
     }
-    for (const cause of ['provider-unavailable', 'provider-auth', 'provider-rate-limited', 'provider-quota'] as const) {
+    for (const cause of ['provider-unavailable', 'provider-auth', 'provider-rate-limited'] as const) {
       expect(isEngineProviderFailure({ ...refused, modelRefusalCause: cause })).toBe(true);
     }
   });
@@ -203,7 +204,7 @@ describe('isEngineProviderFailure', () => {
 });
 
 describe('engineProviderOutcome (fix round 1)', () => {
-  const view = (patch: Partial<GeneralImageTaskView>) => ({ phase: 'ready', terminalReason: 'accepted', modelRefusalCause: 'provider-quota', candidates: [{ id: 'c1' }], steps: [], modelCalls: 1, ...patch }) as unknown as GeneralImageTaskView;
+  const view = (patch: Partial<GeneralImageTaskView>) => ({ phase: 'ready', terminalReason: 'accepted', modelRefusalCause: 'provider-rate-limited', candidates: [{ id: 'c1' }], steps: [], modelCalls: 1, ...patch }) as unknown as GeneralImageTaskView;
   it('a delivered candidate the provider served is a success', () => {
     expect(engineProviderOutcome(view({}))).toBe('success');
     expect(engineProviderOutcome(view({ phase: 'published' }))).toBe('success');
@@ -243,7 +244,7 @@ describe('engineProviderOutcome (fix round 1)', () => {
 describe('isEngineProviderError: what a start that throws counts (round 4)', () => {
   it('counts a provider cause or the worker saying the provider is unavailable', () => {
     expect(isEngineProviderError(new GeneralImageModelTurnError('model-provider-unavailable'))).toBe(true);
-    expect(isEngineProviderError(new GeneralImageModelTurnError('provider-refused', null, null, 'provider-quota'))).toBe(true);
+    expect(isEngineProviderError(new GeneralImageModelTurnError('provider-refused', null, null, 'provider-auth'))).toBe(true);
     expect(isEngineProviderError(Object.assign(new Error('admission'), { reason: 'provider-unavailable', refusalCause: 'provider-rate-limited' }))).toBe(true);
   });
   it('does not count a local bug, a capture or read failure, an unsent request or a request-level refusal', () => {
@@ -355,5 +356,97 @@ describe('engineFailFastGuard clock (round 4)', () => {
     vi.advanceTimersByTime(1_000);
     engineFailFastGuard.recordFailure();
     expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+});
+
+describe('a used-up plan the engine named', () => {
+  afterEach(() => { engineFailFastGuard.recordSuccess(); vi.useRealTimers(); });
+  const failThrice = () => { for (let failure = 0; failure < ENGINE_FAIL_FAST.failures; failure += 1) engineFailFastGuard.recordFailure(); };
+  const stopped = { phase: 'failed', terminalReason: 'provider-unavailable', modelRefusalCause: null, candidates: [], steps: [], modelCalls: 1 } as unknown as GeneralImageTaskView;
+
+  it('is its own outcome and never a failure, whether the stop has the problem or only the cause', () => {
+    const engineProblem = { kind: 'usage-limit', tool: 'claude-cli' } as const;
+    expect(engineProviderOutcome({ ...stopped, modelRefusalCause: 'provider-quota' })).toBe('limit');
+    expect(engineProviderOutcome({ ...stopped, engineProblem })).toBe('limit');
+    expect(engineProviderOutcome({ ...stopped, phase: 'partial', candidates: [{ id: 'c1' } as GeneralImageCandidate], engineProblem })).toBe('limit');
+    // A result delivered since: what an earlier stop said does not name this end.
+    expect(engineProviderOutcome({ ...stopped, phase: 'ready', terminalReason: 'accepted', engineProblem })).toBe('success');
+    expect(isEngineProviderError(new GeneralImageModelTurnError('provider-refused', null, null, 'provider-quota'))).toBe(false);
+  });
+
+  it('has the time its own stop gave, or none', () => {
+    const until = Date.now() + 5 * MINUTE;
+    expect(engineStopLimit({ ...stopped, engineProblem: { kind: 'usage-limit', until } })?.until).toBe(until);
+    expect(engineErrorLimit(Object.assign(new Error('refused'), { problem: { kind: 'usage-limit', until } }))?.until).toBe(until);
+    expect(engineStopLimit({ ...stopped, modelRefusalCause: 'provider-quota' })).toEqual({});
+    expect(engineErrorLimit(new GeneralImageModelTurnError('provider-refused', null, null, 'provider-quota'))).toEqual({});
+    expect(engineStopLimit({ ...stopped, engineProblem: { kind: 'offline' } })).toBeNull();
+    for (const other of [null, new Error('a local bug'), new GeneralImageModelTurnError('model-provider-unavailable')]) expect(engineErrorLimit(other)).toBeNull();
+  });
+
+  it('is known from the engine’s status too, as when another tab used the plan up, for as long as the status says so', () => {
+    const until = Date.now() + 120 * MINUTE, says = (state: GeneralImageProviderState | null) => engineFailFastGuard.hearStatus('engine-1', state);
+    failThrice();
+    says({ kind: 'rate-limited', since: 1 });
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    says({ kind: 'quota', since: 1, until });
+    failThrice();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    expect(engineFailFastGuard.limit()?.until).toBe(until);
+    // Each status read says it again, which is no news.
+    const listener = vi.fn(), unsubscribe = engineFailFastGuard.subscribe(listener);
+    says({ kind: 'quota', since: 1, until });
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
+    says(null);
+    expect(engineFailFastGuard.limit()).toBeNull();
+    failThrice();
+    // A status whose own time has come says nothing any more.
+    says({ kind: 'quota', since: 1, until: Date.now() - 1 });
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it('ends a pause, starts none while it is on, and tells readers the moment the plan is back', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100 * MINUTE);
+    failThrice();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+    const until = Date.now() + 120 * MINUTE;
+    engineFailFastGuard.recordLimit('engine-1', until);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    failThrice();
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    const listener = vi.fn();
+    const unsubscribe = engineFailFastGuard.subscribe(listener);
+    vi.advanceTimersByTime(120 * MINUTE - 1);
+    expect(engineFailFastGuard.limit()?.until).toBe(until);
+    expect(listener).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(engineFailFastGuard.limit()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    // Back is back: a clock set back afterwards does not bring the limit back, and the guard counts again.
+    vi.setSystemTime(until - 60 * MINUTE);
+    expect(engineFailFastGuard.limit()).toBeNull();
+    failThrice();
+    expect(engineFailFastGuard.isPaused()).toBe(true);
+  });
+
+  it.each([['with a time', 120 * MINUTE], ['without one', null]])('%s goes early only when the engine serves a request or another engine answers', (_, ahead) => {
+    const name = () => engineFailFastGuard.recordLimit('engine-1', ahead === null ? undefined : Date.now() + ahead);
+    name();
+    const named = engineFailFastGuard.limit();
+    // Neither another kind of failure, nor the provider being ready again, nor what its status says makes the plan come back.
+    failThrice();
+    engineFailFastGuard.clear();
+    engineFailFastGuard.hearStatus('engine-1', null);
+    engineFailFastGuard.hearStatus('engine-1', { kind: 'quota', since: 1, until: Date.now() + MINUTE });
+    expect(engineFailFastGuard.limit()).toBe(named);
+    expect(engineFailFastGuard.isPaused()).toBe(false);
+    engineFailFastGuard.hearStatus('engine-2', null);
+    expect(engineFailFastGuard.limit()).toBeNull();
+    name();
+    engineFailFastGuard.recordSuccess();
+    expect(engineFailFastGuard.limit()).toBeNull();
   });
 });

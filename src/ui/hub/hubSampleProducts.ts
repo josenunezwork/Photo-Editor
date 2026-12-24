@@ -3,44 +3,9 @@
  * deliberately uneven (backgrounds, exposure, colour cast, placement and size differ), so "Make These
  * Consistent" has something visible to fix. Nothing is bundled: every pixel is painted here.
  */
-export const SAMPLE_PRODUCT_FOLDER_NAME = 'Sample products';
-
-export type SampleProductKind = 'mug' | 'bottle' | 'box' | 'jar' | 'tube' | 'can';
-
-export interface SampleProductSpec {
-  readonly file: string;
-  readonly kind: SampleProductKind;
-  /** Product body colour. */
-  readonly color: string;
-  /** Label or lid colour. */
-  readonly accent: string;
-  readonly background: string;
-  /** 1 is neutral; below darkens, above brightens the whole frame. */
-  readonly exposure: number;
-  /** Colour cast laid over the frame, or null. */
-  readonly cast: string | null;
-  /** Product centre as a fraction of the frame. */
-  readonly x: number;
-  readonly y: number;
-  /** Product height as a fraction of the frame. */
-  readonly scale: number;
-}
-
-export const SAMPLE_PRODUCT_SPECS: readonly SampleProductSpec[] = Object.freeze([
-  { file: 'Ceramic mug.jpg', kind: 'mug', color: '#3f6f8f', accent: '#e9e4da', background: '#d9d4cb', exposure: 0.82, cast: 'rgba(255,170,90,0.16)', x: 0.42, y: 0.56, scale: 0.42 },
-  { file: 'Water bottle.jpg', kind: 'bottle', color: '#2f8f6a', accent: '#1f2a2e', background: '#f3f4f6', exposure: 1.12, cast: null, x: 0.5, y: 0.5, scale: 0.7 },
-  { file: 'Gift box.jpg', kind: 'box', color: '#c2453c', accent: '#f1c75b', background: '#c9d3dc', exposure: 0.95, cast: 'rgba(90,140,255,0.14)', x: 0.58, y: 0.6, scale: 0.4 },
-  { file: 'Honey jar.jpg', kind: 'jar', color: '#d99a2b', accent: '#5b3a1e', background: '#ece3d3', exposure: 1.04, cast: 'rgba(255,200,120,0.1)', x: 0.47, y: 0.48, scale: 0.5 },
-  { file: 'Hand cream.jpg', kind: 'tube', color: '#e8dfe8', accent: '#7b4f8f', background: '#b8b2a8', exposure: 0.74, cast: null, x: 0.55, y: 0.52, scale: 0.62 },
-  { file: 'Sparkling can.jpg', kind: 'can', color: '#e2e5e8', accent: '#1f7fbf', background: '#fbfaf7', exposure: 1.18, cast: 'rgba(120,255,170,0.08)', x: 0.38, y: 0.5, scale: 0.5 },
-]);
+import { SAMPLE_PRODUCT_SPECS, sampleProductAspect, type SampleProductSpec } from './hubSampleProductSpecs';
 
 const SAMPLE_SIZE = 1000;
-
-/** Product width over its height, shared by the drawn photo and Start's small picture of it. */
-export function sampleProductAspect(kind: SampleProductKind): number {
-  return kind === 'bottle' || kind === 'tube' ? 0.34 : kind === 'box' ? 1.25 : kind === 'can' ? 0.52 : 0.78;
-}
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number): void {
   const r = Math.min(radius, width / 2, height / 2);
@@ -80,10 +45,11 @@ function body(ctx: CanvasRenderingContext2D, color: string, x: number, y: number
 export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SampleProductSpec, width: number, height: number): void {
   ctx.fillStyle = spec.background;
   ctx.fillRect(0, 0, width, height);
-  // Soft backdrop falloff so it reads as a photo, not a flat swatch.
+  // Soft backdrop falloff so it reads as a photo, not a flat swatch. Kept this gentle so the plain-background step
+  // finds every product by itself: a stronger one would make the first look ask for a model download.
   const falloff = ctx.createRadialGradient(width / 2, height * 0.35, width * 0.1, width / 2, height / 2, width * 0.8);
-  falloff.addColorStop(0, 'rgba(255,255,255,0.18)');
-  falloff.addColorStop(1, 'rgba(0,0,0,0.16)');
+  falloff.addColorStop(0, 'rgba(255,255,255,0.05)');
+  falloff.addColorStop(1, 'rgba(0,0,0,0.035)');
   ctx.fillStyle = falloff;
   ctx.fillRect(0, 0, width, height);
 
@@ -94,27 +60,31 @@ export function drawSampleProduct(ctx: CanvasRenderingContext2D, spec: SamplePro
   const bottom = cy + h / 2;
 
   const w = h * sampleProductAspect(spec.kind);
-  const shadow = ctx.createRadialGradient(cx, bottom, 1, cx, bottom, w * 0.9);
-  shadow.addColorStop(0, 'rgba(0,0,0,0.35)');
+  // A small, soft contact shadow: it seats the product, and fades out before a cut-out could mistake it for a base.
+  ctx.save();
+  ctx.translate(cx, bottom - h * 0.01);
+  ctx.scale(1, 0.09);
+  const shadow = ctx.createRadialGradient(0, 0, w * 0.3, 0, 0, w * 0.6);
+  shadow.addColorStop(0, 'rgba(0,0,0,0.3)');
+  shadow.addColorStop(0.6, 'rgba(0,0,0,0.1)');
   shadow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = shadow;
-  ctx.beginPath();
-  ctx.ellipse(cx, bottom, w * 0.9, h * 0.06, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(-w, -w, w * 2, w * 2);
+  ctx.restore();
 
   const left = cx - w / 2;
   switch (spec.kind) {
     case 'mug': {
-      ctx.strokeStyle = spec.color;
-      ctx.lineWidth = w * 0.11;
-      ctx.beginPath();
-      ctx.ellipse(left + w, top + h * 0.45, w * 0.2, h * 0.2, 0, -Math.PI / 2, Math.PI / 2);
-      ctx.stroke();
       body(ctx, spec.color, left, top, w, h, w * 0.08);
       ctx.fillStyle = spec.accent;
       ctx.beginPath();
       ctx.ellipse(cx, top + h * 0.02, w / 2, h * 0.05, 0, 0, Math.PI * 2);
       ctx.fill();
+      // The handle faces the camera: a loop beside the mug would show the backdrop through it, which stays in a cut-out.
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      roundedRect(ctx, cx + w * 0.06, top + h * 0.27, w * 0.2, h * 0.5, w * 0.1);
+      ctx.fill();
+      body(ctx, spec.color, cx + w * 0.04, top + h * 0.24, w * 0.17, h * 0.5, w * 0.085);
       break;
     }
     case 'bottle': {

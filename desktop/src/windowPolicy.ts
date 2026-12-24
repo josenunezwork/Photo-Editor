@@ -5,7 +5,8 @@
 // What this file holds:
 // - the window's webPreferences (sandboxed, isolated, no Node, no spellcheck download);
 // - permission request/check handlers and the device handler (allow three permissions, main frame,
-//   app origin only);
+//   app origin only), and the one shape of file check Electron sends for the app's own page;
+// - the answer to a pick of a folder Chromium blocks by itself (the Desktop, the home folder, ~/Library);
 // - navigation, redirect, frame-navigation and window-open guards, and webview denial;
 // - `will-download` saving into Downloads under a unique, sanitised name;
 // - the `gimpshop://` protocol handler: realpath containment in the web folder, MIME types, and the
@@ -110,21 +111,131 @@ export function decidePermission(
   return isAppUrl(details.requestingUrl);
 }
 
+/** The details of a permission check. A file check also says what is read or written. */
+export interface PermissionCheckDetails extends PermissionDetails {
+  readonly fileAccessType?: string;
+}
+
+/** The origin real Electron gives a check, with the slash the page's own `location.origin` lacks. */
+export const APP_CHECK_ORIGIN = `${DESKTOP_APP_ORIGIN}/`;
+
+/**
+ * True for exactly the file check Electron 45.7.0 sends for a page at the app address, as recorded from
+ * a running app: no contents, `gimpshop://app/`, `isMainFrame: false` and no page address. Every read of
+ * a dropped, chosen or remembered file asks it, and so does every write.
+ *
+ * Electron does not say which window or frame asks, so this shape alone is not proof of the app window.
+ * The caller must also hold `isAppPageAlone`. Any other shape is refused, so an Electron update that
+ * changes the values fails closed, and the smoke's `dropped-file-readable` check goes red.
+ *
+ * This rule cannot stop a frame of another address: Chromium lets such a frame read a file dropped on it
+ * without asking here at all (it may not write). Frames are stopped earlier, twice: by the navigation
+ * guard below and by the page's own headers (`default-src 'self'`, `frame-ancestors 'none'`). Keep both.
+ */
+export function isAppFileCheck(contents: unknown, permission: string, requestingOrigin: string, details: PermissionCheckDetails | undefined): boolean {
+  return permission === 'fileSystem' && contents === null && requestingOrigin === APP_CHECK_ORIGIN
+    && details?.isMainFrame === false && details.requestingUrl === undefined && details.embeddingOrigin === undefined
+    && (details.fileAccessType === 'readable' || details.fileAccessType === 'writable');
+}
+
+/** The part of Electron's WebContents that `isAppPageAlone` reads. */
+export interface PageContents {
+  isDestroyed(): boolean;
+  readonly session: unknown;
+  /** The page that is loaded, not one still being fetched. Electron throws here once the page has crashed. */
+  readonly mainFrame: { readonly url: string };
+}
+
+/**
+ * True while the app window shows the app and no other page shares its session. A file check names no
+ * window, so the shell looks for itself: with a second page there (a window, a webview, a hidden
+ * helper), nobody could tell whose check it is, and all are refused. A helper page therefore needs a
+ * session of its own. Developer tools are the one exception; they run no page of ours.
+ */
+export function isAppPageAlone(app: PageContents | null, all: readonly PageContents[]): boolean {
+  try {
+    if (app === null || app.isDestroyed() || !isAppUrl(app.mainFrame.url)) return false;
+    return all.every(other => other === app || other.isDestroyed() || other.session !== app.session
+      || other.mainFrame.url.startsWith('devtools://'));
+  } catch {
+    return false;
+  }
+}
+
 export interface PermissionSession<C> {
   setPermissionRequestHandler(handler: (contents: C, permission: string, callback: (granted: boolean) => void, details: PermissionDetails) => void): void;
-  setPermissionCheckHandler(handler: (contents: C | null, permission: string, requestingOrigin: string, details: PermissionDetails) => boolean): void;
+  setPermissionCheckHandler(handler: (contents: C | null, permission: string, requestingOrigin: string, details: PermissionCheckDetails) => boolean): void;
   setDevicePermissionHandler(handler: (details: unknown) => boolean): void;
 }
 
-export function applyPermissionPolicy<C>(session: PermissionSession<C>, isAppContents: (contents: C | null) => boolean): void {
+export function applyPermissionPolicy<C>(
+  session: PermissionSession<C>,
+  isAppContents: (contents: C | null) => boolean,
+  appPageIsAlone: () => boolean,
+): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     callback(decidePermission(isAppContents(contents), permission, details));
   });
+  // Files are the only permission a check may grant. Copying asks through the request handler as well, and
+  // notices go through the shell's own `notify` section, so neither needs a yes here.
   session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => (
-    // A check carries the origin separately; both it and the requesting URL must be the app.
-    requestingOrigin === DESKTOP_APP_ORIGIN && decidePermission(isAppContents(contents), permission, details)
+    isAppFileCheck(contents, permission, requestingOrigin, details) && appPageIsAlone()
   ));
   session.setDevicePermissionHandler(() => false);
+}
+
+// --- Folders Chromium blocks -----------------------------------------------------------------
+
+/** The part of Electron's `file-system-access-restricted` details the shell reads. */
+export interface RestrictedPick<C> {
+  readonly origin: string;
+  readonly isDirectory: boolean;
+  readonly path: string;
+  readonly frame: FrameLike | null;
+  readonly webContents: C | null;
+}
+
+export interface RestrictedPickSession<C> {
+  on(event: 'file-system-access-restricted', listener: (event: unknown, details: RestrictedPick<C>, answer: (action: 'allow' | 'deny') => void) => void): unknown;
+}
+
+export interface RestrictedPickOptions<C> {
+  readonly isAppContents: (contents: C | null) => boolean;
+  readonly appPageIsAlone: () => boolean;
+  /** The blocked folders a person keeps photos in: the Desktop, Documents and Downloads. */
+  readonly photoFolders: () => readonly string[];
+  /** Says that the pick was refused. The page only sees a cancelled pick, so nothing else tells the person. */
+  readonly tellRefused: (isDirectory: boolean) => void;
+}
+
+/**
+ * Chromium will not hand a page the home folder, the Desktop, Documents, Downloads or a system folder. It asks the shell
+ * through this event, and with no listener the page's pick never settles, so every path here must answer.
+ *
+ * Only the app window's own page, while it is alone, gets one of `photoFolders`, and only that exact folder. The home
+ * folder stays refused, as it is for a linked folder (folderGrants.ts, `refusedRoot`): a handle to it also reaches
+ * ~/Library, with this app's keys, and the shell's start-up files.
+ */
+export function applyRestrictedPickPolicy<C>(session: RestrictedPickSession<C>, options: RestrictedPickOptions<C>): void {
+  session.on('file-system-access-restricted', (_event, details, answer) => {
+    const { frame } = details;
+    const isAppPage = options.isAppContents(details.webContents) && details.origin === APP_CHECK_ORIGIN
+      && frame !== null && frame.parent === null && isAppUrl(frame.url);
+    if (isAppPage && options.appPageIsAlone() && details.isDirectory
+      && options.photoFolders().some(folder => nodePath.resolve(folder) === nodePath.resolve(details.path))) {
+      answer('allow');
+      return;
+    }
+    answer('deny');
+    if (isAppPage) options.tellRefused(details.isDirectory);
+  });
+}
+
+/** The words for a refused pick. */
+export function refusedPickMessage(isDirectory: boolean): { readonly message: string; readonly detail: string } {
+  return isDirectory
+    ? { message: 'GIMPshop can’t use this folder', detail: 'It also holds files that your Mac and other apps rely on. Choose the folder your photos are in.' }
+    : { message: 'GIMPshop can’t use this file', detail: 'It is in a folder that your Mac or other apps rely on. Choose a file somewhere else.' };
 }
 
 // --- Navigation and windows ------------------------------------------------------------------

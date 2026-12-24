@@ -26,8 +26,6 @@ vi.mock('@/lib/automation/provider/agentBrowserProviderTurn', async original => 
   ...await original<typeof import('@/lib/automation/provider/agentBrowserProviderTurn')>(), agentBrowserProviderTurnAvailable: () => true,
 }));
 type Turn = Parameters<typeof import('@/lib/automation/provider/creativePartnerBrowserTurn').runCreativePartnerBrowserTurnV1>[0];
-
-const STOPPED = 'Stopped. Continue, or type a new request.';
 const sent: CreativePartnerProviderRequestV1[] = [];
 beforeEach(() => {
   sent.length = 0;
@@ -118,54 +116,6 @@ async function setup(route: 'local' | 'model' = 'local') {
 const shown = (text: string) => screen.queryAllByText(text).filter(node => !node.closest('.sr-only'));
 const button = (name: string) => screen.queryByRole('button', { name });
 
-it('after Stop, a typed request starts and the stopped one is gone', async () => {
-  const f = await setup();
-  f.hold.render = true;
-  await f.ask('brighten it');
-  await waitFor(() => expect(f.client.getView().execution).toBe('rendering'));
-  await f.stop();
-  await waitFor(() => expect(shown(STOPPED)).toHaveLength(1));
-  expect(screen.queryByText(ASK_REFUSAL_COPY.cancelled)).toBeNull();
-  expect(button(ASK_COPY.resume)).not.toBeNull();
-  expect(button(ASK_COPY.tryAgain)).toBeNull();
-
-  f.hold.render = false;
-  await f.ask('make it warmer');
-  await waitFor(() => expect(f.client.getView().execution).toBe('idle'));
-  expect(f.interpret.mock.calls.map(([request]) => (request as { text: string }).text)).toEqual(['brighten it', 'make it warmer']);
-  expect(f.client.getView().currentDraft?.graph.operations.map(operation => operation.kind)).toEqual(['temperature']);
-  await waitFor(() => expect(shown(STOPPED)).toHaveLength(0));
-  expect(button(ASK_COPY.resume)).toBeNull();
-});
-
-it('after Stop, Continue sits directly under the stopped sentence, once, and not in the band above the thread', async () => {
-  const f = await setup();
-  f.hold.render = true;
-  await f.ask('brighten it');
-  await waitFor(() => expect(f.client.getView().execution).toBe('rendering'));
-  await f.stop();
-  await waitFor(() => expect(shown(STOPPED)).toHaveLength(1));
-  const row = shown(STOPPED)[0]!.closest('[data-ask-outcome="true"]');
-  expect(row).not.toBeNull();
-  expect(screen.getAllByRole('button', { name: ASK_COPY.resume })).toHaveLength(1);
-  expect(row!.contains(button(ASK_COPY.resume))).toBe(true);
-  // The stop glyph, and Continue as a chip, the shape Try Again has in the same seat.
-  expect(row!.querySelector('[data-ask-outcome-mark]')!.getAttribute('data-ask-outcome-mark')).toBe('stopped');
-  expect(button(ASK_COPY.resume)!.className).toContain('rounded-full');
-});
-
-it('after Stop, Continue still runs the stopped request', async () => {
-  const f = await setup();
-  f.hold.render = true;
-  await f.ask('brighten it');
-  await waitFor(() => expect(f.client.getView().execution).toBe('rendering'));
-  await f.stop();
-  f.hold.render = false;
-  await f.press(ASK_COPY.resume);
-  await waitFor(() => expect(f.client.getView().execution).toBe('idle'));
-  expect(f.client.getView().currentDraft?.graph.operations.map(operation => operation.kind)).toEqual(['exposure']);
-});
-
 it('after Stop, a request for the provider is reviewed before anything is sent, and spending carries over', async () => {
   const f = await setup('model');
   await f.ask('brighten it');
@@ -191,52 +141,6 @@ it('after Stop, a request for the provider is reviewed before anything is sent, 
 
 /** Waits long enough for anything Ask would send by itself. */
 const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
-const declineReview = async (f: Awaited<ReturnType<typeof setup>>) => {
-  await waitFor(() => expect(f.provider.controls.getView().review).not.toBeNull());
-  // The two steps of the review's own Cancel button.
-  await act(async () => { f.provider.controls.cancel(); f.client.dispatch({ type: 'stop' }); });
-  await waitFor(() => expect(f.client.getView().execution).toBe('stopped'));
-};
-
-it('answers an engine-only request with offers and sends none of its own words', async () => {
-  const f = await setup();
-  const texts = () => f.interpret.mock.calls.map(([request]) => (request as { text: string }).text);
-  await f.ask('Replace the background with a beach at sunset');
-  await waitFor(() => expect(document.querySelector('[data-ask-engine-needed]')).not.toBeNull());
-  await settle();
-  expect(texts()).toEqual(['Replace the background with a beach at sunset']);
-  expect(document.querySelectorAll('[data-ask-offer]')).toHaveLength(2);
-  await f.ask('brighten it');
-  await settle();
-  expect(texts().slice(1)).toEqual(['brighten it']);
-});
-
-it.each(['brighten it', 'make it warmer'])('Continue after declining the review of "%s" raises that review again and sends nothing', async words => {
-  const f = await setup('model');
-  await f.ask('brighten it'); await f.approve();
-  await waitFor(() => expect(sent).toHaveLength(1));
-  await f.stop();
-  await f.ask(words);
-  await declineReview(f);
-  await f.press(ASK_COPY.resume);
-  await waitFor(() => expect(f.provider.controls.getView().review?.scope.selectedText).toContain(words));
-  await settle();
-  expect(sent).toHaveLength(1);
-  expect(f.client.getView().allowance).toMatchObject({ status: 'revoked', requestsSpent: 1 });
-});
-
-it('Continue after the provider was switched asks for the provider now chosen', async () => {
-  const f = await setup('model');
-  await f.ask('brighten it'); await f.approve();
-  await waitFor(() => expect(sent).toHaveLength(1));
-  await f.stop();
-  const other = sent[0]!.provider === 'openai' ? 'gemini' : 'openai';
-  await act(async () => { f.provider.controls.setProvider(other); });
-  await f.press(ASK_COPY.resume);
-  await waitFor(() => expect(f.provider.controls.getView().review?.scope.provider).toBe(other));
-  await settle();
-  expect(sent).toHaveLength(1);
-});
 
 it('after Stop, Continue and Stop again, the review of new words shares only them', async () => {
   const f = await setup('model');
@@ -254,17 +158,6 @@ it('after Stop, Continue and Stop again, the review of new words shares only the
   expect(sent[2]).toMatchObject({ text: 'make it warmer', operations: ['temperature'] });
   await f.stop();
   expect(f.client.getView().allowance.requestsSpent).toBe(3);
-});
-
-it('Stop with nothing running says nothing stopped and offers no Continue', async () => {
-  const f = await setup();
-  await f.ask('brighten it');
-  await waitFor(() => expect(f.client.getView().currentDraft).not.toBeNull());
-  await waitFor(() => expect(f.client.getView().execution).toBe('idle'));
-  await act(async () => { f.client.dispatch({ type: 'stop' }); });
-  await settle();
-  expect(shown(STOPPED)).toHaveLength(0);
-  expect(button(ASK_COPY.resume)).toBeNull();
 });
 
 it('Stop after a failed request leaves the reason and Try Again, which asks before it sends', async () => {

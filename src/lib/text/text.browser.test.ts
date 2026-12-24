@@ -25,6 +25,27 @@ describe('browser text raster layout parity', () => {
     }
   }
 
+  it('tells an invented font from an installed, generic or page-loaded one, where the browser check says all are there', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text/fontPresence.ts")') as typeof import('./fontPresence');
+        const ready = (families: string) => module.pageFontIsReady(`16px ${families}`, families, 'Sale');
+        const invented = '"Zzz Not A Font", sans-serif';
+        const before = ready('"Page Font", sans-serif');
+        const face = await new FontFace('Page Font', 'local("Arial"), local("Liberation Sans")').load();
+        document.fonts.add(face);
+        const loaded = ready('"Page Font", sans-serif');
+        document.fonts.delete(face);
+        return {
+          check: document.fonts.check(`16px ${invented}`, 'Sale'), invented: ready(invented),
+          installed: ready('Arial, sans-serif'), generic: ready('monospace'), standard: ready('Inter, system-ui, sans-serif'),
+          before, loaded, removed: ready('"Page Font", sans-serif'),
+        };
+      });
+      expect(result).toEqual({ check: true, invented: false, installed: true, generic: true, standard: true, before: false, loaded: true, removed: false });
+    });
+  });
+
   it('clips auto-fit raster alpha inside the bounded box with center/right anchors and tracking', async () => {
     await withPage(async (page) => {
       const result = await page.evaluate(async () => {
@@ -211,6 +232,44 @@ describe('browser text raster layout parity', () => {
       // 32px at lineHeight 1.25 → a 40px advance, on both lines, in both cases.
       expect(result.plain[1]! - result.plain[0]!).toBe(40);
       expect(result.mixed[1]! - result.mixed[0]!).toBe(40);
+    });
+  });
+
+  it('keeps a line in place when an edit recolors part of it, and paints saved mixed text as before', async () => {
+    await withPage(async (page) => {
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text/text.ts")') as typeof import('./text');
+        const place = await (0, eval)('import("/src/lib/text/textLinePlace.ts")') as typeof import('./textLinePlace');
+        const width = 260; const height = 140;
+        const inkTop = (text: TextContent) => {
+          const pixels = module.renderTextToPixels(text, width, height);
+          for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3]! > 127) return y;
+          return -1;
+        };
+        return [24, 32, 48].map((fontSize) => {
+          const plain: TextContent = { content: 'Hn Hn', fontFamily: 'Arial', fontSize, color: '#ffffff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 10, y: 30 };
+          const runs = [{ start: 0, end: 1, style: { color: '#ff0044' } }];
+          // What a file saved before this edit rule holds: the same origin with runs beside it.
+          const saved: TextContent = { ...plain, runs };
+          const recolored = place.keepTextLinesInPlace(plain, { ...plain, runs });
+          const cleared = place.keepTextLinesInPlace(recolored, { ...recolored, runs: undefined });
+          const savedAgain = place.keepTextLinesInPlace(saved, { ...saved, runs: [{ start: 0, end: 2, style: { color: '#00ff44' } }] });
+          const boxed: TextContent = { ...plain, boxWidth: 200, boxHeight: 80, overflow: 'clip' };
+          return {
+            fontSize, plain: inkTop(plain), saved: inkTop(saved), recolored: inkTop(recolored), cleared: inkTop(cleared),
+            clearedY: cleared.y, savedAgainY: savedAgain.y, boxedY: place.keepTextLinesInPlace(boxed, { ...boxed, runs }).y,
+          };
+        });
+      });
+      for (const entry of result) {
+        expect(entry.recolored).toBe(entry.plain);
+        expect(entry.cleared).toBe(entry.plain);
+        expect(entry.clearedY).toBe(30);
+        // Stored text paints as it always has: an eighth of the type size lower, at its own origin.
+        expect(entry.saved - entry.plain).toBe(entry.fontSize / 8);
+        expect(entry.savedAgainY).toBe(30);
+        expect(entry.boxedY).toBe(30);
+      }
     });
   });
 

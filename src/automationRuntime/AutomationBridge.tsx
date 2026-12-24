@@ -38,15 +38,14 @@ import {
 } from '@/lib/automation/recipe/creativeBriefPlan';
 import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import {
-  findAutomationEditorCommand,
-  listAutomationEditorCommands,
-  type AutomationEditorCommand,
-  type AutomationEditorCommandCatalog,
-  type AutomationEditorCommandListRequest,
-  type AutomationEditorCommandRequest,
-  type AutomationEditorCommandRunRequest,
+import type {
+  AutomationEditorCommand,
+  AutomationEditorCommandCatalog,
+  AutomationEditorCommandListRequest,
+  AutomationEditorCommandRequest,
+  AutomationEditorCommandRunRequest,
 } from '@/lib/automation/recipe/editorCommands';
+import { findAutomationEditorCommand, listAutomationEditorCommands } from '@/lib/automation/recipe/editorCommandExecution';
 import {
   automationSourceImageFileFromDataUrl,
   requireAutomationImagePublication,
@@ -63,7 +62,7 @@ import {
 } from '@/lib/automation/recipe/bridge';
 import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/recipe/reports';
 import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
-import { loadRecentFiles, type RecentFileKind } from '@/lib/recent/recent';
+import { loadRecentFiles, type RecentFileKind } from '@/lib/recent/recentFiles';
 import { useLibraryStore } from '@/state/libraryStore';
 import {
   automationCreateProject,

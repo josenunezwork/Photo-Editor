@@ -17,9 +17,11 @@ import type { SavedCapability } from '@/lib/automation/generalImage/capability/c
 import type { StoredCapabilityVerificationBundle } from '@/lib/automation/generalImage/methodLibrary';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodDefinition, GeneralImageMethodScalar, GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
+import { readBrandKits } from '@/lib/library/brandKitStore';
 import { loadProjectsStrict, readProjectLookLabels } from '@/lib/library/libraryDb';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryProject } from '@/lib/library/types';
+import type { ProjectStartLook } from '@/ui/projects/projectMethodsRequest';
 import { readSavedProjectMethods, type ProjectSampleTrial, type SavedProjectMethod, type SavedProjectMethodVersion } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_LOGOS_DEFAULT, HAND_BUILT_MAX_ENLARGEMENT_DEFAULT, handBuiltMethodVersion, handBuiltSettingsOf, handBuiltSizeIssue, newProjectMethodVersion, validHandBuiltBackground, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
@@ -170,7 +172,8 @@ function otherProjectLookFromMethod(
   const updated = definitionWithParameters(latest.version.definition, method.name, latest.proof.parameters);
   const settings = updated ? handBuiltSettingsOf({ ...latest.version, definition: updated }) : null;
   if (!settings) return null;
-  const storedPreview = [...method.versions].reverse().find(v => v.samplePreviewDataUrl)?.samplePreviewDataUrl ?? null;
+  // Only the version that would be used: an earlier version's picture can show settings this one no longer has.
+  const storedPreview = latest.samplePreviewDataUrl ?? null;
   const samplePreviewDataUrl = storedPreview && isBoundedLocalLibraryThumbnail(storedPreview) ? storedPreview : null;
   return {
     projectId: other.id,
@@ -268,6 +271,32 @@ export async function readOtherProjectMethods(
   };
   await Promise.all(Array.from({ length: Math.min(OTHER_PROJECT_READ_CONCURRENCY, others.length) }, () => worker()));
   return signal?.aborted ? [] : perProject.flat();
+}
+
+/** The look a new project was started with, as an import: it still has to be tried on this project's own photos. Null when it is gone or cannot be used. */
+export async function readProjectStartLook(start: ProjectStartLook): Promise<ImportedProjectLook | null> {
+  if (start.kind === 'brand-kit') {
+    const read = readBrandKits();
+    const kit = read.status === 'ok' ? read.kits.find(entry => entry.id === start.kitId) : undefined;
+    const parsed = kit?.lookText !== undefined ? await parseProjectLookFileText(kit.lookText) : null;
+    return parsed?.status === 'ready' ? parsed.look : null;
+  }
+  const owner = (await loadProjectsStrict()).find(project => project.id === start.projectId
+    && project.createdAt === start.projectCreatedAt && project.deletedAt === undefined);
+  const method = owner && (await readSavedProjectMethods(owner.id))?.methods.find(entry => entry.methodId === start.methodId);
+  const look = owner && method ? otherProjectLookFromMethod(owner, method) : null;
+  return look ? importOtherProjectLook(look) : null;
+}
+
+export function importOtherProjectLook(look: OtherProjectSavedLook): Promise<ImportedProjectLook | null> {
+  return prepareImportedProjectLook(look.version.definition, {
+    name: look.name,
+    parameters: look.proof.parameters,
+    sourceProjectName: look.projectName,
+    model: look.version.provenance.model,
+    ...(look.capabilityProofs ? { capabilityProofs: look.capabilityProofs } : {}),
+    ...(look.capabilityVerificationBundles ? { capabilityVerificationBundles: look.capabilityVerificationBundles } : {}),
+  });
 }
 
 export function projectLookFileName(name: string): string {

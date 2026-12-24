@@ -1,6 +1,0 @@
-{
-  "lane": "s5-dates",
-  "files": ["src/lib/dimensions.ts"],
-  "kind": "equivalent",
-  "reason": "Copy only: the size in the too-large error sentences gains the space the rest of the app writes ('512 MB', not '512MB'). The checks, limits and thrown error type are unchanged, and no pixel, hold or proof reads the sentence, so no saved Look can change."
-}

@@ -1,3 +1,4 @@
+import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -8,23 +9,30 @@ import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/ca
 import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
+import type { TextInputSelection } from '@/lib/text/textInputSplice';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideSnapTarget } from '@/lib/shell/guideSnap';
 import type { GuideOrientation } from '@/model/Guide';
+import type { ContentBox } from '@/lib/layer/layerContentBounds';
+import type { SnapGap, SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
-import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
+import type { BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
 import type { ConvolveMode } from '@/tools/paint/convolve';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
 import type { LiquifyField } from '@/tools/paint/liquify';
 import type { SmudgeStroke } from '@/tools/paint/smudge';
-import type { PixelBuffer } from '@/lib/export/encode';
+import type { PixelBuffer, PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { PanSample } from './panCoast';
+import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
+import type { WandPreviewRequest } from '@/tools/select/wandPreviewScheduler';
+import type { LivewireLinkField, LivewireRegion } from '@/tools/select/livewire';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -35,6 +43,8 @@ export interface PanState {
   panY: number;
   lastX: number;
   lastY: number;
+  /** The last moments of the drag: how fast the hand was going when it let go. */
+  trail: PanSample[];
   /** The view this drag last wrote. Any other view means something else moved the camera mid-drag. */
   written: Viewport;
 }
@@ -49,7 +59,13 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
-  /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: StrokeAxisLock | null;
+  /** The coverage this Shift-click line builds on; after it is drawn, the two together. */
+  joined?: StrokeCoverageStore;
+  /** Painting over this stroke's end again would show: see-through paint, or a tool that shifts tones. */
+  seeThrough?: boolean;
+  /** Mouse/pen paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;
   layerId: string;
@@ -70,6 +86,7 @@ export interface StrokeSession {
 }
 
 export interface HealSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
   document: EditorDocument;
@@ -84,6 +101,10 @@ export interface HealSession {
   mergedPixels?: HealStrokePixels;
   /** Sampled healing: picked source minus pressed point, Fixed or Aligned, in document pixels. */
   sourceOffset: LocalPoint | null;
+  /** Newest point the stroke was given, in document pixels: where a Shift-click line starts next. */
+  endpoint: LocalPoint;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   options: ToolOptionsState;
   refusal?: { message: string; action?: ToastAction };
   retirePending?: () => void;
@@ -91,9 +112,12 @@ export interface HealSession {
 }
 
 export interface CloneSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
   mode: 'clone' | 'heal';
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -167,8 +191,11 @@ export interface RasterFrameFlush {
 }
 
 export interface ConvolveSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -211,8 +238,11 @@ export interface ConvolveSession {
 }
 
 export interface SmudgeSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
+  /** A Shift-click line takes both ends on press and ignores later movement. */
+  straightSegment?: boolean;
   width: number;
   height: number;
   backupId: string;
@@ -249,6 +279,24 @@ export interface MoveSession {
   start: LocalPoint;
   offset: LocalPoint;
   offsets: Record<string, LocalPoint>;
+  /** What the drag can line up with, read once at its first move. */
+  snapLines?: readonly SnapLine[];
+  /** The boxes it can be spaced evenly with, read at the same time. */
+  snapBoxes?: readonly ContentBox[];
+  /** The moved layers' outlines where the press found them. */
+  outlines?: readonly (readonly LocalPoint[])[];
+  /** Absent until the pointer has really travelled. Replaced, never mutated: the overlay repaints on its identity. */
+  marks?: MoveMarks;
+}
+
+/** What the overlay draws for a Move drag in flight. */
+export interface MoveMarks {
+  readonly delta: LocalPoint;
+  readonly outlines: readonly (readonly LocalPoint[])[];
+  readonly lines: readonly SnapLine[];
+  readonly gaps: readonly SnapGap[];
+  readonly text: string;
+  readonly pointer: LocalPoint;
 }
 
 export interface LayerPickerState {
@@ -265,14 +313,24 @@ export interface InlineTextEditState {
   bounds: SelectionBounds;
   baseContent: string;
   baseRevision: number;
+  /** The layer's own text when the edit opened, by identity; none for text not placed yet. */
+  baseText?: TextContent;
   currentText: TextContent;
   documentId: string;
   expectedDocument: EditorDocument;
   draft: string;
   layerId: string;
   original: string;
+  /** The caret of the step Undo or Redo last landed on; a new object asks the input to apply it. */
+  restoreSelection?: TextInputSelection;
   splices: readonly TextSplice[];
+  /** Read once, when the native input mounts. Without it all the text starts selected, ready to be typed over. */
+  initialSelection?: TextInputSelection;
+  /** The Text tool press that opened this edit: the caret goes where it landed. */
+  openedAt?: InlineTextPress;
 }
+
+export type InlineTextPress = Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType' | 'timeStamp'>;
 
 export interface GuideDragSession {
   guideId: string | null;
@@ -314,45 +372,65 @@ export interface RectDragSession {
   kind: RectDragKind;
   start: LocalPoint;
   baseRect: RectShape;
+  /**
+   * Crop only: the box as it was before the press. It can be larger than `baseRect`, which is already fitted to the
+   * straighten angle; a click or an Escape puts this one back so returning to 0° still restores the full box.
+   */
+  priorRect?: RectShape;
 }
 
-interface RectInteraction {
+export interface RectInteraction {
   type: 'marquee' | 'crop';
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  /** baseAngle is the straighten angle before this line, which Escape puts back. */
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number };
+  /**
+   * baseAngle is the straighten angle before this line, which Escape puts back. `proposed` is what the release will set:
+   * the photo keeps still until then, or the edge being traced would turn away from the pointer. Unset while too short.
+   */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; proposed?: number };
+  /** The straighten slider is held, which shows the fine grid. */
+  turning?: boolean;
+  /** A drag beside the crop box that turns the photo; Escape puts baseAngle back. */
+  turn?: { pointerId: number; start: LocalPoint; baseAngle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
   drag?: RectDragSession;
+  /**
+   * Apply was pressed: only the painted frame is left, over `source`, until the photo cropped to `rect` replaces it.
+   * `interactionRef` reads null meanwhile, because the geometry executor refuses while an interaction is live.
+   */
+  applying?: { readonly source: EditorDocument; readonly rect: RectShape };
 }
 
 export interface TransformInteraction {
   type: 'transform';
-  mode: 'scale' | 'rotate' | 'corner' | 'edge' | 'quad-move';
+  mode: 'rotate' | 'corner' | 'edge' | 'quad-move';
+  /** The corner or side goes where the pointer goes, instead of scaling the layer. */
   distort?: boolean;
   lockAspect?: boolean;
   layerId: string;
   before: EditorDocument;
   start: LocalPoint;
   current: LocalPoint;
-  rect: RectShape;
   startRotation: number;
   rotation: number;
-  /** Quad drags only: the corners this drag started from (ADR 0012). */
-  startCorners?: TransformCorners;
-  /** Quad drags only: the live corners, previewed and then committed. */
-  corners?: TransformCorners;
+  /** The artwork's corners, or a set's shared frame, when the press landed (ADR 0012). */
+  startCorners: TransformCorners;
+  /** The live corners, previewed and then committed. */
+  corners: TransformCorners;
   /** Which corner or edge the drag grabbed. */
-  handleIndex?: number;
+  handleIndex: number;
   /**
-   * Box-scale presses only: the press in client pixels, kept until the pointer
-   * travels past click jitter. While it is set the press is still a click and
-   * `rect` is the layer's own box, so releasing or pressing Enter changes nothing.
+   * The press in client pixels, kept until the pointer travels past click jitter. While it is set the press is still
+   * a click and nothing has been previewed, so releasing or pressing Enter changes nothing.
    */
   pendingPressClient?: LocalPoint;
+  /** What the overlay adds during the drag: the lines and equal spaces it holds, and the readout by the pointer. */
+  marks?: { readonly lines: readonly SnapLine[]; readonly gaps: readonly SnapGap[]; readonly text: string };
+  /** A group or several selected layers: `startCorners` is their shared frame, and every member follows it. */
+  set?: { readonly target: LayerSetTarget; readonly memberIds: readonly string[] };
 }
 
 /*
@@ -411,6 +489,8 @@ export interface ShapeInteraction {
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
+  /** What the box can land on, read at the press. */
+  snapLines: readonly SnapLine[];
 }
 
 /**
@@ -458,7 +538,8 @@ export interface VectorEditInteraction {
   readonly pointerId: number;
   readonly layerId: string;
   readonly ref: VectorAnchorRef;
-  readonly kind: VectorHandleKind;
+  /** `radius` is a corner grip of a drawn rectangle; its `ref` names the corner, not an anchor. */
+  readonly kind: VectorHandleKind | 'radius';
   readonly startContent: VectorContent;
   readonly grabOffset: PointShape;
   /** Latched once Alt is observed mid-drag: the handle stays independent for the rest of the gesture. */
@@ -473,8 +554,59 @@ export type CanvasInteraction =
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
-  | { type: 'text-placement'; pointerId: number; start: LocalPoint; current: LocalPoint; rect: RectShape }
+  /** `press` is the unsnapped point: a click with no drag puts its text exactly there. */
+  | { type: 'text-placement'; pointerId: number; press: LocalPoint; start: LocalPoint; current: LocalPoint; rect: RectShape; snapLines: readonly SnapLine[] }
   | ShapeInteraction
   | PenInteraction
   | VectorEditInteraction
   | null;
+
+export type CanvasWandPreviewRequest = WandPreviewRequest;
+
+export interface CachedWandPreview {
+  readonly dedupePoint: LocalPoint;
+  readonly exact: boolean;
+  readonly key: string;
+  readonly selection: Selection;
+  readonly sourceKey: string;
+}
+
+/**
+ * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
+ * The pixels are read once per gesture (not per anchor), and the wavefront is
+ * rebuilt only when a new anchor lands or the cursor leaves the solved region
+ * — see GIMP_ALGORITHMS.md §5.9.4.
+ */
+export interface MagneticLivewireSession {
+  /** Document revision + sampling + contrast options the cached wavefront belongs to. */
+  readonly key: string;
+  /** Document revision + sampling options for the worker's uploaded pixel buffer (excludes contrast). */
+  readonly pixelSourceKey: string;
+  readonly pixels: ExportPixelBuffer;
+  readonly space: 'document' | 'layer';
+  readonly layer: Layer | null;
+  anchor: LocalPoint | null;
+  region: LivewireRegion | null;
+  field: LivewireLinkField | null;
+  /** Set when the last region exceeded the solver budget. */
+  overBudget: boolean;
+  /** Bumped on every field write or anchor change so late async replies cannot overwrite newer state. */
+  solveToken: number;
+}
+
+export interface MagneticPathRequest extends WandPreviewRequest {
+  /** Anchor the live path is traced from; part of the scheduler dedupe key. */
+  readonly anchor: LocalPoint;
+}
+
+export interface MagneticPathResult {
+  readonly cursor: LocalPoint;
+  readonly fallback: boolean;
+  readonly path: PointShape[];
+}
+
+export interface BrushFlushState {
+  readonly fingerprint: string;
+  readonly document: EditorDocument | null;
+  readonly bridge: LayerResourceBridge | null;
+}

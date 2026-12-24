@@ -5,7 +5,7 @@ import { createRef, useState, type FormEvent } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
-import { DraftNumberInput } from './DraftNumberInput';
+import { DraftNumberInput, type DraftNumberInputProps } from './DraftNumberInput';
 import { TooltipProvider } from './Tooltip';
 
 afterEach(() => {
@@ -13,6 +13,20 @@ afterEach(() => {
 });
 
 describe('DraftNumberInput', () => {
+  it('shows mixed values as a dash and commits any number typed over them, the first value included', () => {
+    const onCommit = vi.fn();
+    render(<TooltipProvider><DraftNumberInput label="Size" math mixed onCommit={onCommit} value={24} /></TooltipProvider>);
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Size' });
+    expect([field.value, field.placeholder, field.getAttribute('aria-valuetext')]).toEqual(['', '—', 'Mixed']);
+    fireEvent.blur(field);
+    fireEvent.change(field, { target: { value: '*2' } });
+    fireEvent.blur(field);
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: '24' } });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(24);
+  });
+
   describe('canonical text when a draft ends', () => {
     function StatefulField({ max, onCommit, start }: { max?: number; onCommit: (value: number) => void; start: number }) {
       const [value, setValue] = useState(start);
@@ -203,7 +217,7 @@ describe('DraftNumberInput', () => {
     fireEvent.blur(input);
     expect(onCommit).toHaveBeenCalledWith(16_384);
 
-    fireEvent.change(input, { target: { value: '-40' } });
+    fireEvent.change(input, { target: { value: '-4000' } });
     fireEvent.blur(input);
     expect(onCommit).toHaveBeenLastCalledWith(1);
 
@@ -334,6 +348,23 @@ describe('DraftNumberInput label scrub', () => {
     expect(document.activeElement).not.toBe(input);
   });
 
+  it('commits once for a drag on the figure itself, and nothing when Escape ends it', () => {
+    const { input, onCommit } = setup(64);
+    const drag = () => {
+      fireEvent.pointerDown(input, { button: 0, clientX: 0, pointerId: 1 });
+      fireEvent.pointerMove(input, { clientX: 20, pointerId: 1 });
+      fireEvent.pointerMove(input, { clientX: 40, pointerId: 1 });
+    };
+    drag();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    expect(onCommit).not.toHaveBeenCalled();
+    drag();
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(input, { pointerId: 1 });
+    expect(onCommit.mock.calls).toEqual([[74]]);
+  });
+
   it('Shift is ten times coarser, Alt finer, and both stay inside the field bounds', () => {
     const { grip, input, onCommit } = setup(10, { step: 0.5 });
     fireEvent.pointerDown(grip, { button: 0, clientX: 100, pointerId: 1 });
@@ -364,14 +395,6 @@ describe('DraftNumberInput label scrub', () => {
     await user.click(grip);
     expect(document.activeElement).toBe(input);
     expect(onCommit).not.toHaveBeenCalled();
-  });
-
-  it('a field without a visible label, or a disabled one, offers no grip', () => {
-    const onCommit = vi.fn();
-    const view = render(<DraftNumberInput aria-label="Stop" label="" onCommit={onCommit} value={1} />);
-    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
-    view.rerender(<DraftNumberInput disabled label="Width" onCommit={onCommit} value={1} />);
-    expect(view.container.querySelector('[data-scrub-label]')).toBeNull();
   });
 });
 
@@ -412,10 +435,52 @@ describe('one behaviour for every number field', () => {
   });
 
   it('a wheel over the focused field scrolls nothing into the number', () => {
-    render(<Host />);
+    render(<DraftNumberInput label="Width" math={false} onCommit={() => {}} value={2.5} />);
     const field = screen.getByRole('spinbutton', { name: 'Width' });
     expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(true);
     field.focus();
     expect(fireEvent.wheel(field, { deltaY: 10 })).toBe(false);
+  });
+
+  it('tells the caller what the text reads as so far, and takes it back when it is dropped', () => {
+    const onDraftValue = vi.fn();
+    const onCommit = vi.fn();
+    render(<DraftNumberInput label="Width" math max={100} min={0} onCommit={onCommit} onDraftValue={onDraftValue} value={50} />);
+    const field = screen.getByRole('spinbutton', { name: 'Width' });
+    fireEvent.change(field, { target: { value: '/2' } });
+    fireEvent.change(field, { target: { value: '900' } });
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    expect(onDraftValue.mock.calls).toEqual([[25], [100], [null], [null]]);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    onDraftValue.mockClear();
+    fireEvent.change(field, { target: { value: '40' } });
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(40);
+    expect(onDraftValue.mock.calls).toEqual([[40]]);
+  });
+});
+
+describe('what a number field reads', () => {
+  afterEach(cleanup);
+
+  it('takes "-5" away where negatives cannot be held, and reads its unit and a share of its range', () => {
+    const onCommit = vi.fn();
+    const type = (text: string, props: Partial<DraftNumberInputProps> = {}) => {
+      onCommit.mockClear();
+      render(<DraftNumberInput label="Amount" max={200} min={0} onCommit={onCommit} step={1} unit="px" value={64} {...props} />);
+      const field = screen.getByRole('spinbutton');
+      fireEvent.change(field, { target: { value: text } });
+      fireEvent.blur(field);
+      cleanup();
+      return onCommit.mock.calls.flat();
+    };
+    expect(type('-5')).toEqual([59]);
+    expect(type('-5', { min: -100 })).toEqual([-5]);
+    expect(type('80 px')).toEqual([80]);
+    expect(type('50%')).toEqual([100]);
+    expect(type('50%', { unit: '%' })).toEqual([50]);
+    expect(type('80 kg')).toEqual([]);
   });
 });

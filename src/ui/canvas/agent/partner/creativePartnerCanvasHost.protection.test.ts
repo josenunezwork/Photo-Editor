@@ -7,6 +7,7 @@ import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1, CreativeAs
   CreativeAssignmentGraphV1, CreativeAssignmentRegionV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativePartnerCandidateAdapterV1, CreativePartnerCandidateAdapterDependenciesV1 } from '@/ui/canvas/agent/creativePartnerCandidateAdapter';
 import { creativeAssignmentSourceFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { waitForState } from '@/test/waitForState';
 import { createCreativePartnerCanvasSessionV1, type CreativePartnerCanvasDependenciesV1 } from './creativePartnerCanvasHost';
 import type { CreativePartnerCanvasSessionV1 } from './creativePartnerCanvasTypes';
 
@@ -121,10 +122,10 @@ function fixture() {
     const result = session.client.dispatch(view.brief
       ? { type: 'steer', text, context: view.inputContext! } : { type: 'submit', text, context: view.inputContext });
     expect(result.code).toBe('accepted');
-    await vi.waitFor(() => expect(session.client.getView().currentDraft).not.toBeNull());
+    await waitForState(() => expect(session.client.getView().currentDraft).not.toBeNull());
     // A later correction may settle on a decision (a partial draft still lists the
     // clauses it did not serve); either settled state is a finished request here.
-    await vi.waitFor(() => expect(['idle', 'awaiting-choice']).toContain(session.client.getView().execution));
+    await waitForState(() => expect(['idle', 'awaiting-choice']).toContain(session.client.getView().execution));
     return session.client.getView().currentDraft!;
   };
   /** The public Use This Area gesture, at the controller boundary the panel drives. */
@@ -138,11 +139,11 @@ function fixture() {
   };
   /** The real public Keep gesture: one exact review, consumed once, advancing the anchor. */
   const keep = async () => {
-    await vi.waitFor(() => expect(session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(session.client.getView().publicationReview).not.toBeNull());
     const review = session.client.getView().publicationReview!;
     const outcome = await session.keep(review);
     expect(outcome.code).toBe('committed');
-    await vi.waitFor(() => expect(session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(session.client.getView().execution).toBe('idle'));
     return kept!;
   };
   return { session, adapter, document, environment, request, acceptArea, keep,
@@ -236,7 +237,7 @@ describe('Creative Partner protected appearance on the product path', () => {
       referenceFrameId: binding.referenceFrameId, referenceGraphDigest: binding.graphDigest });
     // The earlier treatment's binding is still in the graph beside the protection.
     expect(later.graph.regions.map(region => region.regionId)).toEqual(['face-region']);
-    await vi.waitFor(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(f.session.client.getView().publicationReview).not.toBeNull());
   });
 
   it('never advances the reference without an explicit visual decision', async () => {
@@ -344,7 +345,7 @@ describe('Creative Partner protected appearance on the product path', () => {
     expect(await f.session.protection.protect()).toBe(true);
     f.setAdmissionAvailable(false);
     useEditorStore.setState({ document: createBlankDocument(9, 5) });
-    await vi.waitFor(() => expect(f.session.protection.getView().held).toBeNull());
+    await waitForState(() => expect(f.session.protection.getView().held).toBeNull());
     expect(f.adapter.releaseProtection).toHaveBeenCalled();
     expect(f.session.protection.getView()).toMatchObject({ held: null, pending: null });
   });

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +10,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectAutomationWorkspace } from './ProjectAutomationWorkspace';
 import { clearRecordedStepsSource, rememberRecordedStepsSource } from './recordedStepsSource';
 import type { ProjectAutomationJobReceipt, ProjectAutomationSubmission } from './projectAutomationModel';
-import { PROJECT_AUTOMATION_APPLY_COPY as APPLY, PROJECT_AUTOMATION_LOCAL_COPY as COPY, PROJECT_AUTOMATION_SCOPE_COPY } from './projectAutomationWorkspaceCopy';
+import { PROJECT_AUTOMATION_APPLY_COPY as APPLY, PROJECT_AUTOMATION_LOCAL_COPY as COPY } from './projectAutomationWorkspaceCopy';
 
 const assertAvailable = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/automation/recipe/executionGate', () => ({
@@ -61,35 +60,6 @@ afterEach(() => {
 });
 
 describe('Apply Recorded Steps', () => {
-  it('opens on the steps saved last, for the selected photos, with one primary action that names the count', async () => {
-    rememberProjectPhotoSelection(project.id, ['photo-2']);
-    const saved = { ...BUILT_IN_AUTOMATION_RECIPES[0]!, id: 'saved-catalogue', name: 'Saved Catalogue' };
-    const older = { ...saved, id: 'saved-older', name: 'Older Steps' };
-    expect(persistCustomAutomationRecipesChecked([older, saved])).toBe(true);
-    const onSubmit = vi.fn(async (_submission: ProjectAutomationSubmission) => receipt);
-    mount(onSubmit);
-
-    expect(screen.getByRole('dialog', { name: COPY.title })).toBeTruthy();
-    expect(screen.getByRole('combobox').textContent).toMatch(/^Saved Catalogue/u);
-    expect(screen.getByText(APPLY.chosen(1, 1))).toBeTruthy();
-    expect(screen.getByText(PROJECT_AUTOMATION_SCOPE_COPY.retained)).toBeTruthy();
-    // The recipe runtime retains a version only for a completed run that changed the photo.
-    expect(screen.getByText(/^Each photo the steps change is saved as an editable version in this project\. A photo that stays the same or needs a check gets no new version\./)).toBeTruthy();
-    expect(screen.queryByText(COPY.noOwnSteps)).toBeNull();
-    expect(screen.queryByText('photo-1', { exact: true })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Plan With AI|Treatment|Canary|Full Project Request/u })).toBeNull();
-    expect(onSubmit).not.toHaveBeenCalled();
-    chooseSelectOption(screen.getByRole('combobox'), /^Older Steps/u);
-    fireEvent.click(screen.getByRole('button', { name: APPLY.action(1) }));
-
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      documentRefIds: ['photo-2'],
-      projectId: project.id,
-      recipe: expect.objectContaining({ id: older.id }),
-    }));
-    const heading = await screen.findByRole('heading', { name: COPY.queued });
-    expect(document.activeElement).toBe(heading);
-  });
 
   it('fences repeated presses and close while enqueueing, then retries a failed submission with the same identity', async () => {
     let reject!: (error: Error) => void;

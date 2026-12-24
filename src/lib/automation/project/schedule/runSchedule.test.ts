@@ -110,6 +110,38 @@ describe('run scheduler', () => {
     expect(t.deps.start).toHaveBeenCalledTimes(1);
   });
 
+  it('catches up once for one look in one project, however many of its runs were missed', async () => {
+    const late = (id: string, hoursAgo: number, over: Partial<ScheduledRun> = {}): ScheduledRun =>
+      ({ id, projectId: 'p1', methodId: 'm1', at: T0 - hoursAgo * HOUR, runIfMissed: true, state: 'waiting', ...over });
+    const t = setup({ seed: [late('old', 48), late('newest', 2), late('middle', 24), late('other', 24, { projectId: 'p2' })] });
+    const onOutcome = vi.fn();
+    await createRunScheduler({ ...t.deps, onOutcome }).wake();
+    expect(t.log.filter(line => line.startsWith('start:'))).toEqual(['start:newest', 'start:other']);
+    expect(t.states()).toEqual(['old:missed', 'newest:started', 'middle:missed', 'other:started']);
+    expect(onOutcome).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts an entry once across two tabs, and neither calls the other\'s run interrupted', async () => {
+    let finish!: () => void;
+    const reading = new Promise<void>(resolve => { finish = resolve; });
+    const t = setup({ seed: [{ id: 'a', projectId: 'p1', methodId: 'm1', at: T0, runIfMissed: false, state: 'waiting' }], result: async () => { await reading; return 'started'; } });
+    let held = false;
+    const exclusive = async (work: () => Promise<void>) => {
+      if (held) return;
+      held = true;
+      try { await work(); } finally { held = false; }
+    };
+    const [one, two] = [createRunScheduler({ ...t.deps, exclusive }), createRunScheduler({ ...t.deps, exclusive })];
+    const first = one.wake();
+    await two.wake();
+    expect(t.states()).toEqual(['a:starting']);
+    finish();
+    await first;
+    await two.wake();
+    expect(t.states()).toEqual(['a:started']);
+    expect(t.deps.start).toHaveBeenCalledTimes(1);
+  });
+
   it('does not start twice: concurrent wakes, and a second launch after a crash mid-start', async () => {
     let finish = () => undefined as void;
     const t = setup({ result: () => new Promise<ScheduledRunStartResult>((resolve) => { finish = () => resolve('started'); }) });
@@ -128,6 +160,20 @@ describe('run scheduler', () => {
     await crashed.scheduler.wake();
     expect(crashed.states()).toEqual(['a:interrupted']);
     expect(crashed.deps.start).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing it cannot first mark as starting, however often it looks at the clock', async () => {
+    const t = setup({ seed: [1, 2].map(id => ({ id: `r${id}`, projectId: 'p1', methodId: 'm1', at: T0 - id * HOUR, runIfMissed: true, state: 'waiting' as const })) });
+    let full = true;
+    const storage = { getItem: t.storage.getItem, setItem: (key: string, value: string) => { if (full) throw new Error('full'); t.storage.setItem(key, value); } };
+    const scheduler = createRunScheduler({ ...t.deps, storage });
+    await scheduler.wake();
+    await scheduler.wake();
+    expect(t.deps.start).not.toHaveBeenCalled();
+    full = false;
+    await scheduler.wake();
+    expect(t.states()).toEqual(['r1:started', 'r2:missed']);
+    expect(t.deps.start).toHaveBeenCalledTimes(1);
   });
 
   it('writes `starting` before the run begins', async () => {
@@ -153,6 +199,21 @@ describe('run scheduler', () => {
     await t.advance(2000);
     expect(t.log).toEqual(['hold', 'release']);
     expect(t.states()).toEqual(['r1:not-started']);
+  });
+
+  it('drops a run the person withdrew while it was starting, and reports no outcome for it', async () => {
+    const t = setup({ result: 'cancelled' });
+    const onOutcome = vi.fn();
+    const scheduler = createRunScheduler({ ...t.deps, onOutcome });
+    scheduler.schedule(input(T0 + 1000));
+    scheduler.schedule(input(T0 + HOUR));
+    t.setClock(T0 + 2000);
+    await scheduler.wake();
+    expect(t.states()).toEqual(['r2:waiting']);
+    expect(t.log).toEqual(['hold', 'start:r1', 'release']);
+    expect(onOutcome).not.toHaveBeenCalled();
+    await scheduler.wake();
+    expect(t.deps.start).toHaveBeenCalledTimes(1);
   });
 
   it('still starts when the shell offers no hold, and when taking the hold fails', async () => {
@@ -249,7 +310,7 @@ describe('local time', () => {
 });
 
 describe('who can schedule a run', () => {
-  it('only the project page dialog imports the schedule module (no automation, Ask or MCP path)', () => {
+  it('only the schedule dialog and its start module import the schedule module (no automation, Ask or MCP path)', () => {
     const root = join(process.cwd(), 'src');
     const importers: string[] = [];
     const walk = (dir: string) => {
@@ -263,7 +324,7 @@ describe('who can schedule a run', () => {
       }
     };
     walk(root);
-    expect(importers.sort()).toEqual(['ui/projects/ScheduleRunDialog.tsx']);
+    expect(importers.sort()).toEqual(['ui/projects/ScheduleRunDialog.tsx', 'ui/projects/scheduledRunStart.ts']);
   });
 
   it('the dialog renders nothing without the shell\'s background section (every browser)', async () => {

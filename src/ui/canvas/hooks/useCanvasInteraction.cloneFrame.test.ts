@@ -202,6 +202,7 @@ function createCloneBackend(original: Uint8Array, options: { regionSeam?: boolea
   });
 
   const compositor = {
+    readLayerRegionPixelsSrgb: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) })),
     readLayerPixelsSrgb: vi.fn(() => ({ width: WIDTH, height: HEIGHT, data: drawables.get(LAYER_ID)!.slice() })),
     readCompositePixelsSrgb: vi.fn(() => ({ width: WIDTH, height: HEIGHT, data: drawables.get(LAYER_ID)!.slice() })),
     createRasterStrokeSource,
@@ -429,7 +430,7 @@ describe('applyCloneFrame inside a selection', () => {
       compositeRegionOverBackup(expected, original, WIDTH, { x: 0, y: 0, w: WIDTH, h: HEIGHT }, wholePaint, 0.7);
       const actual = backend.drawables.get(LAYER_ID)!;
       expect(Buffer.from(actual).equals(Buffer.from(expected))).toBe(true);
-      expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stamp');
+      expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stroke');
     }
   });
 
@@ -508,7 +509,7 @@ describe('applyCloneFrame inside a selection', () => {
     const expected = original.slice();
     compositeRegionOverBackup(expected, original, WIDTH, { x: 0, y: 0, w: WIDTH, h: HEIGHT }, wholePaint, 0.8);
     expect(Buffer.from(backend.drawables.get(LAYER_ID)!).equals(Buffer.from(expected))).toBe(true);
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stamp');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stroke');
   });
 
   it('keeps sticky hasVisiblePaint so an empty trailing move off-source does not discard an earlier stroke', () => {
@@ -536,7 +537,7 @@ describe('applyCloneFrame inside a selection', () => {
     unmount();
 
     // Must still commit to History because the earlier dab painted visible pixels.
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stamp');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Clone stroke');
   });
 
   it('discards the stroke when every dab is clipped by selection and never paints visible alpha', () => {
@@ -640,7 +641,7 @@ describe('applyCloneFrame inside a selection', () => {
     expect(backend.sourceReads).toHaveLength(0);
     expect(backend.uploads).toHaveLength(0);
     // Exactly one History command for the GPU selection-clipped stroke.
-    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Clone stamp']);
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Clone stroke']);
   });
 
   it('falls back cleanly to CPU when a rotated layer has an active selection without writing outside the selection', () => {

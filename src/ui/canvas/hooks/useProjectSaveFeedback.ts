@@ -9,11 +9,20 @@ import {
   type ProjectSaveAttempt,
   type ProjectSaveDestination,
 } from '@/lib/project/projectSavePresentation';
+import { supportsSaveFilePicker } from '@/lib/platform/fsAccess';
 import { documentsSharePublishedLineage, useEditorStore } from '@/state/editorStore';
 
 interface SaveObservation {
   witness: WeakRef<Document>;
   attempt: Readonly<ProjectSaveAttempt>;
+}
+
+/** Weak, so an observed save never keeps an undone command's pixels alive. */
+function unchangedSince(revision: number): () => boolean {
+  const lastCommand = () => useEditorStore.getState().history.undoStack.at(-1);
+  const command = lastCommand();
+  const saved = command && new WeakRef(command);
+  return () => useEditorStore.getState().document?.revision === revision && lastCommand() === saved?.deref();
 }
 
 function observationIsCurrent(observation: SaveObservation, destination: Readonly<ProjectSaveDestination>): boolean {
@@ -70,13 +79,20 @@ export function useProjectSaveFeedback({ activeDocumentTabId, document, nativeSa
     const observation: SaveObservation = {
       witness: new WeakRef(currentDocument),
       attempt: Object.freeze({ destination: readDestination(), documentRevision: currentDocument.revision,
-        pending: true, nativeResult: null, rejected: false, refusal: null, outcome: null }),
+        pending: true, nativeResult: null, rejected: false, refusal: null, outcome: null,
+        documentIsUnchanged: unchangedSince(currentDocument.revision) }),
     };
+    const previous = ownershipRef.current.latest;
     ownershipRef.current.latest = observation;
     const ownsAttempt = () => ownershipRef.current.mounted && ownershipRef.current.latest === observation
       && observationIsCurrent(observation, readDestination());
     const settle = (nativeResult: boolean | null, rejected: boolean, reason?: string) => {
       if (!ownsAttempt()) return;
+      // No reason and no file means the person cancelled the Save dialog, so there is no attempt to report.
+      if (supportsSaveFilePicker() && nativeResult === false && !observation.attempt.refusal && !observation.attempt.outcome) {
+        ownershipRef.current.latest = previous;
+        return;
+      }
       observation.attempt = Object.freeze({ ...observation.attempt, pending: false, nativeResult, rejected,
         refusal: reason === undefined ? observation.attempt.refusal : projectSavePresentationText(reason, 2048) });
     };

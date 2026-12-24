@@ -1,3 +1,4 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ASK_REFERENCE_ATTACHMENT_COPY, attachAskReferenceFile } from './askReferenceAttachmentState';
@@ -137,7 +138,7 @@ export function AskReferenceDrop({ documentId, children, className = 'relative m
       else if (outcome === 'unreadable') setRefusal(ASK_REFERENCE_ATTACHMENT_COPY.unreadable(name));
       else if (outcome === 'staged') {
         // The image is in; the box takes the caret so the next thing typed says what it is for.
-        wrapperRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
+        focusUnlessTyping(wrapperRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]'));
       }
     });
   };
@@ -145,11 +146,11 @@ export function AskReferenceDrop({ documentId, children, className = 'relative m
   return <div ref={wrapperRef} className={className} data-ask-reference-drop="true" data-ask-reference-drop-lit={panelLit || undefined}>
     {children}
     {panelLit ? <div data-ask-reference-drop-overlay="true" onDragOver={takeOver} onDrop={showAsk}
-      className="absolute inset-0 z-30 flex animate-fade-in items-center justify-center rounded bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel))] outline-dashed outline-[1.5px] -outline-offset-4 outline-ask">
+      className="absolute inset-0 z-page flex animate-fade-in items-center justify-center rounded bg-[color-mix(in_srgb,var(--ask)_8%,var(--bg-panel))] outline-dashed outline-[1.5px] -outline-offset-4 outline-ask">
       <p className="pointer-events-none rounded bg-panel-raised px-2 py-1 text-[13px] leading-5 text-primary">{COPY.panelDrop}</p>
     </div> : null}
     {refusal !== null ? <p data-ask-reference-drop-refusal="true" role="status"
-      className="pointer-events-none absolute inset-x-3 top-3 z-30 break-words rounded border border-border bg-panel-raised px-2 py-1 text-[12px] leading-4 text-secondary">{refusal}</p> : null}
+      className="pointer-events-none absolute inset-x-3 top-3 z-page break-words rounded border border-border bg-panel-raised px-2 py-1 text-[12px] leading-4 text-secondary">{refusal}</p> : null}
     {photoHost !== null ? createPortal(<div className="contents" data-automation-workspace-host="true"><AskPhotoDropSplit onShowAsk={showAsk} onTakeOver={takeOver} /></div>, photoHost) : null}
   </div>;
 }

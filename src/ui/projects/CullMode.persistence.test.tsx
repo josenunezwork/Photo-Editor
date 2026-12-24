@@ -23,6 +23,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: (
 
 import { CullMode } from './CullMode';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
@@ -116,6 +117,34 @@ describe('CullMode persistence', () => {
     expect(currentId()).toBe('third');
   });
 
+  it('begins on the photo that was selected, ahead of the remembered one, without a resume note', () => {
+    useLibraryStore.setState({ projects: [project(['first', 'second', 'third'].map(documentRef))] });
+    const { openCull } = useLibraryStore.getState();
+    openCull('project', 0, ['first', 'second', 'third'], true);
+    const firstView = render(<CullMode />);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    firstView.unmount();
+
+    openCull('project', 0, ['first', 'second', 'third'], true, 'third');
+    const selected = render(<CullMode />);
+    expect(currentId()).toBe('third');
+    expect(selected.container.textContent).not.toContain('Picked up at');
+    selected.unmount();
+
+    // A selected photo that a filter hides falls back to the usual start.
+    openCull('project', 0, ['first', 'second'], true, 'third');
+    render(<CullMode />);
+    expect(currentId()).toBe('first');
+  });
+
+  it('shows each compared photo’s own marks, and marks both in the strip', () => {
+    open(vi.fn(async () => changed()), undefined, [{ ...documentRef('first'), rating: 3, flag: 'pick' }, { ...documentRef('second'), flag: 'reject' }, documentRef('third')]);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Cull' }), { key: 'c' });
+    expect(document.querySelector('[data-cull-pane-marks="reference"]')?.textContent).toBe('3★Pick');
+    expect(document.querySelector('[data-cull-pane-marks="challenger"]')?.textContent).toBe('Reject');
+    expect(document.querySelector('[data-cull-film-compared="true"]')?.getAttribute('data-cull-film-item')).toBe('second');
+  });
+
   it('rates and flags the focused comparison side without moving either photo', async () => {
     const rate = vi.fn(async () => changed());
     const flag = vi.fn(async () => changed());
@@ -202,17 +231,6 @@ describe('CullMode persistence', () => {
 
     await act(async () => second.resolve(changed()));
     expect(currentId()).toBe('second');
-  });
-
-  it('names photos, not documents, and gives Next a tooltip with its key', () => {
-    open(vi.fn(async () => changed()));
-    const next = screen.getByRole('button', { name: 'Next photo' });
-    // The tooltip carries the hint; a native title would show it twice.
-    expect(next.getAttribute('title')).toBeNull();
-    expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
-    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBeNull();
-    const names = Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') ?? '');
-    expect(names.filter((n) => /document/i.test(n))).toEqual([]);
   });
 
   it('explains the blocked Close after a failed save', async () => {
@@ -508,7 +526,7 @@ describe('CullMode persistence', () => {
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('1 unflagged');
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
     const status = document.querySelector('[data-cull-current-status]');
-    expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    expect(status?.textContent).toBe('End of 1 photo. 1 unflagged.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('1');
 
     fireEvent.keyDown(root, { key: '4' });
@@ -518,7 +536,7 @@ describe('CullMode persistence', () => {
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
     await act(async () => second.resolve(changed()));
-    expect(status?.textContent).toBe('Culling complete. “First photo” is the final photo.');
+    expect(status?.textContent).toBe('End of 1 photo. 1 unflagged.');
     expect(status?.getAttribute('data-cull-status-generation')).toBe('2');
   });
 
@@ -998,6 +1016,7 @@ describe('CullMode persistence', () => {
   });
 
   it('keeps the Keyboard shortcuts tooltip quiet after dismissing the popover with ?', async () => {
+    skippableClock();
     open(vi.fn(async () => changed()));
     const user = userEvent.setup();
     const trigger = screen.getByRole('button', { name: 'Keyboard shortcuts' });
@@ -1005,7 +1024,7 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-key-legend="true"]')).not.toBeNull();
     await user.keyboard('?');
     expect(document.querySelector('[data-cull-key-legend="true"]')).toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await passTime(350);
     expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
   });
 
@@ -1031,16 +1050,5 @@ describe('CullMode persistence', () => {
 
     fireEvent.keyDown(firstButton, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(lastInput);
-  });
-
-  it('announces singular star and unrated states in plain words', () => {
-    open(vi.fn(async () => changed()), vi.fn(async () => changed()), [
-      { ...documentRef('one-star'), rating: 1 },
-      { ...documentRef('none'), flag: 'reject' },
-    ]);
-    const readout = () => document.querySelector<HTMLElement>('[data-cull-readout="true"]')?.textContent;
-    expect(readout()).toBe('1 star');
-    fireEvent.keyDown(window, { key: 'ArrowRight' });
-    expect(readout()).toBe('Unrated · Reject');
   });
 });

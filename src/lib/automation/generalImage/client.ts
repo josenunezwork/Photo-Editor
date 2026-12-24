@@ -1,3 +1,5 @@
+import type { QualityChoiceAnswer, QualityChoiceRequest } from '@/lib/run/quality/engine';
+import { parseQualityChoiceAnswer, parseQualityChoiceRequest, QUALITY_CHOICE_PATH } from './qualityChoiceProtocol';
 import { parseGeneralImageProposalDiagnostic } from './proposalDiagnostic';
 import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER, parseGeneralImageEngineProblemHeader } from './engineProblem';
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
@@ -46,7 +48,7 @@ import { createGeneralImageStatusRequest } from './statusRequest';
 import { parseGeneralImagePairing } from './discovery';
 import { readGeneralImageWorkerStatus } from './statusDiscovery';
 export { parseGeneralImagePairing } from './discovery';
-import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
+import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, GeneralImageAllowanceMismatchError, GeneralImageSpendCapsError, GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from './pixelDigest';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
@@ -64,7 +66,7 @@ import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceErr
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageImageEditDispatchListener, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
-import { parseGeneralImageWorkerSpendCaps, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, type GeneralImageWorkerSpendCaps } from './spendLedgerProtocol';
+import { parseGeneralImageWorkerSpendCaps, parseGeneralImageWorkerSpendCapsRaise, parseGeneralImageWorkerSpendCapsRequest, SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE, type GeneralImageWorkerSpendCaps, type GeneralImageWorkerSpendCapsRaise } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 export { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from './errors';
@@ -75,6 +77,7 @@ const MAX_BUSY_RETRIES = 6;
 const REQUEST_ID_HEADER = 'X-Gimpshop-Request-Id';
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
+const IMAGE_EDIT_RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isShortControlPath(path: string, body: unknown): boolean {
   return body === null || path === 'cancel' || path === 'status' || path.startsWith('status?') || path.startsWith('spend/') || path.endsWith('/retire') || path.endsWith('/stop');
@@ -230,6 +233,9 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       const code = typeof refusal?.code === 'string' && /^[a-z-]{1,64}$/.test(refusal.code) ? refusal.code : null;
       throw new GeneralImageWorkerHttpError(status, code);
     }
+    if (path === 'spend/caps') {
+      throw new GeneralImageSpendCapsError(isExactDataRecord(value) && typeof value.code === 'string' ? value.code : null, parseGeneralImageWorkerSpendCapsRaise(value));
+    }
     // Exact keys: an unknown key or an unknown cause makes the body an unrecognised refusal, never a guessed one.
     const refusal = readExactDataRecord(value, { required: ['code', 'reason'], optional: ['receipt', 'cause', 'diagnostic'] });
     if (refusal && refusal.code === 'model-turn-refused' && typeof refusal.reason === 'string' && ['output-incomplete', 'invalid-json', 'invalid-proposal', 'wrong-role', 'provider-refused'].includes(refusal.reason) && (!Object.hasOwn(refusal, 'cause') || isGeneralImageModelRefusalCause(refusal.cause))) {
@@ -239,7 +245,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       if (refusal.receipt !== undefined && refusal.receipt !== null && receipt === null) throw new GeneralImageModelTurnError('invalid-model-receipt');
       throw new GeneralImageModelTurnError(refusal.reason as GeneralImageModelTurnFailureReason, receipt, null, isGeneralImageModelRefusalCause(refusal.cause) ? refusal.cause : null, diagnostic, parseGeneralImageEngineProblemHeader(problemHeader) ?? null);
     }
-    if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code);
+    if (isExactDataRecord(value) && (value.code === 'model-budget-exhausted' || value.code === 'model-allowance-unconfirmed' || value.code === 'model-repair-limit-reached' || value.code === 'routing-policy-changed' || value.code === 'model-provider-unavailable')) throw new GeneralImageModelTurnError(value.code, null, null, null, undefined, value.code === 'model-provider-unavailable' ? parseGeneralImageEngineProblemHeader(problemHeader) ?? null : null);
     const failure = parseGeneralImageImageServiceFailure(value);
     if (failure) throw new GeneralImageImageServiceError(failure.kind, failure.dispatch, failure.diagnostic, failure.reason, failure.receipt, failure.imageProviderRefusal, failure.detail);
     if (isExactDataRecord(value) && value.code === 'worker-update-required') throw new GeneralImageWorkerUpdateRequiredError();
@@ -423,9 +429,15 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error('The image worker returned an invalid response.');
     }
   }
-  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener): Promise<unknown> {
-    if (!onPartial && !onDispatch) return request(path, body, signal);
-    // The media parameter asks for the dispatch fact; an older worker matches the bare type and never sends one.
+  async function requestImageEdit(path: string, body: unknown, expected: Readonly<{ width: number; height: number }>, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener, onDispatch?: GeneralImageImageEditDispatchListener, options?: Readonly<{ refuseRepeat?: true; run?: string }>): Promise<unknown> {
+    const refuseRepeat = options?.refuseRepeat === true;
+    const run = options?.run;
+    // The media parameters ask for the dispatch fact, the caller's run id and for a repeated body in that run to be
+    // refused; an older worker matches the bare types and ignores them. Repeat parameters ride on the plain JSON type,
+    // so they never ask for a stream the caller did not want.
+    const jsonParams = [refuseRepeat ? 'repeats=refused' : null, run ? `run=${run}` : null].filter(Boolean).join('; ');
+    const jsonType = jsonParams ? `application/json; ${jsonParams}` : 'application/json';
+    if (!onPartial && !onDispatch) return request(path, body, signal, undefined, undefined, jsonParams ? jsonType : undefined);
     const ndjsonType = onDispatch ? 'application/x-ndjson; events=dispatched' : 'application/x-ndjson';
     const packetInput = binaryTransport ? clonePacketInput(body) : body;
     let packet = await prepareOutgoingPacket(packetInput, currentKnownRasters());
@@ -436,7 +448,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       Authorization: `Bearer ${pairing!.token}`,
       ...correlationHeaders(body),
       'Content-Type': packet ? IMAGE_PACKET_TYPE : 'application/json',
-      Accept: packet ? `${IMAGE_PACKET_TYPE}, ${ndjsonType}, application/json` : `${ndjsonType}, application/json`,
+      Accept: packet ? `${IMAGE_PACKET_TYPE}, ${ndjsonType}, ${jsonType}` : `${ndjsonType}, ${jsonType}`,
     };
     const maxStreamBytes = GENERAL_IMAGE_MAX_WIRE_BYTES * (GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS + 1);
     for (let attempt = 0; ; attempt += 1) {
@@ -642,13 +654,31 @@ export function createGeneralImageWorkerCapsClient(pairingUri: string) {
     async read(signal: AbortSignal) {
       return admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', null, signal)));
     },
-    async save(caps: GeneralImageWorkerSpendCaps, signal: AbortSignal) {
-      const sent = sendable(parseGeneralImageWorkerSpendCaps(caps));
-      const saved = admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', sent, signal)));
-      if (saved.sessionMicros !== sent.sessionMicros || saved.dailyMicros !== sent.dailyMicros) throw new Error('The image worker returned different spending limits.');
-      return saved;
+    /**
+     * Resolves to null once saved, or to the raise a person must confirm, with nothing changed yet. `confirmation` is null
+     * for a known raise, the engine's own answer once a person said yes, and absent when nothing goes up.
+     */
+    async save(caps: GeneralImageWorkerSpendCaps, signal: AbortSignal, confirmation?: string | null): Promise<GeneralImageWorkerSpendCapsRaise | null> {
+      const body = confirmation === undefined ? caps : { ...caps, confirmation };
+      const sent = sendable(parseGeneralImageWorkerSpendCapsRequest(body)).caps;
+      const same = (other: GeneralImageWorkerSpendCaps) => other.sessionMicros === sent.sessionMicros && other.dailyMicros === sent.dailyMicros;
+      try {
+        const saved = admitted(parseGeneralImageWorkerSpendCaps(await request('spend/caps', body, signal)));
+        if (!same(saved)) throw new Error('The image worker returned different spending limits.');
+        return null;
+      } catch (error) {
+        if (error instanceof GeneralImageSpendCapsError && error.raise && same(error.raise.to)) return error.raise;
+        throw error;
+      }
     },
   };
+}
+
+/** Reads or saves the quality choice of one project (`qualityChoiceProtocol.ts`). An older engine, or one with the choice off, refuses. */
+export function createQualityChoiceClient(pairingUri: string) {
+  const { request, admitted, sendable } = createTransport(pairingUri);
+  return async (asked: QualityChoiceRequest, signal: AbortSignal): Promise<QualityChoiceAnswer> =>
+    admitted(parseQualityChoiceAnswer(await request(QUALITY_CHOICE_PATH, sendable(parseQualityChoiceRequest(asked)), signal, SHORT_REQUEST_TIMEOUT_MS)));
 }
 
 /** Pairing remains memory-only and cannot select a remote recipient or follow a redirect. */
@@ -813,18 +843,18 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       }
       return await waitForSceneSamFlight(sceneSamInFlight, key, flight, signal);
     },
-    async imageEdit(input, signal, onPartial, onDispatch) {
+    async imageEdit(input, signal, onPartial, onDispatch, options) {
       const sent = input.framedInput === undefined && input.surgicalCheckpoint === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
         && input.approvedReferenceDigests === undefined && input.samePhotoReference === undefined
         && input.cropOnly === undefined && input.quality === undefined
         && input.patchKind === undefined ? input : parseGeneralImageServiceRequest(input);
-      if (!sent) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
+      if (!sent || (options?.run !== undefined && !IMAGE_EDIT_RUN_ID.test(options.run))) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
       const features = [GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),
         ...(localCriticAdvertised ? [GENERAL_IMAGE_LOCAL_CRITIC_FEATURE] : [])];
       const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(
-        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch,
+        `image-edit?features=${features.join(',')}`, sent, sent.framedInput?.transform.output ?? sent.source, signal, onPartial, onDispatch, options,
       )));
       if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.');
       return result;

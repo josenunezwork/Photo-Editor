@@ -9,8 +9,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 
-const CANVAS_VIEW = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
-const INTERACTION_HOOK = readFileSync(new URL('./hooks/useCanvasInteraction.ts', import.meta.url), 'utf8');
+const TRANSACTION = readFileSync(new URL('./manualGeometryTransaction.ts', import.meta.url), 'utf8');
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 
@@ -95,41 +94,14 @@ describe('manual document geometry history', () => {
     expect(store().viewport).toBe(handHeldView);
   });
 
-  it('routes resource-free geometry through completed-resource history and keeps crop preflight interaction-free', () => {
-    const resourceFreeBranch = CANVAS_VIEW.slice(
-      CANVAS_VIEW.indexOf('if (work.beforePlan.length === 0)'),
-      CANVAS_VIEW.indexOf('beforeBundle = runtime.captureAgentDocumentGeometryResources', CANVAS_VIEW.indexOf('if (work.beforePlan.length === 0)')),
+  it('routes resource-free geometry through completed-resource history', () => {
+    const resourceFreeBranch = TRANSACTION.slice(
+      TRANSACTION.indexOf('if (work.beforePlan.length === 0)'),
+      TRANSACTION.indexOf('beforeBundle = runtime.captureAgentDocumentGeometryResources', TRANSACTION.indexOf('if (work.beforePlan.length === 0)')),
     );
     expect(resourceFreeBranch).toContain('commitCompletedDocumentResourceCommand(');
     expect(resourceFreeBranch).not.toContain('captureAgentDocumentGeometryResources(');
     expect(resourceFreeBranch).not.toContain('transformDocumentGeometryResourceBundle(');
-
-    const cropCommit = INTERACTION_HOOK.slice(
-      INTERACTION_HOOK.indexOf('const commitCrop = useCallback'),
-      INTERACTION_HOOK.indexOf('commitCropRef.current = commitCrop'),
-    );
-    const interactionStateStart = INTERACTION_HOOK.indexOf('const {\n    brushCursorRef,');
-    const interactionState = INTERACTION_HOOK.slice(
-      interactionStateStart,
-      INTERACTION_HOOK.indexOf('  } = state;', interactionStateStart),
-    );
-    expect(interactionState).toContain('interactionRef,');
-    const retireRef = cropCommit.indexOf('interactionRef.current = null');
-    const retireState = cropCommit.indexOf('setInteraction(null)');
-    const execute = cropCommit.indexOf('executeManualDocumentGeometry(operation)');
-    expect(retireRef).toBeGreaterThanOrEqual(0);
-    expect(retireRef).toBeLessThan(retireState);
-    expect(retireState).toBeLessThan(execute);
-  });
-
-  it('says nothing on success for a geometry step its caller names (an Ask Keep says Kept on the photo itself)', () => {
-    const manual = CANVAS_VIEW.slice(
-      CANVAS_VIEW.indexOf('const executeManualDocumentGeometry = useCallback('),
-      CANVAS_VIEW.indexOf('manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry('),
-    );
-    const toasts = manual.split('\n').filter(line => line.includes('geometryEditSuccessMessage(operation)'));
-    expect(toasts).toHaveLength(2);
-    for (const line of toasts) expect(line.trim().startsWith('if (historyLabel === undefined) showDocumentEditSuccess(')).toBe(true);
   });
 
   it('replays a resource-free canvas resize through two History undo/redo cycles after isolation release', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
@@ -88,12 +88,18 @@ const ROW = 'focus-ring group flex min-h-8 w-full items-center gap-2 rounded px-
  * review (ProjectRoleMethods). One the runner would hold on every photo (text or layer steps, unrepeatable steps,
  * nothing to do) is refused here with its reason and Open in Editor, before any photo is read.
  */
-export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, preselectedId = null, storage }: {
+export function ProjectRunAutomationPicker({ emptyView, onClose, onOpenInEditor, onRoute, preselectedId = null, storage }: {
+  /** Draws the nothing-saved line. The opener passes DialogEmptyState: importing it here would give this leaf chunk an edge to another lazy chunk. */
+  emptyView?: (message: string) => ReactNode;
   onClose: () => void;
   /** Offered beside a refusal; absent when there is no photo to open. */
   onOpenInEditor?: () => void;
   onRoute: (route: ProjectRunAutomationRouteV1) => void;
-  /** "Run on this project": this automation's row is marked chosen and holds focus. Choosing it still takes a click, so a refusal shows as usual. */
+  /**
+   * "Run on this project": the automation is already chosen, so its route is handed back as soon as it is known and no
+   * list is shown. Nothing runs yet: the next screen names the automation, its steps and its photos, with Run on it.
+   * One that can't run opens the list on its refusal; one that is gone opens the plain list.
+   */
   preselectedId?: string | null;
   storage?: RecordedAutomationStorageLike | null;
 }) {
@@ -108,11 +114,26 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
   }, [storage]);
   const inventory = loaded?.inventory ?? null;
   const rows = useMemo(() => (loaded && loaded.inventory.status === 'readable'
-    ? loaded.inventory.automations.map((automation) => ({ automation, route: loaded.routeOf(automation) }))
+    ? loaded.inventory.automations.map((automation) => {
+      // One saved automation that no longer compiles is refused on its own row; the others stay on offer.
+      try { return { automation, route: loaded.routeOf(automation), blocker: loaded.blockerOf(automation) }; }
+      catch { return { automation, route: null, blocker: 'cannot-repeat' as const }; }
+    })
     : []), [loaded]);
   // Rows this version skips stay in storage untouched; the picker only counts them.
   const skipped = inventory?.status === 'readable' ? inventory.unreadableRows.length : 0;
+  const preselected = preselectedId === null ? null : rows.find(({ automation }) => automation.id === preselectedId) ?? null;
+  const handedOver = useRef(false);
+  useEffect(() => {
+    if (handedOver.current || !preselected) return;
+    handedOver.current = true;
+    if (preselected.blocker) setRefused({ blocker: preselected.blocker, name: preselected.automation.name });
+    else if (preselected.route) onRoute(preselected.route);
+  }, [preselected, onRoute]);
+  const detailId = useId();
   const [refused, setRefused] = useState<{ blocker: ProjectRunAutomationBlockerV1; name: string } | null>(null);
+  // Already chosen and not refused: the next screen is on its way, so no list flashes up first.
+  if (preselectedId !== null && (inventory === null || (preselected && !preselected.blocker))) return null;
   const footer = (
     <>
       {refused && onOpenInEditor ? <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onOpenInEditor} type="button">{PROJECT_RUN_AUTOMATION_COPY.openInEditor}</button> : null}
@@ -121,8 +142,9 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
   );
   return (
     <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} icon={Play} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
+      {inventory === null ? <p aria-busy="true" className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.loading}</p> : null}
       {inventory?.status === 'unreadable' ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
-      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
+      {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? emptyView?.(PROJECT_RUN_AUTOMATION_COPY.empty) ?? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
       {skipped > 0 ? (
         <p className="flex items-center gap-2 text-[12px] tabular-nums text-secondary">
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />{projectRunAutomationUnreadableRowsCopy(skipped)}
@@ -130,17 +152,19 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
       ) : null}
       {refused ? <ProjectRunAutomationRefusal blocker={refused.blocker} name={refused.name} /> : null}
       {rows.length > 0 ? (
-        <ul className="space-y-1">
-          {rows.map(({ automation, route }) => (
+        <ul className="mt-3 space-y-1">
+          {rows.map(({ automation, route, blocker }, index) => (
             <li key={automation.id}>
-              <button aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
+              {/* Named by the automation alone; the step count or the refusal is its description. */}
+              <button aria-label={automation.name} aria-describedby={`${detailId}-${index}`} aria-current={automation.id === preselectedId ? 'true' : undefined} autoFocus={automation.id === preselectedId}
                 className={ROW + (automation.id === preselectedId ? ' bg-accent-surface hover:bg-accent-surface-strong' : ' bg-control-fill hover:bg-control-fill-hover')} data-preselected={automation.id === preselectedId ? '' : undefined} type="button" onClick={() => {
-                const blocker = loaded!.blockerOf(automation);
                 if (blocker) setRefused({ blocker, name: automation.name });
-                else onRoute(route);
+                else if (route) onRoute(route);
               }}>
                 <CircleDot aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
-                <span className="min-w-0 flex-1 truncate">{automation.name}</span>
+                <span className="min-w-0 flex-1 truncate" title={automation.name}>{automation.name}</span>
+                <span className="shrink-0 text-[12px] font-normal tabular-nums text-secondary" id={`${detailId}-${index}`}>
+                  {blocker ? PROJECT_RUN_AUTOMATION_COPY.cannotRun : PROJECT_RUN_AUTOMATION_COPY.steps(automation.steps.length)}</span>
                 <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted group-hover:text-secondary" />
               </button>
             </li>

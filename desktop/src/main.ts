@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell, webContents, type MenuItemConstructorOptions } from 'electron';
 
 import {
   createEmitter,
@@ -27,23 +27,34 @@ import {
   type InvokeEventLike,
   type LoadedSections,
 } from './ipcRouter';
+import { batchProofRequest, createBatchCommand } from './batch/command';
+import { electronBatchDeps } from './batch/electron';
+import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
+import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
+import { attachWindowChrome, isWindowLook, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
+import { MIN_SIZE, placeWindow, readWindowState, rememberWindow } from './windowState';
 import {
   APP_ENTRY_URL,
   APP_SCHEME,
   applyContentsGuards,
   applyDownloadPolicy,
   applyPermissionPolicy,
+  applyRestrictedPickPolicy,
   createAppProtocolHandler,
   createWebPreferences,
+  isAppPageAlone,
   isAppUrl,
+  refusedPickMessage,
   type ContentsGuardOptions,
   type GuardedContents,
 } from './windowPolicy';
 
 const argv = process.argv.slice(1);
 const isSmoke = argv.includes('--smoke');
+/** The developer's hidden batch run (batch/command.ts). */
+const batchProof = batchProofRequest(argv);
 
 function argValue(name: string): string | undefined {
   const index = argv.indexOf(name);
@@ -58,10 +69,11 @@ applyMemoryFlags(app.commandLine, totalmem());
 // last files there after the process can remove it, so each smoke run sweeps earlier smoke folders
 // (this prefix only, older than ten minutes) instead.
 const SMOKE_PREFIX = 'gimpshop-desktop-smoke-';
-if (isSmoke) sweepSmokeFolders();
+const throwaway = isSmoke || batchProof !== null;
+if (throwaway) sweepSmokeFolders();
 // `--smoke-user-data <dir>` (smoke only) shares one data folder between two smoke runs, so the
 // single-instance lock, which is keyed by that folder, can be exercised by the package script.
-const smokeUserData = isSmoke ? (argValue('--smoke-user-data') ?? mkdtempSync(nodePath.join(tmpdir(), SMOKE_PREFIX))) : null;
+const smokeUserData = throwaway ? (argValue('--smoke-user-data') ?? mkdtempSync(nodePath.join(tmpdir(), SMOKE_PREFIX))) : null;
 app.setPath('userData', smokeUserData ?? nodePath.join(app.getPath('appData'), 'GIMPshop Desktop'));
 protocol.registerSchemesAsPrivileged([{
   scheme: APP_SCHEME,
@@ -141,17 +153,18 @@ export function quitAnswerScript(answered: boolean): string {
  * the zoom items, whose Cmd+= / Cmd+- / Cmd+0 belong to the canvas. Reload and the developer tools
  * are only in unpackaged builds.
  */
-export function viewMenu(isPackaged: boolean): MenuItemConstructorOptions {
+export function viewMenu(isPackaged: boolean, runBatch?: () => void): MenuItemConstructorOptions {
   const developer: MenuItemConstructorOptions[] = isPackaged ? [] : [
     { role: 'reload' },
     { role: 'toggleDevTools' },
+    ...(runBatch ? [{ label: 'Run a Folder Batch (Developer)…', click: () => runBatch() }] : []),
     { type: 'separator' },
   ];
   return { label: 'View', submenu: [...developer, { role: 'togglefullscreen' }] };
 }
 
 /** The app menu: "GIMPshop" with Settings… (Cmd+,), then File, Edit, View and Window. */
-export function appMenuTemplate(openSettings: () => void, isPackaged = true): MenuItemConstructorOptions[] {
+export function appMenuTemplate(openSettings: () => void, isPackaged = true, runBatch?: () => void): MenuItemConstructorOptions[] {
   return [
     {
       label: APP_MENU_NAME,
@@ -171,7 +184,7 @@ export function appMenuTemplate(openSettings: () => void, isPackaged = true): Me
     },
     { role: 'fileMenu' },
     { role: 'editMenu' },
-    viewMenu(isPackaged),
+    viewMenu(isPackaged, runBatch),
     { role: 'windowMenu' },
   ];
 }
@@ -405,7 +418,18 @@ async function run(): Promise<void> {
   app.on('web-contents-created', (_event, contents) => {
     applyContentsGuards(contents as unknown as GuardedContents, guardOptions);
   });
-  applyPermissionPolicy(appSession, contents => window !== null && !window.isDestroyed() && contents === window.webContents);
+  const isAppContents = (contents: unknown) => window !== null && !window.isDestroyed() && contents === window.webContents;
+  const appPageIsAlone = () => isAppPageAlone(window === null || window.isDestroyed() ? null : window.webContents, webContents.getAllWebContents());
+  applyPermissionPolicy(appSession, isAppContents, appPageIsAlone);
+  applyRestrictedPickPolicy(appSession, {
+    isAppContents,
+    appPageIsAlone,
+    photoFolders: () => (['desktop', 'documents', 'downloads'] as const).map(name => app.getPath(name)),
+    tellRefused: (isDirectory) => {
+      if (window === null || window.isDestroyed()) return;
+      void dialog.showMessageBox(window, { type: 'info', buttons: ['OK'], ...refusedPickMessage(isDirectory) }).catch(() => undefined);
+    },
+  });
   applyDownloadPolicy(appSession, () => app.getPath('downloads'), existsSync);
 
   const context = {
@@ -430,7 +454,25 @@ async function run(): Promise<void> {
     handle: (channel, listener) => ipcMain.handle(channel, (event, payload: unknown) => listener(event as unknown as InvokeEventLike, payload)),
   }, route);
 
-  const keptAliveBy = (): AliveReason | null => aliveReason(sections.sections.values());
+  // Only `npm --prefix desktop run build:batch` makes this folder; the package does not carry it yet.
+  const batchFolder = app.isPackaged ? nodePath.join(process.resourcesPath, 'batch') : nodePath.join(__dirname, '..', 'desktop-batch');
+  const batch = createBatchCommand({
+    host: () => electronBatchDeps(batchFolder, nodePath.join(app.getPath('userData'), 'batch')),
+    window: () => window,
+    title: APP_MENU_NAME,
+    ...(batchProof ? { log: (line: string) => process.stderr.write(`${line}\n`) } : {}),
+  });
+  const runChosenBatch = async (): Promise<void> => {
+    if (batch.running()) { await batch.stop(); return; }
+    const choose = async (message: string) => (await dialog.showOpenDialog({ message, properties: ['openDirectory', 'createDirectory'] })).filePaths[0];
+    const input = await choose('Choose the folder of photos');
+    const out = input === undefined ? undefined : await choose('Choose a new folder for the results');
+    if (input === undefined || out === undefined) return;
+    const end = await batch.run({ input, out });
+    void dialog.showMessageBox({ message: end.stopped ? 'Stopped. Finished photos are saved.' : `The batch ended (exit ${String(end.exitCode)}).`, detail: out });
+  };
+
+  const keptAliveBy = (): AliveReason | null => (batch.running() ? 'work' : aliveReason(sections.sections.values()));
   const unloadGuard = createUnloadGuard({
     reason: keptAliveBy,
     answerPage: async (answered) => {
@@ -440,16 +482,18 @@ async function run(): Promise<void> {
     },
     quit: () => app.quit(),
     confirm: (kind, reason) => {
+      // Nobody answers a sheet in a smoke run, and a sheet stops this process, its time limit included.
+      if (isSmoke) return true;
       const options = quitSheet({ reason, kind });
       const parent = window !== null && !window.isDestroyed() ? window : null;
       // A sheet hangs off its window, so a hidden window is shown first.
-      if (parent !== null && !isSmoke) showHiddenWindow(parent);
+      if (parent !== null) showHiddenWindow(parent);
       return (parent === null ? dialog.showMessageBoxSync(options) : dialog.showMessageBoxSync(parent, options)) === 0;
     },
   });
   app.on('before-quit', (event: { preventDefault: () => void }) => unloadGuard.beforeQuit(event));
   app.on('will-quit', createStopThenQuitHandler({
-    stop: async () => { await stopSectionsWithin(sections, { onHung: name => process.stderr.write(`desktop: section ${name} did not stop in time; quitting without it\n`) }); },
+    stop: async () => { await batch.stop(); await stopSectionsWithin(sections, { onHung: name => process.stderr.write(`desktop: section ${name} did not stop in time; quitting without it\n`) }); },
     hideWindows: () => { for (const open of BrowserWindow.getAllWindows()) open.hide(); },
     app,
   }));
@@ -467,20 +511,38 @@ async function run(): Promise<void> {
   openRouter.attach(paths => { app.emit(OPEN_PATHS_EVENT, paths); });
   const hash = initialHash(sections);
 
+  const statePath = nodePath.join(app.getPath('userData'), 'window-state.json');
+  const savedState = throwaway ? null : readWindowState(statePath);
+  const mainScreen = screen.getPrimaryDisplay();
+  const workAreas = [mainScreen, ...screen.getAllDisplays().filter(display => display.id !== mainScreen.id)].map(display => display.workArea);
   window = new BrowserWindow({
     show: false,
-    width: 1440,
-    height: 900,
-    minWidth: 960,
-    minHeight: 600,
+    ...placeWindow(savedState?.bounds ?? null, workAreas),
+    minWidth: MIN_SIZE.width,
+    minHeight: MIN_SIZE.height,
     title: 'GIMPshop',
-    backgroundColor: '#1c1c1e',
+    titleBarStyle: 'hidden',
+    trafficLightPosition: TRAFFIC_LIGHTS,
+    backgroundColor: windowBackground(false),
     webPreferences: createWebPreferences({
       preload: nodePath.join(__dirname, 'preload.js'),
       devTools: !app.isPackaged || process.env.GIMPSHOP_DESKTOP_DEVTOOLS === '1',
     }),
   });
-  if (!isSmoke) window.once('ready-to-show', () => window?.show());
+  const applyLook = attachWindowChrome(window);
+  ipcMain.on(WINDOW_LOOK_CHANNEL, (event, look: unknown) => {
+    if (isAppContents(event.sender) && isWindowLook(look)) applyLook(look);
+  });
+  if (!throwaway) {
+    rememberWindow(window, statePath);
+    window.once('ready-to-show', () => {
+      const target = window;
+      if (target === null || target.isDestroyed()) return;
+      if (savedState?.maximized) target.maximize();
+      target.show();
+      if (savedState?.fullScreen) target.setFullScreen(true);
+    });
+  }
   let hiddenNoticeShown = null as InstanceType<typeof Notification> | null;
   window.on('close', createWindowCloseHandler({
     reason: keptAliveBy,
@@ -509,7 +571,9 @@ async function run(): Promise<void> {
     if (target === null || target.isDestroyed()) return;
     target.show();
     void target.webContents.executeJavaScript(openSettingsScript(), true).catch(() => undefined);
-  }, app.isPackaged)));
+  }, app.isPackaged, existsSync(batchFolder) ? () => {
+    void runChosenBatch().catch((error: unknown) => { dialog.showErrorBox('The batch did not start', String(error)); });
+  } : undefined)));
 
   if (isSmoke) {
     const win = window;
@@ -524,12 +588,22 @@ async function run(): Promise<void> {
     setTimeout(() => {
       process.stdout.write(`${JSON.stringify({ ok: false, checks: { timeout: false } })}\n`);
       finish(1);
-    }, 90_000).unref();
+    }, SMOKE_TIMEOUT_MS).unref();
   }
   await window.loadURL(APP_ENTRY_URL + hash);
+  if (batchProof === null) return;
+  const { stopAfterMs, ...request } = batchProof;
+  if (stopAfterMs !== undefined) setTimeout(() => { void batch.stop(); }, stopAfterMs);
+  const end = await batch.run(request);
+  process.stdout.write(`${JSON.stringify(end)}\n`);
+  await stopSections(sections);
+  finish(end.exitCode ?? (end.stopped ? 0 : 1));
 }
 
 // --- Smoke -----------------------------------------------------------------------------------
+
+/** Long enough for the real-use checks on a busy Mac; package.mjs waits longer than this for each smoke. */
+const SMOKE_TIMEOUT_MS = 150_000;
 
 /** Runs in the page's main world. Returns named booleans; never throws. */
 export function rendererChecks(workerUrl: string | null): string {
@@ -633,7 +707,19 @@ async function runSmoke(
   } catch {
     checks.renderer = false;
   }
+  Object.assign(checks, await fileAccessSmoke(window, dialog));
   checks['window-open-denied-by-handler'] = (denials['window-open'] ?? 0) >= 1;
+  Object.assign(checks, await realUseChecks({
+    page: {
+      run: script => window.webContents.executeJavaScript(script, true) as Promise<unknown>,
+      reload: () => new Promise((resolve) => {
+        window.webContents.once('did-finish-load', () => resolve());
+        window.webContents.reload();
+      }),
+    },
+    dialog,
+    log: (line) => { process.stderr.write(`${line}\n`); },
+  }));
 
   // Chromium asks will-frame-navigate first; a refusal there means will-navigate never fires.
   const navigationDenials = () => (denials.navigate ?? 0) + (denials['frame-navigate'] ?? 0);

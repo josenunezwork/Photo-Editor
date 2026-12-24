@@ -4,6 +4,7 @@ import {
   TOOL_SHORTCUTS,
   adjacentLayerId,
   OPACITY_DIGIT_CHORD_MS,
+  applyFlowKey,
   applyOpacityKey,
   ariaKeyShortcut,
   blendModeKeyDirection,
@@ -23,7 +24,6 @@ import {
   isLocalShortcutBoundary,
   isAutomationWorkspaceTarget,
   shouldIgnoreGlobalEditorKeymapEvent,
-  shortcutAccessibleLabel,
   shortcutDisplayLabel,
   shortcutPlatform,
   toolForKey,
@@ -35,13 +35,14 @@ import {
   filterShortcutSections,
   shortcutSearchEmptyState,
 } from './shortcutHelp';
-import { CULL_SHORTCUT_HINTS } from './cullKeys';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolStatus';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolOptionControls';
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry
 // IMP53 removed, and it would go stale the next time a tool is added.
 import { TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
+import type { ToolId } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 
 
@@ -465,6 +466,14 @@ describe('editorKeymapAllowedInHub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'F1' }))).toBe(true);
   });
 
+  it('never lets Undo or Redo pressed on a project page reach the photo open behind it', () => {
+    for (const command of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(editorKeymapAllowedInHub(evt({ key: 'z', ...command }), true)).toBe(false);
+      expect(editorKeymapAllowedInHub(evt({ key: 'z', shiftKey: true, ...command }), true)).toBe(false);
+    }
+    expect(editorKeymapAllowedInHub(evt({ key: 'y', ctrlKey: true }), true)).toBe(false);
+  });
+
   it('allows Save only for a project photo still open behind the hub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true }), true)).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 's', ctrlKey: true }), true)).toBe(true);
@@ -506,6 +515,7 @@ describe('shortcut search helpers', () => {
 
   it('filters by action label, shortcut, and section title', () => {
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'duplicate').flatMap((section) => section.rows)).toEqual([
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
       { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
@@ -569,7 +579,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(26);
+    expect(countShortcutRows(tools)).toBe(27);
     expect(countShortcutRows([])).toBe(0);
   });
 
@@ -661,11 +671,6 @@ describe('shortcut accessibility helpers', () => {
     expect(ariaKeyShortcut(SHORTCUTS.quickExport)).toBe('Alt+Shift+Meta+E Alt+Shift+Control+E');
     expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H Shift+Control+H');
     expect(ariaKeyShortcut(SHORTCUTS.peekBeforeEffects)).toBe('\\');
-  });
-
-  it('builds toolbar labels that include the visible shortcut text', () => {
-    expect(shortcutAccessibleLabel('Brush', TOOL_SHORTCUTS.brush)).toBe('Brush tool, shortcut B');
-    expect(shortcutAccessibleLabel('Free Transform', TOOL_SHORTCUTS.transform)).toBe('Free Transform tool, shortcut Cmd+T');
   });
 });
 
@@ -1159,6 +1164,7 @@ describe('brushKeyPatch', () => {
     healAutomatic: false,
     healHardness: 50,
     liquifySize: 120,
+    quickSelectSize: 60,
   } as const;
   const size = (direction: 1 | -1) => ({ direction, kind: 'size' as const });
   const hardness = (direction: 1 | -1) => ({ direction, kind: 'hardness' as const });
@@ -1166,6 +1172,7 @@ describe('brushKeyPatch', () => {
   it('resizes the Liquify brush, not the Brush size, while Liquify is in hand', () => {
     expect(brushKeyPatch('liquify', options, size(1))).toEqual({ liquifySize: 130 });
     expect(brushKeyPatch('liquify', options, size(-1))).toEqual({ liquifySize: 110 });
+    expect(brushKeyPatch('quickSelect', options, size(1))).toEqual({ quickSelectSize: 65 });
   });
 
   it('clamps Liquify at its own slider range', () => {
@@ -1242,6 +1249,22 @@ describe('applyOpacityKey', () => {
 
     expect(applyOpacityKey({ activeTool: 'smudge', document: makeDoc('layer-1'), setLayerOpacity, updateToolOptions }, 0)).toBe(true);
     expect(setLayerOpacity).toHaveBeenCalledWith('layer-1', 1);
+  });
+});
+
+describe('applyFlowKey', () => {
+  const press = (activeTool: ToolId, digit: number) => {
+    const updateToolOptions = vi.fn();
+    return { handled: applyFlowKey({ activeTool, updateToolOptions }, digit), calls: updateToolOptions.mock.calls };
+  };
+
+  it.each(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge'] as const)('sets the Flow of %s', (tool) => {
+    expect(press(tool, 3)).toEqual({ handled: true, calls: [[{ brushFlow: 30 }]] });
+    expect(press(tool, 0)).toEqual({ handled: true, calls: [[{ brushFlow: 100 }]] });
+  });
+
+  it.each(['smudge', 'heal', 'bucket', 'gradient', 'move', 'marquee'] as const)('leaves %s, which has no Flow, alone', (tool) => {
+    expect(press(tool, 5)).toEqual({ handled: false, calls: [] });
   });
 });
 

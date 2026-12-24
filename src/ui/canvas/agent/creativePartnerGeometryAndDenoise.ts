@@ -1,3 +1,4 @@
+import { withLayerFingerprintV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import type { CropOperation, DocumentGeometryOperation, DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import { planDocumentGeometryResources, transformDocumentGeometryResourceBundle, type DocumentGeometryResourceWork } from '@/engine/documentGeometryResources';
 import { disposeAgentDocumentGeometryResourceBundle, type AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
@@ -6,8 +7,11 @@ import type { TransientLayerResourceRequestV1 } from '@/lib/shell/transientResou
 import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
 import { layerRotationCenter } from '@/lib/layer/layerTransform';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { layerUnitMap, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
+import type { LayoutTransform } from '@/lib/marketplace/layout';
 import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { Compositor } from '@/engine/Compositor';
+import { scaleAdjustmentEffectsForPreview } from '@/engine/askDraftPreview';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { describeCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import {
@@ -16,13 +20,15 @@ import {
   type DenoiseOperationValueV1,
   type StraightenOperationValueV1,
 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { findSolidSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
+import { findSubjectBackdropV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { addSubjectContactShadow, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
+import { srgbToLinear } from '@/lib/color/color';
+import { addSubjectContactShadow, buildRebuiltShadowField, encodeLinearFrameFast, frameSubjectOnBackground, replaceSubjectBackground, upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createAdjustmentLayer, createId, type Layer } from '@/model/Layer';
+import { layerWithMappedAreas } from '@/lib/layer/layerSetTransform';
 import { constrainRotatedCrop, cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
 import { mapLayerMaskOffset } from '@/lib/document/documentReorientation';
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
@@ -57,6 +63,8 @@ export interface SplitCreativeAssignmentGraphV1 {
   /** “Lift this” / “duplicate this”: the marked region's pixels onto a new layer at Keep; the draft changes nothing. */
   readonly layerFromArea: Readonly<{ cut: boolean; regionId: string }> | null;
   readonly backdropRgb: readonly [number, number, number] | null;
+  /** The background is removed in the same draft: the product is moved or shaded with nothing behind it. */
+  readonly transparentBackdrop: boolean;
   readonly changesDocumentPixelsOrGeometry: boolean;
 }
 
@@ -71,7 +79,7 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
   let layerFromArea: SplitCreativeAssignmentGraphV1['layerFromArea'] = null;
   const backdrop = operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
-    ? findSolidSubjectBackdropV1(graph) : null;
+    ? findSubjectBackdropV1(graph) : null;
   const mappedOperations = operations.filter(op => {
     if (op.kind === 'crop') {
       if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || (op.outputSquarePixels ?? 0) > 0) {
@@ -138,7 +146,8 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
     floorShadow,
     markRemoval,
     layerFromArea,
-    backdropRgb: backdrop ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
+    backdropRgb: backdrop?.transparentPermille === 0 ? [backdrop.redByte, backdrop.greenByte, backdrop.blueByte] : null,
+    transparentBackdrop: backdrop?.transparentPermille === 1000,
     changesDocumentPixelsOrGeometry: crop !== null || straighten !== null || denoise !== null || frameSubject !== null || floorShadow !== null || markRemoval !== null || layerFromArea !== null,
   };
 }
@@ -223,9 +232,11 @@ export function applyStraightenPreviewTransformV1(
   if (!(fitted.w > 0) || !(fitted.h > 0)) return rotated;
   const zoomFactor = Math.max(document.width / fitted.w, document.height / fitted.h);
   const center = { x: document.width / 2, y: document.height / 2 };
+  const zoom = { a: zoomFactor, b: 0, c: 0, d: zoomFactor, e: center.x * (1 - zoomFactor), f: center.y * (1 - zoomFactor) };
   return {
     ...rotated,
-    layers: rotated.layers.map(rotatedLayer => {
+    layers: rotated.layers.map(source => {
+      const rotatedLayer = layerWithMappedAreas(source, zoom, document);
       if (rotatedLayer.type !== 'raster' && !rotatedLayer.hasMask) return rotatedLayer;
       const layer = mapLayerMaskOffset(rotatedLayer, offset => ({ x: offset.x * zoomFactor, y: offset.y * zoomFactor }));
       if (layer.quad) {
@@ -294,7 +305,9 @@ export async function prepareDenoisePreviewDocumentV1(input: Readonly<{
     activeLayerId: compiledDocument.activeLayerId === baseLayer.id ? previewLayerId : compiledDocument.activeLayerId,
     layers: compiledDocument.layers.map((layer, index) => (
       index === 0 && layer.id === baseLayer.id
-        ? { ...layer, id: previewLayerId, sourceSize: { w: sample.width, h: sample.height } }
+        // The photo's own filters are measured in its pixels; this copy has fewer of them.
+        ? { ...layer, id: previewLayerId, sourceSize: { w: sample.width, h: sample.height },
+            effects: scaleAdjustmentEffectsForPreview(layer.effects, sample.width / width) }
         : layer
     )),
   };
@@ -331,7 +344,10 @@ export function framedLayersWithLookV1(after: Document, compiled: Document,
   const size = { w: after.width, h: after.height };
   const framed = new Map(after.layers.map(layer => [layer.id, layer]));
   return compiled.layers.flatMap(layer => {
-    const existing = framed.get(layer.id), effects = structuredClone([...pick(layer.effects)]);
+    const existing = framed.get(layer.id);
+    // The frame moved the picture under a canvas-sized look, so its area comes from the framed layer.
+    const areas = new Map(existing?.effects.map(effect => [effect.id, effect.area]));
+    const effects = structuredClone([...pick(layer.effects)]).map(effect => effect.area && areas.get(effect.id) ? { ...effect, area: areas.get(effect.id) } : effect);
     return existing ? [{ ...existing, effects }]
       : effects.length ? [{ ...structuredClone(layer), effects, size: { ...size }, sourceSize: { ...size } }] : [];
   });
@@ -359,9 +375,13 @@ export function installOrderedFrameEffectsV1(
   });
   const layers = framedLayersWithLookV1(after, compiled, beforeOnly);
   // The frame's own look layer ignores a marquee drawn after Keep, as every other owned Ask layer does.
-  if (trailing.length) layers.push(createAdjustmentLayer({
-    id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects: trailing, adjustmentSelection: 'ignore',
-  }));
+  if (trailing.length) {
+    // They leave the photo's own pixels for the framed picture, and their areas stay on the same part of it.
+    const effects = rebaseAdjustmentAreas(trailing, layerUnitMap(after.layers[0]!, after.width, after.height), unitRectMap(0, 0, after.width, after.height));
+    layers.push(withLayerFingerprintV1(createAdjustmentLayer({
+      id: adjustmentLayerId, name: after.name, width: after.width, height: after.height, effects, adjustmentSelection: 'ignore',
+    }), false, () => true));
+  }
   return { ...after, layers };
 }
 
@@ -468,6 +488,34 @@ export function resolveBackdropRgbForSubjectFrame(
   return null;
 }
 
+/** The product at its own coverage with nothing behind it, over a floor shadow drawn as black that is see-through too. */
+function seeThroughProductPixels(width: number, height: number, alpha: Float32Array, shadowStrength: number | null,
+  linearColour: (pixel: number, channel: number) => number): Uint8Array {
+  const shadow = shadowStrength === null ? null : buildRebuiltShadowField(alpha, width, height, shadowStrength, true);
+  const out = new Uint8Array(width * height * 4);
+  for (let pixel = 0; pixel < alpha.length; pixel += 1) {
+    const covered = alpha[pixel]!, total = covered + (1 - covered) * (shadow?.[pixel] ?? 0);
+    const at = pixel * 4;
+    out[at + 3] = Math.round(total * 255);
+    if (covered === 0 || out[at + 3] === 0) continue;
+    for (let channel = 0; channel < 3; channel += 1) {
+      out[at + channel] = encodeLinearFrameFast(Math.min(1, covered * linearColour(pixel, channel) / total));
+    }
+  }
+  return out;
+}
+
+const SRGB8_LINEAR = Float64Array.from({ length: 256 }, (_, byte) => srgbToLinear(byte / 255));
+
+/** Areas follow the product to its new place in the frame. `moved` goes from source pixels to frame pixels. */
+export function areasInSubjectFrameV1<T extends Pick<Layer, 'effects'>>(layer: T, moved: LayoutTransform | null,
+  source: Readonly<{ width: number; height: number }>, frame: Readonly<{ width: number; height: number }>): T {
+  if (!moved) return layer;
+  const across = moved.scale * source.width, down = moved.scale * source.height;
+  const effects = remapAdjustmentAreas(layer.effects, unitRectMap(-moved.translateX / across, -moved.translateY / down, frame.width / across, frame.height / down));
+  return effects === layer.effects ? layer : { ...layer, effects };
+}
+
 export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   width: number;
   height: number;
@@ -476,18 +524,32 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
   background: readonly [number, number, number];
   sourceAlphaCutout: boolean;
   replaceBackdrop: boolean;
+  /** The background is removed in this draft. A photo that is already a cut-out stays one without it. */
+  transparentBackdrop: boolean;
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   targetWidth: number;
   targetHeight: number;
   sweep?: ReturnType<typeof estimateStudioSweepField> | null;
-}>): Readonly<{ width: number; height: number; rgba: Uint8Array }> | null {
+}>): Readonly<{ width: number; height: number; rgba: Uint8Array; moved: LayoutTransform | null }> | null {
   const { width, height, rgba, subjectAlpha, background, sourceAlphaCutout, replaceBackdrop, frameSubject, floorShadow, targetWidth, targetHeight } = input;
   const sweep = input.sweep !== undefined ? input.sweep : (sourceAlphaCutout ? null : estimateStudioSweepField({ width, height, data: rgba }));
   const shadowStrength = floorShadow ? floorShadow.strengthPermille / 500 : 1;
+  // Only an extension to a square fills in behind a cut-out: its new room is the request.
+  const seeThrough = input.transparentBackdrop || sourceAlphaCutout && !replaceBackdrop && frameSubject?.square !== 1;
+  const frameSeeThrough = (targetFill: number) => {
+    const framed = frameSubjectOnBackground({
+      width, height, rgba, subjectAlpha, background: [0, 0, 0], sourceHasStraightAlpha: sourceAlphaCutout,
+      targetSize: { width: targetWidth, height: targetHeight }, targetFill, shadow: 'none', sweep,
+    });
+    // Over black, each channel is the product's own light times its coverage.
+    return { width: framed.width, height: framed.height, rgba: seeThroughProductPixels(framed.width, framed.height, framed.alpha,
+      floorShadow ? shadowStrength : null, (pixel, channel) => SRGB8_LINEAR[framed.rgba[pixel * 4 + channel]!]! / framed.alpha[pixel]!), moved: framed.transform };
+  };
   try {
     if (frameSubject) {
       const targetFill = Math.max(0.3, Math.min(0.96, 1 - 2 * (frameSubject.marginPermille / 1000)));
+      if (seeThrough) return frameSeeThrough(targetFill);
       const framed = frameSubjectOnBackground({
         width,
         height,
@@ -502,16 +564,17 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
         allowNearBottomShadow: floorShadow !== null,
         sweep,
       });
-      return { width: framed.width, height: framed.height, rgba: framed.rgba };
+      return { width: framed.width, height: framed.height, rgba: framed.rgba, moved: framed.transform };
     }
     if (floorShadow) {
-      if (!sourceAlphaCutout && !replaceBackdrop) {
-        return { width, height, rgba: addSubjectContactShadow(width, height, rgba, subjectAlpha, shadowStrength) };
+      if (!sourceAlphaCutout && !replaceBackdrop && !seeThrough) {
+        return { width, height, rgba: addSubjectContactShadow(width, height, rgba, subjectAlpha, shadowStrength), moved: null };
       }
       const bbox = wholeProductBounds(subjectAlpha, { width, height });
       const borderBand = Math.max(8, Math.round(Math.min(width, height) * 0.045));
       // Tightly cropped cutouts touching the bottom edge need a subtle floor margin so the rebuilt shadow is visible.
       if (bbox && sourceAlphaCutout && bbox.y + bbox.height - 1 >= height - borderBand) {
+        if (seeThrough) return frameSeeThrough(0.88);
         const framed = frameSubjectOnBackground({
           width,
           height,
@@ -526,7 +589,13 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
           allowNearBottomShadow: true,
           sweep: null,
         });
-        return { width: framed.width, height: framed.height, rgba: framed.rgba };
+        return { width: framed.width, height: framed.height, rgba: framed.rgba, moved: framed.transform };
+      }
+      if (seeThrough) {
+        const cutout = sourceAlphaCutout ? { foreground: rgba, alpha: Float32Array.from(subjectAlpha, value => value / 255) }
+          : replaceSubjectBackground({ width, height, rgba, subjectAlpha, background: [0, 0, 0], shadow: 'none', sweep });
+        return { width, height, rgba: seeThroughProductPixels(width, height, cutout.alpha, shadowStrength,
+          (pixel, channel) => SRGB8_LINEAR[cutout.foreground[pixel * 4 + channel]!]!), moved: null };
       }
       const shadowed = replaceSubjectBackground({
         width,
@@ -540,12 +609,24 @@ export function renderSubjectFrameOrShadowPixels(input: Readonly<{
         allowNearBottomShadow: true,
         sweep,
       });
-      return { width: shadowed.width, height: shadowed.height, rgba: shadowed.rgba };
+      return { width: shadowed.width, height: shadowed.height, rgba: shadowed.rgba, moved: null };
     }
     return null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The product's outline at full size, for Keep. It comes from the same place as the draft's: the photo as it is shown.
+ * After a kept background removal the photo layer itself is still opaque, so its own alpha is not the outline.
+ */
+export async function fullSizeSubjectAlphaV1(context: SubjectFrameRenderContextV1,
+  working: NonNullable<Awaited<ReturnType<SubjectFrameRenderContextV1['getWorking']>>>,
+  size: Readonly<{ width: number; height: number }>, signal: AbortSignal): Promise<Uint8Array> {
+  const full = await context.getFullAlpha(signal);
+  return full?.length === size.width * size.height ? full
+    : upsampleAlpha8Bilinear(working.alpha, working.width, working.height, size.width, size.height);
 }
 
 export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readonly<{
@@ -555,10 +636,11 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   frameSubject: FrameSubjectOperationValueV1 | null;
   floorShadow: FloorShadowOperationValueV1 | null;
   backdropRgb: SplitCreativeAssignmentGraphV1['backdropRgb'];
+  transparentBackdrop: boolean;
   context: SubjectFrameRenderContextV1;
   signal: AbortSignal;
 }>): Promise<Readonly<{ document: Document; previewLayerId: string }> | null> {
-  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, backdropRgb, context, signal } = input;
+  const { compiledDocument, sourceDocument, renderer, frameSubject, floorShadow, backdropRgb, transparentBackdrop, context, signal } = input;
   const baseLayer = sourceDocument.layers[0];
   if (!baseLayer || baseLayer.type !== 'raster') return null;
   const working = await context.getWorking(signal);
@@ -581,7 +663,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     sample.width,
     sample.height,
     sourceAlphaCutout,
-    backdropRgb,
+    backdropRgb ?? (transparentBackdrop ? [0, 0, 0] : null),
     sweep,
   );
   if (!background) return null;
@@ -605,6 +687,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     background,
     sourceAlphaCutout,
     replaceBackdrop: backdropRgb !== null,
+    transparentBackdrop,
     frameSubject,
     floorShadow,
     targetWidth: previewW,
@@ -614,9 +697,14 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
   if (!rendered || signal.aborted) return null;
 
   const previewLayerId = createId('cp-subject-frame-preview');
+  const compiledLayer = compiledDocument.layers[0];
+  // Filter sizes follow the smaller copy, as in the noise draft, which may already have shrunk this layer once.
+  const effectScale = previewScale * (baseLayer.sourceSize.w / Math.max(1, compiledLayer?.sourceSize.w ?? baseLayer.sourceSize.w));
+  const inFrame = <T extends Pick<Layer, 'effects'>>(layer: T) => areasInSubjectFrameV1(layer, rendered.moved, sample, rendered);
   const framedLayer = {
     ...baseLayer,
-    ...compiledDocument.layers[0],
+    ...compiledLayer,
+    effects: scaleAdjustmentEffectsForPreview(inFrame(compiledLayer ?? baseLayer).effects, effectScale),
     id: previewLayerId,
     size: { w: targetDocWidth, h: targetDocHeight },
     sourceSize: { w: rendered.width, h: rendered.height },
@@ -630,7 +718,7 @@ export async function prepareSubjectFrameOrShadowPreviewDocumentV1(input: Readon
     layers: compiledDocument.layers.map((layer, index) => (
       index === 0 && layer.id === baseLayer.id
         ? framedLayer
-        : { ...layer, size: { w: targetDocWidth, h: targetDocHeight } }
+        : { ...inFrame(layer), size: { w: targetDocWidth, h: targetDocHeight } }
     )),
   };
   return { document: previewDocument, previewLayerId };

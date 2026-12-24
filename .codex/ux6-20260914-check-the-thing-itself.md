@@ -209,7 +209,7 @@ src/state/editorStore.ts → R6-D only (H9-1, cf-f9-7). H9-2 (R6-B) reads its si
 :965-974 but writes only positional arguments in CanvasView — noted both ways. -
 src/ui/panels/LayersPanel.tsx → R6-C only. cf-f9-7's store half sits in R6-D and its menu-
 label half here; h4-3's one-line pass at :1634 comes from R6-E's prop. Both noted. -
-src/ui/panels/PropertiesPanel.tsx → R6-I only. Contested by four items (h1-carries-prose
+src/ui/panels/AdjustPanel.tsx → R6-I only. Contested by four items (h1-carries-prose
 swaps, h7-inspector-identity-eyebrow, h4-3 call site, h1-refusal-reason site); resolved by
 giving the Inspector and src/ui/panels/properties/* to the contract lane, which collapses
 three would-be cross-lane edges into same-lane edits. - src/ui/layout/AppShell.tsx → R6-F
@@ -305,7 +305,7 @@ composition safe. If a lane changes it to a literal, the composition has drifted
 src/theme/tokens.contrast.test.ts's measured ratios (11.45 / 5.59 / 4.27 / 3.91). R6-I moves
 the table into a module and keeps the unit test importing it; the numbers themselves must
 not change, because no lane retunes a token and src/theme/tokens.css is edited by nobody. -
-src/ui/panels/LayersPanel.rowWidth.test.ts:55-66 — the 184 px name-width arithmetic. R6-C
+the LayersPanel row-width test (removed 2026-12-22) — the 184 px name-width arithmetic. R6-C
 must EXTEND it to include the new indent, never relax it; the 132 px figure in its header
 comment is the defect it was written against. MUTATION AUDIT (new guards only, per the
 landing rule): R6-B's dialog-footer AST rule (restore one h-8 → red naming the file:line),
@@ -678,7 +678,7 @@ spec's integration instructions are recorded last.
 > refusal reason in its accessible name: `:10664`/`:10709`/`:10713` zoom out/in/fit take
 > `label={…Meta.label}` → `viewportZoomActionLabel` (`src/lib/shell/viewportZoom.ts:74-82`
 > returns `'Open a document to ' + meta.disabledVerb`); `:10759`/`:10762` rulers and pixel
-> grid → `canvasHudToggleLabel` (`src/lib/shell/canvasHud.ts:33-40` returns
+> grid → `canvasHudToggleLabel` (`canvasHud.ts:33-40`, a file since deleted, returns
 > `DISABLED_TOGGLE_LABELS[toggle]`); `:10726` the `100%` actual-size button takes `aria-
 > label={actualSizeMeta.label}` on the same disabled-verb path; `:10667-10679` the zoom
 > input's wrapper `<div>` takes `aria-label={zoomInputMeta.ariaLabel}` with
@@ -928,7 +928,7 @@ spec's integration instructions are recorded last.
 
 > **DEVIATION (implementation, 2026-09-14):** **CONFIRMATIONS of the brief's own stated
 > corrections, each re-checked at `92f3939c` before building on it:**
-> `src/ui/primitives/ScrubValue.test.ts` did not exist — created. `toolStatus.ts:1351`, not
+> `ScrubValue.test.ts` did not exist — created. `toolStatus.ts:1351`, not
 > `:1352`, is `options.textFontFamily` (the function opens at `:1350`).
 > `ToolOptionsBar.tsx:2261`, not `:2262`, is the `w-[118px]` wrapper. The selection status-
 > bar field is `{ minWidth: 1536, rank: 7 }`, so the brief is right that a 1280 px check is
@@ -1223,7 +1223,7 @@ spec's integration instructions are recorded last.
 > and :3822 — an existing test asserts the DOM `.disabled` property on those exact nodes.**
 > The brief warns to check for `toBeDisabled()`; the real assertions use the `.disabled`
 > property, which is the same trap.
-> `src/ui/panels/PropertiesPanel.effectStack.test.tsx:134,135,140,141,212,213` assert
+> `src/ui/panels/AdjustPanel.effectStack.test.tsx:134,135,140,141,212,213` assert
 > `button('Move Brightness-Contrast up').disabled === true` etc. TooltipIconButton's
 > disabled branch renders a `role="button"` SPAN, where `.disabled` is `undefined`. That
 > file is not in my ownership list, so the swap was not made.

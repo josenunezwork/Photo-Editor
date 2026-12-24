@@ -3,6 +3,7 @@ import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import type { AskProgressiveDisplay, AskSlots } from './askPresentationTypes';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_DECISION_COPY, ASK_PRIMARY_CLASS, askKeptPartial } from './askCopy';
 import { useAskKeep, type AskKeepControl } from './useAskKeep';
@@ -51,7 +52,7 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
   // the runtime's own availability happens to say.
   const progressing = progressive !== null;
   const ownKeep = useAskKeep({ view, onKeep, progressing });
-  const { canKeep, pending, checking, reason, failure, keep } = keepControl ?? ownKeep;
+  const { canKeep, pending, checking, samePhoto, unchecked, reason, failure, keep } = keepControl ?? ownKeep;
   // CP1 §11: a committed Keep leaves a receipt, not a Keep control that can only refuse.
   // It clears the moment the next draft starts (publication leaves `committed`) or the
   // person changes the photo themselves (`sourceStatus` stops being `current`).
@@ -106,11 +107,11 @@ export function AskDecisionSlot({ view, onKeep, external, onUseCurrentPhoto, onR
       : decision?.kind === 'no-change' ? <>
         <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.noChange}</p>
         <button type="button" className={ASK_CONTROL_CLASS} onClick={onUseCurrentPhoto} disabled={!view.actions['dismiss-preview'].enabled}>{ASK_COPY.noChangeAction}</button>
-      </> : keepElsewhere ? partial ? <p className="text-[11px] leading-4 text-secondary">{ASK_COPY.keepPartialDetail}</p> : null
+      </> : keepElsewhere ? partial ? <p className="text-[11px] leading-4 text-secondary">{samePhoto || unchecked ? reason : ASK_COPY.keepPartialDetail}</p> : null
       : keepOffered ? <>
         <button type="button" className={ASK_PRIMARY_CLASS} onClick={keep} disabled={!canKeep} aria-describedby={`${id}-keep-reason`}
           data-ask-keep="panel" data-ask-keep-checking={checking ? 'true' : undefined}>
-          {pending ? ASK_COPY.keeping : partial ? ASK_COPY.keepPartial : ASK_COPY.keep}
+          <SteadyLabel busy={pending} rest={partial ? ASK_COPY.keepPartial : ASK_COPY.keep} working={ASK_COPY.keeping} />
         </button>
         {/* Only a partial result or a refusal is said in view; the reason for a check still running is the bar's quiet
             "checking" state, and stays here for assistive technology. */}

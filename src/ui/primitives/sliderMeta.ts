@@ -29,15 +29,45 @@ export function sliderOriginFill(value: number, origin: number, min: number, max
   return { left: Math.min(at, zero), width: Math.abs(at - zero) };
 }
 
-/** The detent: a dragged value within 1% of the track's span from `origin` lands on it. */
-export function sliderDetent(value: number, origin: number | undefined, min: number, max: number): number {
-  if (origin === undefined || max <= min) return value;
-  return Math.abs(value - origin) <= (max - min) * 0.01 ? origin : value;
+/** How near a dragged thumb must come to a mark for the mark to catch it, in px of travel. */
+export const SLIDER_CATCH_PX = 2.5;
+
+/**
+ * The mark that catches a thumb at `position`, if any. A mark at either end never does: the end already stops the
+ * thumb. `freed` is the mark the thumb last left; it cannot catch again until the thumb has been out of its reach.
+ */
+export function sliderCatch(position: number, marks: readonly number[], freed: number | null, travel: number, min: number, max: number): number | null {
+  if (max <= min || !(travel > 0)) return null;
+  const reach = sliderCatchReach(travel, min, max);
+  return marks.find((mark) => mark !== freed && mark > min && mark < max && Math.abs(position - mark) <= reach) ?? null;
 }
 
-/** One step of a pointer drag: the pointer's travel in value units, a quarter of it when fine, kept on the track. */
-export function sliderFineDragValue(current: number, rawDelta: number, fine: boolean, min: number, max: number): number {
-  return Math.min(max, Math.max(min, current + rawDelta * (fine ? 0.25 : 1)));
+export function sliderCatchReach(travel: number, min: number, max: number): number {
+  return (SLIDER_CATCH_PX / travel) * (max - min);
+}
+
+/** The track position that puts a dot of width `dot` with its centre `x` px from the track's left edge. */
+export function sliderPressPosition(x: number, width: number, dot: number, min: number, max: number): number {
+  const travel = width - dot;
+  if (!(travel > 0)) return min;
+  return min + Math.min(1, Math.max(0, (x - dot / 2) / travel)) * (max - min);
+}
+
+/** A held thumb: where the pointer and the thumb were when it was picked up, or when Shift last changed. */
+export interface SliderGrab {
+  pointer: number;
+  value: number;
+  fine: boolean;
+}
+
+/**
+ * Where a held thumb belongs for a pointer at `pointer` px: the spot it was picked up by stays under the pointer.
+ * `travel` is the px the thumb covers from `min` to `max`, which is less than the track by the thumb's own width.
+ */
+export function sliderGrabValue(grab: SliderGrab, pointer: number, travel: number, min: number, max: number): number {
+  if (!(travel > 0)) return grab.value;
+  const moved = ((pointer - grab.pointer) / travel) * (max - min) * (grab.fine ? 0.25 : 1);
+  return Math.min(max, Math.max(min, grab.value + moved));
 }
 
 /** Track units of an eased slider: fine enough that every pixel of a full-width track is its own position. */

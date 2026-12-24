@@ -22,12 +22,16 @@ import {
   readRememberedBatchExportSettings,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
+import type { PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { CATALOGUE_BAND_COPY as COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { leftOutPhotoIds } from '@/ui/projects/projectExportPlan';
 import { plannedBatchExportOutput } from './batchExportDimensions';
 import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exportPresetBatch';
 import type { ConfirmedBatchExportReview } from './ProjectBatchExportReviewDialog';
+import { exportGap } from './export-record/exportGap';
+import { exportLeftOutText } from './export-record/exportRecordCopy';
 
 /**
  * The project band's one-click export: the settings the export dialog remembered last, always from the saved
@@ -69,6 +73,26 @@ export function catalogueExportSummary(
     : settings.longEdgePreset === 'square' ? COPY.exportSquare(settings.customLongEdgePx)
       : COPY.exportLongEdge(settings.longEdgePreset === 'custom' ? settings.customLongEdgePx : Number(settings.longEdgePreset));
   return COPY.exportSummary(COPY.exportFormats[settings.format], size, catalogueExportDestination(count, settings) === 'zip');
+}
+
+/**
+ * What one click leaves behind, in the export dialog's words, or null. Export Changed names only the photos still
+ * waiting for the person: its own line already says it sends what changed.
+ */
+export function catalogueExportLeftOut({ documents, project, decisions: { lookStates, fixKinds }, changedOnly }: {
+  readonly documents: readonly LibraryDocumentRef[];
+  /** Every photo of the project, those on another device included. */
+  readonly project: readonly LibraryDocumentRef[];
+  readonly decisions: PhotoDecisions;
+  readonly changedOnly: boolean;
+}): string | null {
+  const { notInExport } = exportGap({
+    universe: project.filter(ref => ref.source.kind !== 'placeholder'),
+    elsewhere: project.filter(ref => ref.source.kind === 'placeholder'),
+    included: documents, lookStates, fixedPhotoIds: new Set(fixKinds.keys()), leftOutIds: leftOutPhotoIds(fixKinds), lookStatusReady: true,
+  });
+  return exportLeftOutText(changedOnly
+    ? notInExport.filter(photo => photo.why === 'need-you' || photo.why === 'ready-not-kept') : notInExport);
 }
 
 export interface CatalogueQuickExportRequest {

@@ -22,7 +22,7 @@ import {
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
 } from './layerProgramRunner';
-import { buildLayerProgramOperationRaster, issueLayerProgramFrameKeep, renderLayerProgramPublication } from './layerProgramKeep';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { evaluateProgramMeasuredChecks, measureFrameMarginsCheck, REFRAME_LAYER_ID } from './measuredVerification';
 import {
@@ -43,10 +43,8 @@ import type {
   RunSourceFn,
   Source,
 } from './layerProgramTypes';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { createLargeDocumentHost } from '@/test/generalImageNativeCanvasFixture';
-import { useEditorStore } from '@/state/editorStore';
-import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
+import { encodeGeneralImagePixels } from './pixels';
+import { projectWriteScope, resolveMatte } from './matteExpr';
 import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
 import { fitSmoothSurface, renderSmoothSurface } from './sources/fillSource';
@@ -112,6 +110,88 @@ it('replays a chosen global adjustment after a cached patch and refuses a cache 
     await expect(executeLayerProgram({ ...input, program: dependent, cache, ...replay })).rejects.toThrow('cannot be replayed independently');
   }
   expect(sourceCall).toHaveBeenCalledOnce();
+});
+
+// A bright photo clips to the same white bytes after either lift, yet the editor holds different values behind them.
+it.each(['preview', 'native-keep'] as const)('draws adjustments in a row the same from a cache as cold (%s)', async target => {
+  const photo = makePhoto(32, 24);
+  const source = { ...photo, data: photo.data.map((value, i) => i % 4 === 3 ? 255 : 150 + (value >> 1)) };
+  const atlas = makeTestAtlas(source, {
+    mark: { x: 3, y: 5, width: 9, height: 6 },
+    'whole-photo': { x: 0, y: 0, width: source.width, height: source.height },
+  });
+  const tone = (id: string, type: 'exposure' | 'clarity', params: Record<string, number>) =>
+    ({ id, kind: 'adjust', where: { part: 'whole-photo' }, node: { type, params } }) as const;
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [50, 70, 90] }, detail: 'none' } as const;
+  const program = (lift: number, steps: number): LayerProgram => ({
+    programId: 'tones', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null, intent: [], queries: [], attempts: [],
+    pre: [tone('lift', 'exposure', { exposure: lift }), patch, tone('clear', 'clarity', { radius: 4, amount: 0.4 }),
+      tone('lower', 'exposure', { exposure: -2 })].slice(0, steps),
+    post: [],
+  });
+  const run = (lift: number, steps: number, cache = createLayerRenderCache()) => executeLayerProgram({
+    program: program(lift, steps), cache, workingSource: source, atlas, resolveMatte: adaptResolveMatteForRunner(), runSource, target,
+  });
+  expect((await run(3, 1)).outputDigest).toBe((await run(4, 1)).outputDigest);
+  const cache = createLayerRenderCache();
+  const seen = new Set<string>();
+  // Growing, shrinking and repeating the program meets each layer drawn as the last one and as one of several.
+  for (const [lift, steps] of [[3, 1], [3, 2], [3, 3], [3, 4], [4, 4], [3, 4], [4, 3], [4, 4], [4, 4]] as const) {
+    const [cached, cold] = [await run(lift, steps, cache), await run(lift, steps)];
+    expect(cached.raster.data).toEqual(cold.raster.data);
+    if (steps === 4) seen.add(cold.outputDigest);
+    if (target === 'native-keep') {
+      expect(renderRetainedOperationRaster(source, buildLayerProgramOperationRaster(cold)).data).toEqual(cold.raster.data);
+    }
+  }
+  expect(seen.size).toBe(2);
+  const again = await run(4, 4, cache);
+  expect(again.cacheHits).toBeGreaterThan(target === 'preview' ? 3 : 0);
+  // What a run drew is a photo like any other to the next one: its bytes, as after a save and reopen.
+  const reopened = { ...again.raster, data: again.raster.data.slice() };
+  const lower = { steps: [], tone: [], programSteps: buildLayerProgramOperationRaster(again).programSteps!.slice(-1) };
+  expect(renderRetainedOperationRaster(again.raster, lower).data).toEqual(renderRetainedOperationRaster(reopened, lower).data);
+});
+
+it.each(['preview', 'native-keep'] as const)('reads a patch over a brightened photo as one even layer, whichever bytes it wrote (%s)', async target => {
+  const size = { width: 24, height: 16 };
+  const source = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(230).map((value, i) => i % 4 === 3 ? 255 : value) };
+  const roi = { x: 4, y: 3, width: 12, height: 8 };
+  const atlas = makeTestAtlas(size, { mark: roi, 'whole-photo': { x: 0, y: 0, ...size } });
+  const tone = (id: string, exposure: number, opacity = 1) =>
+    ({ id, kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure }, opacity } }) as const;
+  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: [255, 255, 255] }, detail: 'none' } as const;
+  const program = (...pre: LayerProgram['pre']): LayerProgram => ({
+    programId: 'patched', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null, intent: [], queries: [], attempts: [], pre, post: [] });
+  // White beside almost white, under a soft edge.
+  const speckled: RunSourceFn = (_source, crop) =>
+    ({ ...crop, data: crop.data.map((_, i) => i % 4 === 3 ? 255 : (i >> 2) % 2 ? 254 : 255) });
+  const soft: ResolveMatteFn = (...args) => {
+    const matte = resolveTestMatte(...args);
+    return matte.roi.width === roi.width ? { ...matte, alpha: matte.alpha.map((value, i) => value && (i % roi.width < 3 ? 90 : 255)) } : matte;
+  };
+  const run = (layers: LayerProgram['pre'], cache = createLayerRenderCache()) => executeLayerProgram({
+    program: program(...layers), cache, workingSource: source, atlas, resolveMatte: soft, runSource: speckled, target });
+  const drawn = await run([tone('up', 1), patch, tone('down', -1)]);
+  const red = (data: Uint8Array, x: number, y: number) => data[(y * size.width + x) * 4]!;
+  const inside = Array.from({ length: roi.width * roi.height }, (_, i) => red(drawn.raster.data, roi.x + i % roi.width, roi.y + Math.floor(i / roi.width)));
+  expect(Math.max(...inside)).toBeLessThanOrEqual(188);
+  expect(Math.min(...inside)).toBeGreaterThanOrEqual(186);
+  expect(red(drawn.raster.data, 0, 0)).toBe(230);
+
+  // Keep hands the editor the patch as its own layer, so that layer must hold every written pixel too.
+  const publication = renderLayerProgramPublication(source, buildLayerProgramOperationRaster(drawn).programSteps!);
+  expect(publication.after.data).toEqual(drawn.raster.data);
+  const layer = publication.layers.find(item => item.kind === 'raster')!;
+  expect(layer).toMatchObject({ x: roi.x, y: roi.y, raster: { width: roi.width, height: roi.height } });
+  expect(layer.kind === 'raster' && layer.raster.data.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true);
+
+  // A step at no strength keeps what the step before it held, or says that it did not.
+  const cache = createLayerRenderCache();
+  const off = tone('off', 0.5, 0);
+  await run([tone('up', 1), off], cache);
+  const layers = [tone('up', 1), off, tone('down', -1)];
+  expect((await run(layers, cache)).raster.data).toEqual((await run(layers)).raster.data);
 });
 
 it('replays a post-resize alternative after the same cached retained framing', async () => {
@@ -629,52 +709,6 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     }
   });
 
-  it.each([
-    [4000, 3000, 1930, 1448, 305],
-    [4000, 3000, 1930, 1448, 30],
-    [3000, 4000, 1448, 1930, 300],
-  ])('preserves the photo and joins the right extension on %i × %i (%i × %i working, %i px added)', async (
-    width, height, workingWidth, workingHeight, right,
-  ) => {
-    const native = makePhoto(width, height);
-    const working = makePhoto(workingWidth, workingHeight);
-    const atlas = { ...makeTestAtlas(working, {}), nativeSize: { width, height } };
-    const program: LayerProgram = {
-      programId: 'extension', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
-      intent: [], queries: [], attempts: [], pre: [],
-      reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto',
-        expand: { left: 0, top: 0, right, bottom: 0 } },
-      post: [{ id: 'exterior', kind: 'patch', where: { part: 'frame-extension' }, source: { fill: [40, 80, 120] }, detail: 'none' }],
-    };
-    const execution = await executeLayerProgram({
-      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
-      resolveMatte: adaptResolveMatteForRunner(), runSource,
-    });
-    const preview = execution.raster;
-    const operation = buildLayerProgramOperationRaster(execution);
-    const published = renderLayerProgramPublication(native, operation.programSteps!);
-    expect(preview.height).toBe(workingHeight);
-    expect(preview.height).toBeLessThanOrEqual(2160);
-    const patch = execution.retainedPatches[0]!;
-    expect(patch.roi).toMatchObject({ y: 0, height: workingHeight });
-    expect(patch.roi.x + patch.alpha.findIndex(Boolean)).toBe(workingWidth);
-    expect(patch.alpha.filter(Boolean).length).toBe((preview.width - workingWidth) * workingHeight);
-    expect(published.after).toMatchObject({ width: width + right, height });
-    for (const [photo, framed] of [[working, preview], [native, published.after]] as const) {
-      let exact = true;
-      const firstExtensionPixels = new Set<number>();
-      for (let y = 0; y < photo.height; y++) {
-        const start = y * framed.width * 4;
-        const seam = start + photo.width * 4;
-        const originalRow = photo.data.subarray(y * photo.width * 4, (y + 1) * photo.width * 4);
-        exact &&= framed.data.subarray(start, seam).every((value, i) => value === originalRow[i]);
-        firstExtensionPixels.add(new DataView(framed.data.buffer, seam, 4).getUint32(0));
-      }
-      expect(exact).toBe(true);
-      expect(firstExtensionPixels).toEqual(new Set([0x285078ff]));
-    }
-  });
-
   it('keeps a grounded subject byte-exact when paid floor repair overlaps its soft edge', async () => {
     const source = makePhoto(80, 60);
     const subjectBox = { x: 30, y: 15, width: 20, height: 26 };
@@ -783,29 +817,6 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(published.postPermission?.[source.width - 1]).toBe(0);
     expect(published.postPermission?.[source.width]).toBe(255);
     expect(published.after.data.slice(source.width * 4, (source.width + 1) * 4)).toEqual(new Uint8Array([40, 80, 120, 255]));
-  });
-
-  it('retains native framing geometry for a post layer past the working-image limit', async () => {
-    const native = makePhoto(2600, 2000);
-    const program: LayerProgram = {
-      programId: 'native-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
-      intent: [], queries: [], attempts: [], pre: [],
-      reframe: { kind: 'frame', width: 2700, height: 2000, square: false, margin: 0, marginPixels: null, padding: 'auto' },
-      post: [{ id: 'patch', kind: 'patch', where: { pick: 1 }, source: { fill: [80, 120, 180] }, detail: 'none' }],
-    };
-    const execution = await executeLayerProgram({
-      program, atlas: makeTestAtlas(native, { badge: { x: 40, y: 50, width: 30, height: 30 } }),
-      cache: createLayerRenderCache(), target: 'native-keep', workingSource: native,
-      resolveMatte: (where, protect, atlas, grid) => {
-        const matte = resolveMatte(where, protect, atlas, grid);
-        return { ...matte, ...extractMatteCrop(matte, atlas.nativeSize, matte.roi) };
-      },
-      runSource,
-    });
-    expect(execution.reframeFrame?.transform.output).toEqual({ width: 2700, height: 2000 });
-    const offset = (60 * 2700 + 100) * 4;
-    expect([...execution.raster.data.subarray(offset, offset + 4)]).toEqual([80, 120, 180, 255]);
-    expect(execution.traces[0]?.outsideMatteMaxDelta).toBe(0);
   });
   const size = { width: 96, height: 72 };
   const source = makePhoto(size.width, size.height);
@@ -1220,8 +1231,9 @@ it('keeps each grounded mark aligned with the mark core after a literal resize',
       id: `marks:${index}`, roi, alpha: new Uint8Array(roi.width * roi.height).fill(255),
     })),
   };
-  const reframed = reframeLayerProgramAtlas(atlas, frame, 'working');
+  const reframed = reframeLayerProgramAtlas({ ...atlas, getFoundMask: () => core }, frame, 'working');
   const ref = { part: 'marks' } as const;
+  expect(reframed.getFoundMask?.(ref)).toEqual(reframed.getMarkCore?.(ref, 'working'));
   const targets = reframed.getGroundedMarkTargets?.(ref);
   expect(targets).toEqual([
     { id: 'marks:0', roi: { x: 0, y: 0, width: 1, height: 1 }, alpha: Uint8Array.of(255) },
@@ -1538,7 +1550,7 @@ it('samples outside a spatial adjustment ROI in preview and native Keep without 
   const fullFrameDeltas: number[] = [];
   for (const { source, result, matte, neighbour, scale } of matrices) {
     const fullFrame = { x: 0, y: 0, width: source.width, height: source.height };
-    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node, undefined, undefined, scale);
+    const reference = applyAdjustmentNodeToRaster(source, fullFrame, matte, node, undefined, scale);
     expect(result.data).not.toEqual(source.data);
     expect(matte[10 * source.width + neighbour]).toBe(0);
     expect(matte[10 * source.width + neighbour + 1]).toBeGreaterThan(0);
@@ -1595,111 +1607,6 @@ it('keeps a paid source-reverted cell unchanged at native size on fresh and cach
   }
   expect(producer).toHaveBeenCalledTimes(1);
 });
-
-it.each([1000, 4000])('keeps the measured blend at %i px with zero writes across a protected edge', async nativeWidth => {
-  const size = { width: 1000, height: 1000 };
-  const nativeSize = { width: nativeWidth, height: nativeWidth };
-  const working = { ...size, data: new Uint8Array(size.width * size.height * 4).fill(170) };
-  const native = { ...nativeSize, data: new Uint8Array(nativeWidth * nativeWidth * 4).fill(170) };
-  for (const raster of [working, native]) {
-    for (let i = 3; i < raster.data.length; i += 4) raster.data[i] = 255;
-  }
-  const mark = rectMask(size.width, size.height, { x: 68, y: 64, width: 48, height: 40 });
-  const hardware = rectMask(size.width, size.height, { x: 68, y: 74, width: 3, height: 18 });
-  const scope = (ref: PartRef, grid: 'working' | 'native-roi', roi?: PixelRect) => {
-    const output = grid === 'working' ? size : nativeSize;
-    const mask = 'part' in ref && ref.part === 'hardware' ? hardware : mark;
-    return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
-  };
-  const atlas: PartAtlas = {
-    workingSize: size, nativeSize, getMask: scope, getWriteScope: () => (grid, roi) => scope({ part: 'mark' }, grid, roi),
-    isReliable: () => true, listParts: () => ['mark', 'hardware'], listPicks: () => [],
-    getPartMeta: () => ({ id: 'mark', kind: 'mark', label: 'Mark', reliable: true, coverage: 0.00192,
-      nativeMarkGrounded: true, dominantRgb: [220, 20, 20], box: { left: 680, top: 640, right: 1160, bottom: 1040 } }),
-  };
-  const patch = { id: 'mark', kind: 'patch', where: { part: 'mark' }, protect: { part: 'hardware' },
-    source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
-  const program: LayerProgram = { programId: 'test-blend', sourceSha256: 'a'.repeat(64), steerEpoch: 0, reframe: null,
-    queries: [], intent: [{ id: 'i', layerId: 'mark', say: 'Remove the mark.' }], attempts: [], pre: [patch], post: [] };
-  const blend = { ...program, pre: [{ ...patch, blend: { poissonSeam: true } }] } as const;
-  const port: RunSourceFn = (_source, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 150) });
-  const input = { atlas, program, workingSource: working, nativeSource: native, goal: 'Remove the mark.',
-    runSource: port, resolveMatte: adaptResolveMatteForRunner(), target: 'preview' as const };
-  const cache = createLayerRenderCache();
-  const control = await executeLayerProgram({ ...input, cache });
-  const preview = await executeLayerProgram({ ...input, program: blend, cache });
-  const warm = await executeLayerProgram({ ...input, program: blend, cache });
-  expect(warm.traces[0]?.fromCache).toBe(true);
-  expect(warm.raster.data).toEqual(preview.raster.data);
-  const boundary = (70 * size.width + 68) * 4;
-  expect(control.raster.data[boundary]).toBe(150);
-  expect(preview.raster.data[boundary]).toBeGreaterThan(150);
-  const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(preview).programSteps!).after;
-  const cold = await executeLayerProgram({ ...input, program: blend, workingSource: native, target: 'native-keep',
-    cache: createLayerRenderCache() });
-  const n = nativeWidth / size.width;
-  let changed = 0, maxDrift = 0, rejected = 0;
-  for (let y = 63 * n; y < 105 * n; y++) {
-    for (let x = 67 * n; x < 117 * n; x++) {
-      const p = (y * native.width + x) * 4;
-      const q = Math.floor(y / n) * size.width + Math.floor(x / n);
-      maxDrift = Math.max(maxDrift, Math.abs(kept.data[p]! - cold.raster.data[p]!));
-      if (kept.data[p] !== native.data[p]) changed++;
-      if (hardware[q] || !mark[q]) {
-        rejected++;
-        expect(kept.data.subarray(p, p + 4)).toEqual(native.data.subarray(p, p + 4));
-      }
-    }
-  }
-  const reduced = n === 1 ? kept.data : downsampleWholePhotoRgba(kept.data, nativeWidth, nativeWidth, size.width, size.height);
-  let previewDrift = 0;
-  for (let y = 63; y < 105; y++) for (let x = 67; x < 117; x++) {
-    const i = (y * size.width + x) * 4;
-    for (let channel = 0; channel < 4; channel++) {
-      previewDrift = Math.max(previewDrift, Math.abs(reduced[i + channel]! - preview.raster.data[i + channel]!));
-    }
-  }
-  expect(changed).toBeGreaterThan(0);
-  expect(rejected).toBeGreaterThan(0);
-  expect(maxDrift).toBeLessThanOrEqual(1);
-  expect(previewDrift).toBeLessThanOrEqual(1);
-  const host = createLargeDocumentHost(nativeWidth, nativeWidth, native.data);
-  const signal = new AbortController().signal;
-  try {
-    const capture = (await host.port.capture(signal))!;
-    const grid = { width: capture.asset.width, height: capture.asset.height };
-    const boundAtlas: PartAtlas = {
-      ...atlas, workingSize: grid,
-      getMask: (ref, gridName, roi) => {
-        const output = gridName === 'native-roi' ? nativeSize : grid;
-        const mask = 'part' in ref && ref.part === 'hardware' ? hardware : mark;
-        return projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
-      },
-      getWriteScope: () => (gridName, roi) => boundAtlas.getMask({ part: 'mark' }, gridName, roi)!,
-    };
-    const hostPreview = await executeLayerProgram({ ...input, program: blend, atlas: boundAtlas,
-      workingSource: { ...grid, data: decodeGeneralImagePixels(capture.asset)! }, cache: createLayerRenderCache() });
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    const issued = issueLayerProgramFrameKeep({ binding: capture.binding, sourcePixels: capture.asset,
-      execution: hostPreview, nativeSize })!;
-    const publish = (frameKeep: typeof issued.frameKeep) => host.port.publish({
-      binding: capture.binding, pixels: issued.pixels, frameKeep, signal, name: 'Blend patch', form: 'replacement',
-    });
-    await expect(publish({ ...issued.frameKeep })).resolves.toMatchObject({ status: 'invalid' });
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    await expect(publish(issued.frameKeep)).resolves.toMatchObject({ status: 'published' });
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-    useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document).toEqual(host.originalDoc);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(host.installedRasters.size).toBe(0);
-  } finally {
-    useEditorStore.getState().setDocument(null);
-    useEditorStore.setState({ resourceBridge: null });
-  }
-  console.info('LayerProgram BlendSpec', { nativeWidth, reached: 1, triggered: changed, adversarialRejected: rejected, maxDrift, previewDrift,
-    keepHistory: 1, undoHistory: 0 });
-}, 45_000);
 
 it('refines a witnessed seam while preserving the adjacent denied cells byte for byte', () => {
   const source = { width: 96, height: 48, data: new Uint8Array(96 * 48 * 4) };

@@ -1,20 +1,60 @@
-// Words for the desktop Accounts dialog (docs/adr/0277-draft-adr-the-desktop-accounts-dialog.md). "Forget" is the verb for a stored key, as in
-// ADR 0265: it deletes the key from this computer.
+// Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
+// "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
 import type {
-  DesktopAccountCliId, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
+  DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DESKTOP_KEY_TEST_RESULTS,
 } from '@/lib/platform/host/desktopBridgeContract';
 
 export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
 
 export const ACCOUNTS_COPY = Object.freeze({
-  title: 'Accounts',
-  description: 'The AI that Ask plans with, AI tools and API keys. Keys stay in this Mac’s keychain.',
-  keysHeading: 'API keys',
+  title: 'Power',
+  description: 'Choose what does the thinking and what makes pictures. Keys stay in this Mac’s keychain.',
+  accountsHeading: 'Your accounts',
+  macHeading: 'On this Mac',
+  thinking: 'Thinking',
+  pictures: 'Pictures',
+  thinkingQuestion: 'What should do the thinking?',
+  picturesQuestion: 'What should make pictures?',
+  nothingChosen: 'Nothing chosen yet',
+  choose: 'Choose…',
+  inUse: 'In use',
+  addKey: 'Add a Key',
+  replaceKey: 'Replace Key',
+  /** The one question before a key may be spent, said for the job it would pay for. */
+  thinkingSpend: 'Thinking will be paid for with this key, every time you ask.',
+  picturesSpend: 'Pictures will be paid for with this key.',
+  /** Said with that question when the same save stops another key from being used. */
+  otherKeyStops: (name: string) => `The ${name} will no longer be used.`,
+  useKey: 'Use This Key',
+  notNow: 'Not Now',
+  useSetup: 'Use This Setup',
+  choiceFailed: 'Couldn’t save this choice. Try again.',
+  savingChoice: 'Saving…',
+  restarting: 'Restarting…',
+  nextStart: 'Your change applies the next time the engine starts.',
+  keyHeld: 'The engine keeps using this key until it restarts.',
+  oldKeyHeld: 'The engine keeps using the old key until it restarts.',
+  restartEngine: 'Restart Engine',
+  /** Beside that button, when it could not restart. */
+  engineBusy: 'The engine is busy. Your change applies the next time it starts.',
+  restartLater: 'This window can’t restart the engine now. Your change applies the next time it starts.',
+  restartAloneFailed: 'The image engine didn’t restart. Turn it on again from Ask.',
+  restartFailed: 'Saved, but the image engine didn’t restart. Turn it on again from Ask.',
+  picturesNoKey: 'Its key is gone, so pictures are off',
+  picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',
+  /** The Preferences switch “Allow paid images” is off, which applies on top of the choice here. */
+  paidImagesOff: 'Paid images are off in Preferences',
+  backup: (name: string) => `${name} if it fails`,
+  more: (name: string) => `More for ${name}`,
+  keyRefusedNext: 'Forget it from the … menu, then paste a new one.',
   keyField: (name: string) => `${name} API key`,
   keyPlaceholder: 'Paste a key',
   saved: (hint: string | null) => hint ? `Saved · ends in ${hint}` : 'Saved',
+  ready: 'Ready',
+  endsIn: (hint: string) => `Ends in ${hint}`,
   notSaved: 'No key saved',
+  keyRefused: 'Key refused',
   save: 'Save',
   saving: 'Saving…',
   saveFailed: 'Couldn’t save this key. Check that it is the whole key.',
@@ -25,29 +65,23 @@ export const ACCOUNTS_COPY = Object.freeze({
   /** Cancels a Forget; not 'Keep', which is the editor's word for applying a draft to the photo. */
   keep: 'Don’t forget',
   forgetFailed: 'Couldn’t forget this key. Try again.',
-  keyUse: 'Let the image engine use this key',
-  /** The switch's second line, read as its description: the cost is said in the open, not in a bracket. */
-  keyUseSpend: 'It can then spend with this key: on image generation, and on planning and review when Ask plans with it.',
-  restartToUse: 'Restart the engine to use it.',
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
-  keyUseFailed: 'Couldn’t change this setting. Try again.',
   keysUnreadable: 'Couldn’t read the saved keys.',
-  clisHeading: 'AI tools',
+  keyUnreadable: 'Couldn’t read this key',
   installed: 'Installed',
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',
   cantTell: 'Sign-in not confirmed',
   notInstalled: 'Not installed',
+  refusedTool: 'Can’t be used',
+  /** `at` is a folder, or now and then a file or link: the words fit each. Finder, not chmod: its list also holds access-list entries. */
+  refusedToolWhy: (at: string) => `It is on this Mac, but other accounts can change ${at}. In Finder, choose Go > Go to Folder and enter that path, then choose File > Get Info and, under Sharing & Permissions, set everyone except you to Read only.`,
   signIn: 'Sign In…',
   signInOpened: 'Finish signing in in Terminal, then come back here.',
   signInFailed: 'Couldn’t open Terminal to sign in.',
   checkAgain: 'Check Again',
   checking: 'Checking…',
   clisUnreadable: 'Couldn’t check the AI tools on this Mac.',
-  engineHeading: 'Image engine',
-  plannerLabel: 'Ask plans with',
-  plannerNone: 'Choose…',
-  plannerFailed: 'Couldn’t change how Ask plans. Try again.',
   startSandbox: 'Start Cut-out Helper',
   startingSandbox: 'Starting…',
   /** Names the helper's row, so its state beside it can be a word or two (HELPER_STATE_COPY). */
@@ -56,14 +90,11 @@ export const ACCOUNTS_COPY = Object.freeze({
   sandboxHowToSummary: 'How to install',
   sandboxHowTo: 'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check Again.',
   sandboxCheckFailed: 'Couldn’t check for the cut-out helper. Try again.',
-  notSignedInPlanner: 'not signed in',
-  cantTellPlanner: 'sign-in not confirmed',
   // The default (not set up) needs nothing from the person, so it shows nothing.
   nativeModels: {
     configured: 'This Mac’s GPU models are set up.',
     'not-configured': null,
   } satisfies Record<DesktopEngineSetup['nativeModels'], string | null>,
-  switchPlanner: (name: string) => `Use ${name}`,
   openPreferences: 'Preferences…',
   close: 'Close',
 });
@@ -102,33 +133,20 @@ export function cantTellNextStep(id: DesktopAccountCliId): string {
   return `Open Terminal and run ${CLI_COMMAND[id]} once to sign in.`;
 }
 
-/** A planner backed by a tool that is not installed or not signed in says so in the menu. */
-export function plannerLabel(planner: DesktopEnginePlanner, clis?: readonly { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown' }[]): string {
-  const base = plannerBaseLabel(planner);
-  const cliId = PLANNER_CLI[planner];
-  const cli = cliId && clis ? clis.find(entry => entry.id === cliId) : undefined;
-  if (cli && !cli.installed) return `${base} · ${ACCOUNTS_COPY.notInstalled.toLowerCase()}`;
-  if (cli && cli.signedIn === 'no') return `${base} · ${ACCOUNTS_COPY.notSignedInPlanner}`;
-  if (cli && cli.signedIn === 'unknown') return `${base} · ${ACCOUNTS_COPY.cantTellPlanner}`;
-  return base;
-}
-
-type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown' };
+type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown'; readonly refusedAt?: string };
 
 /**
  * Whether Ask has a planner that is confirmed to work, and if not, why and what the person can do.
  * A CLI planner is confirmed only when its tool reports signed in; a key planner (its switch is on, or the shell would
- * not have chosen it) until a Test in this dialog says the provider refused the key. Nothing here picks a planner:
- * `switchTo` only names a signed-in tool the person may choose with their own click.
+ * not have chosen it) until a Test in this dialog says the provider refused the key. Nothing here picks a planner.
  */
 export type PlannerReadiness =
   | { readonly kind: 'ready' }
   | { readonly kind: 'checking' }
-  | { readonly kind: 'none'; readonly switchTo: DesktopEnginePlanner | null }
+  | { readonly kind: 'none' }
   | {
     readonly kind: 'unconfirmed'; readonly planner: DesktopEnginePlanner;
     readonly reason: 'not-installed' | 'not-signed-in' | 'cant-tell' | 'key-refused'; readonly cli: DesktopAccountCliId | null;
-    readonly switchTo: DesktopEnginePlanner | null;
   };
 
 export function plannerReadiness(
@@ -137,37 +155,32 @@ export function plannerReadiness(
   clis: readonly CliState[] | null | undefined,
   keyTests: Readonly<Partial<Record<DesktopKeyProvider, KeyTestResult>>> = {},
 ): PlannerReadiness {
-  const signedIn = (choice: DesktopEnginePlanner) => {
-    const id = PLANNER_CLI[choice];
-    return id !== undefined && (clis ?? []).some(cli => cli.id === id && cli.installed && cli.signedIn === 'yes');
-  };
   const chosen = planner.chosen;
-  const switchTo = planner.choices.find(choice => choice !== chosen && signedIn(choice)) ?? null;
-  if (chosen === null) return { kind: 'none', switchTo };
+  if (chosen === null) return { kind: 'none' };
   if (KEY_PLANNERS.has(chosen)) {
     const result = keyTests[chosen as DesktopKeyProvider];
-    return result === 'rejected' ? { kind: 'unconfirmed', planner: chosen, reason: 'key-refused', cli: null, switchTo } : { kind: 'ready' };
+    return result === 'rejected' ? { kind: 'unconfirmed', planner: chosen, reason: 'key-refused', cli: null } : { kind: 'ready' };
   }
   const id = PLANNER_CLI[chosen] ?? null;
   if (clis === undefined) return { kind: 'checking' };
   const cli = id === null ? undefined : (clis ?? []).find(entry => entry.id === id);
   if (cli?.installed && cli.signedIn === 'yes') return { kind: 'ready' };
   const reason = cli === undefined || cli.signedIn === 'unknown' ? 'cant-tell' : !cli.installed ? 'not-installed' : 'not-signed-in';
-  return { kind: 'unconfirmed', planner: chosen, reason, cli: id, switchTo };
+  return { kind: 'unconfirmed', planner: chosen, reason, cli: id };
 }
 
 /** The sentence for a planner that is not confirmed working; null when it is (or while the tools are checked). */
 export function plannerReadinessLine(readiness: PlannerReadiness): string | null {
   if (readiness.kind === 'ready' || readiness.kind === 'checking') return null;
   if (readiness.kind === 'none') {
-    return 'Ask has no AI to plan with yet, so it can’t edit photos. Sign in to one of the AI tools below, or save an API key and let the image engine use it.';
+    return 'Ask has no AI to plan with yet, so it can’t edit photos. Sign in to one of the accounts below, then choose it for Thinking.';
   }
   const name = plannerBaseName(readiness.planner);
   switch (readiness.reason) {
     case 'not-installed': return `Ask is set to plan with ${name}, but ${name} isn’t installed on this Mac, so Ask can’t plan.`;
     case 'not-signed-in': return `Ask is set to plan with ${name}, but ${name} isn’t signed in, so Ask can’t plan yet.`;
     case 'cant-tell': return `Ask is set to plan with ${name}, but this app can’t confirm ${name} is signed in, so Ask may not work. Open Terminal and run ${CLI_COMMAND[readiness.cli ?? 'claude']} once to sign in, then check again.`;
-    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Save a new key below.`;
+    case 'key-refused': return `Ask is set to plan with your ${name}, but the provider refused that key. Forget it below and save a new one.`;
   }
 }
 
@@ -176,12 +189,130 @@ export function plannerBaseName(planner: DesktopEnginePlanner): string {
   return planner === 'claude-cli' ? CLI_NAMES.claude
     : planner === 'codex-cli' ? CLI_NAMES.codex
       : planner === 'agy-cli' ? 'Antigravity'
-        : `${PROVIDER_NAMES[planner]} API key`;
+        : KEY_NAMES[planner];
 }
 
-function plannerBaseLabel(planner: DesktopEnginePlanner): string {
-  const name = plannerBaseName(planner);
-  return KEY_PLANNERS.has(planner) ? `${name} · costs per request` : name;
+export const KEY_NAMES = Object.freeze({ openai: 'OpenAI key', gemini: 'Google Gemini key' } satisfies Record<DesktopKeyProvider, string>);
+
+/** The account behind a source: a stored key, a signed-in tool, or nothing. */
+export type SourceAccount = { readonly key: DesktopKeyProvider } | { readonly cli: DesktopAccountCliId } | null;
+export interface PowerSource<Id extends string> { readonly id: Id; readonly name: string; readonly cost: string; readonly account: SourceAccount }
+
+const SUBSCRIPTION = 'Your subscription · no extra cost';
+const PER_REQUEST = 'You pay for each request';
+
+/** Every planner, tools first: a key is the last thing offered for thinking, because each request costs money. */
+export const THINKING_SOURCES: readonly PowerSource<DesktopEnginePlanner>[] = Object.freeze([
+  { id: 'claude-cli', name: CLI_NAMES.claude, cost: SUBSCRIPTION, account: { cli: 'claude' } },
+  { id: 'codex-cli', name: CLI_NAMES.codex, cost: SUBSCRIPTION, account: { cli: 'codex' } },
+  { id: 'agy-cli', name: CLI_NAMES.agy, cost: SUBSCRIPTION, account: { cli: 'agy' } },
+  { id: 'gemini', name: KEY_NAMES.gemini, cost: PER_REQUEST, account: { key: 'gemini' } },
+  { id: 'openai', name: KEY_NAMES.openai, cost: PER_REQUEST, account: { key: 'openai' } },
+]);
+
+/**
+ * Words for each entry of the contract's `DESKTOP_ENGINE_PICTURES`; the list and its order come from the shell's reply.
+ * The Gemini price is the owner's rounded figure for a whole photo (2026-12-23), not a quote: the engine's own limit and
+ * receipt say what a picture did cost. OpenAI's depends on size and quality, so no figure is given.
+ */
+export const PICTURE_SOURCES = Object.freeze({
+  gemini: { id: 'gemini', name: KEY_NAMES.gemini, cost: 'About $0.16 a picture', account: { key: 'gemini' } },
+  openai: { id: 'openai', name: KEY_NAMES.openai, cost: 'You pay for each picture', account: { key: 'openai' } },
+  none: { id: 'none', name: 'Off', cost: 'Only free tools on this Mac', account: null },
+} satisfies { readonly [Id in DesktopEnginePictures]: PowerSource<Id> });
+
+export type SourceState = 'ready' | 'unconfirmed' | 'not-signed-in' | 'not-installed' | 'refused' | 'no-key' | 'key-refused' | 'unreadable' | 'checking';
+export const SOURCE_STATE_COPY = Object.freeze({
+  ready: ACCOUNTS_COPY.ready,
+  unconfirmed: ACCOUNTS_COPY.cantTell,
+  'not-signed-in': ACCOUNTS_COPY.notSignedIn,
+  'not-installed': ACCOUNTS_COPY.notInstalled,
+  refused: ACCOUNTS_COPY.refusedTool,
+  'no-key': ACCOUNTS_COPY.notSaved,
+  'key-refused': ACCOUNTS_COPY.keyRefused,
+  unreadable: ACCOUNTS_COPY.keyUnreadable,
+  checking: ACCOUNTS_COPY.checking,
+} satisfies Record<SourceState, string>);
+/** Only these may be chosen; every other state shows its one next step instead. */
+export const canChoose = (state: SourceState): boolean => state === 'ready' || state === 'unconfirmed';
+
+export interface AccountFacts {
+  /** Undefined while loading; null when the host has no tool list or could not read it. */
+  readonly clis: readonly CliState[] | null | undefined;
+  /** Undefined while loading; null when the key list could not be read. */
+  readonly savedKeys: ReadonlySet<DesktopKeyProvider> | null | undefined;
+  readonly keyTests: Readonly<Partial<Record<DesktopKeyProvider, KeyTestResult>>>;
+}
+
+export function accountState(account: SourceAccount, facts: AccountFacts): SourceState {
+  if (account === null) return 'ready';
+  if ('key' in account) {
+    if (facts.savedKeys == null) return facts.savedKeys === null ? 'unreadable' : 'checking';
+    return !facts.savedKeys.has(account.key) ? 'no-key' : facts.keyTests[account.key] === 'rejected' ? 'key-refused' : 'ready';
+  }
+  if (facts.clis === undefined) return 'checking';
+  const cli = facts.clis?.find(entry => entry.id === account.cli);
+  if (cli === undefined) return 'unconfirmed';
+  return !cli.installed ? (cli.refusedAt === undefined ? 'not-installed' : 'refused') : cli.signedIn === 'yes' ? 'ready' : cli.signedIn === 'no' ? 'not-signed-in' : 'unconfirmed';
+}
+
+/**
+ * The one save for choosing `id` to do the thinking. A key for thinking turns on a switch that pictures share, so while
+ * nobody has chosen what makes pictures, what makes them now is saved with it: a yes to paid thinking is not a yes to
+ * paid pictures.
+ */
+export function thinkingRequest(id: DesktopEnginePlanner, setup: DesktopEngineSetup): DesktopEngineConfigure {
+  if (id !== 'openai' && id !== 'gemini') return { planner: id };
+  return {
+    planner: id, keyUse: { provider: id, allowed: true },
+    ...(setup.pictures !== undefined && setup.pictures.saved === null ? { pictures: setup.pictures.chosen ?? 'none' as const } : {}),
+  };
+}
+
+export function picturesRequest(id: DesktopEnginePictures): DesktopEngineConfigure {
+  const account: SourceAccount = PICTURE_SOURCES[id].account;
+  return { pictures: id, ...(account !== null && 'key' in account ? { keyUse: { provider: account.key, allowed: true } } : {}) };
+}
+
+/** The saved keys that `request` stops from being used: allowed now, and paying for neither job after it (as the shell's `nextPreferences`). */
+export function keysStopped(request: DesktopEngineConfigure, setup: DesktopEngineSetup, facts: AccountFacts): readonly DesktopKeyProvider[] {
+  const planner = request.planner ?? setup.planner.saved ?? null;
+  const pictures = request.pictures ?? setup.pictures?.saved ?? null;
+  if (pictures === null) return [];
+  return (['gemini', 'openai'] as const).filter(key => setup.keyUse[key] && facts.savedKeys?.has(key) && planner !== key && pictures !== key);
+}
+
+/** What the engine would run with; a save that leaves this the same needs no restart. */
+export function engineInputs(setup: DesktopEngineSetup | null): string {
+  return JSON.stringify(setup === null ? null : [setup.planner.chosen, setup.pictures?.chosen ?? null, setup.keyUse.openai, setup.keyUse.gemini]);
+}
+
+export interface PowerSuggestion { readonly line: string; readonly spend: string | null; readonly request: DesktopEngineConfigure }
+
+/**
+ * One setup built from what is ready, while either job has nothing. Thinking is only ever a signed-in tool, never a key;
+ * a key is only ever suggested for pictures, with what it costs beside the button that says yes to it.
+ */
+export function powerSuggestion(setup: DesktopEngineSetup, facts: AccountFacts): PowerSuggestion | null {
+  const needsThinking = setup.planner.chosen === null;
+  const needsPictures = setup.pictures !== undefined && setup.pictures.saved === null && setup.pictures.chosen === null;
+  if (!needsThinking && !needsPictures) return null;
+  const signedIn = THINKING_SOURCES.filter(source => source.account !== null && 'cli' in source.account
+    && setup.planner.choices.includes(source.id) && accountState(source.account, facts) === 'ready');
+  const thinking = needsThinking ? signedIn[0] : signedIn.find(source => source.id === setup.planner.chosen);
+  if (needsThinking && thinking === undefined) return null;
+  const pictures = needsPictures
+    ? setup.pictures?.choices.map(id => PICTURE_SOURCES[id]).find(source => source.account !== null && accountState(source.account, facts) === 'ready')
+    : undefined;
+  if (pictures === undefined) {
+    return needsThinking && thinking ? { line: `Use ${thinking.name} for thinking`, spend: null, request: thinkingRequest(thinking.id, setup) } : null;
+  }
+  const key = pictures.account === null ? '' : pictures.account.key === 'gemini' ? 'your Gemini key' : 'your OpenAI key';
+  return {
+    line: thinking ? `Use ${thinking.name} for thinking and ${key} for pictures` : `Use ${key} for pictures`,
+    spend: `${ACCOUNTS_COPY.picturesSpend} ${pictures.cost}.`,
+    request: { ...(thinking ? { planner: thinking.id } : {}), ...picturesRequest(pictures.id) },
+  };
 }
 
 /** The helper's state beside its row label. The engine panel has no label, so it says SANDBOX_COPY's whole sentences. */

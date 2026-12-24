@@ -1,5 +1,5 @@
 import type { PhotosImportResult } from '@/lib/platform/photosLibraryImport';
-import { arrowText, countNoun } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText } from '@/lib/shell/copyFormat';
 import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 /** Copy for the Project Hub's first-screen start path. */
@@ -11,20 +11,14 @@ export const START_SECTION_COPY = Object.freeze({
   marketplaceAction: 'Make Marketplace-Ready Images…',
   marketplaceHint: 'Check product photos against marketplace image rules',
   heading: 'Start Creating',
-  dropHeadline: 'Start with a photo',
-  folderHeadline: 'Bring in a folder of photos',
-  folderDescription: 'Each folder becomes a project you can look over and restyle together. To work on one photo with Ask beside it, open a photo instead.',
   openingPhoto: 'Opening your photo…',
-  description: 'Ask for brighter light or a new look. Preview it, then Keep what you like.',
-  manualDescription: 'Adjust light and color, crop, and build with layers.',
-  dropFormats: 'Drop a photo anywhere, or several to start a project.',
   dropProjectRegion: 'New project from dropped photos',
-  dropProjectAdding: (done: number, total: number, name: string) => `Adding ${done.toString()} of ${countNoun(total, 'photo')} to “${name}”…`,
+  dropProjectAdding: (done: number, total: number, name: string) => `Adding ${countText(done)} of ${countNoun(total, 'photo')} to “${name}”…`,
   dropProjectRailLabel: 'Adding photos',
-  dropProjectCount: (done: number, total: number) => `${done.toString()} of ${total.toString()}`,
+  dropProjectCount: (done: number, total: number) => `${countText(done)} of ${countText(total)}`,
   dropProjectGrid: (name: string) => `Photos being added to “${name}”`,
   dropProjectTileSkipped: 'Not added',
-  dropProjectMore: (count: number) => `+${count.toString()} more`,
+  dropProjectMore: (count: number) => `+${countText(count)} more`,
   dropProjectStopping: 'Stopping after the current photo…',
   dropProjectSaving: (name: string) => `Saving “${name}”…`,
   dropProjectStop: 'Stop and Keep Photos Added',
@@ -43,24 +37,19 @@ export const START_SECTION_COPY = Object.freeze({
     const lead = count === 1 ? `This file could not be read${why}.` : `None of these ${countNoun(count, 'file')} could be read${why}.`;
     return [lead, 'Your files are unchanged.', 'Try photos in JPEG, PNG, WebP, HEIC or TIFF.'].join(' ');
   },
-  openInTabs: 'Open in tabs instead',
-  sampleHeading: 'Or Try a Sample',
-  sampleDescription: 'Two illustrated scenes to explore.',
-  sampleCitrus: 'Citrus still life',
-  sampleLandscape: 'Evening hills',
-  sampleOpen: (name: string) => `Open sample: ${name}`,
+  openInTabs: 'Open in Tabs Instead',
   sampleFailure: SAMPLE_OPEN_FAILED,
   sampleLoading: 'Opening sample…',
-  recentProjects: 'Recent projects',
   projectsDescription: 'Projects keep your work organized on this device.',
   newProject: 'New Project…',
   importFolderAsProject: 'Import Folder…',
   importFolderHint: 'Make a project from a folder of photos',
   openFolderInTabs: 'Open Folder in Tabs',
   openFolderInTabsAria: 'Open folder in tabs',
+  blankCanvas: 'Blank Canvas',
+  canvasSize: (name: string, size: string) => `${name} · ${size}`,
   quickCanvas: 'Quick Canvas',
   quickCanvasSummary: '1600 × 1000',
-  moreStartingOptions: 'More starting options',
 });
 
 /** "Import from Photos…" on the desktop app: the label and one short notice per outcome that needs one. */

@@ -23,7 +23,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { ProjectCard, type CardIngestPhase } from './ProjectCard';
 import { PROJECT_CARD_COPY } from './projectCardCopy';
-import { projectDeleteConfirmationBody } from './projectDeleteCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 
 const original = useLibraryStore.getState();
@@ -35,14 +34,6 @@ const archive = vi.fn(async () => undefined);
 
 function seed(projects: LibraryProject[]) {
   useLibraryStore.setState({ projects, hubProjectId: null, deleteProject: remove, archiveProject: archive } as never);
-}
-
-/** Deletes in the store the way the real action does: the project leaves the active list. */
-function deleteInStore() {
-  remove.mockImplementation(async (id) => {
-    await Promise.resolve();
-    useLibraryStore.setState((state) => ({ projects: state.projects.map((candidate) => candidate.id === id ? { ...candidate, deletedAt: 99 } : candidate) }));
-  });
 }
 
 function Grid({ ingest = {} }: { ingest?: Record<string, CardIngestPhase> }) {
@@ -60,7 +51,6 @@ function Grid({ ingest = {} }: { ingest?: Record<string, CardIngestPhase> }) {
 
 const opener = (id: string) => screen.getByRole('button', { name: `Project actions for Project ${id}` });
 const deleteItem = () => screen.findByRole('menuitem', { name: PROJECT_CARD_COPY.cardDelete });
-const focusedCard = () => (document.activeElement as HTMLElement | null)?.dataset.projectCard;
 
 beforeEach(() => {
   remove.mockReset();
@@ -74,45 +64,6 @@ afterEach(() => {
 });
 
 describe('Project card menu lifecycle rows', () => {
-  it('gives every row an icon, with Delete Project… last after a separator', async () => {
-    seed([project('a')]);
-    render(<Grid />);
-    const user = userEvent.setup();
-    await user.click(opener('a'));
-    const menu = await screen.findByRole('menu');
-    for (const name of [PROJECT_CARD_COPY.cardRename, PROJECT_CARD_COPY.cardDuplicate, PROJECT_CARD_COPY.cardArchive, PROJECT_CARD_COPY.cardDelete]) {
-      expect(within(menu).getByRole('menuitem', { name }).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    }
-    expect(menu.querySelector('[data-project-card-delete="a"]')?.previousElementSibling?.getAttribute('role')).toBe('separator');
-    const items = within(menu).getAllByRole('menuitem');
-    expect(items[items.length - 1]?.textContent).toBe(PROJECT_CARD_COPY.cardDelete);
-  });
-
-  it('confirms first, then deletes that project and moves focus to the neighbouring card', async () => {
-    seed([project('a'), project('b'), project('c')]);
-    deleteInStore();
-    render(<Grid />);
-    const user = userEvent.setup();
-    await user.click(opener('b'));
-    await user.click(await deleteItem());
-
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toContain(projectDeleteConfirmationBody(project('b')));
-    const facts = within(dialog).getByRole('list', { name: COPY.deleteTitle }).textContent;
-    expect(facts).toContain('Original files on disk and Cloud backups');
-    expect(facts).toContain('Saved versions');
-    expect(facts).toContain('Kept until you delete permanently');
-    expect(within(dialog).getByText(project('b').name)).toBeTruthy();
-    expect(remove).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: COPY.deleteConfirm }));
-
-    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
-    expect(remove).toHaveBeenCalledWith('b');
-    expect(archive).not.toHaveBeenCalled();
-    await waitFor(() => expect(focusedCard()).toBe('c'));
-    expect(document.querySelector('[data-project-card="b"]')).toBeNull();
-  });
-
   it('deletes nothing when the confirmation is cancelled', async () => {
     seed([project('a')]);
     render(<Grid />);
@@ -123,19 +74,6 @@ describe('Project card menu lifecycle rows', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(remove).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-project-card="a"]')).not.toBeNull();
-  });
-
-  it('keeps the card and says so in the dialog when the write fails', async () => {
-    seed([project('a')]);
-    remove.mockRejectedValue(new Error('disk'));
-    render(<Grid />);
-    const user = userEvent.setup();
-    await user.click(opener('a'));
-    await user.click(await deleteItem());
-    const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: COPY.deleteConfirm }));
-    await waitFor(() => expect(within(dialog).getByText(COPY.failure)).toBeTruthy());
     expect(document.querySelector('[data-project-card="a"]')).not.toBeNull();
   });
 

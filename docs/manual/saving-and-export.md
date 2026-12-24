@@ -34,8 +34,8 @@ reached disk, so the app names the destination in its success message.
 Most File-menu items are available in both the **Essentials** and **Pro** workspaces; **File ▸
 Export Layered File** sits in the File menu in Pro and stays searchable in **Search Commands**
 (`Cmd/Ctrl+K`) in Essentials.
-Nothing else in this chapter is Pro-only except where explicitly labelled — that means the docked
-**Project** panel and the docked **Automation** panel (recipes, jobs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
+Nothing else in this chapter is Pro-only except where explicitly labeled — that means the docked
+**Project** panel and the docked **Automation** panel (recipes, runs, handoffs). **Window ▸ Ask…** opens Ask without changing workspace mode.
 
 While the **Project Hub** is open, the File menu offers **New Project…** and **Import Folder…**, then its
 library-relevant items (**New…**, **Open…**, **Open Recent…**, **Open Folder in Tabs…**,
@@ -66,7 +66,7 @@ If no clear subject is found, the dialog says **Could not find the subject on th
 Choose **Try Cutout Again**, use **Magic Wand** or **Select → Color Range…** in the editor to
 prepare your own cutout, or explicitly choose **Continue Without Background Removal**. That last
 choice retains the background and labels the result **Kept background**; it is not a successful
-white-background cutout. A kept-background download is labelled **With Background** and is
+white-background cutout. A kept-background download is labeled **With Background** and is
 separate from passing marketplace outputs. Cancel if none of those results is suitable.
 
 Rendered shadows require the optional local image worker; otherwise choose **No shadow**.
@@ -96,16 +96,49 @@ retains the writable handle for the `.gimpshop` it opened, Save requests permiss
 file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
 with a **File name** field, a preview line ("Downloads as …") shown only when the download name
 differs from what you typed (an added extension, replaced characters, or a blank name), and one
-note: *"This downloads a copy, and Save stops updating any file on this device that this document
-was opened from."* Its action button is **Save Copy** in the desktop app and **Save Copy as Download** in a browser.
+note: *"This downloads a new file, and Save stops updating any file on this device that this document
+was opened from."* Its action button is **Save**, or
+**Save as Download** where the browser has no Save dialog. For a photo from a project the same dialog is
+**Save a Copy as File**, and its button is **Save Copy** or **Save Copy as Download**.
 
-After submission, **Preparing Copy…** appears and the dialog waits for the save outcome. Its controls
+After submission, **Preparing File…** (**Preparing Copy…** for a project photo) appears and the dialog waits for the save outcome. Its controls
 prevent duplicate submission and dismissal while saving. A refusal before delivery keeps your name
-and explains how to retry. Once delivery is requested, the dialog shows the captured filename and
-the outcome, with one **Done** button. Check browser downloads before making another
-copy. An uncertain request says the download may have started; incomplete editor bookkeeping keeps
-its reason visible and asks you to review the editor. Starting another copy requires a new Save As
+and explains how to retry. Once the file is sent, the dialog closes and a notice names the file and
+where it went; an uncertain result stays in the dialog with one **Done** button. Check browser
+downloads before saving again. An uncertain request says the download may have started; incomplete editor bookkeeping keeps
+its reason visible and asks you to review the editor. Saving again requires a new Save As
 visit. Before submission, **Cancel** closes without saving.
+
+### 16-bit photos
+
+A 16-bit PNG that carries no color profile, and a 16-bit TIFF, open with their 16 bits per channel, and a `.gimpshop` file
+keeps them: **Save Project**, **Save Project As…**, **Duplicate** and recovery copies hold every layer's own values beside
+the 8-bit pixels. The file is about five times larger than the 8-bit one. An 8-bit photo is saved as before.
+
+- Merging layers, Ask, some filters and saving to a project work in 8 bits. The editor says so when the photo opens, and
+  again at a photo's first save to a project.
+- A 16-bit PNG with a color profile, a floating-point (HDR) TIFF, a photo over about 67 megapixels, a photo opened
+  smaller to fit the device, and an image placed as a layer still come in at 8 bits. The editor says so then.
+- When the file would pass the 512 MB a project file may be, the largest layers are saved in 8 bits and a notice says how
+  many. The open photo still has 16 bits and stays
+  marked unsaved, so export a **16-bit TIFF** to keep them.
+- If a layer's 16-bit values are damaged, or do not match the 8-bit pixels beside them, that layer opens in 8 bits and a
+  notice says so.
+- An editor from before 17 December 2026 cannot open a file that holds 16-bit layers and says so.
+
+### How do I go back to the last saved version?
+
+Choose **File ▸ Revert to Saved**, or type `revert` in **Search Commands**. A photo opened from a project goes back to the
+version its project holds. Any other document goes back to the file you opened, or to that file as you last
+saved it with **Save Project**. Copies sent to browser downloads do not count.
+
+Reverting is one History step: while the photo stays open, **Undo** (`Cmd/Ctrl+Z`) brings back your edits and every
+earlier step. As with any new edit, steps you had already undone can no longer be redone. A reverted photo counts as
+saved, so closing it asks nothing, and the edits you reverted go with its History.
+
+The command is dimmed when *There is no saved copy to go back to* (a new canvas, a sample or a recovered copy), when
+*Nothing has changed since the last save*, and when *This photo changed in the project since you opened it*. If the file was changed, moved or deleted outside the
+editor, or the photo is too large to keep both copies in memory, the command says so and changes nothing.
 
 Without a writable opened-project handle, saving the same document twice produces two download
 requests; your browser will normally add `(1)`, `(2)` to the second file name. Use **Save Project
@@ -125,12 +158,12 @@ changed the opened file; an uncertain download may already have reached the brow
 
 Review the file or downloads before acknowledging another save, then deliberately choose **Save Again** or **Save Project As…**. The footer is **Close · Save Project As… · Save**
 (**Save Again** once an attempt exists), with the save as its one primary. Save As opens
-its existing Save Copy workflow. It can
+its usual dialog. It can
 stop ordinary Save from updating the original file even if a later editor step fails; review
 **Next Save** afterward. Closing details does not cancel an admitted save. No retry or recovery
 dialog opens automatically.
 
-File names are sanitised: anything outside letters, digits, `.`, `_`, space, and `-` becomes `_`,
+File names are sanitized: anything outside letters, digits, `.`, `_`, space, and `-` becomes `_`,
 runs of whitespace collapse to a single space, an empty name becomes `Untitled`, and the
 `.gimpshop` extension is enforced (a name that already ends in `.gimpshop`, even repeated, is not
 doubled).
@@ -138,7 +171,7 @@ doubled).
 After an in-place save the app shows **Saved to <file name> · on disk**. After a download it shows
 **Sent <file name> to your browser downloads — check that it arrived; the browser owns the copy.**
 Either path marks the unchanged captured tab as saved and clears its automatic recovery snapshot. A
-download has no completion signal, so the app cannot tell a saved file from one you cancelled in the
+download has no completion signal, so the app cannot tell a saved file from one you canceled in the
 browser's own Save dialog — which is why the notice asks you to check. If the tab changed during
 encoding or save publication, feedback names the observed delivery and asks you to review the editor
 before saving again. A delivery receipt does not turn an incomplete save into permission to close
@@ -155,6 +188,7 @@ The archive is a ZIP (deflate level 6) with a readable `manifest.json` plus bina
 - `masks/<id>.png` — one PNG per layer that has a mask.
 - `selection.png` — the live selection's coverage, when one exists.
 - `selections/<id>.bin` — the coverage bytes for each stored selection (up to 8 per document).
+- `areas/<id>.bin` — the coverage bytes for each area an adjustment keeps.
 - `profiles/source.icc` — the document's embedded source ICC profile, when the opened file had one.
 
 Saving, replacing or deleting a named selection marks the document unsaved and adds an Undo entry.
@@ -162,7 +196,7 @@ Save binds that exact record list to the document it archives. Opening installs 
 set with the clean document; a capacity refusal preserves the existing session instead of dropping
 some stored selections. Session recovery and Library snapshots do not carry these named records.
 
-Every layer's complete record travels with it: type, blend mode, opacity, visibility, lock, colour
+Every layer's complete record travels with it: type, blend mode, opacity, visibility, lock, color
 label, offset and size, rotation, perspective quad, clipping, the non-destructive effect stack,
 layer styles, text content, vector content, and adjustment-node parameters. This is the only format
 in the app that round-trips all of that.
@@ -180,10 +214,10 @@ projects saved before annotations existed.
 
 ### Automatic session recovery is not a save
 
-While you have unsaved changes the editor keeps a private recovery snapshot in browser storage and
+While you have unsaved changes the editor keeps a private recovery copy in browser storage and
 offers to restore it after a crash. Saving a project normally clears it. If cleanup fails, the save
-still completes and a warning explains that the checkpoint remains. Retry is available only for an
-exactly identified checkpoint; older checkpoints stay stored for explicit handling in the recovery
+still completes and a warning explains that the copy remains. Retry is available only for an
+exactly identified copy; older copies stay stored for explicit handling in the recovery
 prompt. It never uploads. Treat it as a safety net, not as a saved file.
 
 ## Quick Export and Quick Export PNG
@@ -324,7 +358,7 @@ Changing scope or the document does not reuse dimensions from a different captur
 ### Output
 
 - **File name** — free text; the name it downloads as is shown once, in the footer beside the
-  export button. The same sanitisation as project names applies, and the extension always
+  export button. The same sanitization as project names applies, and the extension always
   matches the chosen format. JPEG writes `.jpg`; TIFF writes `.tif`.
 - **Format** — **PNG**, **JPEG**, **WebP**, **AVIF**, **TIFF**, **BMP**, **PDF**. AVIF appears only
   if the browser actually encodes it: the app encodes a 1×1 test image and inspects the result,
@@ -368,7 +402,7 @@ New dialog visits and ordinary primary-format changes clear companions. Applying
 restores its recorded companions; older presets use only their primary format. During a run,
 the format choices stay fixed; per-file settings remain in Export details for recovery.
 
-### 16-bit TIFF (deep colour)
+### 16-bit TIFF (deep color)
 
 **Bit depth ▸ 16-bit** is offered only when the device's WebGL2 provides the float compositing
 pipeline. Where it does not, the option is disabled with the reason *"This device cannot export at 16-bit color. Choose 8-bit to export here."* It is never silently downgraded to an
@@ -388,7 +422,7 @@ invalid, switch to 8-bit to repair it before saving the preset. Applying a prese
 
 Per [ADR 0017](../adr/0017-color-managed-output.md), the working pipeline is float16, so a 16-bit
 container captures everything the pipeline holds — roughly 11–12 effective bits after sRGB
-encoding. It is strictly better than 8-bit and immune to 8-bit readback quantisation. It is not
+encoding. It is strictly better than 8-bit and immune to 8-bit readback quantization. It is not
 sixteen independent bits of scene information, and the app does not claim it is.
 
 ### Limit each exported file
@@ -428,7 +462,7 @@ selection, so exporting one row from a larger queue preserves the reviewed suffi
   is queued, so **Add Size** beside the counter is how you fill the remaining slots: it queues the
   next free size in the ladder and selects it, ready for the Scale, Width and Height fields. Its
   tooltip says why it is unavailable — *The export queue is full* at eight sizes, *16-bit TIFF locks
-  the size queue* in deep colour.
+  the size queue* in deep color.
 - Each row shows its pixel dimensions, its scale, and its resolved file name, plus an editable
   **suffix** field (up to 32 characters). With more than one size, a blank suffix falls back to a
   suggested one — `-0.5x`, `-1x`, `-2x`, `-3x`.
@@ -506,7 +540,7 @@ not promise it will survive closing the browser.
 
 **Refresh Presets** rereads the inventory; **Retry Reading** appears when storage could not be
 confirmed. Both preserve your current export settings, queue and session-only setups. Stored and
-session-only entries are labelled separately. If they share a name, choose which to apply and
+session-only entries are labeled separately. If they share a name, choose which to apply and
 review any replacement before saving. Unreadable or unsupported stored contents are preserved.
 
 Save, Replace and Delete reread storage before writing, retaining unrelated presets found by that
@@ -586,7 +620,7 @@ limit does not bound those preview resources.
 ## What each format preserves and loses
 
 All raster export paths write the flattened, visible composite of the selected scope. Layers, masks,
-effects, text, and vector geometry are rasterised. None of these formats can be reopened as an
+effects, text, and vector geometry are rasterized. None of these formats can be reopened as an
 editable project.
 
 | Format | Alpha | Compression | Metadata | Embedded profile | Density |
@@ -597,7 +631,7 @@ editable project.
 | AVIF | Yes | Lossy (quality) | No | No | No |
 | TIFF 8-bit | Yes (unassociated) | Lossless (PackBits) | Yes (XMP + values) | Yes — sRGB | `XResolution` / `YResolution` |
 | TIFF 16-bit | Yes (unassociated) | Lossless (PackBits) | Yes | Yes — sRGB | Yes |
-| BMP | No — 24-bit, always flattened | Uncompressed | No | No | pels-per-metre |
+| BMP | No — 24-bit, always flattened | Uncompressed | No | No | pels-per-meter |
 | PDF | Yes, when the matte is transparent | Lossless (Flate) or JPEG | Yes (info dictionary) | Yes — sRGB | Page size |
 
 Format notes:
@@ -623,7 +657,7 @@ Format notes:
   is stricter still, matching the declared MIME type *and* the container signature: the JPEG that a
   PDF export embeds, and every agent-reviewed export before it may be downloaded.
 
-### Colour at the output boundary
+### Color at the output boundary
 
 The output boundary is sRGB. An embedded source profile from the file you opened was already applied
 once, by the browser, at decode time; after that the profile describes pixels that no longer exist
@@ -634,7 +668,7 @@ in that space. So:
 - The **source** profile is never embedded in a raster export. It is retained as provenance and
   round-tripped only by `.gimpshop`.
 - Untagged documents are treated as sRGB and export exactly like sRGB documents.
-- No conversion into another colour space happens at export. There is no CMM, no soft-proofing, and
+- No conversion into another color space happens at export. There is no CMM, no soft-proofing, and
   no CMYK output.
 - AVIF ships untagged. A full-size project PNG with an Automatic background can also keep
   its original bytes when the source PNG has no profile or other ancillary metadata.
@@ -740,15 +774,15 @@ and position are written without the transform), the document selection, and the
 (*"The source ICC profile cannot be written in PSD exports and was omitted."*). Blend modes with no faithful PSD equivalent
 export as Normal, with a warning naming the mode.
 
-Enabled drop/inner shadows, outer/inner glows, bevel, stroke, colour overlay and gradient overlay
+Enabled drop/inner shadows, outer/inner glows, bevel, stroke, color overlay and gradient overlay
 are written as Photoshop layer effects. Their blend modes are written as Normal to match this
 editor’s compositing, with a warning about Photoshop’s different defaults. Extra outer-glow,
 inner-glow and bevel instances are omitted with a warning; disabled styles are also omitted.
 Review the actual warning list for the prepared file.
 
-PSD export is memory-bounded before it starts. A document that would need more than a 1 GB estimated
-browser working set is refused up front with a message that names the estimate, the limit, and the
-remedy: *"Reduce the canvas dimensions, layer count, or masks before exporting."* A finished file
+PSD export is memory-bounded before it starts. A document estimated to need more than 1 GB of
+memory is refused up front with a message that names the estimate, the limit, and the
+remedy: *"Use a smaller canvas or fewer layers, then try again."* A finished file
 above 512 MB is likewise refused rather than handed over.
 
 ## Flattened snapshots
@@ -768,7 +802,9 @@ above 512 MB is likewise refused rather than handed over.
 ## Clipboard delivery
 
 - **Search Commands (Cmd+K) → Copy to Clipboard** and **Edit ▸ Copy Composite** (`Cmd+C`) put the full visible composite
-  on the system clipboard as a PNG at native size.
+  on the system clipboard as a PNG at native size. With a selection, only the visible pixels inside it are
+  copied.
+- **Copy Pixels** in a layer's menu in Layers copies that layer alone, with its transparency.
 - **Copy to Clipboard at Scale** and **Copy Composite at Scale** offer **75%**, **50%**, and **25%**
   submenus.
 - **Edit ▸ Cut Pixels** (`Cmd+X`) copies the selected pixels of the active raster layer as a PNG and
@@ -779,7 +815,7 @@ above 512 MB is likewise refused rather than handed over.
   paths report *"Cut pixels to clipboard."* / *"Cut pixels to clipboard at 50%."* instead.
 
 Clipboard image support depends on the browser. Where it is missing, the app says so directly:
-*"Copying images to the clipboard is not supported in this browser."*
+*"This browser cannot write to the clipboard. Try copying in a browser that supports clipboard access."*
 
 ## Project-level delivery (Library)
 
@@ -799,17 +835,20 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   remains in Library, and identical titles can still refer to different documents.
 - **Export this document** (the download icon on a document tile) — exports one document. A linked
   file exports its original bytes; a stored snapshot is rebuilt and encoded as PNG. If the pixels are
-  gone: *"This document's pixels are no longer available."*
+  gone: *"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add the original file
+  to the project again."*
 - **Export Selected** — exports the captured chosen set, including selected documents hidden by a
   filter, in the current sort order. It uses the same individual-file format, permission and naming
   rules as Export Shown. Results describe browser requests; inspect unconfirmed targets and browser
   downloads before retrying. Selection does not change the scope of Export Project.
 - **Back Up Project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
-  bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
-  and flags). It deliberately excludes per-document version history, on-device analytics, and
-  placeholder documents whose bytes live on another device. Limits: 512 MiB compressed, 4,096
-  entries, 512 manifest documents, 512 MiB per expanded entry, 1 GiB total expanded.
+  bytes verbatim (for linked files). It carries project metadata, your culling decisions (ratings
+  and flags), product groups and details, the Instructions for Ask, saved decisions and the settings of saved looks; a
+  dialog lists all of it first. See
+  [Portable project archives](project-hub.md#portable-project-archives-gimpshoproj). It deliberately excludes per-document version history, on-device analytics, and
+  placeholder documents whose bytes live on another device. Limits: 5,000 documents,
+  512 MiB per expanded entry, 64 GiB in all.
 - When some documents could not be included, the export stops for review rather than downloading
   silently. **Partial Backup** offers **Download** after reviewing the captured exclusions;
   **Backup Has No Photos** explains how to recover sources before exporting again. Very large
@@ -829,13 +868,13 @@ stay local.
 
 ## Automation and exports
 
-Ask does not save or export the current photo. Choose an export command yourself. Project batch Jobs can request browser downloads of new PNG copies; a job receipt does not prove the browser saved a file.
+Ask does not save or export the current photo. Choose an export command yourself. Project batch runs can request browser downloads of new PNG copies; a run receipt does not prove the browser saved a file.
 
 ## What is never written into exported pixels
 
 The app maintains a single pixel-output boundary shared by export, flatten, clipboard copy, history
 thumbnails, agent previews, and Library snapshots. That boundary receives compositor readback only —
-there is no presentation surface available to rasterise. Consequently the following are **never** in
+there is no presentation surface available to rasterize. Consequently the following are **never** in
 an exported, flattened, copied, or snapshotted image:
 
 - **Canvas annotations.** They are pinned to document coordinates and stored as `.gimpshop` metadata;
@@ -871,7 +910,7 @@ pixels."** — Scope preconditions. The dialog normally prevents these by disabl
 and falling back to Whole image with a visible notice.
 
 **"This device cannot export at 16-bit color. Your photo is unchanged. Choose 8-bit to export here."** — Deep
-colour is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.
+color is genuinely unavailable on this device. Export 8-bit TIFF instead. The app will not fake it.
 
 **"16-bit TIFF exports use the photo's original size."** — A scaled 16-bit export was requested.
 The dialog normally locks the queue to prevent this.
@@ -903,14 +942,14 @@ the current state.
 
 **"The layered file could not be prepared. No download was requested. Review the document and try
 again."** — The OpenRaster or Photoshop writer refused. Specific causes it can report include a merged readback
-that did not arrive, merged dimensions that do not match the canvas, a PSD working-set estimate above
-the 1 GB limit, and a PSD output above the 512 MB limit.
+that did not arrive and merged dimensions that do not match the canvas. A PSD that needs more than 1 GB of memory, or
+that would be larger than 512 MB, says so instead.
 
 **“The canvas is not ready for export. Check the canvas before trying again.”** — A layered interchange
 export was refused before it started because the canvas renderer was unavailable. Check the current
 canvas status before trying OpenRaster, Photoshop, or Flattened OpenRaster again.
 
-**"Copying images to the clipboard is not supported in this browser."** / **"The photo could not be
+**"This browser cannot write to the clipboard. Try copying in a browser that supports clipboard access."** / **"The photo could not be
 copied…"** — Check the browser's clipboard permission, or use an export instead.
 
 **"The export could not finish…"** (projects) — A project or document export could not complete. For batch runs the

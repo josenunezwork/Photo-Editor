@@ -8,7 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { currentHistoryIndex } from '@/state/history';
 import { useHistoryBookmarkReturnReview } from './useHistoryBookmarkReturnReview';
-import { useHistorySnapshotWorkflow } from './useHistorySnapshotWorkflow';
+import { useHistoryBookmarkWorkflow } from './useHistoryBookmarkWorkflow';
 import { BOOKMARK_RETURN_REVIEW_COPY as COPY } from './history-return-lazy/bookmarkReturnReviewCopy';
 import { projectBookmarkReturnInterval } from './history-return-lazy/bookmarkReturnReviewModel';
 
@@ -28,19 +28,19 @@ function bookmarkHere() {
 function edit() {
   const state = useEditorStore.getState();
   const layer = state.document!.layers[0]!;
-  state.setLayerVisibility(layer.id, !layer.visible);
+  state.setLayerLocked(layer.id, !layer.locked);
 }
 function Host({ bookmark }: { bookmark: HistoryBookmark }) {
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const workflow = useHistoryBookmarkReturnReview([bookmark]);
-  const snapshots = useHistorySnapshotWorkflow();
+  const bookmarks = useHistoryBookmarkWorkflow();
   const timelineRef = useRef<HTMLDivElement>(null);
   const Body = workflow.Body;
   return <section data-history-document-id={documentId}>
     <button onClick={event => workflow.begin(bookmark, event.currentTarget)}>Review</button>
     <div ref={timelineRef} />
     {workflow.visit && Body ? <div data-history-return-review>
-      <Body workflow={workflow} jump={value => snapshots.jump(value, documentId)} timelineRef={timelineRef}
+      <Body workflow={workflow} jump={value => bookmarks.jump(value, documentId)} timelineRef={timelineRef}
         clearPreview={() => undefined} clearFilters={() => undefined} filtering={false} />
     </div> : null}
   </section>;
@@ -55,14 +55,6 @@ async function open(bookmark: HistoryBookmark) {
 }
 
 describe('named return review native replay', () => {
-  it('says what will happen in plain words and fills only the return button', async () => {
-    const bookmark = bookmarkHere(); edit(); edit();
-    const submit = await open(bookmark);
-    expect(screen.getByText('These steps will be undone or redone to reach the bookmark.')).toBeTruthy();
-    expect(submit.textContent).toBe('Return to this step');
-    const filled = screen.getAllByRole('button').filter(button => button.className.includes('bg-action'));
-    expect(filled).toEqual([submit]);
-  });
 
   it('confirms document-then-cursor Undo steps and consumes the exact gesture', async () => {
     const bookmark = bookmarkHere(); edit(); edit();

@@ -2,14 +2,15 @@ import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { DialogDetails, DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import type { ExportEncodingComparisonProps } from '@/ui/dialogs/exportEncodingComparisonOwner';
+import { EXPORT_PREVIEW_SEAT_CLASS, type ExportEncodingComparisonProps } from '@/ui/dialogs/exportEncodingComparisonOwner';
+import { ExportPreviewViewport } from '@/ui/dialogs/ExportPreviewViewport';
 import { EXPORT_ENCODING_COMPARISON_COPY as COPY, exportEncodingByteDifference, exportEncodingDescription } from './exportEncodingComparisonCopy';
 import { exportEncodingFitsComparison, releaseHeldExportEncoding, type HeldExportEncoding } from './exportEncodingComparisonModel';
 
 const QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
 
 /** One owned URL keeps one settled encoding; current-preview URL replacement cannot dispose the reference. */
-export function ExportEncodingComparison({ binding, publication, publicationNotice, isCurrent, restoreSettings, exporting, backdropStyle, ownerRef, children }: ExportEncodingComparisonProps) {
+export function ExportEncodingComparison({ binding, publication, publicationNotice, isCurrent, restoreSettings, exporting, backdrop, view: place, ownerRef, children }: ExportEncodingComparisonProps) {
   const referenceRef = useRef<HeldExportEncoding | null>(null);
   const holdButtonRef = useRef<HTMLButtonElement>(null);
   const referenceActionsRef = useRef<HTMLSpanElement>(null);
@@ -80,26 +81,27 @@ export function ExportEncodingComparison({ binding, publication, publicationNoti
   };
 
   return <>
-    <div className="relative h-[400px] shrink-0" style={backdropStyle}>
-      <div className="absolute inset-0 flex min-h-0 flex-col" style={held && view === 'reference' ? { visibility: 'hidden' } : undefined}>{children}</div>
-      {held && view === 'reference' ? <div className="absolute inset-0 grid place-items-center overflow-hidden p-5">
-        {displayFailed ? <p className="rounded-floating bg-danger-surface p-3 text-[12px] text-primary" role="alert">{COPY.displayFailed}</p>
-          : <img alt={COPY.reference + ' · ' + exportEncodingDescription(held.asset)} className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
-            draggable={false} onError={() => setDisplayFailed(true)} src={held.url} />}
+    <div className={EXPORT_PREVIEW_SEAT_CLASS}>
+      <div className="h-full" style={held && view === 'reference' ? { visibility: 'hidden' } : undefined}>{children}</div>
+      {held && view === 'reference' ? <div className="absolute inset-0" data-comparison-reference="">
+        <ExportPreviewViewport alt={COPY.reference + ' · ' + exportEncodingDescription(held.asset)} backdrop={backdrop} label={COPY.reference}
+          onError={() => setDisplayFailed(true)} size={{ width: held.asset.width, height: held.asset.height }}
+          src={displayFailed ? null : held.url} view={place}>
+          {displayFailed ? <p className="absolute inset-x-5 top-5 rounded-floating bg-danger-surface p-3 text-[12px] text-primary" role="alert">{COPY.displayFailed}</p> : null}
+        </ExportPreviewViewport>
       </div> : null}
     </div>
-    <div className="border-t border-hairline bg-elevated px-3 py-3">
-    <section aria-label={COPY.title} className="space-y-2.5 rounded-floating bg-control-fill p-3">
+    <section aria-label={COPY.title} className="shrink-0 space-y-2.5 rounded-floating bg-control-fill p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.title}</h3>
         <span className="contents" ref={viewControlsRef}>
-          <ToggleGroup coarse="floor" items={[{ value: 'current', label: COPY.current }, { value: 'reference', label: COPY.reference, disabled: !held, disabledReason: COPY.waiting }]}
+          <ToggleGroup coarse="floor" items={[{ value: 'current', label: COPY.current }, { value: 'reference', label: COPY.reference, disabled: !held, disabledReason: held ? undefined : COPY.waiting }]}
             label={COPY.title} onValueChange={setView} value={held ? view : 'current'} />
         </span>
       </div>
       <div className="-mx-1 flex flex-wrap items-center gap-x-1 gap-y-0.5">
         <button aria-disabled={holdReason !== null} className={QUIET_ACTION_CLASS}
-          onClick={hold} ref={holdButtonRef} title={holdReason ?? undefined} type="button">{held ? COPY.replace : COPY.hold}</button>
+          data-comparison-hold="" onClick={hold} ref={holdButtonRef} title={holdReason ?? undefined} type="button">{held ? COPY.replace : COPY.hold}</button>
         {held ? <span className="contents" ref={referenceActionsRef}>
           <button aria-disabled={exporting} className={QUIET_ACTION_CLASS}
             onClick={() => {
@@ -120,6 +122,5 @@ export function ExportEncodingComparison({ binding, publication, publicationNoti
       <p aria-atomic="true" className="empty:hidden text-[12px] leading-4 text-secondary" role="status">{notice}</p>
       <DialogDetails summary="About this comparison"><p className="text-[12px] leading-4 text-secondary">{COPY.disclaimer}</p></DialogDetails>
     </section>
-    </div>
   </>;
 }

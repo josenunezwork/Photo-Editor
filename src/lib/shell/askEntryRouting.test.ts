@@ -4,7 +4,8 @@ import { createBlankDocument } from '@/model/Document';
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useAgentWorkspaceStore } from './agentWorkspaceLayout';
-import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, hubAskPhotoTakesEngine, openHubAskPhotoForEngine, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
+import { openAskEntry, openAskOnEngineLinkArrival, openHubAskEntry, registerHubAskPhotoOpener, type HubAskPhotoOpenResult } from './askEntryRouting';
+import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from './askEngineEntry';
 import { ASK_ENTRY_COPY } from './askEntryCopy';
 import { useAskWorkspaceDraftStore } from './askWorkspaceDraft';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -180,6 +181,31 @@ describe('Ask entry routing', () => {
       expect(opened).toEqual([]);
       expect(said).toEqual([message]);
       stayed();
+    });
+
+    it('says when it cannot tell which photo is meant, and opens the one the person then chose', async () => {
+      seat(['placeholder', 'first', 'held'], []);
+      expect(hubAskEnginePhotoUnchosen('hub-engine')).toBe(false);
+      const { opened, said } = page();
+      expect(hubAskEnginePhotoUnchosen('hub-engine')).toBe(true);
+      rememberProjectPhotoSelection('hub-engine', ['first']);
+      expect(hubAskEnginePhotoUnchosen('hub-engine')).toBe(false);
+      rememberProjectPhotoSelection('hub-engine', ['deleted']);
+      expect(hubAskEnginePhotoUnchosen('hub-engine')).toBe(false);
+      rememberProjectPhotoSelection('hub-engine', ['first', 'held']);
+      expect(openHubAskPhotoForEngine('hub-engine', 'replace the background', 'held')).toBe(true);
+      await flush();
+      expect(opened).toEqual(['held']);
+      expect(said).toEqual([]);
+    });
+
+    it('says a chosen photo is gone instead of opening another', async () => {
+      seat(['first', 'held'], ['held']);
+      const { opened, said } = page();
+      expect(openHubAskPhotoForEngine('hub-engine', 'replace the background', 'deleted')).toBe(true);
+      await flush();
+      expect(opened).toEqual([]);
+      expect(said).toEqual([ASK_ENTRY_COPY.enginePhotoGone]);
     });
 
     it('checks for a live run before opening anything', async () => {

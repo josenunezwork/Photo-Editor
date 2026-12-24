@@ -36,8 +36,8 @@ function maskTile(x: number, value: (px: number, py: number) => number): RawText
   return { role: 'resource-mask', storage: 'rgba8', x, y: 0, width: TILE, height: TILE, glY: 0, data };
 }
 
-function restoredBytes(call: unknown[] | undefined, index: 2 | 3): number[][] {
-  return (call![index] as RawTextureTileSnapshot[]).map((tile) => Array.from(tile.data as Uint8Array));
+function restoredBytes(call: unknown[] | undefined, index: 2 | 3): Uint8Array[] {
+  return (call![index] as RawTextureTileSnapshot[]).map((tile) => new Uint8Array(tile.data as Uint8Array));
 }
 
 describe('region tile history — resident mask compaction', () => {
@@ -47,8 +47,8 @@ describe('region tile history — resident mask compaction', () => {
     const before = Array.from({ length: count }, (_, i) => maskTile(i * TILE, () => 255));
     // A soft gradient, as a feathered brush stroke or gradient fill leaves on a mask.
     const after = Array.from({ length: count }, (_, i) => maskTile(i * TILE, (px) => Math.round(((i * TILE + px) / (count * TILE)) * 255)));
-    const beforeBytes = before.map((tile) => Array.from(tile.data as Uint8Array));
-    const afterBytes = after.map((tile) => Array.from(tile.data as Uint8Array));
+    const beforeBytes = before.map((tile) => new Uint8Array(tile.data as Uint8Array));
+    const afterBytes = after.map((tile) => new Uint8Array(tile.data as Uint8Array));
     const restore = vi.fn();
     const parts = createCompatibleRegionTileDiffCommandParts(
       { layerId: 'mask-1', kind: 'mask' },
@@ -89,8 +89,8 @@ describe('region tile history — resident mask compaction', () => {
     const rand = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed >>> 30; };
     const before = Array.from({ length: count }, (_, i) => maskTile(i * TILE, () => rand() * 60));
     const after = Array.from({ length: count }, (_, i) => maskTile(i * TILE, () => rand() * 70));
-    const beforeBytes = before.map((tile) => Array.from(tile.data as Uint8Array));
-    const afterBytes = after.map((tile) => Array.from(tile.data as Uint8Array));
+    const beforeBytes = before.map((tile) => new Uint8Array(tile.data as Uint8Array));
+    const afterBytes = after.map((tile) => new Uint8Array(tile.data as Uint8Array));
 
     const original = codec.deflateSync;
     let tick = 0;

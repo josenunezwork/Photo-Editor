@@ -1,22 +1,25 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DesktopErrorCode, DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  createHotFolder,
-  HOT_FOLDER_BATCH,
-  HOT_FOLDER_DEFAULT_OUTPUT,
-  HOT_FOLDER_WRITTEN_FLUSH_MS,
-  hotFolderOutputName,
-  isHotFolderCandidate,
-  readSavedHotFolder,
-  saveHotFolder,
   type HotFolderAddResult,
   type HotFolderConfig,
   type HotFolderDeps,
   type HotFolderRunResult,
 } from './hotFolder';
-import { HOT_FOLDER_LEDGER_FILE, parseHotFolderLedger } from './hotFolderLedger';
+import {
+  HOT_FOLDER_BATCH,
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  HOT_FOLDER_WRITTEN_FLUSH_MS,
+  hotFolderOutputName,
+  isHotFolderCandidate,
+  createHotFolder,
+  readSavedHotFolder,
+  saveHotFolder,
+} from './hotFolderRun';
+import { parseHotFolderLedger } from './hotFolderLedger';
+import { HOT_FOLDER_LEDGER_FILE } from './hotFolderLedgerFile';
 
 const GRANT = '0123456789abcdef0123456789abcdef';
 const OUT = HOT_FOLDER_DEFAULT_OUTPUT;
@@ -96,6 +99,7 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
   const deps: HotFolderDeps = {
     folders: folder.section,
     isIngestable,
+    projectDeleted: () => false,
     addPhoto: async (file) => {
       if (opts.add) return opts.add(file);
       added.push(file.name);
@@ -119,6 +123,103 @@ function harness(folder = new FakeFolder(), opts: { run?: () => HotFolderRunResu
   };
   return { folder, hot, deps, added, runs, heads, tick, timers };
 }
+
+describe('a deleted project', () => {
+  const trash = (extra: Partial<HotFolderDeps> = {}) => {
+    const state = { deleted: false };
+    const h = harness(undefined, { extra: { projectDeleted: () => state.deleted, ...extra } });
+    h.folder.put('a.jpg', 'aaa');
+    return { ...h, state };
+  };
+  const stopped = { kind: 'paused', reason: 'project-deleted' };
+
+  it('reads, adds and writes nothing, and only a Resume after the restore starts it again', async () => {
+    const h = trash();
+    await h.hot.start();
+    h.state.deleted = true;
+    await h.tick();
+    expect(h.hot.status()).toMatchObject(stopped);
+    expect(h.folder.watching).toBe(false);
+    h.state.deleted = false;
+    h.folder.emit(['a.jpg']);
+    h.hot.recheck();
+    await h.hot.collectKept();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject(stopped);
+    expect([h.folder.reads, h.added, h.runs, h.folder.writes]).toEqual([[], [], [], []]);
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
+  });
+
+  it('does not start, not even by Resume', async () => {
+    const h = trash();
+    h.state.deleted = true;
+    await h.hot.start();
+    expect(h.hot.status()).toMatchObject(stopped);
+    expect(h.folder.watching).toBe(false);
+    expect(h.timers).toEqual([]);
+  });
+
+  it('a photo refused because the project was deleted is new again after a Resume, not failed', async () => {
+    let refuse = true;
+    const h = trash({ addPhoto: async () => {
+      if (!refuse) return { kind: 'added', documentId: 'doc1', head: 'h0' };
+      h.state.deleted = true;
+      return { kind: 'failed' };
+    } });
+    h.heads.set('doc1', 'h0');
+    await h.hot.start();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ ...stopped, failed: 0 });
+    expect(h.folder.writes).toEqual([]);
+    h.state.deleted = false;
+    refuse = false;
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([['doc1']]);
+  });
+
+  it('starts no run and writes no record when it is deleted after its photos were added', async () => {
+    const h = trash({ addPhoto: async () => { h.state.deleted = true; return { kind: 'added', documentId: 'doc1', head: 'h0' }; } });
+    await h.hot.start();
+    await h.tick();
+    expect(h.runs).toEqual([]);
+    expect(h.folder.writes).toEqual([]);
+  });
+
+  it('tells a run still reading photos to stop, and a restore meanwhile does not let it go on', async () => {
+    const seen: boolean[] = [];
+    const h = trash({ runLook: async (_ids, watching) => {
+      seen.push(watching());
+      h.state.deleted = true;
+      seen.push(watching());
+      h.state.deleted = false;
+      seen.push(watching());
+      return 'not-turned-on';
+    } });
+    await h.hot.start();
+    await h.tick();
+    expect(seen).toEqual([true, false, false]);
+    expect(h.hot.status()).toMatchObject(stopped);
+  });
+
+  it('writes no kept result, also when it is deleted while the result is exported; a Resume writes it', async () => {
+    const h = trash({ exportPhoto: async () => { if (!restored) h.state.deleted = true; return new File(['r'], 'out.png'); } });
+    let restored = false;
+    await h.hot.start();
+    await h.tick();
+    const before = h.folder.writes.length;
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.folder.writes).toHaveLength(before);
+    expect(h.hot.status()).toMatchObject(stopped);
+    h.state.deleted = false;
+    restored = true;
+    await h.hot.start();
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
+  });
+});
 
 describe('hot folder', () => {
   it('adds and runs a new photo once, after two listings agree on it', async () => {
@@ -387,6 +488,22 @@ describe('hot folder', () => {
     expect(h.hot.status()).toMatchObject({ kind: 'paused', reason: 'ledger-damaged' });
     expect(h.added).toEqual([]);
     expect(folder.files.get(LEDGER)!.bytes).toBe(before);
+  });
+
+  it('one damaged record leaves that photo alone and the folder keeps working', async () => {
+    const folder = new FakeFolder();
+    folder.put(LEDGER, '{"version":1,"entries":{"done.jpg":{"size":3,"modified":1,"state":"done","updatedAt":1},"bad.jpg":{"size":3,"modified":1,"state":"maybe","updatedAt":1}}}');
+    folder.put('bad.jpg', 'aaa');
+    folder.put('new.jpg', 'bbb');
+    const h = harness(folder);
+    await h.hot.start();
+    await h.tick();
+    await h.tick();
+    expect(h.hot.status()).toMatchObject({ kind: 'watching', unreadable: 1 });
+    expect(h.added).toHaveLength(1);
+    const saved = JSON.parse(new TextDecoder().decode(folder.files.get(LEDGER)!.bytes)) as { entries: Record<string, { state: string }> };
+    expect(saved.entries['new.jpg']).toBeDefined();
+    expect(saved.entries['bad.jpg']!.state).toBe('maybe');
   });
 
   it('an unreadable saved ledger pauses instead of starting over', async () => {
@@ -796,12 +913,13 @@ describe('who can switch a hot folder on', () => {
         if (!/\.(ts|tsx)$/u.test(name) || /\.test\.tsx?$/u.test(name)) continue;
         const source = readFileSync(full, 'utf8');
         // A type-only import cannot call anything; any value import or dynamic import counts.
-        const valueImport = /^import\s+(?!type\s)[^;]*?from\s+['"][^'"]*hotFolder\/hotFolder['"]|import\(\s*['"][^'"]*hotFolder\/hotFolder['"]/mu;
+        const valueImport = /^import\s+(?!type\s)[^;]*?from\s+['"][^'"]*hotFolder\/hotFolder(?:Run)?['"]|import\(\s*['"][^'"]*hotFolder\/hotFolder(?:Run)?['"]/mu;
         if (valueImport.test(source)) importers.push(relative(root, full));
       }
     };
     walk(root);
-    expect(importers.sort()).toEqual(['ui/projects/HotFolderPanel.tsx', 'ui/projects/away/watchRuntime.ts']);
+    // `hotFolderRun.ts` is the other half of the same module; it reads the shared registry.
+    expect(importers.sort()).toEqual(['lib/automation/project/hotFolder/hotFolderRun.ts', 'ui/projects/HotFolderPanel.tsx', 'ui/projects/away/watchRuntime.ts']);
   });
 });
 
@@ -813,5 +931,315 @@ describe('project page panel', () => {
     expect(getPlatformHost().folders).toBeNull();
     const project = { id: 'p1', name: 'P', documents: [] } as unknown as Parameters<typeof HotFolderPanel>[0]['project'];
     expect(renderToStaticMarkup(createElement(HotFolderPanel, { project }))).toBe('');
+  });
+});
+
+describe('hot folder counts say only what happened', () => {
+  const drop = async (h: ReturnType<typeof harness>, ...names: string[]) => {
+    for (const name of names) h.folder.put(name, name);
+    await h.hot.start();
+    await h.tick();
+  };
+
+  it('tells a photo that could not be added from one whose look failed to start', async () => {
+    let id = 0;
+    const h = harness(undefined, {
+      run: () => 'failed',
+      add: file => (file.name === 'bad.jpg' ? { kind: 'failed' } : { kind: 'added', documentId: `doc${++id}`, head: 'h0' }),
+      extra: { photoHead: () => 'h0' },
+    });
+    await drop(h, 'a.jpg', 'b.jpg', 'bad.jpg');
+    expect(h.hot.status()).toMatchObject({ queued: 0, failed: 1, notStarted: 2, removed: 0, waiting: 0 });
+  });
+
+  it('counts a photo the person removed as no failure, whatever its look did', async () => {
+    const h = harness();
+    await drop(h, 'a.jpg', 'b.jpg');
+    h.heads.delete('doc1');
+    expect(h.hot.status()).toMatchObject({ queued: 1, failed: 0, notStarted: 0, removed: 1 });
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ queued: 1, failed: 0, notStarted: 0, removed: 1 });
+    // Brought back: its result waits for the person again, so it is counted, and a later Keep is saved.
+    h.heads.set('doc1', 'h0');
+    expect(h.hot.status()).toMatchObject({ queued: 2, failed: 0, notStarted: 0, removed: 0 });
+    await h.hot.collectKept();
+    expect(h.hot.pendingKeptIds()).toEqual(new Set(['doc1', 'doc2']));
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(false);
+    h.heads.set('doc1', 'kept');
+    await h.hot.collectKept();
+    expect(h.hot.status()).toMatchObject({ queued: 1, done: 1, removed: 0 });
+    expect(h.folder.files.has(`${OUT}/a.png`)).toBe(true);
+
+    const failing = harness(undefined, { run: () => 'failed' });
+    await drop(failing, 'a.jpg', 'b.jpg');
+    failing.heads.delete('doc1');
+    expect(failing.hot.status()).toMatchObject({ failed: 0, notStarted: 1, removed: 1 });
+  });
+
+  it('does not say a removed photo still waits for its look', async () => {
+    const h = harness(undefined, { run: () => 'not-turned-on' });
+    await drop(h, 'a.jpg', 'b.jpg');
+    expect(h.hot.status()).toMatchObject({ queued: 2, waiting: 2 });
+    h.heads.delete('doc1');
+    expect(h.hot.status()).toMatchObject({ queued: 1, waiting: 1, removed: 1 });
+  });
+});
+
+describe('hotFolder.races', () => {
+  const GRANT = '0123456789abcdef0123456789abcdef';
+  const SUB = 'GIMPshop output';
+
+  function ok<T>(value: T): DesktopReply<T> {
+    return { ok: true, value };
+  }
+
+  function config(): HotFolderConfig {
+    return { grantId: GRANT, grantName: 'Studio', projectId: 'proj-1', methodId: 'look-1', outputSubfolder: SUB };
+  }
+
+  class FakeWatchFolder {
+    readonly files = new Map<string, { bytes: Uint8Array; modified: number }>();
+    hasOutputDir = true;
+    watching = false;
+    unwatchCalls = 0;
+    watchGate: (() => void) | null = null;
+    blockNextWatch = false;
+    readonly listeners = new Set<(change: { grantId: string; paths: readonly string[] }) => void>();
+
+    addFile(path: string, bytes: Uint8Array, modified = 1_000): void {
+      this.files.set(path, { bytes, modified });
+    }
+
+    asSection(): HotFolderDeps['folders'] {
+      return {
+        entries: async () => {
+          const list: DesktopFolderEntry[] = [];
+          if (this.hasOutputDir) list.push({ path: SUB, kind: 'folder', size: 0, modified: 1_000 });
+          for (const [path, info] of this.files) {
+            list.push({ path, kind: 'file', size: info.bytes.byteLength, modified: info.modified });
+          }
+          return ok(list);
+        },
+        read: async ({ path }) => {
+          const info = this.files.get(path);
+          return info ? ok(info.bytes) : { ok: false, code: 'not-found' };
+        },
+        write: async ({ path, bytes, replace }) => {
+          if (!this.hasOutputDir && path.startsWith(`${SUB}/`)) return { ok: false, code: 'not-found' };
+          if (!replace && this.files.has(path)) return { ok: false, code: 'exists' };
+          this.files.set(path, { bytes: new Uint8Array(bytes), modified: 2_000 });
+          return ok(null);
+        },
+        watch: async () => {
+          if (this.blockNextWatch) {
+            this.blockNextWatch = false;
+            await new Promise<void>((resolve) => { this.watchGate = resolve; });
+          }
+          this.watching = true;
+          return ok(null);
+        },
+        unwatch: async () => {
+          this.unwatchCalls += 1;
+          this.watching = false;
+          return ok(null);
+        },
+        onChanged: (listener) => {
+          this.listeners.add(listener);
+          return () => { this.listeners.delete(listener); };
+        },
+      };
+    }
+  }
+
+  describe('hotFolder — real race defects on pause during start / runLook', () => {
+    // DEFECT (hotFolder.ts:505-507):
+    // When `pause()` runs while `folders.watch({ grantId })` is still awaiting, `pause()` calls
+    // `folders.unwatch()` BEFORE `watch()` resolves. When `watch()` resolves `{ ok: true }`, line 507
+    // returns early (`if (!running) return;`) without calling `folders.unwatch({ grantId })`,
+    // leaking an active OS folder watcher even though the hot folder is paused.
+    it('calls folders.unwatch when pause() interrupts an in-flight folders.watch() during start()', async () => {
+      const fake = new FakeWatchFolder();
+      fake.blockNextWatch = true;
+      let scheduled: (() => void) | null = null;
+      const hf = createHotFolder(config(), {
+        folders: fake.asSection(),
+        isIngestable: (name) => name.endsWith('.jpg'),
+        projectDeleted: () => false,
+        addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
+        runLook: async () => 'started',
+        photoHead: () => 'h1',
+        exportPhoto: async () => null,
+        schedule: (run) => { scheduled = run; return () => { scheduled = null; }; },
+      });
+
+      const startPromise = hf.start();
+      // Wait until `start()` has loaded the ledger and is awaiting `folders.watch()`.
+      await vi.waitFor(() => expect(fake.watchGate).not.toBeNull());
+
+      const pausePromise = hf.pause();
+      await pausePromise;
+      expect(hf.status().kind).toBe('paused');
+
+      // Now the in-flight `folders.watch()` settles as ok.
+      fake.watchGate!();
+      await startPromise;
+
+      // The hot folder is paused, so it must not leave the OS watcher active.
+      expect(fake.watching).toBe(false);
+      expect(scheduled).toBeNull();
+    });
+
+    // DEFECT (hotFolder.ts:451-456):
+    // If `pause()` arrives while `deps.runLook(...)` is awaiting and `runLook` returns `'started'`,
+    // line 452 returns immediately (`if (!running) return;`) without marking `submitted: true` or
+    // persisting the ledger (unlike `addPhoto` at line 442). On resume, `hotFolder` submits the Look
+    // a second time for the same photo and cannot collect a Keep from the first run.
+    it('records submitted=true when pause() arrives while runLook() is awaiting and resolves "started"', async () => {
+      const fake = new FakeWatchFolder();
+      fake.addFile('shoe.jpg', new Uint8Array([1, 2, 3]), 1_000);
+      let releaseRunLook: ((result: HotFolderRunResult) => void) | null = null;
+      const runLookCalls: string[][] = [];
+      const scheduled: Array<() => void> = [];
+
+      const hf = createHotFolder(config(), {
+        folders: fake.asSection(),
+        isIngestable: (name) => name.endsWith('.jpg'),
+        projectDeleted: () => false,
+        addPhoto: async () => ({ kind: 'added', documentId: 'doc-1', head: 'h1' }),
+        runLook: async (ids) => {
+          runLookCalls.push([...ids]);
+          if (runLookCalls.length === 1) {
+            return await new Promise<HotFolderRunResult>((resolve) => { releaseRunLook = resolve; });
+          }
+          return 'started';
+        },
+        photoHead: () => 'h1',
+        exportPhoto: async () => null,
+        schedule: (run) => {
+          scheduled.push(run);
+          return () => undefined;
+        },
+      });
+
+      // Pass 1 sees shoe.jpg; pass 2 confirms it stayed put, adds it, and calls runLook.
+      await hf.start();
+      const pass2 = scheduled.shift()!;
+      pass2();
+      await vi.waitFor(() => expect(releaseRunLook).not.toBeNull());
+
+      // User pauses while runLook is in flight; runLook finishes and reports `'started'`.
+      const pausePromise = hf.pause();
+      releaseRunLook!('started');
+      await pausePromise;
+
+      const persisted = fake.files.get(`${SUB}/${HOT_FOLDER_LEDGER_FILE}`);
+      expect(persisted).toBeDefined();
+      expect(parseHotFolderLedger(persisted!.bytes).entries['shoe.jpg']?.submitted).toBe(true);
+
+      // Resume: shoe.jpg was already submitted, so runLook must NOT be called a second time.
+      await hf.start();
+      while (scheduled.length > 0) {
+        scheduled.shift()!();
+        await hf.idle();
+      }
+
+      expect(runLookCalls).toEqual([['doc-1']]);
+      expect(hf.pendingKeptIds().has('doc-1')).toBe(true);
+    });
+  });
+
+  describe('hotFolder — a watcher that ends without a word', () => {
+    const quiet = (fake: FakeWatchFolder, extra: Partial<HotFolderDeps> = {}) => {
+      const checks: (() => void)[] = [];
+      const passes: (() => void)[] = [];
+      const queue = (list: (() => void)[]) => (run: () => void) => {
+        list.push(run);
+        return () => { const at = list.indexOf(run); if (at >= 0) list.splice(at, 1); };
+      };
+      const added: string[] = [];
+      const hf = createHotFolder(config(), {
+        folders: fake.asSection(),
+        isIngestable: name => name.endsWith('.jpg'),
+        projectDeleted: () => false,
+        addPhoto: async (file) => { added.push(file.name); return { kind: 'added', documentId: `doc-${file.name}`, head: 'h1' }; },
+        runLook: async () => 'not-turned-on',
+        photoHead: () => 'h1',
+        exportPhoto: async () => null,
+        schedule: queue(passes),
+        scheduleCheck: queue(checks),
+        ...extra,
+      });
+      const passNow = async () => { while (passes.length > 0) { passes.shift()!(); await hf.idle(); } };
+      return { hf, checks, added, passNow };
+    };
+
+    it('starts watching again at the next check and picks up what arrived meanwhile', async () => {
+      const fake = new FakeWatchFolder();
+      const { hf, checks, added, passNow } = quiet(fake);
+      await hf.start();
+      await passNow();
+      // The system's watcher closed itself, then a photo arrived; nothing reported either.
+      fake.watching = false;
+      fake.addFile('late.jpg', new Uint8Array([1]), 1_000);
+      checks.shift()!();
+      await vi.waitFor(() => expect(checks).toHaveLength(1));
+      await hf.idle();
+      await passNow();
+      expect(fake.watching).toBe(true);
+      expect(added).toEqual(['late.jpg']);
+    });
+
+    it('adds a photo the living watcher never reported, at the next check', async () => {
+      // macOS can start a watch seconds after it was asked to and never report what arrived before that.
+      const fake = new FakeWatchFolder();
+      const { hf, checks, added, passNow } = quiet(fake);
+      await hf.start();
+      await passNow();
+      fake.addFile('early.jpg', new Uint8Array([1]), 1_000);
+      expect(fake.watching).toBe(true);
+      checks.shift()!();
+      await vi.waitFor(() => expect(checks).toHaveLength(1));
+      await hf.idle();
+      await passNow();
+      expect(added).toEqual(['early.jpg']);
+    });
+
+    it('stops saying it watches once the folder is gone, and checks no more', async () => {
+      const fake = new FakeWatchFolder();
+      const section = fake.asSection();
+      let gone = false;
+      const { hf, checks, passNow } = quiet(fake, {
+        folders: { ...section, watch: async request => (gone ? { ok: false, code: 'gone' } : section.watch(request)) },
+      });
+      await hf.start();
+      await passNow();
+      gone = true;
+      checks.shift()!();
+      await vi.waitFor(() => expect(hf.status()).toMatchObject({ kind: 'paused', reason: 'gone' }));
+      expect(checks).toHaveLength(0);
+    });
+
+    it('a pause ends the checks, and tells a run still getting ready', async () => {
+      const fake = new FakeWatchFolder();
+      fake.addFile('shoe.jpg', new Uint8Array([1]), 1_000);
+      let watching = null as (() => boolean) | null;
+      const { hf, checks, passNow } = quiet(fake, { runLook: async (_ids, still) => { watching = still; return 'not-turned-on'; } });
+      await hf.start();
+      await passNow();
+      expect(watching!()).toBe(true);
+      await hf.pause();
+      expect(watching!()).toBe(false);
+      expect(checks).toHaveLength(0);
+    });
+  });
+
+  describe('hotFolder — uncovered output-name edge cases', () => {
+    it('accepts trimmed Unicode output names and rejects whitespace-only and Windows reserved device names', () => {
+      expect(hotFolderOutputName('  Édits 2026  ')).toBe('Édits 2026');
+      expect(hotFolderOutputName('   ')).toBeNull();
+      expect(hotFolderOutputName('CON')).toBeNull();
+      expect(hotFolderOutputName('aux.txt')).toBeNull();
+      expect(hotFolderOutputName('lpt1')).toBeNull();
+    });
   });
 });

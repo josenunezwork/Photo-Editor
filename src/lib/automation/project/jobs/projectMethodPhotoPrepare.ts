@@ -6,7 +6,7 @@ import { unpackPreparedProjectClassical } from '@/lib/library/projectPhotoPrepCl
 import { readVerifiedPhotoPrepClassical, type ProjectPhotoPrepLocator } from '@/lib/library/projectPhotoPrepStore';
 import { PROJECT_METHOD_COPY as COPY } from './projectMethodCopy';
 import type { ProjectMethodWorkerConfig, ProjectMethodWorkerOutcome, ProjectMethodWorkerTask } from './projectMethodBatchProtocol';
-import { encodeStoredCandidate } from './projectMethodCandidateCodec';
+import { encodeHeldPicture, encodeStoredCandidate } from './projectMethodCandidateCodec';
 import { createMethodCandidateRecord, validateMethodCandidate } from './projectMethodCandidate';
 import { projectMethodTargetHead, readProjectMethodPlan } from './projectMethodPlan';
 import { prepareProjectMethodItemWithContext } from './projectMethodPrepareItem';
@@ -112,11 +112,17 @@ export async function prepareProjectMethodPhoto(task: ProjectMethodPhotoTask, se
       capabilitySessions, segmenter, readClassical, photoAnalysis, getObjectModel: services.getObjectModel,
     })).evidence : undefined;
   const { prepared, context } = await prepareProjectMethodItemWithContext({ source, expected, definition, parameters: proof.parameters,
+    ...(task.source.kind === 'handle' && task.source.folder ? { folder: task.source.folder } : {}),
     markSet: job.markSet, subjectEvidence,
     assertActive: services.assertActive, reviewDraft: job.reviewDrafts,
     runOptions: { capabilitySessions, readClassical, photoAnalysis } }, job.photoContext === true);
   services.portsDone();
-  if (prepared.kind === 'skip') return context ? { ...prepared, context } : prepared;
+  if (prepared.kind === 'skip') {
+    const { picture, ...held } = prepared;
+    // The hold stands without its picture: one that cannot be compressed is left out.
+    const heldPicture = picture && await encodeHeldPicture(picture, { yieldBetweenSlices: services.yieldBetweenSlices ?? false }).catch(() => undefined);
+    return { ...held, ...(heldPicture ? { heldPicture } : {}), ...(context ? { context } : {}) };
+  }
   if (prepared.kind !== 'passed') return prepared;
   try {
     const { jobId, plan: expectedPlan } = config();

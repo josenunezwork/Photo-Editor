@@ -10,6 +10,7 @@ import {
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
+import { choiceCard } from '@/ui/primitives/choiceCard';
 import { Dialog, DraftNumberInput, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -150,9 +151,6 @@ export function DocumentSizeDialog({
           onSubmit();
         }}
       >
-        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
-
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>Presets</div>
           <div className="grid grid-cols-3 gap-2">
@@ -162,12 +160,7 @@ export function DocumentSizeDialog({
               return (
                 <button
                   aria-pressed={active}
-                  className={[
-                    'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]',
-                    active
-                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
-                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
-                  ].join(' ')}
+                  className={'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(active)}
                   key={preset.label}
                   onClick={() => applySize(preset)}
                   type="button"
@@ -274,6 +267,8 @@ export function DocumentSizeDialog({
             <LayerFillChoice label="Document fill" onValueChange={onFillChange} value={fill} />
           </div>
         </div>
+        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

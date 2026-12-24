@@ -148,17 +148,30 @@ describe('ephemeral engine follow-up chain', () => {
     } finally { wrapper.dispose(); }
   });
 
-  it('bounds interactive previews while refinement and Keep retain full-size pixels', async () => {
+  it('shows, refines and keeps the same full-size pixels', async () => {
     const { controller, session, input, canvas, worker } = fixture(2048);
     await controller.start(input);
     await session.strength(0.5);
-    expect(session.preview()!.width).toBe(1024);
-    expect(session.pixels()!.width).toBe(2048);
+    const shown = session.pixels()!;
+    expect(shown.width).toBe(2048);
+    expect(session.pixels()).toBe(shown);
     await session.send('more red');
     expect(vi.mocked(worker.propose).mock.calls[1]![0].layerProgram?.scene.native.width).toBe(2048);
     expect(session.pixels()!.width).toBe(2048);
     await controller.keep('human');
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].pixels.width).toBe(2048);
+  });
+  it('hands out the capture it reads again after a Keep, and none before', async () => {
+    const { controller, session, input, canvas } = fixture();
+    await controller.start(input);
+    expect(session.capture()).toBeNull();
+    await controller.keep('human');
+    await session.send('more red');
+    const retaken = await vi.mocked(canvas.capture).mock.results.at(-1)!.value as Awaited<ReturnType<GeneralImageCanvasPort['capture']>>;
+    expect(session.capture()).toBe(retaken);
+    expect(session.capture()!.binding.revision).toBe(2);
+    await controller.start(input);
+    expect(session.capture()).toBeNull();
   });
   it('refuses a different recipient or price before the next provider turn', async () => {
     const { controller, session, input, worker } = fixture();
@@ -204,12 +217,12 @@ describe('ephemeral engine follow-up chain', () => {
     expect(worker.propose).toHaveBeenCalledTimes(calls);
     expect(canvas.publish).toHaveBeenCalledTimes(1);
   });
-  it('treats an exception during Keep as uncertain and prevents duplicate publication', async () => {
+  it.each([false, true])('treats an exception during Keep as uncertain and prevents duplicate publication (Stop pressed first: %s)', async stopped => {
     const { controller, input, canvas } = fixture();
     await controller.start(input);
-    vi.mocked(canvas.publish).mockRejectedValue(new Error('Connection lost during publication'));
+    vi.mocked(canvas.publish).mockImplementation(async () => { if (stopped) controller.stop(); throw new Error('Connection lost during publication'); });
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'uncertain' });
-    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'uncertain' });
     expect(canvas.publish).toHaveBeenCalledOnce();
   });
   it('truncates a branch so Undo returns to its actual parent', async () => {
@@ -247,7 +260,7 @@ describe('ephemeral engine follow-up chain', () => {
     const edits = publication.frameKeep?.operationRaster?.programSteps;
     expect(edits).toHaveLength(2);
     expect(edits?.every(step => step.kind === 'adjust' && step.adjustment.mask?.[0] === 255 && step.adjustment.mask[1] === 0)).toBe(true);
-    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'already-kept' });
   });
   it('keeps a protected composite through its native owner when generic strength is requested', async () => {
     const { controller, session, input, canvas } = fixture();

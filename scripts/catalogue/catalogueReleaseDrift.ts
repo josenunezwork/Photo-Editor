@@ -20,7 +20,7 @@ import { atomic, directory, inside, message, outputPath } from './storage';
 /**
  * The physical floors `summarizeCatalogueSetMetrics` uses before it flags a row, restated so a route split is judged by
  * the same bar (src/lib/automation/generalImage/catalogueSetSummary.ts): backdrop ΔE00 2 (:997), margins 0.03
- * (:1000-1003), ground line 0.03 (:1005). `catalogueReleaseDrift.test.ts` fails if these and that file's flags disagree.
+ * (:1000-1003), ground line 0.03 (:1005). Keep both in step.
  */
 export const RELEASE_DRIFT_FLOORS = { margin: 0.03, groundline: 0.03, backdropDe00: 2 } as const;
 
@@ -180,7 +180,7 @@ export function routeSplits(routes: readonly RouteMedians[]): ReleaseDriftSplit[
 }
 
 /**
- * Measures every image a catalogue release delivered (Prepare, Method and paid-outline Method outputs) as one set:
+ * Measures every image a catalogue release delivered (Prepare, Method and, in older reports, paid-outline outputs) as one set:
  * the per-row set test, a route-split check between the routes' medians, and the set backdrop against the Look.
  * Read-only unless `out` is given.
  */

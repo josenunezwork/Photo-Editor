@@ -18,26 +18,26 @@ export const HISTORY_FIND_CLOSE_TOOLTIP = 'Hide search and clear the history fil
 /** The overflow beside Clear and Copy; it holds the actions a short session rarely needs. */
 export const HISTORY_MORE_ACTIONS_LABEL = 'More history actions';
 
-export const HISTORY_SNAPSHOT_SHOW_STATE_LABEL = 'Show step in timeline';
-export const HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE =
+export const HISTORY_BOOKMARK_SHOW_STATE_LABEL = 'Show step in timeline';
+export const HISTORY_BOOKMARK_REVEAL_UNAVAILABLE_NOTICE =
   'Could not show this bookmark’s step. Check the history filters, then select the bookmark again.';
-export const HISTORY_SNAPSHOT_NO_MATCHES_BODY =
+export const HISTORY_BOOKMARK_NO_MATCHES_BODY =
   'No bookmarks match the active filters. Clear filters to see every bookmark.';
 
-export function historySnapshotRevealLabel(name: string): string {
+export function historyBookmarkRevealLabel(name: string): string {
   return 'Show step in timeline for bookmark “' + name + '”';
 }
 
-export function historySnapshotRevealTooltip(name: string): string {
+export function historyBookmarkRevealTooltip(name: string): string {
   return 'Show the step marked by “' + name + '” without returning to it';
 }
 
 /** "2 of 5 bookmarks." while a search or kind filter hides some bookmarks. */
-export function historySnapshotMatchCount(matching: number, total: number): string {
+export function historyBookmarkMatchCount(matching: number, total: number): string {
   return `${matching} of ` + countNoun(total, 'bookmark') + '.';
 }
 
-export function historySnapshotRetentionCount(saved: number, limit: number): string {
+export function historyBookmarkRetentionCount(saved: number, limit: number): string {
   return saved.toString() + ' of ' + countNoun(limit, 'bookmark');
 }
 
@@ -77,63 +77,65 @@ export function historyTimelineRowTooltip(entryIndex: number, label: string, act
  * The explainer under the History Bookmarks heading. It still says all three facts: it marks a step in
  * Undo history, it lasts for this session, and it is not a copy of the image.
  */
-export const HISTORY_SNAPSHOT_EXPLAINER =
+export const HISTORY_BOOKMARK_EXPLAINER =
   'A bookmark marks a step in Undo history for this session. It is not a copy of the image.';
 
-/** The one-line empty state beside the History Bookmarks heading's **New** button. */
-export const HISTORY_SNAPSHOT_EMPTY_BODY = 'No bookmarks yet.';
+/** The one-line empty state under the Bookmarks heading. */
+export const HISTORY_BOOKMARK_EMPTY_BODY = 'No bookmarks yet.';
 
 /** Shown when browser storage would not keep the bookmark names past this visit. */
-export const HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE =
+export const HISTORY_BOOKMARK_RUNTIME_ONLY_NOTICE =
   'Bookmark names will be lost when you close the app: the browser didn’t let us save them.';
 
-export const HISTORY_SNAPSHOT_RENAME_UNAVAILABLE_NOTICE =
+export const HISTORY_BOOKMARK_RENAME_UNAVAILABLE_NOTICE =
   'This bookmark is no longer available. Select another bookmark or create a new one.';
 
-export const HISTORY_SNAPSHOT_REVIEW_STALE_NOTICE =
+export const HISTORY_BOOKMARK_REVIEW_STALE_NOTICE =
   'The document or History changed. Refresh steps to find the same step if it is still there; this name is kept.';
 
-export const HISTORY_SNAPSHOT_TARGET_MISSING_NOTICE =
+export const HISTORY_BOOKMARK_TARGET_MISSING_NOTICE =
   'The chosen step is no longer in History. Choose another step; this name is kept.';
-export const HISTORY_SNAPSHOT_STATE_LABEL = 'Step to name';
-export const HISTORY_SNAPSHOT_STATE_HEADING = 'Step';
-export const HISTORY_SNAPSHOT_CHOOSE_STATE_LABEL = 'Choose a step';
-export const HISTORY_SNAPSHOT_CHOICE_BOUNDARY = 'Naming a step leaves the canvas as it is.';
+export const HISTORY_BOOKMARK_STATE_LABEL = 'Step to name';
+export const HISTORY_BOOKMARK_STATE_HEADING = 'Step';
+export const HISTORY_BOOKMARK_CHOOSE_STATE_LABEL = 'Choose a step';
+export const HISTORY_BOOKMARK_CHOICE_BOUNDARY = 'Naming a step leaves the canvas as it is.';
 
-export const HISTORY_SNAPSHOT_REVIEW_RETIRED_NOTICE =
+export const HISTORY_BOOKMARK_REVIEW_RETIRED_NOTICE =
   'This review belongs to a document that was closed or replaced. Close this dialog and create a new bookmark.';
 
-export const HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE =
+export const HISTORY_BOOKMARK_JUMP_REFUSED_NOTICE =
   'Could not confirm the bookmark’s step was reached. Check the current step before trying again.';
 
-export const HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE =
+export const HISTORY_BOOKMARK_JUMP_UNCONFIRMED_NOTICE =
   'Could not confirm the jump to this bookmark. History may have moved. Check the current step before continuing.';
 
-export const HISTORY_SNAPSHOT_REFRESH_LABEL = 'Refresh steps';
+export const HISTORY_BOOKMARK_REFRESH_LABEL = 'Refresh steps';
 
-export function historySnapshotStateChoice(entryIndex: number, label: string, currentIndex = entryIndex): string {
+export function historyBookmarkStateChoice(entryIndex: number, label: string, currentIndex = entryIndex): string {
   return historyStateLabel(entryIndex) + ' · ' + label + ' · '
     + (entryIndex === currentIndex ? 'Current' : entryIndex < currentIndex ? 'Undo' : 'Redo');
 }
 
-/** The create button's name, and the tooltip above it, while another snapshot may still be made. */
-export const HISTORY_SNAPSHOT_CREATE_LABEL = 'Add bookmark';
+/** The create button's name, and the tooltip above it, while another bookmark may still be made. */
+export const HISTORY_BOOKMARK_CREATE_LABEL = 'Add bookmark';
+export const HISTORY_BOOKMARK_CREATE_DETAIL = 'Name this step so you can come back to it';
+export const HISTORY_BOOKMARK_EDIT_FIRST_HINT = 'Make an edit before adding a bookmark';
 
 /**
  * The boundary card inside the create/rename dialog: when a bookmark disappears. What a bookmark is
  * already sits under the History Bookmarks heading, so the dialog does not say it again.
  */
-export const HISTORY_SNAPSHOT_BOUNDARY =
+export const HISTORY_BOOKMARK_BOUNDARY =
   'If that step is trimmed from History or its Redo branch is discarded, the bookmark is removed.';
 
-/** The live notice after reconciliation drops snapshots whose marked state is gone. */
+/** The live notice after reconciliation drops bookmarks whose marked state is gone. */
 export function historyStaleSnapshotNotice(count: number): string {
   return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'bookmark' : 'bookmarks')
     + ' because the marked step is no longer in History.';
 }
 
 /** The create button's reason and action once the panel is holding as many bookmarks as it will keep. */
-export function historySnapshotLimitLabel(max: number): string {
+export function historyBookmarkLimitLabel(max: number): string {
   return 'Bookmark limit reached (' + max.toString() + '). Delete one to add another.';
 }
 
@@ -157,6 +159,20 @@ export function historyFooterRedoTitle(count: number): string {
   return countNoun(count, 'step') + ' to redo';
 }
 
+/** Shown once the timeline holds as many steps as it keeps: from then on each new step drops the oldest. */
+export function historyStepLimitNote(limit: number): string {
+  return 'History keeps the last ' + countNoun(limit, 'step') + '. Older ones can’t be undone.';
+}
+
+/** The Undo and Redo buttons while something unfinished on the canvas takes them; `step` is '' when it has none left. */
+export function historyDraftActionMeta(action: 'undo' | 'redo', step: string) {
+  const label = action === 'undo' ? 'Undo' : 'Redo';
+  // Only text can be open with nothing of its own to undo, so the sentence may name it.
+  const tooltip = step ? label + ' ' + step
+    : action === 'undo' ? 'Finish or cancel this text to undo earlier steps' : 'Nothing to redo';
+  return { ariaLabel: tooltip, label, tooltip };
+}
+
 // ── Header, menu and timeline controls ──────────────────────────────────────
 
 /** The Record button beside Undo and Redo; its hint names what it does, or why it cannot. */
@@ -171,9 +187,9 @@ export const HISTORY_CLEAR_LABEL = 'Clear History…';
 export const HISTORY_CLEAR_SURFACE_NAME = 'Clear History';
 export const HISTORY_COPY_SUMMARY_FAILED = 'Could not copy history summary.';
 
-export const HISTORY_RECIPE_READY_HINT = 'Do these steps again on other photos';
-export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before saving steps';
-export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before saving steps';
+export const SAVE_STEPS_READY_HINT = 'Do these steps again on other photos';
+export const SAVE_STEPS_REDO_FIRST_HINT = 'Redo an edit before saving steps';
+export const SAVE_STEPS_EDIT_FIRST_HINT = 'Make an edit before saving steps';
 
 /** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
 export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
@@ -217,9 +233,19 @@ export function historyFilteredTimelineScope(shown: number, total: number): stri
 export const HISTORY_SEARCH_CLEAR_LABEL = 'Clear history search';
 export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
 export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
-export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
-/** Above the first undone step: what the dimmed rows are, and when they go away. */
-export const HISTORY_UNDONE_DIVIDER = 'Undone · your next edit removes these';
+export const HISTORY_NOW_LABEL = 'Now';
+export const HISTORY_NO_EDITS_TITLE = 'No edits yet';
+export const HISTORY_NO_EDITS_BODY = 'Each change you make appears here. Click a step to go back to it, or drag along the list.';
+export const HISTORY_RUN_KEYS_HINT = 'Right Arrow shows each step';
+
+/** Under the list while it holds undone steps: what the dimmed rows are, and when they go away. */
+export function historyUndoneNote(count: number): string {
+  return count === 1 ? 'Your next edit removes the undone step.' : `Your next edit removes the ${countNoun(count, 'undone step')}.`;
+}
+
+export function historyRunToggleLabel(folded: boolean, count: number): string {
+  return folded ? `Show all ${countNoun(count, 'step')}` : `Fold ${countNoun(count, 'step')} into one row`;
+}
 export const HISTORY_TIMELINE_LABEL = 'History timeline';
 
 export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {
@@ -231,7 +257,6 @@ export const HISTORY_THUMBNAIL_PLACEHOLDER_LABEL = 'History thumbnail placeholde
 
 // ── Bookmark rows, dialog and toasts ────────────────────────────────────────
 
-export const HISTORY_BOOKMARK_NEW_BUTTON = 'Add';
 /** The bookmark count stays out of sight until it is worth watching: from this many used. */
 export const HISTORY_BOOKMARK_COUNT_SHOWN_FROM = 20;
 export const HISTORY_BOOKMARK_CURRENT_BADGE = 'Current';
@@ -269,16 +294,21 @@ export const HISTORY_BOOKMARK_CREATE_SUBMIT = 'Add bookmark';
 export const HISTORY_BOOKMARK_RENAME_SUBMIT = 'Save name';
 
 /** Toast after the panel writes a new named bookmark of the current state. */
-export function historySnapshotCreatedToast(name: string): string {
+export function historyBookmarkCreatedToast(name: string): string {
   return `Created history bookmark “${name}”.`;
 }
 
 /** Toast after an existing bookmark is given a new name. */
-export function historySnapshotRenamedToast(name: string): string {
+export function historyBookmarkRenamedToast(name: string): string {
   return `Renamed history bookmark to “${name}”.`;
 }
 
+/** Toast when a jump lands after its preview was closed. A jump from the bookmark's own row needs none. */
+export function historyBookmarkJumpedToast(name: string): string {
+  return `Jumped to history bookmark “${name}”.`;
+}
+
 /** Toast after a bookmark is removed. The state itself is untouched. */
-export function historySnapshotDeletedToast(name: string): string {
+export function historyBookmarkDeletedToast(name: string): string {
   return `Deleted history bookmark “${name}”.`;
 }

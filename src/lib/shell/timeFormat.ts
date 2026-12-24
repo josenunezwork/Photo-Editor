@@ -24,9 +24,43 @@ function validDate(at: number | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** Longest a kept formatter outlives a change of time zone or language that the offset check below cannot see. */
+const FORMATTERS_KEPT_MS = SECOND;
+/** More than the shapes this file writes, in several languages. */
+const FORMATTERS_MAX = 32;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+let formattersMadeAt = 0;
+let formattersOffset = 0;
+
+/**
+ * Building an `Intl.DateTimeFormat` costs far more than using one, and a long list (History) writes a time per row on
+ * every change, so one is kept for each language and set of options. A formatter holds the time zone and default
+ * language it was built under, and neither announces a change everywhere; so all are dropped once the device's offset
+ * from UTC differs, and every second in any case, which also covers a new language or a zone with the same offset today.
+ */
+function formatterFor(options: Intl.DateTimeFormatOptions, locale: string | undefined): Intl.DateTimeFormat {
+  const now = new Date();
+  const age = now.getTime() - formattersMadeAt;
+  const offset = now.getTimezoneOffset();
+  // A negative age is a clock that was set back.
+  if (age < 0 || age >= FORMATTERS_KEPT_MS || offset !== formattersOffset || formatters.size >= FORMATTERS_MAX) {
+    formatters.clear();
+    formattersMadeAt = now.getTime();
+    formattersOffset = offset;
+  }
+  // The key spells out every option: the same ones in another order only build a second formatter.
+  const key = JSON.stringify([locale, options]);
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 function format(at: number, options: Intl.DateTimeFormatOptions, locale?: string): string {
   const date = validDate(at);
-  return date ? new Intl.DateTimeFormat(locale, options).format(date) : NO_TIME;
+  return date ? formatterFor(options, locale).format(date) : NO_TIME;
 }
 
 /** Whole calendar days from one moment to a later one, in this device's time zone; a clock change does not shift it. */

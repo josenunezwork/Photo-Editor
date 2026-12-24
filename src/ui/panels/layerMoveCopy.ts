@@ -5,6 +5,7 @@ export const LAYER_MOVE_COPY = {
   selectedTitle: 'Move Selected Layers',
   openTooltip: 'Choose where the selected layers go',
   unavailable: 'Select a layer to choose a destination',
+  onlyLayer: 'There is only one layer, so nothing to move past',
   description: 'Choose a destination and position. Browsing keeps your layer selection unchanged. Selected groups move with their children.',
   search: 'Search destinations',
   placeholder: 'Search layer names and paths…',
@@ -51,4 +52,12 @@ export function layerMovePathPart(name: string, ordinal: number): string {
 
 export function layerMoveDestinationPath(parts: readonly string[]): string {
   return parts.reduce((path, part) => path ? arrowText(path, part) : part, '');
+}
+
+/** Spoken after Cmd/Ctrl+[ or ]. Places count from the top of the list, as the panel draws it. */
+export function layerMovedByKeyText({ count, groupName, name, place, total }: {
+  count: number; groupName: string | null; name: string; place: number; total: number;
+}): string {
+  if (count > 1) return countNoun(count, 'layer') + ' moved.';
+  return name + ' moved to ' + place.toString() + ' of ' + total.toString() + (groupName ? ' in ' + groupName : '') + '.';
 }

@@ -1,19 +1,22 @@
 import { useSyncExternalStore } from 'react';
 
-import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory } from '@/engine/ops/registry';
+import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory, opDisplayLabel } from '@/engine/ops/registry';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { updateLayer, type Document } from '@/model/Document';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-/** The Filter menu's categories: what Filter ▸ Repeat (Cmd/Ctrl+F) can repeat. */
+/** The Filter menu's categories: the effects Filter ▸ Repeat (Cmd/Ctrl+F) can repeat, beside the filter dialogs. */
 export const REPEATABLE_FILTER_CATEGORIES: ReadonlySet<OpCategory> = new Set<OpCategory>(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']);
 
-/** The last filter a person applied or adjusted, with the settings it had when that History step was made. */
-export interface LastAppliedFilterV1 {
+/** The last Filter-menu filter a person applied or adjusted, with the settings it had when that History step was made. */
+interface LastAppliedEffectV1 {
+  readonly kind: 'effect';
   readonly type: AdjustmentOpType;
   /** The filter's menu name, e.g. "Gaussian Blur". */
   readonly label: string;
@@ -21,10 +24,27 @@ export interface LastAppliedFilterV1 {
   readonly opacity: number;
 }
 
+/** The last filter dialog a person applied: a whole-layer photo action, run again through the canvas. */
+interface LastAppliedPhotoActionV1 {
+  readonly kind: 'photo-action';
+  readonly method: string;
+  /** The dialog's heading, e.g. "Surface Blur". */
+  readonly label: string;
+  readonly params: EditorCommandParameters;
+}
+
+export type LastAppliedFilterV1 = LastAppliedEffectV1 | LastAppliedPhotoActionV1;
+
+/** The canvas actions Repeat needs, structurally, so this file does not import the canvas. */
+export type RepeatFilterCanvasActions = Readonly<{ showToast?: (message: string, tone: 'info') => void }> | null | undefined;
+type PhotoActionRunner = (options: undefined, params: EditorCommandParameters, scope: 'selection') => unknown;
+
 export const REPEAT_LAST_FILTER_COPY = {
   idle: 'Repeat Last Filter',
+  recent: 'Recent',
   noFilter: 'Apply a filter first; this repeats it with the same settings',
   noLayer: 'Pick a layer that is not a group',
+  noPhotoLayer: 'Pick an unlocked photo layer',
 } as const;
 
 export function repeatLastFilterLabel(last: LastAppliedFilterV1 | null): string {
@@ -33,7 +53,9 @@ export function repeatLastFilterLabel(last: LastAppliedFilterV1 | null): string 
 
 type EditorSnapshot = ReturnType<typeof useEditorStore.getState>;
 
-let last: LastAppliedFilterV1 | null = null;
+/** One entry per filter, newest first: the one Repeat repeats, then the three the Filter menu lists under it. */
+const RECENT_FILTER_LIMIT = 4;
+let recent: readonly LastAppliedFilterV1[] = [];
 let tracking = false;
 const listeners = new Set<() => void>();
 
@@ -59,14 +81,29 @@ function changedFilter(before: Document | null, after: Document | null): Adjustm
   return found;
 }
 
+function filterKey(filter: LastAppliedFilterV1): string {
+  return filter.kind === 'effect' ? 'effect:' + filter.type : 'photo-action:' + filter.method;
+}
+
+function remember(filter: LastAppliedFilterV1): void {
+  const key = filterKey(filter);
+  recent = [Object.freeze(filter), ...recent.filter((other) => filterKey(other) !== key)].slice(0, RECENT_FILTER_LIMIT);
+  listeners.forEach((listener) => listener());
+}
+
 function record(node: AdjustmentNode): void {
-  last = Object.freeze({
+  remember({
+    kind: 'effect',
     type: node.type,
-    label: getOpDefinition(node.type).label,
+    label: opDisplayLabel(node.type),
     params: Object.freeze(cloneParams(node.params)),
     opacity: node.opacity ?? 1,
   });
-  listeners.forEach((listener) => listener());
+}
+
+/** Call once a filter dialog's Apply has changed the photo; a cancelled or refused run is not what Repeat repeats. */
+export function recordAppliedPhotoAction(method: string, label: string, params: EditorCommandParameters): void {
+  remember({ kind: 'photo-action', method, label, params: Object.freeze({ ...params }) });
 }
 
 /**
@@ -90,8 +127,12 @@ function track(): void {
 }
 
 export function getLastAppliedFilter(): LastAppliedFilterV1 | null {
+  return getRecentFilters()[0] ?? null;
+}
+
+export function getRecentFilters(): readonly LastAppliedFilterV1[] {
   track();
-  return last;
+  return recent;
 }
 
 export function subscribeLastAppliedFilter(listener: () => void): () => void {
@@ -100,27 +141,35 @@ export function subscribeLastAppliedFilter(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-export function useLastAppliedFilter(): LastAppliedFilterV1 | null {
-  return useSyncExternalStore(subscribeLastAppliedFilter, getLastAppliedFilter, getLastAppliedFilter);
+export function useRecentFilters(): readonly LastAppliedFilterV1[] {
+  return useSyncExternalStore(subscribeLastAppliedFilter, getRecentFilters, getRecentFilters);
 }
 
 /** Why Repeat cannot run now, or null when it can. */
-export function repeatLastFilterBlockReason(state: EditorSnapshot = useEditorStore.getState()): string | null {
+export function repeatLastFilterBlockReason(
+  state: EditorSnapshot = useEditorStore.getState(),
+  filter: LastAppliedFilterV1 | null = getLastAppliedFilter(),
+): string | null {
   const layer = activeLayerOf(state.document);
   if (!state.document) return 'Open or create a document first';
+  if (filter?.kind === 'photo-action') {
+    // The canvas itself refuses a live text, vector or smart-object layer, with the words that say what to do.
+    return layer?.type === 'raster' && !layer.locked ? null : REPEAT_LAST_FILTER_COPY.noPhotoLayer;
+  }
   if (!layer || layer.type === 'group') return REPEAT_LAST_FILTER_COPY.noLayer;
-  if (!getLastAppliedFilter()) return REPEAT_LAST_FILTER_COPY.noFilter;
+  if (!filter) return REPEAT_LAST_FILTER_COPY.noFilter;
   return null;
 }
 
 /**
  * Filter ▸ Repeat and Cmd/Ctrl+F: a fresh copy of the last filter, same settings and opacity, on the
- * active layer as one History step. Returns false (with a toast when given) when nothing was added.
+ * active layer as one History step. A filter dialog's last Apply runs again with its settings, inside the selection
+ * where that filter can be. The Filter menu's recent rows pass the older `filter` they name. Returns false (with a toast when it can) when nothing was started.
  */
-export function repeatLastFilter(showToast?: (message: string, tone: 'info') => void): boolean {
+export function repeatLastFilter(actions?: RepeatFilterCanvasActions, filter: LastAppliedFilterV1 | null = getLastAppliedFilter()): boolean {
+  const showToast = actions?.showToast;
   const state = useEditorStore.getState();
-  const reason = repeatLastFilterBlockReason(state);
-  const filter = getLastAppliedFilter();
+  const reason = repeatLastFilterBlockReason(state, filter);
   if (reason || !filter) {
     if (reason && showToast) showToast(reason, 'info');
     return false;
@@ -131,11 +180,22 @@ export function repeatLastFilter(showToast?: (message: string, tone: 'info') => 
     showToast?.(blocked, 'info');
     return false;
   }
+  if (filter.kind === 'photo-action') {
+    const run = (actions as Readonly<Record<string, unknown>> | null | undefined)?.[filter.method] as PhotoActionRunner | undefined;
+    if (!run) return false;
+    void run(undefined, filter.params, 'selection');
+    return true;
+  }
   const before = state.document!;
   const layer = activeLayerOf(before)!;
   const node: AdjustmentNode = { ...createNewAdjustmentNode(filter.type), params: cloneParams(filter.params), opacity: filter.opacity };
   // The completed-command boundary owns the one committed revision.
-  const after = { ...updateLayer(before, layer.id, (current) => ({ ...current, effects: [...current.effects, node] })), revision: before.revision };
+  const added = addAdjustments(before, layer.id, [node]);
+  if (!added.ok) {
+    showToast?.(added.message, 'info');
+    return false;
+  }
+  const after = { ...added.document, revision: before.revision };
   const witness = bindHistoryRecipeMintWitnessPlanV1(createExactHistoryRecipeMintWitnessV1({
     type: 'minted-effect-add', op: node.type, scope: 'layer',
     params: cloneParams(node.params) as unknown as AutomationMintedStepParams, opacityBps: Math.round(filter.opacity * 10_000),

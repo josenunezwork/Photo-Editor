@@ -53,7 +53,7 @@ import type { ResidentCheckpointTargets } from './incrementalResourceCheckpoint'
 //   4. Snapshots and Geometry — Checked single-layer and document-wide capture and restoration.
 //   5. Release and Restore Helpers — Resource retirement, allocation accounting, and texture restoration.
 //   6. Snapshot Validation — Byte budgets, format checks, and pixel encoding helpers.
-// Search for "── N." to jump. Readers that parse this file as text: ResourceManager.agentDocumentGeometryPreparation.test.ts.
+// Search for "── N." to jump. Readers that parse this file as text: none.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Resource Types and Paging ─────────────────────────────────────────────
@@ -270,10 +270,12 @@ export class ResourceManager {
     const page = this.pagedResources.get(id);
     if (!page) return;
     const hydration = (async () => {
-      const next: LayerResources = { texture: new Texture(this.gl, {
-        width: page.source.width, height: page.source.height, internalFormat: this.formats.internalFormat,
-        format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
-      }) };
+      // A History copy of a mask is an RGBA8 source, not a photo-format one: its tiles fit only the storage they were read from.
+      const next: LayerResources = { texture: page.source.storage === 'rgba8' ? this.createRgba8Texture(page.source.width, page.source.height)
+        : new Texture(this.gl, {
+          width: page.source.width, height: page.source.height, internalFormat: this.formats.internalFormat,
+          format: this.gl.RGBA, type: this.formats.type, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+        }) };
       try {
         if (page.mask) next.mask = this.createRgba8Texture(page.mask.width, page.mask.height);
         await page.restore((kind, tile) => restoreRawTextureTiles(this.gl, kind === 'layer' ? next.texture : next.mask!,

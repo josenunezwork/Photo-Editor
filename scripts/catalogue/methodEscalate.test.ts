@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
+import { canvas, paintRect } from '@/test/brandMarksFixture';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { planMethodEscalation, readMethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
 import { executeMethodWork } from './methodWorker';
@@ -95,6 +96,49 @@ it('plans one engine request per overlay at the per-photo cap and queues only ov
   // Confirming twice never replaces a queue already written.
   await expect(escalateMethodRun({ input, out, receipt, method: 'white-background.look.json', perPhotoCapMicros: 410_000, yes: true })).rejects.toThrow();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+/** A drawn product; `crimson` letters run across its edge, `stamp` is one blue word shared by the whole folder. */
+function lettered(kind: 'crimson' | 'stamp', variant = 0) {
+  const image = canvas(400, 400);
+  if (kind === 'crimson') {
+    paintRect(image, 110, 70, 160, 250, [178, 182, 188]);
+    for (let k = 0; k < 8; k++) {
+      const x = 95 + k * 30, y = 165 + (k % 2) * 4;
+      paintRect(image, x, y, 18, 5, [215, 92, 90]);
+      paintRect(image, x, y + 5, 5, 18, [215, 92, 90]);
+    }
+  } else {
+    if (variant === 0) paintRect(image, 110, 70, 180, 260, [122, 92, 68]);
+    else if (variant === 1) { paintRect(image, 60, 130, 280, 130, [72, 126, 84]); paintRect(image, 165, 70, 70, 60, [48, 86, 56]); }
+    else if (variant === 3) { paintRect(image, 70, 150, 90, 190, [138, 82, 112]); paintRect(image, 160, 60, 180, 200, [110, 66, 90]); }
+    else { paintRect(image, 90, 80, 220, 80, [158, 128, 62]); paintRect(image, 150, 160, 100, 170, [92, 74, 38]); }
+    ['###', '#..', '##.', '#..', '###'].forEach((line, row) => [...line].forEach((ink, column) => {
+      if (ink === '#') for (let letter = 0; letter < 6; letter++) paintRect(image, 112 + letter * 30 + column * 7, 180 + row * 7, 7, 7, [20, 68, 210]);
+    }));
+  }
+  return encodeRgba8Png({ width: 400, height: 400, data: image.rgba });
+}
+
+it('says where the lettering is in each queued request, found again on device from the unchanged original', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'method-escalate-')); roots.push(root);
+  const input = join(root, 'in'), out = join(root, 'out'); await mkdir(input);
+  await writeFile(join(input, 'crimson.png'), lettered('crimson'));
+  for (const variant of [0, 1, 2, 3]) await writeFile(join(input, `stamp${variant}.png`), lettered('stamp', variant));
+  const receipt = await runMethodFiles({ method: await localMethodFixture(), input, out, jobs: 1, execute: executeMethodWork });
+  expect(receipt.rows.map(row => row.failures[0])).toEqual(Array(5).fill('overlay-text'));
+  // Changed since the run: its boxes would describe a different picture.
+  await writeFile(join(input, 'stamp3.png'), lettered('crimson'));
+  const { queue: path, followUpHint } = await escalateMethodRun({ input, out, receipt, method: 'x.look.json', perPhotoCapMicros: 1, yes: true });
+  const { requests } = JSON.parse(await readFile(path!, 'utf8')) as { requests: { photo: string; failureBoxes?: { x: number; y: number; width: number; height: number }[] }[] };
+  const covers = (photo: string, x: number, y: number) => requests.find(request => request.photo === photo)!.failureBoxes
+    ?.some(box => x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height);
+  expect(covers('crimson.png', 187, 170)).toBe(true);
+  expect(covers('stamp0.png', 180, 195)).toBe(true);
+  expect(covers('stamp1.png', 180, 195)).toBe(true);
+  expect(covers('stamp2.png', 180, 195)).toBe(true);
+  expect(covers('stamp3.png', 180, 195)).toBeUndefined();
+  expect(followUpHint).toContain('Nothing was sent');
 });
 
 it('does not write an engine queue for a run with only local review suggestions', async () => {

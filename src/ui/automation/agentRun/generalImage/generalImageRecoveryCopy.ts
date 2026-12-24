@@ -35,9 +35,9 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
    * Try Again's consent, in two sentences beside the button and under its hold line (ADR 0092: what Start disclosed,
    * said again). The first names the recipient and what is sent, previews included; the second the model limit and,
    * when image services are allowed, that an image costs what the service reports and an empty reply may retry once.
-   * The per-image hold is the line above, so it is not repeated here.
+   * The per-image hold is the line above, so it is not repeated here. `action` is the label of the button that sends it.
    */
-  retrySharing: (recipient: string | null, previews = false) => `Try Again sends the same request and the photo’s name and size${previews ? ', with previews of your photo,' : ''} to ${recipient ?? 'the engine’s model'}${previews ? '' : '; previews stay off'}.`,
+  retrySharing: (recipient: string | null, previews = false, action = 'Try Again') => `${action} sends the same request and the photo’s name and size${previews ? ', with previews of your photo,' : ''} to ${recipient ?? 'the engine’s model'}${previews ? '' : '; previews stay off'}.`,
   retryCharges: (modelLimit: string, imageServices: boolean) => imageServices
     ? `Model charges stay within your ${modelLimit} limit; an image costs what the service reports, and an empty reply may retry once.`
     : `Model charges stay within your ${modelLimit} limit; no image service is used.`,

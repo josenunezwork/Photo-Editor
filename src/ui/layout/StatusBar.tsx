@@ -1,6 +1,7 @@
+import * as Popover from '@radix-ui/react-popover';
 import { DialogWait } from '@/ui/primitives/Waiting';
-import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Brush, Layers, MemoryStick, Move, SquareDashed, type LucideIcon } from 'lucide-react';
+import { Component, Suspense, useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { Check, CircleHelp, SquareDashed, type LucideIcon } from 'lucide-react';
 
 import {
   useEditorStore,
@@ -8,39 +9,56 @@ import {
 import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentMemoryStatusMeta, formatDpi, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
+import { documentSaveStatusMeta } from '@/lib/document/documentStatusCopy';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
-import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import {
   statusBarColorPipelineMeta,
   statusBarEffectComparisonMeta,
-  statusBarGeometryMeta,
-  statusBarLayerMeta,
   statusBarPickerMeta,
   statusBarSelectionMeta,
   statusBarTargetMeta,
   type PickerStatusBarMeta,
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
-import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { cloneSourcePoint } from '@/lib/shell/cloneSource';
+import { maskHintState, statusHintMeta } from '@/lib/shell/statusHintText';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
-import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
+import { statusBarFieldClass } from '@/lib/shell/toolOptionControls';
 import { Dialog, Tooltip } from '@/ui/primitives';
-import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
-import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
+import { formatZoomPercent } from '@/lib/shell/viewportZoom';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { PROJECT_SAVE_DETAILS_COPY as SAVE_COPY } from '@/ui/dialogs/projectSaveDetailsCopy';
 import { rememberDialogOpener, useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
+import { retryableSurface } from './LazySurfaceBoundary';
+import { leadingGesture, type ToolGestureContext } from './toolGestures';
 import { useAskAreaHint } from './askAreaHint';
+import { useTransformRotating } from '@/ui/canvas/transformRotating';
+import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
+import type { ToolId } from '@/model/EditorValueTypes';
+
+const loadPopovers = () => import('./StatusPopovers');
+const ToolGesturesCard = retryableSurface(async () => ({ default: (await loadPopovers()).ToolGesturesCard }), 'Gestures', 'inline', false);
+const DocumentFactsCard = retryableSurface(async () => ({ default: (await loadPopovers()).DocumentFactsCard }), 'Photo facts', 'inline', false);
+// The chunk is the one the menu bar warms at idle, so this opens as fast as Image > Image Size does.
+const ImageSizeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/menuBarDialogs')).SizeOnlyDialog }), 'Image Size', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5 });
+
+/** Something in the bar that can be pressed. The negative margin lines its words up with the plain ones. */
+const BAR_BUTTON = 'btn btn-ghost focus-ring mo-press inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-inner px-1.5 text-[11px] text-secondary hover:bg-button-fill hover:text-primary aria-expanded:bg-button-fill aria-expanded:text-primary';
+const BAR_CLASS = 'graphite-status numeric h-statusbar min-w-0 items-center overflow-hidden border-t border-strong bg-app px-1.5 text-[11px] text-muted';
+const CARD_CLASS = 'z-dialog max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating outline-none focus-visible:!outline-none data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 
 const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
@@ -78,11 +96,12 @@ class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: 
   }
 }
 
-function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
-  meta: StatusBarMeta; className: string; savedProjectName: string | null; linked: boolean;
+function SaveDetailsEntry({ meta, savedProjectName, linked }: {
+  meta: StatusBarMeta; savedProjectName: string | null; linked: boolean;
 }) {
   // The next step, saving, shows itself: unsaved changes read in full-strength text behind the tab's own accent dot.
   const unsaved = meta.label === 'Unsaved changes';
+  const saved = meta.label.startsWith('Saved');
   // Its own view subscription: the active tab can change without an editor-store change.
   const actions = useCanvasActionsView();
   const [visit, setVisit] = useState<Readonly<ProjectSaveDestination> | null>(null);
@@ -96,8 +115,8 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
   useLayoutEffect(() => { if (visit && !currentVisit) setVisit(null); }, [currentVisit, visit]);
   const close = () => setVisit(null);
   return <>
-    <Tooltip content={linked ? meta.tooltip : SAVE_COPY.entry} side="top">
-      <button type="button" className={'focus-ring relative rounded px-1 transition-colors duration-150 ease-pro hover:bg-hover ' + (unsaved ? 'text-primary' : className)}
+    <Tooltip content={meta.tooltip} side="top">
+      <button type="button" className={BAR_BUTTON + ' max-w-[260px]' + (unsaved ? ' !text-primary' : '')}
         aria-label={meta.ariaLabel + ' ' + (linked ? SAVE_COPY.projectEntry : SAVE_COPY.entry)} aria-haspopup="dialog" aria-expanded={currentVisit}
         aria-disabled={!actions} onClick={(event) => {
           const destination = actions?.readProjectSaveDestination();
@@ -107,31 +126,21 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
             setVisit(destination);
           }
         }}>
-        {unsaved ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" /> : null}
-        <span aria-hidden="true">{meta.label}</span>
+        {saved ? <Check aria-hidden="true" className="h-3 w-3 shrink-0" />
+          : <span aria-hidden="true" className={'h-1.5 w-1.5 shrink-0 rounded-full ' + (unsaved ? 'bg-accent' : 'border border-current')} />}
+        <span aria-hidden="true" className="truncate">{meta.label}</span>
       </button>
     </Tooltip>
     {currentVisit && visit && Details ? <SaveDetailsLoadBoundary onClose={close} onRetry={() => Details.retry()}>
       <Suspense fallback={<DialogWait name={SAVE_COPY.title} shape={{ widthClass: 'w-[min(460px,calc(100vw-32px))]', rows: 4 }} onClose={close} />}>
-        <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.ariaLabel)} savedProjectName={savedProjectName} />
+        <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.tooltip)} savedProjectName={savedProjectName} />
       </Suspense>
     </SaveDetailsLoadBoundary> : null}
   </>;
 }
 
 /**
- * The row carries no labels. The save state leads, the Hint follows as plain
- * Meta text, and the Pro facts after it are Meta values separated by middots
- * (E2-4): "Hint", "State:", "Mem:" and the rest named things the value already
- * says, and their full sentences stay in each value's tooltip and accessible
- * description. The dot is a pseudo-element on the field itself, so a field the
- * width rules hide takes its dot with it, and the least important fields (the
- * `statusBarFieldClass` ranks) drop first.
- */
-const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
-
-/**
- * Every Pro and Essentials status field renders through here, and every one of
+ * Every status readout that is not a button renders through here, and every one of
  * them states a full sentence beside an abbreviated readout (the selection
  * field's, for one, gives its bounds and its share of the canvas).
  *
@@ -159,38 +168,13 @@ const FACT_DOT = "before:mr-2 before:text-muted before:content-['·']";
  * `icon` names what a bare value is ("128 MB" is memory, not file size). It is
  * decoration only: aria-hidden, and the spoken sentence and tooltip are unchanged.
  */
-function StatusValue({ className, compactLabel, icon: Icon, meta }: { className?: string; compactLabel?: string; icon?: LucideIcon; meta: StatusBarMeta }) {
+function StatusValue({ className, icon: Icon, meta }: { className?: string; icon?: LucideIcon; meta: StatusBarMeta }) {
   const descriptionId = useId();
-  const hostRef = useRef<HTMLSpanElement>(null);
-  const fullLabelRef = useRef<HTMLSpanElement>(null);
-  const [compact, setCompact] = useState(false);
-  const [fullWidth, setFullWidth] = useState<number>();
-  useLayoutEffect(() => {
-    const host = hostRef.current;
-    const fullLabel = fullLabelRef.current;
-    if (!compactLabel || !host || !fullLabel) return;
-    const measure = () => {
-      const width = fullLabel.scrollWidth;
-      setFullWidth(width);
-      setCompact(host.clientWidth > 0 && width > host.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(host);
-    observer.observe(fullLabel);
-    return () => observer.disconnect();
-  }, [compactLabel, meta.label]);
   return (
     <Tooltip content={meta.tooltip} side="top">
-      <span aria-describedby={descriptionId} className={'relative ' + (className ?? 'truncate text-secondary')} ref={hostRef}
-        style={compactLabel ? { width: fullWidth, minWidth: 0 } : undefined}>
-        {compactLabel ? (
-          <span aria-hidden="true" className="invisible absolute h-0 w-0 overflow-hidden">
-            <span className="inline-block whitespace-nowrap" ref={fullLabelRef}>{meta.label}</span>
-          </span>
-        ) : null}
-        {Icon ? <Icon aria-hidden="true" className="mr-1.5 inline-block shrink-0 align-[-2px]" size={14} /> : null}
-        <span aria-hidden="true">{compact && compactLabel ? <LayerName name={compactLabel} /> : meta.label}</span>
+      <span aria-describedby={descriptionId} className={'relative ' + (className ?? 'truncate text-secondary')}>
+        {Icon ? <Icon aria-hidden="true" className="mr-1 inline-block shrink-0 align-[-2px]" size={12} /> : null}
+        <span aria-hidden="true">{meta.label}</span>
         <span className="sr-only" id={descriptionId}>{meta.ariaLabel}</span>
       </span>
     </Tooltip>
@@ -215,15 +199,65 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
   );
 }
 
-/**
- * The renderer's precision arrives through the canvas actions view, which the canvas
- * re-publishes after its own commits (tab summaries). Reading it here keeps that second
- * commit to this one field instead of the whole bar.
- */
-function StatusBarColorPipelineField({ colorSettings }: { colorSettings: Parameters<typeof statusBarColorPipelineMeta>[0] }) {
-  const canvasActions = useCanvasActionsView();
-  const meta = statusBarColorPipelineMeta(colorSettings, canvasActions?.renderPrecision ?? null);
-  return <span className={statusBarFieldClass('color-pipeline') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={meta} /></span>;
+/** The photo's color depth, and the door to every other fact about it. */
+function DocumentFactsButton({ colorSettings, onImageSize }: { colorSettings: Parameters<typeof statusBarColorPipelineMeta>[0]; onImageSize: () => void }) {
+  const [open, setOpen] = useState(false);
+  // The precision is republished with every tab summary; reading it here keeps that commit to this one button.
+  const precision = useCanvasActionsView()?.renderPrecision ?? null;
+  const label = precision === null ? 'RGB' : precision === 'uint8' ? 'RGB 8-bit' : 'RGB 16-bit';
+  return (
+    <Popover.Root onOpenChange={setOpen} open={open}>
+      <Tooltip content={open ? null : 'About this photo'} side="top">
+        <Popover.Trigger asChild>
+          <button aria-label={statusBarColorPipelineMeta(colorSettings, precision).ariaLabel + '. About this photo'} className={BAR_BUTTON}
+            data-status-facts="" onPointerEnter={() => void loadPopovers().catch(() => undefined)} type="button">{label}</button>
+        </Popover.Trigger>
+      </Tooltip>
+      <Popover.Portal>
+        <Popover.Content align="end" aria-label="About this photo" className={CARD_CLASS + ' w-[300px]'} collisionPadding={8} side="top" sideOffset={6}>
+          <DocumentFactsCard onImageSize={() => { setOpen(false); onImageSize(); }} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function ToolGesturesButton({ context, tool }: { context: ToolGestureContext; tool: ToolId }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root onOpenChange={setOpen} open={open}>
+      <Tooltip content={open ? null : 'More for this tool'} side="top">
+        <Popover.Trigger asChild>
+          <button aria-label="More gestures for this tool" className={BAR_BUTTON + ' w-5 justify-center !px-0 !text-muted hover:!text-primary aria-expanded:!text-primary'}
+            data-status-gestures="" onPointerEnter={() => void loadPopovers().catch(() => undefined)} type="button">
+            <CircleHelp aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Popover.Trigger>
+      </Tooltip>
+      <Popover.Portal>
+        <Popover.Content align="center" aria-label="Gestures for this tool" className={CARD_CLASS + ' min-w-[260px] max-w-[360px]'} collisionPadding={8} side="top" sideOffset={6}>
+          <ToolGesturesCard context={context} tool={tool} />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Its own subscription: a wheel zoom changes the figure on every step, and the rest of the bar has no part in it. */
+function ZoomStatusButton() {
+  const zoom = useEditorStore((state) => state.viewport.zoom);
+  const percent = formatZoomPercent(zoom) + '%';
+  const actual = Math.abs(zoom - 1) < 0.005;
+  return (
+    <Tooltip content={actual ? 'Fit the photo in the window' : 'See it at 100%'} shortcut={actual ? SHORTCUTS.fit : SHORTCUTS.actualSize} side="top">
+      <button aria-label={'Zoom ' + percent + '. ' + (actual ? 'Fit the photo in the window' : 'See it at 100%')}
+        className={BAR_BUTTON + ' min-w-[44px] justify-center'} data-status-zoom="" type="button"
+        onClick={() => glideViewportChange(useEditorStore.getState, () => {
+          const state = useEditorStore.getState();
+          if (actual) state.fitToWindow(); else state.actualSize();
+        })}>{percent}</button>
+    </Tooltip>
+  );
 }
 
 function StatusBarCursorField() {
@@ -231,7 +265,7 @@ function StatusBarCursorField() {
   // here prevents the whole status bar from re-deriving memory and layer copy.
   const cursor = useCanvasPointer();
   return (
-    <span className={statusBarFieldClass('cursor') + ' min-w-[112px]' + (cursor ? '' : ' invisible') + ' ' + FACT_DOT}>
+    <span className={statusBarFieldClass('cursor') + ' min-w-[100px] px-1.5 text-right' + (cursor ? '' : ' invisible')}>
       {cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}
     </span>
   );
@@ -241,7 +275,7 @@ const PASTE_SHORTCUT = shortcutDisplayLabel('Cmd+V');
 
 /**
  * Inserts the viewer's keyboard shortcuts into the shared no-document hint from
- * `toolHints.ts`, keeping one source sentence so the empty bar cannot drift.
+ * `statusHints.ts`, keeping one source sentence so the empty bar cannot drift.
  */
 function noDocumentHintWithShortcuts(baseHint: string): string {
   const open = shortcutGlyphLabel(SHORTCUTS.open);
@@ -253,25 +287,11 @@ function noDocumentHintWithShortcuts(baseHint: string): string {
     .replace(/\bcreate\b/, `create (${create})`);
 }
 
-function documentSizeStatusMeta(width: number, height: number): StatusBarMeta {
-  const label = dimensionText(width, height);
-  return {
-    ariaLabel: 'Image size: ' + label,
-    label,
-    tooltip: 'Image size — change with ' + arrowText('Image', 'Image Size') + ' (' + shortcutGlyphLabel(SHORTCUTS.imageSize) + ')',
-  };
-}
-
-function documentResolutionStatusMeta(dpi: number): StatusBarMeta {
-  const label = formatDpi(dpi) + ' dpi';
-  return {
-    ariaLabel: 'Print resolution: ' + label,
-    label,
-    // Image → Image Size edits pixel dimensions only, not DPI; describe where DPI comes from rather than pointing there.
-    tooltip: 'Print resolution — set when creating or opening the document; saved with exported files',
-  };
-}
-
+/**
+ * Three segments: is my work safe, what can my hand do, what is this photo. The outer columns share the free width, so
+ * the hint sits in the middle of the window and gives way first; a fact is never cut, only hidden by its rank
+ * (`statusBarFieldClass`). Anything that needs a sentence is behind the "?" or the color button.
+ */
 export function StatusBar() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   // Nothing in the bar shows an effect's parameter values or opacity, so a slider drag
@@ -280,7 +300,6 @@ export function StatusBar() {
   const dirty = useEditorStore((state) => state.dirty);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
-  const history = useEditorStore((state) => state.history);
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
@@ -292,54 +311,56 @@ export function StatusBar() {
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const activeLayer = activeLayerOf(document);
-  const activeGroupChildCount = document && activeLayer?.type === 'group'
-    ? getLayerChildren(document, activeLayer.id).length
-    : undefined;
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const selection = document?.selection;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hasSelection = Boolean(selection?.bounds);
-  const layerMeta = statusBarLayerMeta(activeLayer, activeGroupChildCount);
-  const targetMeta = statusBarTargetMeta(activeLayer, editingMask, quickMaskActive);
-  const layerGeometryMeta = statusBarGeometryMeta(activeLayer);
-  const selectionMeta = statusBarSelectionMeta(selection);
-  const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor });
-  const paintStatusText = paintToolStatusText(activeTool, toolOptions);
-  const paintStatusLabel = paintToolStatusLabel(activeTool);
   const effectComparisonMeta = statusBarEffectComparisonMeta(
     compareEffectsEnabled,
     compareEffectsSplit,
     compareEffectsPeek,
   );
-  const documentStructureMeta = documentStructureStatusMeta(document);
   const linkedProjectId = useProjectDocumentLinkStore(() => document ? getProjectDocumentLink(document.id)?.projectId ?? null : null);
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
-  useProjectCollectionSaveStore((state) => linkedProjectId ? state.epoch : 0);
+  // Unlinked photos too: a first save says so before its project exists.
+  useProjectCollectionSaveStore((state) => state.epoch);
   const projectCollectionStatus = resolveProjectCollectionSaveStatus(document, linkedProject ? [linkedProject] : []);
-  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus);
-  const memoryMeta = documentMemoryStatusMeta(document, history);
+  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus, savesGoStraightToDownloads());
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
+  const retouchSourceSet = useEditorStore((state) => cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   // An armed Ask Point or Brush has its one hint in the tool options bar, so the
-  // status bar says nothing here (the field keeps its place but drops its middot,
-  // which would separate nothing) rather than repeat it or describe a tool the canvas is not using.
+  // status bar says nothing here rather than repeat it or describe a tool the canvas is not using.
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
-  const hintMeta = toolHintStatusMeta(activeTool, {
+  const transformRotating = useTransformRotating((state) => state.rotating);
+  const actions = useCanvasActionsView();
+  const [imageSizeAsked, setImageSizeAsked] = useState(false);
+  const [imageSizeOpen, setImageSizeOpen] = useState(false);
+  const openImageSize = () => { setImageSizeAsked(true); setImageSizeOpen(true); };
+  const pressRefusal = toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds });
+  const hintMeta = statusHintMeta(activeTool, {
     transformMode,
+    transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
+    transformRotating,
+    transformingSelection: useTransformSelectionOpen(),
     lassoMode: toolOptions.lassoMode,
+    marqueeStyle: toolOptions.marqueeStyle,
+    selectionMode: toolOptions.selectionMode,
+    healSampled: toolOptions.healAutomatic === false,
+    retouchSourceSet,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
     hasSelection,
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed) }),
+    pressRefusal,
   });
-  const hintValue = askAreaArmed ? null : <StatusValue className="truncate text-secondary" meta={hintMeta} />;
 
   if (!document) {
     return (
       <footer
         aria-label="Editor status"
-        className="graphite-status numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        className={BAR_CLASS + ' flex gap-2 !px-3'}
         data-document-state="empty"
         data-experience-mode={experienceMode}
       >
@@ -352,112 +373,56 @@ export function StatusBar() {
     );
   }
 
-  if (experienceMode === 'essentials') {
-    return (
+  const pro = experienceMode !== 'essentials';
+  // Said whole: a refusal, and quick mask, whose last words are the way out of it.
+  const whole = quickMaskActive || hintMeta.label === (pressRefusal(activeTool) ?? '') + '.';
+  const hint = { ...hintMeta, label: whole ? hintMeta.label.replace(/\.$/, '') : leadingGesture(hintMeta.label) };
+  const size = dimensionText(document.width, document.height);
+  const selected = selection?.bounds ? { ...statusBarSelectionMeta(selection), label: dimensionText(selection.bounds.w, selection.bounds.h) } : null;
+  return (
+    <>
       <footer
         aria-label="Editor status"
-        className="graphite-status numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        className={BAR_CLASS + ' grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] gap-3'}
         data-document-state="ready"
-        data-experience-mode="essentials"
+        data-experience-mode={pro ? 'pro' : 'essentials'}
       >
-        {/* The zoom, the document name and the tool are not repeated here:
-            the view bar, the document tab and the tool rail already show them.
-            Save state is the first field; the dirty marker lives in its label.
-            Flat row, not a nested flex-1 box: a nested box with shrink-0
-            children overflows its own width and paints over the field beside it. */}
-        {effectComparisonMeta ? (
-          <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
-        ) : null}
-        <span className="shrink-0">
-          <SaveDetailsEntry className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
-        </span>
-        <AutosaveProtectionIndicator />
-        <div className={'hidden min-w-0 max-w-[640px] flex-[0_1_auto] items-center min-[760px]:flex' + (hintValue ? ' ' + FACT_DOT : '')}>
-          {hintValue}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <SaveDetailsEntry meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
+          <AutosaveProtectionIndicator />
+          {/* Painting pixels is the ordinary case and goes unsaid; a mask is where a stroke does something else. */}
+          {quickMaskActive || editingMask ? (
+            <span className={statusBarFieldClass('target')}><StatusValue className="text-primary" icon={SquareDashed} meta={statusBarTargetMeta(activeLayer, editingMask, quickMaskActive)} /></span>
+          ) : null}
+          {effectComparisonMeta ? (
+            <span className={statusBarFieldClass('effect-comparison')}><StatusValue className="text-accent-hover" meta={effectComparisonMeta} /></span>
+          ) : null}
         </div>
-        {/* Messages read from the left; the photo's own facts end the row, the size last so it never moves. */}
-        <span aria-hidden="true" className="min-w-0 flex-1" />
-        {hasSelection ? (
-          <span className="hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex">
-            <StatusValue meta={selectionMeta} />
-          </span>
-        ) : null}
-        <span className={'hidden shrink-0 min-[1024px]:inline' + (hasSelection ? ' min-[1120px]:before:mr-2 min-[1120px]:before:text-muted min-[1120px]:before:content-[\'·\']' : '')}>
-          <StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} />
-        </span>
+        <div className="flex min-w-0 items-center gap-0.5">
+          {askAreaArmed ? null : <>
+            <span className={statusBarFieldClass('hint') + ' min-w-0 items-center'}><StatusValue className="truncate text-secondary" meta={hint} /></span>
+            <ToolGesturesButton tool={activeTool} context={{
+              hasSelection, lassoMode: toolOptions.lassoMode, distorting: transformMode === 'distort', healSampled: toolOptions.healAutomatic === false,
+            }} />
+          </>}
+        </div>
+        <div className="flex min-w-0 items-center justify-end">
+          {/* The one readout that changes under the pointer leads, so what it leaves empty off the photo is the row's own space. */}
+          {pro ? <StatusBarCursorField /> : null}
+          {pro && activeTool === 'picker' ? (
+            <span className={statusBarFieldClass('picker') + ' max-w-[320px] items-center px-1.5'}>
+              <PickerStatusValue meta={statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor })} />
+            </span>
+          ) : null}
+          {selected ? <span className={statusBarFieldClass('selection') + ' px-1.5'}><StatusValue className="text-secondary" icon={SquareDashed} meta={selected} /></span> : null}
+          <Tooltip content="Image Size" shortcut={SHORTCUTS.imageSize} side="top">
+            <button aria-haspopup="dialog" aria-label={'Image size: ' + size + '. Change it'} className={BAR_BUTTON} data-status-size="" onClick={openImageSize} type="button">{size}</button>
+          </Tooltip>
+          <ZoomStatusButton />
+          {pro ? <DocumentFactsButton colorSettings={document.colorSettings} onImageSize={openImageSize} /> : null}
+        </div>
       </footer>
-    );
-  }
-
-  return (
-    <footer
-      aria-label="Editor status"
-      className="graphite-status numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
-      data-document-state="ready"
-      data-experience-mode="pro"
-    >
-      {effectComparisonMeta ? (
-        <span className={statusBarFieldClass('effect-comparison')}>
-          <StatusValue className="text-accent-hover" meta={effectComparisonMeta} />
-        </span>
-      ) : null}
-      {/* Save state first, then the Hint, then the facts. Every readout is a
-          direct child of the bar: a nested `flex-1` box holding shrink-0
-          children once overflowed and painted over its neighbour (the shipped
-          bar rendered `Mem 52 MBayer:`). A flat row cannot do that: the bar's
-          own `overflow-hidden` is the only clip, and the fields that can
-          truncate are the ones that give way. No zoom, document name or tool
-          field: the view bar, the document tab and the tool rail show them. */}
-      <span className="shrink-0"><SaveDetailsEntry className="text-secondary" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} /></span>
-      <AutosaveProtectionIndicator />
-      {/* The Hint is the one field that is a sentence rather than a value, so
-          it is the one field with a floor instead of a ceiling: a 380 px
-          minimum at 1280 px and up, enough for a typical tool hint whole, that
-          the truncatable fields yield to. It does not grow past its sentence:
-          a stretched Hint box pushed the next fact's middot across the bar,
-          where it read as a stray mark with nothing before it. The
-          floor is gated at 1280 px because a floor a row cannot honour is an
-          overflow: at 1024 px with the transform tool's hint active the row's
-          min-content came to 1041 px and the DOCUMENT scrolled 17 px sideways
-          (measured 2026-09-16). Between 1024 and 1279 the sentence truncates
-          like every other field; the 640 px cap hands the surplus back. */}
-      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center' + (hintValue ? ' ' + FACT_DOT : '')}>
-        {hintValue}
-      </span>
-      <StatusBarColorPipelineField colorSettings={document.colorSettings} />
-      <span className={statusBarFieldClass('document-size') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} /></span>
-      <span className={statusBarFieldClass('document-dpi') + ' ' + FACT_DOT}><StatusValue className="text-muted" meta={documentResolutionStatusMeta(document.dpi)} /></span>
-      <span className={statusBarFieldClass('structure') + ' min-w-0 max-w-[280px] shrink items-center ' + FACT_DOT}><StatusValue icon={Layers} meta={documentStructureMeta} /></span>
-      <span className={statusBarFieldClass('memory') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={MemoryStick} meta={memoryMeta} /></span>
-      <span className={statusBarFieldClass('layer') + ' min-w-0 max-w-[220px] shrink items-center ' + FACT_DOT}>
-        <StatusValue compactLabel={activeLayer?.name} meta={layerMeta} />
-      </span>
-      {activeLayer || quickMaskActive ? (
-        <span className={statusBarFieldClass('target') + ' ' + FACT_DOT}><StatusValue className="text-secondary" icon={quickMaskActive || editingMask ? SquareDashed : Brush} meta={targetMeta} /></span>
-      ) : null}
-      {layerGeometryMeta ? (
-        <span className={statusBarFieldClass('geometry') + ' min-w-0 max-w-[250px] shrink items-center ' + FACT_DOT}>
-          <StatusValue icon={Move} meta={layerGeometryMeta} />
-        </span>
-      ) : null}
-      {activeTool === 'picker' ? (
-        <span className={statusBarFieldClass('picker') + ' min-w-0 max-w-[320px] shrink items-center ' + FACT_DOT}>
-          <PickerStatusValue meta={pickerMeta} />
-        </span>
-      ) : null}
-      {paintStatusText ? (
-        <span className={statusBarFieldClass('paint') + ' min-w-0 max-w-[360px] shrink items-center ' + FACT_DOT}>
-          <span className="truncate text-secondary" title={paintStatusLabel ?? 'Brush'}>{paintStatusText}</span>
-        </span>
-      ) : null}
-      {hasSelection ? (
-        <span className={statusBarFieldClass('selection') + ' min-w-0 max-w-[180px] shrink items-center ' + FACT_DOT}>
-          <StatusValue meta={selectionMeta} />
-        </span>
-      ) : null}
-      {/* Last, with a floor: the readout changes width with each digit and, off the photo, is hidden but
-          keeps its width, so the selection field beside it never shifts as the pointer moves. */}
-      <StatusBarCursorField />
-    </footer>
+      {imageSizeAsked ? <ImageSizeDialog kind="image" onOpenChange={setImageSizeOpen} onSubmit={(change) => actions?.scaleImage(change)} open={imageSizeOpen} /> : null}
+    </>
   );
 }

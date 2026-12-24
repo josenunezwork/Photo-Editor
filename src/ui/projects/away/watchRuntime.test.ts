@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopFolderEntry, DesktopReply } from '@/lib/platform/host/desktopBridgeContract';
-import { HOT_FOLDER_DEFAULT_OUTPUT, switchOffHotFolder, switchOnHotFolder, type HotFolderDeps, type HotFolderRunResult } from '@/lib/automation/project/hotFolder/hotFolder';
+import { type HotFolderDeps, type HotFolderRunResult } from '@/lib/automation/project/hotFolder/hotFolder';
+import { HOT_FOLDER_DEFAULT_OUTPUT, switchOffHotFolder, switchOnHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import { useLibraryStore } from '@/state/libraryStore';
 import { startWatchRuntime, stopWatchRuntimeForTests, watchedFolder } from './watchRuntime';
 
@@ -8,7 +9,7 @@ const GRANT = '0123456789abcdef0123456789abcdef';
 const OUT = HOT_FOLDER_DEFAULT_OUTPUT;
 const ok = <T,>(value: T): DesktopReply<T> => ({ ok: true, value });
 
-function setup(opts: { run?: HotFolderRunResult; reshot?: HotFolderDeps['reshot'] } = {}) {
+function setup(opts: { run?: HotFolderRunResult; reshot?: HotFolderDeps['reshot']; deleted?: () => boolean } = {}) {
   const files = new Map<string, { bytes: Uint8Array; modified: number }>();
   const timers: (() => void)[] = [];
   const heads = new Map<string, string>();
@@ -32,6 +33,7 @@ function setup(opts: { run?: HotFolderRunResult; reshot?: HotFolderDeps['reshot'
       onChanged: () => () => {},
     },
     isIngestable: name => name.endsWith('.jpg'),
+    projectDeleted: opts.deleted ?? (() => false),
     addPhoto: async () => { const documentId = `doc${++ids}`; heads.set(documentId, 'h0'); return { kind: 'added', documentId, head: 'h0' }; },
     runLook: async () => opts.run ?? 'started',
     photoHead: id => heads.get(id) ?? null,
@@ -54,6 +56,28 @@ afterEach(async () => {
 });
 
 describe('watch runtime', () => {
+  it('stops a folder the moment its project is deleted, and a restore starts nothing', async () => {
+    let deleted = false;
+    const s = setup({ deleted: () => deleted });
+    s.put('a.jpg', 'photo');
+    const folder = await switchOnHotFolder(s.config, s.deps);
+    startWatchRuntime();
+    await s.tick();
+    expect(s.heads.size).toBe(1);
+    deleted = true;
+    useLibraryStore.setState({});
+    expect(folder.status()).toMatchObject({ kind: 'paused', reason: 'project-deleted' });
+    deleted = false;
+    s.heads.set('doc1', 'kept');
+    s.put('b.jpg', 'later');
+    useLibraryStore.setState({});
+    await s.tick();
+    await s.tick();
+    expect(folder.status().kind).toBe('paused');
+    expect(s.heads.size).toBe(1);
+    expect(s.written).toEqual([]);
+  });
+
   it('writes kept results on a library change with no panel mounted', async () => {
     const s = setup();
     for (let i = 0; i < 20; i += 1) s.put(`${i}.jpg`, `photo${i}`);

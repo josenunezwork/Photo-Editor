@@ -6,13 +6,14 @@ export interface PickerLastPickMeta {
   color: string;
   copyAriaLabel: string;
   copyTooltip: string;
-  detail: string;
   label: string;
   oppositeAriaLabel: string;
   oppositeTarget: 'background' | 'foreground';
   oppositeTooltip: string;
   saveAriaLabel: string;
   saveTooltip: string;
+  /** Where the color went. The source, area and position are in the tooltip. */
+  target: string;
   tooltip: string;
 }
 
@@ -38,7 +39,7 @@ export function pickerLastPickMeta(readout: PickedColorReadout | null): PickerLa
 
   const color = readout.hex.trim().toUpperCase() || '#000000';
   const target = readout.target === 'foreground' ? 'FG' : 'BG';
-  const source = readout.source === 'merged' ? 'Merged' : 'Layer';
+  const source = readout.source === 'merged' ? 'All layers' : 'This layer';
   const sample = pickerSampleSizeCompactLabel(readout.sampleSize);
   const position = 'x ' + readout.x.toString() + ', y ' + readout.y.toString();
   const detail = target + ' · ' + source + ' · ' + sample + ' · ' + position;
@@ -53,13 +54,13 @@ export function pickerLastPickMeta(readout: PickedColorReadout | null): PickerLa
     color,
     copyAriaLabel: 'Copy last picked color ' + color + ' to clipboard',
     copyTooltip: 'Copy ' + color + ' to clipboard',
-    detail,
     label: 'Last ' + color,
     oppositeAriaLabel: 'Send last picked color ' + color + ' to the ' + oppositeTargetLabel,
     oppositeTarget,
     oppositeTooltip: 'Send ' + color + ' to the ' + oppositeTargetLabel,
     saveAriaLabel: 'Save last picked color ' + color + ' to the saved palette',
     saveTooltip: 'Save ' + color + ' to the saved palette',
+    target: 'to ' + target,
     tooltip: 'Last pick: ' + color + ' - ' + detail,
   };
 }

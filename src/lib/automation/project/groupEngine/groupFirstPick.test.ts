@@ -1,29 +1,17 @@
-import { describe, expect, it } from 'vitest';
-
+import { expect, it } from 'vitest';
 import { pickFirstMember } from './groupFirstPick';
 
-const refIds = Array.from({ length: 12 }, (_, index) => `ref-${String(index).padStart(2, '0')}`);
+const refIds = ['ref-c', 'ref-a', 'ref-d', 'ref-b'];
 
-describe('pickFirstMember', () => {
-  it('is the same for the same run id', async () => {
-    expect(await pickFirstMember('job-a', refIds)).toBe(await pickFirstMember('job-a', refIds));
-  });
+it('sends the photo the person chose first, and the fixed pick when that photo has left the group', async () => {
+  const fixed = await pickFirstMember('job-1', refIds);
+  expect(refIds).toContain(fixed);
+  for (const chosen of refIds) expect(await pickFirstMember('job-1', refIds, chosen)).toBe(chosen);
+  expect(await pickFirstMember('job-1', refIds, 'ref-gone')).toBe(fixed);
+  expect(await pickFirstMember('job-1', [], 'ref-a')).toBeNull();
+});
 
-  it('does not depend on the order the photos are listed in', async () => {
-    const pick = await pickFirstMember('job-a', refIds);
-    expect(await pickFirstMember('job-a', [...refIds].reverse())).toBe(pick);
-    expect(await pickFirstMember('job-a', [...refIds.slice(5), ...refIds.slice(0, 5)])).toBe(pick);
-    expect(refIds).toContain(pick);
-  });
-
-  it('is not always the first in line', async () => {
-    const picks = await Promise.all(Array.from({ length: 50 }, (_, index) => pickFirstMember(`job-${index}`, refIds)));
-    expect(picks.every(pick => pick !== null && refIds.includes(pick))).toBe(true);
-    expect(picks.some(pick => pick !== refIds[0])).toBe(true);
-    expect(new Set(picks).size).toBeGreaterThan(3);
-  });
-
-  it('gives null for no photos', async () => {
-    expect(await pickFirstMember('job-a', [])).toBeNull();
-  });
+it('keeps the fixed pick whatever order the photos are listed in', async () => {
+  const fixed = await pickFirstMember('job-1', refIds);
+  expect(await pickFirstMember('job-1', [...refIds].reverse())).toBe(fixed);
 });

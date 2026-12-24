@@ -1,11 +1,30 @@
 // Command-line parsing for `npm run marketplace:batch` (MKT1 lane C). Unknown flags, missing
 // values and inconsistent SAM flag groups are usage errors (exit 2) before any file is touched.
 
+import { EXIT_CODES_HELP } from '../run/exitCodes';
+import { parseSize } from './outputSize';
+
 export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir> --profile amazon-main[,shopify,ebay,walmart,<custom.json>]
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
-  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail] [--json] [-h]`;
+  [--size N|WxH] [--no-upscale|--upscale] [--mask-feather PX] [--keep-tone]
+  [--concurrency 2] [--limit N] [--include-webp] [--resume | --fresh] [--on-error report-and-continue|fail] [--json] [-h]
+Running the same command again continues the run in --out: finished photos are kept, the others are made.
+--resume also continues with changed settings; --fresh makes every photo again and deletes nothing.
+--mask-dir takes your own cut-out masks: gray PNGs, white = product, at the photo's size, named <photo name>.png or <SHA-256>.png.
+  The mask is used as it is. --mask-feather softens its edge by 1-10 source pixels (default 0).
+  Nothing is enlarged unless you ask. A failed check holds the photo; its picture stays in images/.
+--size sets the output size; a small photo is enlarged to reach it. With --no-upscale it is the largest size allowed.
+--upscale enlarges to the profile's own size, as runs without --mask-dir do.
+--keep-tone states that light and color must not change. This command never changes them; the report records the request.
+Every photo ends as pass, look or held with a reason (verdict and reason in report.json, photoVerdict and photoReason in report.csv).
+A photo whose product cannot be cut out is held and gets no picture. A cutout that lost, whitened or tore a part, or kept
+patches of the old backdrop, is held and its picture is written under held/ instead of images/, for inspection.
+A cutout passes when two cutters agree on it, its outline follows the photo's own edges and nothing is left inside or outside
+it; doubtful ones, and any that touch the edge of the photo, are look.
+With --on-error fail, errors, failed checks and held photos exit 2. Otherwise a finished run exits 0, and an error exits 2.
+${EXIT_CODES_HELP}`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }
@@ -34,11 +53,19 @@ export interface BatchArgs {
   readonly limit: number | null;
   readonly includeWebp?: boolean;
   readonly resume?: boolean;
+  readonly fresh?: boolean;
   readonly onError?: 'report-and-continue' | 'fail';
   readonly json?: boolean;
+  /** The caller's output size, in place of the profile's. */
+  readonly size?: Readonly<{ width: number; height: number }>;
+  /** Set only when --upscale or --no-upscale was given; see `upscaleAllowed` for the default. */
+  readonly upscale?: boolean;
+  /** Softening of a supplied mask's edge, source pixels. */
+  readonly maskFeather?: number;
+  readonly keepTone?: boolean;
 }
 
-const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit', '--subject-policy', '--hole-policy', '--on-error']);
+const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit', '--subject-policy', '--hole-policy', '--on-error', '--size', '--mask-feather']);
 
 /** True when `-h` appears as a flag (not as a value to a value-taking flag). `--help` stays a usage error (exit 2). */
 export function isHelpRequest(argv: readonly string[]): boolean {
@@ -72,7 +99,8 @@ function samGroup(values: Map<string, string>, prefix: '--sam31', label: string)
 
 export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   const values = new Map<string, string>();
-  let resume = false, includeWebp = false, json = false;
+  let resume = false, fresh = false, includeWebp = false, json = false, keepTone = false;
+  let upscale: boolean | undefined;
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]!;
     if (flag === '--') continue;
@@ -86,9 +114,24 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
       resume = true;
       continue;
     }
+    if (flag === '--fresh') {
+      if (fresh) throw new UsageError('--fresh was given twice.');
+      fresh = true;
+      continue;
+    }
     if (flag === '--json') {
       if (json) throw new UsageError('--json was given twice.');
       json = true;
+      continue;
+    }
+    if (flag === '--keep-tone') {
+      if (keepTone) throw new UsageError('--keep-tone was given twice.');
+      keepTone = true;
+      continue;
+    }
+    if (flag === '--upscale' || flag === '--no-upscale') {
+      if (upscale !== undefined) throw new UsageError('Give --upscale or --no-upscale once, not both.');
+      upscale = flag === '--upscale';
       continue;
     }
     if (REMOVED_SAM2_FLAGS.has(flag)) throw new UsageError('SAM 2.1 was removed; use --sam sam31 with --sam31-python, --sam31-checkpoint and --sam31-code-root.');
@@ -99,6 +142,7 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
     values.set(flag, value);
     index += 1;
   }
+  if (resume && fresh) throw new UsageError('--resume keeps finished photos and --fresh makes them again; choose one.');
   const inDir = values.get('--in'); const outDir = values.get('--out'); const profileList = values.get('--profile');
   if (!inDir) throw new UsageError('--in is required.');
   if (!outDir) throw new UsageError('--out is required.');
@@ -124,8 +168,19 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   if (holePolicy !== 'background' && holePolicy !== 'preserve') throw new UsageError('--hole-policy must be background or preserve.');
   const onError = values.get('--on-error') ?? 'report-and-continue';
   if (onError !== 'report-and-continue' && onError !== 'fail') throw new UsageError('Unknown --on-error policy.');
+  const sizeText = values.get('--size');
+  const size = sizeText === undefined ? null : parseSize(sizeText);
+  if (sizeText !== undefined && !size) throw new UsageError('--size must be one number or WIDTHxHEIGHT, 64 to 10000 px a side and at most 64 MP.');
+  const featherText = values.get('--mask-feather');
+  const maskFeather = featherText === undefined || featherText === '0' ? 0 : positiveInteger('--mask-feather', featherText, 10);
+  if (maskFeather && !values.has('--mask-dir')) throw new UsageError('--mask-feather needs --mask-dir.');
   return {
+    ...(size ? { size } : {}),
+    ...(upscale === undefined ? {} : { upscale }),
+    ...(maskFeather ? { maskFeather } : {}),
+    ...(keepTone ? { keepTone } : {}),
     ...(resume ? { resume } : {}),
+    ...(fresh ? { fresh } : {}),
     ...(includeWebp ? { includeWebp } : {}),
     ...(json ? { json } : {}),
     ...(values.has('--on-error') ? { onError } : {}),

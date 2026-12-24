@@ -1,11 +1,16 @@
 import { Buffer } from 'node:buffer';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
+import { formatGeneralImageProviderStateHeader } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
-import { CLAUDE_CLI_NOT_SIGNED_IN, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
-import { projectClaudeRequest } from './claudeCliProtocol';
-import { runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { CLAUDE_CLI_NOT_SIGNED_IN, CLAUDE_CLI_TOO_OLD, CLAUDE_CLI_USAGE_LIMIT, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
+import { diagnoseClaudeFailureStream, projectClaudeRequest } from './claudeCliProtocol';
+import { executableIdentity, runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { UnsentModelTurnError } from './unsentModelTurnError';
 
 vi.mock('./claudeCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./claudeCliProtocol')>(); return { ...actual, projectClaudeRequest: vi.fn(actual.projectClaudeRequest) }; });
 vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
@@ -34,6 +39,26 @@ const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: 
 const signal = () => new AbortController().signal;
 beforeEach(() => { vi.mocked(verifyClaudeExecutable).mockResolvedValue(identity); vi.mocked(runClaudeCliProcess).mockResolvedValue(success()); });
 afterEach(() => { vi.resetAllMocks(); });
+
+describe('Claude CLI process', () => {
+  it('starts with the folder it was checked in first, so an npm copy finds its own node, and with no provider key', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-claude-path-')));
+    try {
+      const seen = join(root, 'env.json'), real = join(root, 'lib/claude'), asked = join(root, 'bin/claude');
+      await mkdir(join(root, 'lib'), { mode: 0o755 }); await mkdir(join(root, 'bin'), { mode: 0o755 });
+      await writeFile(real, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env));`, { mode: 0o755 });
+      await symlink(real, asked);
+      vi.stubEnv('PATH', '/usr/bin:/bin'); vi.stubEnv('ANTHROPIC_API_KEY', 'fixture-only'); vi.stubEnv('CODEX_HOME', '/fixture');
+      const { runClaudeCliProcess: run } = await vi.importActual<typeof import('./claudeCliProcess')>('./claudeCliProcess');
+      const result = await run({ executable: { path: real, requestedPath: asked, identity: executableIdentity(await stat(real)) }, model: MODEL, effort: 'low', maxOutputTokens: 100,
+        maxBudgetUsd: 1, system: 'fixture', schemaText: '{}', input: '', deadline: performance.now() + 9000 }, signal());
+      expect(result.receipt).toMatchObject({ exitCode: 0, failure: null });
+      const env = JSON.parse(await readFile(seen, 'utf8')) as Record<string, string | undefined>;
+      expect(env.PATH).toBe(`${join(root, 'bin')}:/usr/bin:/bin`);
+      expect([env.ANTHROPIC_API_KEY, env.CODEX_HOME, env.MAX_STRUCTURED_OUTPUT_RETRIES]).toEqual([undefined, undefined, '3']);
+    } finally { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); }
+  });
+});
 
 describe('Claude CLI routing policy', () => {
   it('is admitted by the shared policy parser with Opus on every route and nominal ceilings', () => {
@@ -127,6 +152,50 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: null });
     await expect(provider.propose({ ...request, maxModelCostMicros: 999 }, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'allowance-exhausted' });
   });
+  describe('when the plan is used up', () => {
+    const NOW = Date.UTC(2026, 11, 1), HOUR = 3_600_000;
+    /** One refused turn whose limit event resets at `resetsAt`, in the CLI's own seconds. */
+    const refused = (resetsAt: number) => Buffer.from([
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, isUsingOverage: false } },
+      { type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, modelUsage: {}, result: 'You\u2019ve hit your limit' },
+    ].map(frame => JSON.stringify(frame)).join('\n'));
+    const atExit1 = (stdout: Uint8Array): ClaudeProcessResult => ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: diagnoseClaudeFailureStream(stdout, MODEL) });
+    beforeEach(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([['exit 1', atExit1], ['exit 0', success]] as const)('names it with its reset at %s, says so once, and drops it from the status at that time', async (_name, ended) => {
+      const told = vi.fn(), provider = backend({ onUnavailable: told }), until = NOW + 3 * HOUR;
+      vi.mocked(runClaudeCliProcess).mockResolvedValue(ended(refused(until / 1000)));
+      for (let turn = 0; turn < 2; turn += 1) {
+        await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: 'provider-quota', receipt: { usage: null }, problem: { kind: 'usage-limit', tool: 'claude-cli', until } });
+      }
+      expect(told.mock.calls).toEqual([[CLAUDE_CLI_USAGE_LIMIT]]);
+      expect(await provider.status(signal())).toMatchObject({ providerReady: true, providerState: { kind: 'quota', since: NOW, until } });
+      vi.setSystemTime(until);
+      expect(await provider.status(signal())).not.toHaveProperty('providerState');
+    });
+    it('gives no time when the tool\u2019s is past, too far off or in another unit, and never one the status cannot carry', async () => {
+      const provider = backend();
+      const named = async (resetsAt: number) => {
+        vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(atExit1(refused(resetsAt)));
+        const error = await provider.propose(request, signal()).catch((value: unknown) => value) as GeneralImageModelTurnError;
+        expect(() => formatGeneralImageProviderStateHeader({ kind: 'quota', since: NOW, until: error.problem?.until })).not.toThrow();
+        return error.problem;
+      };
+      for (const resetsAt of [NOW / 1000 - 60, NOW + HOUR, NOW / 1000 + 9 * 86_400, 0]) expect(await named(resetsAt), String(resetsAt)).toEqual({ kind: 'usage-limit', tool: 'claude-cli' });
+      expect((await named(NOW / 1000 + 60.0004))?.until).toBe(NOW + 60_000);
+    });
+  });
+  it('names a CLI too old for this engine once, and leaves the next Send open', async () => {
+    const told = vi.fn(), provider = backend({ onUnavailable: told });
+    vi.mocked(runClaudeCliProcess).mockResolvedValue({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: { ...diagnoseClaudeFailureStream(new Uint8Array(), MODEL), cliCause: 'too-old' } });
+    for (let turn = 0; turn < 2; turn += 1) {
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', refusalCause: null, problem: { kind: 'cli-not-accepted', tool: 'claude-cli' } });
+    }
+    expect(told.mock.calls).toEqual([[CLAUDE_CLI_TOO_OLD]]);
+    const status = await provider.status(signal());
+    expect(status.providerReady).toBe(true); expect(status).not.toHaveProperty('engineProblem'); expect(status).not.toHaveProperty('providerState');
+  });
   it('latches uncertain cleanup and refuses later proposals or readiness', async () => {
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ ...success(), receipt: { ...processReceipt, failure: 'cleanup-uncertain', workspaceRemoved: false, retainedWorkspace: '/fixture/owned' } });
     const provider = backend();
@@ -156,6 +225,18 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     const deadline = vi.mocked(runClaudeCliProcess).mock.calls[0]![0].deadline;
     expect(deadline - before).toBeLessThanOrEqual(30_100); expect(deadline - before).toBeGreaterThan(29_000);
     await expect(backend().propose(request, signal(), Date.now() - 1)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  it('gives the hold back only when no CLI process ever started', async () => {
+    const failed = (receipt: Partial<ClaudeProcessResult['receipt']>): ClaudeProcessResult => ({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: null, ...receipt } });
+    const end = async () => await backend().propose(request, signal()).then(() => 'answered', (error: unknown) => error instanceof UnsentModelTurnError ? 'unsent' : 'uncertain');
+    vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(failed({ pid: null, failure: 'spawn-error' }));
+    expect(await end()).toBe('unsent');
+    for (const receipt of [{ failure: 'spawn-error' }, { failure: 'deadline' }, { pid: null, failure: 'deadline' }, { exitCode: 1, failure: null }] as const) {
+      vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(failed(receipt));
+      expect(await end(), JSON.stringify(receipt)).toBe('uncertain');
+    }
+    vi.mocked(runClaudeCliProcess).mockImplementationOnce(async input => { input.onStart?.(7); throw new Error('late'); });
+    expect(await end()).toBe('uncertain');
   });
   it('turns a setup failure before any spawn into a provider refusal without a hold, never a plain Error', async () => {
     vi.mocked(runClaudeCliProcess).mockRejectedValueOnce(new Error('The planner arguments exceed the bound.'));

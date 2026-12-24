@@ -47,6 +47,11 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
   };
 }
 
+/** How many photos are past preparing: the one count behind every "Making drafts: N of M…". */
+export function askSetPreparedCount(tiles: readonly Pick<AskSetTileView, 'status'>[]): number {
+  return tiles.filter(tile => tile.status !== 'preparing').length;
+}
+
 /** The review grid's three runs, drawn in this order: photos waiting on the person, then ready ones, then finished ones. */
 export type AskSetTileRun = 'need' | 'ready' | 'done';
 export const ASK_SET_TILE_RUNS: readonly AskSetTileRun[] = ['need', 'ready', 'done'];
@@ -92,7 +97,7 @@ export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keep
   modelDownload: ObjectModelDownload | null = null): string {
   if (view.keepingAll && view.keepProgress) return COPY.keepingAll(view.keepProgress.done, view.keepProgress.total);
   const counts = countAskSetOutcomes(view.tiles);
-  const prepared = view.tiles.filter(tile => tile.status !== 'preparing').length;
+  const prepared = askSetPreparedCount(view.tiles);
   if (view.preparing && modelDownload && prepared === 0) return LOOK_COPY.downloadingModel(modelDownload);
   if (view.preparing && counts.total === 0) return ASK_SET_COPY.preparing;
   if (view.preparing && (prepared < counts.total || !counts.drafts)) return COPY.preparingProgress(prepared, counts.total);
@@ -106,7 +111,7 @@ export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keep
   }
   if (!counts.drafts && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped)) {
     if (view.engineRunning) return COPY.enginePreparingDrafts;
-    if (!counts.kept) return COPY.replyNeedsEngine;
+    if (!counts.kept) return COPY.waitingForEngine(counts.withEngine);
   }
   if (counts.kept > 0 && !counts.drafts && view.tiles.some(tile => tile.engineDraft)) {
     return COPY.replyKeptSet(counts.kept, counts.total);
@@ -127,4 +132,14 @@ export function askSetToneSummary(tiles: readonly Pick<AskSetTileView, 'toneOutc
     matched > 0 && groups.size === 0 ? COPY.toneMatchedCount(matched) : null,
     noPeers > 0 ? COPY.toneKeptNoPeersCount(noPeers) : null,
   ].filter(Boolean).join(' · ');
+}
+
+/**
+ * Whether nothing of the live set has gone, or waits to go, to the image engine: its words left no engine step, no
+ * photo is queued for, open in or drafted by the engine, and no run of it ever started. Any doubt reads false.
+ */
+export function askSetRanOnDevice(view: Pick<AskSetSessionView, 'intent' | 'engineStarted' | 'engineRunning' | 'engineSpend' | 'engineSpendUnavailable' | 'tiles'>): boolean {
+  return view.intent !== null && view.intent.engineStepWords === null && !view.engineStarted && !view.engineRunning
+    && !view.engineSpend && !view.engineSpendUnavailable
+    && view.tiles.every(tile => tile.status !== 'needs-engine' && !tile.engineDraft && !tile.engineTaskOpen);
 }

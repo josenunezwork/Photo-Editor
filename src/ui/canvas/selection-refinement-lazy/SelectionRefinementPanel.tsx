@@ -1,8 +1,7 @@
 import { useId, useRef } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
-import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
-import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
+import { Slider } from '@/ui/primitives/Slider';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
@@ -10,17 +9,18 @@ import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
-import { SELECTION_REFINEMENT_COPY as COPY, refinementApplyBlockedReason } from '@/ui/canvas/selectionRefinementCopy';
+import { SELECTION_REFINEMENT_COPY as COPY } from '@/ui/canvas/selectionRefinementCopy';
+import { refinementApplyBlockedReason } from '@/ui/canvas/selectionRefinementControlsCopy';
+import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 
-const RADIUS_GLYPH_SPAN = 50;
+/** The useful radii, as in the compact form. A larger radius is typed or stepped, and the thumb waits at the end. */
+const RADIUS_TRACK_SPAN = [0, 100] as const;
 
 export interface SelectionRefinementPanelProps {
   workflow: SelectionRefinementWorkflow;
   view: SelectionRefinementView;
 }
 
-const SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-elevated aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_ARIA_DISABLED =
   'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const QUIET_ARIA_DISABLED =
@@ -37,20 +37,6 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
   const applyReasonId = view.applied ? null
     : blocked !== null ? reasonId
       : view.previewBusy || !view.preview ? previewStatusId : null;
-  /** A glyph drag or key press previews the radius live on the workflow; a cancel puts the starting radius back. */
-  // The glyph shows the useful span, but a radius above it stays the real value: the range grows to hold it with headroom, and is
-  // held for the length of a gesture because previews move the radius live.
-  const latchedMax = useRef(null as number | null);
-  const glyphMax = latchedMax.current ?? Math.min(1024, Math.max(RADIUS_GLYPH_SPAN, Math.ceil((Number.isFinite(currentRadius) ? currentRadius : 0) * 1.5)));
-  const radiusGesture = (): EffectGesture<number> => {
-    const start = currentRadius;
-    latchedMax.current = glyphMax;
-    return {
-      preview: (radius) => { workflow.change(view.token, view.kind, radius); return true; },
-      commit: () => { latchedMax.current = null; return true; },
-      cancel: () => { latchedMax.current = null; workflow.change(view.token, view.kind, start); return true; },
-    };
-  };
   // Enter applies only a staged refinement, through the Apply button's own guard; it never re-applies after an apply.
   const submit = () => {
     if (view.applied || !view.ready || applyReasonId) return;
@@ -67,10 +53,10 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3 pt-1">
         <div className="space-y-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.operation}</div>
-          <div className="grid grid-cols-3 gap-0.5 rounded-floating bg-control-fill p-0.5" role="group" aria-label={COPY.operation}>
+          <div className="grid grid-cols-3 gap-0.5 rounded bg-control-fill p-0.5" role="group" aria-label={COPY.operation}>
             {(Object.keys(COPY.operations) as RefinementKind[]).map((kind) => (
               <button key={kind} type="button" aria-pressed={kind === view.kind}
-                className={SEGMENT_BUTTON}
+                className={BUTTON_SEGMENT}
                 onClick={() => workflow.change(view.token, kind)}>{COPY.operations[kind]}</button>
             ))}
           </div>
@@ -78,16 +64,13 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
         <div className="space-y-1.5">
           <SelectionRefinementNumberInput key={view.kind} inputRef={radiusInputRef} onSubmit={submit}
             value={currentRadius} onCommit={(radius) => workflow.change(view.token, view.kind, radius)} />
-          {/* A row like the other bars: the glyph spans the useful range so 8 px reads bigger than 0; the field above takes any radius. */}
-          <div className="rounded-floating bg-inset shadow-[inset_0_0_0_1px_var(--border)] [&_[data-radius-glyph]>div>div:last-child]:hidden [&_[role=slider]]:!bg-transparent"
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing
-                || !(event.target instanceof Element) || event.target.getAttribute('role') !== 'slider') return;
+          <div onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return;
               event.preventDefault();
               submit();
             }}>
-            <RadiusGlyph createGesture={radiusGesture} label={COPY.radius} min={0} max={glyphMax} step={1} suffix="px" variant="blur"
-              onSet={(radius) => workflow.change(view.token, view.kind, radius)}
+            <Slider fineDrag label={COPY.radius} min={0} max={1024} trackSpan={RADIUS_TRACK_SPAN} step={1} valueText={`${currentRadius} px`}
+              onChange={(radius) => workflow.change(view.token, view.kind, radius)}
               value={Number.isFinite(currentRadius) ? Math.min(1024, Math.max(0, currentRadius)) : 0} />
           </div>
         </div>

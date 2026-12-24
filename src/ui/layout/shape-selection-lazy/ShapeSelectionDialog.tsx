@@ -1,17 +1,19 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Shapes } from 'lucide-react';
-import { selectionModeToggleItems } from '@/lib/shell/toolStatus';
+import { Shapes } from '@/ui/icons/toolIcons';
+import { selectionModeToggleItems } from '@/lib/shell/toolOptionControls';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
 import type { ShapeSelectionSource, ShapeSelectionVisit } from '@/ui/layout/useShapeSelectionWorkflow';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { parseShapeDraft, parseShapeNumber, type ShapeSelectionDraft } from './shapeSelectionModel';
 
@@ -26,13 +28,11 @@ interface Props {
   readonly apply: (draft: ShapeSelectionDraft) => void;
 }
 
-const FIELD_CLASS = 'focus-ring numeric h-8 w-full min-w-0 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] [@media(pointer:coarse)]:h-11';
-const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
+const APPLY_REFUSED_CLASS = ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
-const CARD_CLASS = 'relative focus-ring-within [&_input:checked]:sr-only !flex rounded-floating px-2 py-1.5 transition-colors duration-150 ease-pro ';
-const cardTone = (selected: boolean) => selected
-  ? 'bg-accent-surface text-primary'
-  : 'bg-control-fill hover:bg-control-fill-hover';
+const CARD_CLASS = 'relative [&_input]:sr-only !flex rounded-floating px-2 py-1.5 ';
+const cardTone = choiceCardLabel;
 
 /** A 40 x 28 diagram: the shape, or how a new shape combines with the existing selection (accent = new, grey = existing). */
 function ShapeDiagram({ kind }: { kind: 'rectangle' | 'ellipse' | ShapeSelectionDraft['mode'] }) {
@@ -139,7 +139,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
           <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.mode}</legend>
           <div className="grid grid-cols-4 gap-2">
             {selectionModeToggleItems().map(item => { const mode = item.value as ShapeSelectionDraft['mode']; return <label key={mode}
-              className={CARD_CLASS + 'relative min-h-8 w-full cursor-pointer items-start gap-2 text-[12px] text-primary [&_input:checked]:sr-only [&:has(:disabled)]:cursor-not-allowed [&:has(:disabled)]:opacity-40 ' + cardTone(draft.mode === mode)}>
+              className={CARD_CLASS + 'relative min-h-8 w-full cursor-pointer items-start gap-2 text-[12px] text-primary [&_input]:sr-only [&:has(:disabled)]:cursor-not-allowed [&:has(:disabled)]:opacity-dim ' + cardTone(draft.mode === mode)}>
               <input type="radio" name={id + '-mode'} checked={draft.mode === mode} value={mode} disabled={!editable}
                 onChange={() => { if (editable && !composingRef.current) updateDraft({ ...draftRef.current, mode }); }} />
               <span className="flex min-w-0 flex-col items-start gap-1"><ShapeDiagram kind={mode} /><span>{item.label}</span></span>

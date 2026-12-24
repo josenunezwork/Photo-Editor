@@ -1,5 +1,6 @@
 import { createAdjustmentNode } from '@/engine/ops/registry';
-import { updateLayer, withLutAsset, type Document } from '@/model/Document';
+import { addAdjustments } from '@/model/AdjustmentArea';
+import { withLutAsset, type Document } from '@/model/Document';
 import { lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
 
 export function buildLutEffect(document: Document, layerId: string, asset: LutAsset, opacity = 1) {
@@ -10,6 +11,6 @@ export function buildLutEffect(document: Document, layerId: string, asset: LutAs
   node.params.digest = canonical.digest;
   node.opacity = opacity;
   const withAsset = withLutAsset(document, asset);
-  const after = updateLayer(withAsset, layerId, layer => ({ ...layer, effects: [...layer.effects, node] }));
-  return { after, node, addedAsset: !existing };
+  const added = addAdjustments(withAsset, layerId, [node]);
+  return added.ok ? { ok: true as const, after: added.document, node: added.nodes[0]!, addedAsset: !existing } : added;
 }

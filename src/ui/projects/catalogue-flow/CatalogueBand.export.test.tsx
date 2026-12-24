@@ -105,8 +105,8 @@ describe('CatalogueBand: export where the work ends', () => {
   it('follows the page’s busy state for both buttons', () => {
     render(<CatalogueBand model={catalogueStage(base)} details={{}} quickExport={quick} primaryDisabledReason="Unavailable while another action finishes" handlers={handlers()} />);
     const reason = ' — Unavailable while another action finishes';
-    expect(screen.getByRole('button', { name: COPY.exportNowLabel(COPY.exportNow(12), quick.summary) + reason }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: COPY.exportChangeLabel + reason }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: COPY.exportNowLabel(COPY.exportNow(12), quick.summary) + reason }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: COPY.exportChangeLabel + reason }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('never offers export over a run that is still working', () => {
@@ -144,4 +144,11 @@ describe('CatalogueBand: export where the work ends', () => {
     expect(screen.queryByRole('button', { name: COPY.showChanged })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.showAll })).toBeNull();
   });
+});
+
+it.each([['export-problem', 'bg-warn'], ['delivered', 'bg-success']] as const)('marks the export row of Details for the %s stage', (stage, tone) => {
+  render(<CatalogueBand model={{ ...catalogueStage(base), stage, headline: 'Export', details: ['export-run'] }}
+    details={{ 'export-run': <p>Results</p> }} handlers={handlers()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Project status details' }));
+  expect(document.querySelector('[data-catalogue-band-detail="export-run"] > span')!.className).toContain(tone);
 });

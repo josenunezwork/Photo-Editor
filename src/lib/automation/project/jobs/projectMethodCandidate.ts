@@ -80,6 +80,7 @@ export async function methodCandidatePayloadDigest(
   const logoBox = candidate.logo ? { ...candidate.logo.box } : undefined;
   return sha256Text(methodJobJson({ receiptJson: methodJobJson(receipt), source, width: candidate.width, height: candidate.height, transform: candidate.transform,
     background: candidate.background, effects: candidate.effects, shadow: candidate.shadow,
+    ...(candidate.shadowOnOutput ? { shadowOnOutput: true } : {}),
     ...(sourceHead ? { sourceHead } : {}),
     ...(reviewOverride ? { reviewOverride } : {}),
     ...(candidate.logo ? { logo: { width: candidate.logo.width, height: candidate.logo.height, box: logoBox, rgbaDigest: verified?.logo ?? await sha256Bytes(candidate.logo.rgba) } } : {}),
@@ -150,7 +151,7 @@ export async function validateMethodCandidate(
     if (!(c.source.rgba instanceof Uint8Array) || !(c.mask instanceof Uint8Array) || !(c.preview.rgba instanceof Uint8Array)
       || c.source.evidence || c.source.toneEvidence || c.source.markEvidence || c.source.width * c.source.height * 4 !== c.source.rgba.length
       || c.mask.length !== c.source.width * c.source.height || c.preview.width !== previewSize.width || c.preview.height !== previewSize.height
-      || c.preview.rgba.length !== c.preview.width * c.preview.height * 4 || c.shadowAlpha !== null && (!(c.shadowAlpha instanceof Uint8Array) || c.shadowAlpha.length !== (c.shadow === 'add' ? c.width * c.height : c.mask.length))
+      || c.preview.rgba.length !== c.preview.width * c.preview.height * 4 || c.shadowAlpha !== null && (!(c.shadowAlpha instanceof Uint8Array) || c.shadowAlpha.length !== (c.shadow === 'add' || c.shadowOnOutput ? c.width * c.height : c.mask.length))
       || Boolean(c.logo) !== Boolean(r.logoDigest)
       || (c.logo && (!Number.isSafeInteger(c.logo.width) || !Number.isSafeInteger(c.logo.height) || c.logo.width < 1 || c.logo.height < 1
         || !(c.logo.rgba instanceof Uint8Array) || c.logo.rgba.length !== c.logo.width * c.logo.height * 4

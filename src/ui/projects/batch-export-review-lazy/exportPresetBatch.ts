@@ -5,6 +5,7 @@
 import type { BatchExportFailure, BatchExportPlanEntry, ControlledProjectExportResult } from '@/lib/library/batchExport';
 import { batchExportBaseName, exportNameKey, reserveExportFileName, sanitizeBatchExportStem } from '@/lib/library/batchExportNames';
 import type { BatchExportSettings } from '@/lib/library/batchExportSettings';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 
 /** Fewer ticked presets than this export as one ordinary export. */
 export const MIN_PRESET_BATCH = 2;
@@ -17,6 +18,15 @@ export interface PresetExportRun {
   readonly folderName: string;
   readonly settings: BatchExportSettings;
   readonly names: readonly BatchExportPlanEntry[];
+  /** This preset's own photos, when the presets do not all take the same ones; absent means the export's photos. */
+  readonly refs?: readonly LibraryDocumentRef[];
+  /** The progress line's words for this part, in place of "Preset 2 of 3: Name". */
+  readonly progress?: string;
+}
+
+/** Every photo any preset takes, once; null when the presets all take the export's photos. */
+export function presetRunPhotoIds(runs: readonly PresetExportRun[]): readonly string[] | null {
+  return runs.some(run => run.refs) ? [...new Set(runs.flatMap(run => (run.refs ?? []).map(ref => ref.id)))] : null;
 }
 
 /**
@@ -101,11 +111,13 @@ export async function runPresetSequence<R extends ControlledProjectExportResult>
 /**
  * One result for the photo list: a photo counts as saved only when every chosen preset produced an outcome and saved
  * it; a failure in any preset is kept (first reason wins). When any entry is `null` (a preset gave no outcome) or
- * `discardDelivered` is set (a preset never ran, or a ZIP was never saved), nothing counts as saved.
+ * `discardDelivered` is set (a preset never ran, or a ZIP was never saved), nothing counts as saved. With `asked` (one
+ * list per outcome, for presets that take different photos) a photo needs only the presets that were asked for it.
  */
 export function mergePresetOutcomes<R extends ControlledProjectExportResult>(
   outcomes: readonly (R | null)[],
-  options: { readonly stopped: boolean; readonly discardDelivered?: string },
+  options: { readonly stopped: boolean; readonly discardDelivered?: string;
+    readonly asked?: { readonly all: readonly string[]; readonly byOutcome: readonly ReadonlySet<string>[] } },
 ): R | null {
   const ran = outcomes.filter((outcome): outcome is R => outcome !== null);
   const last = ran.at(-1);
@@ -115,11 +127,14 @@ export function mergePresetOutcomes<R extends ControlledProjectExportResult>(
     for (const failure of outcome.summary.failed) if (!failedById.has(failure.id)) failedById.set(failure.id, failure);
   }
   const skippedById = new Map<string, BatchExportFailure>();
-  let written: string[] | null = null;
+  const { asked } = options;
+  const writtenSets = asked ? outcomes.map(outcome => new Set(outcome?.delivery?.written ?? [])) : [];
+  let written: string[] | null = asked
+    ? asked.all.filter(id => writtenSets.every((ids, index) => ids.has(id) || !asked.byOutcome[index]?.has(id))) : null;
   for (const outcome of ran) {
     const delivery = outcome.delivery;
     const ids = new Set(delivery?.written ?? []);
-    written = written === null ? [...ids] : written.filter(id => ids.has(id));
+    if (!asked) written = written === null ? [...ids] : written.filter(id => ids.has(id));
     for (const entry of delivery?.skipped ?? []) if (!skippedById.has(entry.id)) skippedById.set(entry.id, entry);
   }
   const missingOutcome = ran.length < outcomes.length;
@@ -139,14 +154,15 @@ export function mergePresetOutcomes<R extends ControlledProjectExportResult>(
   const savedSet = new Set(saved);
   const skipped = [...skippedById.values()].filter(entry => !savedSet.has(entry.id) && !failedById.has(entry.id));
   const failed = [...failedById.values()];
-  const total = last.summary.total;
+  const total = asked?.all.length ?? last.summary.total;
   const succeeded = saved.length;
   return {
     ...last,
     summary: { total, succeeded, failed },
     processed: options.discardDelivered !== undefined || missingOutcome
       ? 0
-      : Math.min(...ran.map(outcome => outcome.processed)),
+      : asked ? Math.min(total, succeeded + failed.length + skipped.length)
+        : Math.min(...ran.map(outcome => outcome.processed)),
     termination: options.stopped ? 'stopped' : 'completed',
     unrequested: Math.max(0, total - succeeded - failed.length),
     ...(last.delivery ? { delivery: { kind: last.delivery.kind, written: saved, skipped } } : {}),

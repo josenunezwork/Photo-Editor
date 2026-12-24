@@ -1,0 +1,1 @@
+scripts/batchBuild/pageServer.ts | package:http | loopback | Listens on 127.0.0.1 and gives the batch tool's own browser page its built files; opens no connection of its own.

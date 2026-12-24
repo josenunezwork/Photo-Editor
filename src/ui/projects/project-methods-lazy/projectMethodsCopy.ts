@@ -1,7 +1,7 @@
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { whenFragment } from '@/lib/shell/timeFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
@@ -68,7 +68,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   samplesTitle: 'Choose Samples',
   samplesHelp: 'Pick 3–5 different photos to try the look on first.',
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
-  scopeSubset: (count: number, total: number) => `${count} of ${countNoun(total, 'photo')} in this project`,
+  scopeSubset: (count: number, total: number) => `${countText(count)} of ${countNoun(total, 'photo')} in this project`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
   sampleChecking: 'Checking…',
@@ -139,7 +139,12 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   // Request
   requestTitle: 'How should every photo look?',
   requestLabel: 'Describe the look',
+  /**
+   * Stored with a method and compared when it is read back, so its spelling stays; the box shows `requestPlaceholder`.
+   * Neither spelling is typed words: read as typed it would fill the box, and the image engine would be sent it.
+   */
   requestDefault: 'White background, product centred, same margin on every photo',
+  requestPlaceholder: 'White background, product centered, same margin on every photo',
   requestSamplesNeeded: 'Go back and choose 3–5 sample photos.',
   engineTitle: 'Image Engine',
   engineSends: (count: number, edge: number) => `The image engine shares ${countNoun(count, 'sample preview')} up to ${edge} px on the long edge and your description with OpenAI. Originals and other photos stay on this device.`,
@@ -195,9 +200,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handTitle: 'Set Up the Look on This Device',
   handName: (background: string, margin: number, width: number, height: number) =>
     `${background}, ${formatPercent(margin)} margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
-  engineNameFallback: 'Catalogue look',
+  engineNameFallback: 'Catalog look',
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
-    `${background} background, product centred with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+    `${background} background, product centered with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
@@ -336,10 +341,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   anchorClippedEngineHelp: 'With a paired image engine and a look that names the product, this can also work on photos with opaque backgrounds.',
   background: 'Background',
   whiteBackgroundBrief: 'This project’s instructions for Ask say to keep the background white.',
-  white: 'White', lightGrey: 'Light grey',
-  pickBackground: 'Pick a background colour',
-  backgroundHex: 'Hex colour',
-  backgroundInvalid: 'Enter a six-digit hex colour, such as #F2F2F2.',
+  white: 'White', lightGrey: 'Light gray',
+  pickBackground: 'Pick a background color',
+  backgroundHex: 'Hex color',
+  backgroundInvalid: 'Enter a six-digit hex color, such as #F2F2F2.',
   shadow: 'Contact shadow',
   keepShadow: 'Keep', removeShadow: 'Remove', addShadow: 'Add soft shadow',
   referenceToneLabel: 'Match lighting to a photo',
@@ -411,7 +416,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   nameLabel: 'Look name',
   saveRefused: 'The look or samples changed. Try the samples again before saving.',
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
+  saveBlockedByUnreadable: 'This look can’t take a new version, because one of its versions couldn’t be read. Reload the page to update GIMPshop, or save this as a new look.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
+  saveLimitWithUnreadable: (count: number) => count === 1
+    ? 'There’s no room for another look in this project. A saved look that couldn’t be read still takes a place. Remove that look or another one, then save again.'
+    : `There’s no room for another look in this project. ${countNoun(count, 'saved look')} that couldn’t be read still take a place each. Remove one of them or another look, then save again.`,
   manageVersions: 'Show Versions',
   manageVersionsHide: 'Hide Versions',
   versionSlotWarning: (limit: number) =>
@@ -430,7 +439,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
   runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
-  run: 'Apply Look',
+  /** The count is the photos this press runs on, so nobody starts a batch without seeing its size. */
+  run: (count: number) => count === 0 ? 'Apply Look' : `Apply Look to ${countNoun(count, 'Photo', 'Photos')}`,
   runScopeLabel: 'Apply to',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',
@@ -441,9 +451,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runIntakeStopped: 'Stopped before preparing results.',
   runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
-  runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. ${leftToProcess
+  runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${countText(done)} of ${countNoun(total, 'photo')}. ${leftToProcess
     ? `${PROJECT_CARD_COPY.leftToProcess(leftToProcess)}.` : 'You can review the results already prepared.'}`,
   runFailed: 'Couldn’t apply the look. Check the photos and try again.',
+  lookDeleted: 'This look was deleted, so it wasn’t applied. No photo changed.',
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
   reviewTitle: 'Review Results',
@@ -489,8 +500,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   marginTextResolvedSummary: (promoted: number, total: number) => promoted === total
     ? `Left out the ticked marks in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
     : promoted > 0
-      ? `Left out the ticked marks in ${promoted} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
-      : 'None of these photos could safely leave out the ticked marks.',
+      ? `Left out the ticked marks in ${countText(promoted)} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
+      : 'The ticked marks could not be left out of these photos.',
   useMarginTextForLook: 'Use this for the look from now on',
   savingMarginTextForLook: 'Saving to the look…',
   savedMarginTextForLook: (name: string, version: number) => `Saved to “${name}”, version ${version}. Future runs will leave out the approved marks.`,
@@ -506,14 +517,14 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keepOwnSize: (count: number) => count === 1 ? 'Prepare a Draft at Its Own Size (1)' : `Prepare Drafts at Their Own Size (${count})`,
   keepingOwnSize: (done: number, total: number) => `Preparing drafts without enlarging… ${done} of ${total}`,
   keepOwnSizeSummary: (promoted: number, total: number) => promoted > 0
-    ? `Prepared drafts for ${promoted === total ? countNoun(promoted, 'photo') : `${promoted} of ${countNoun(total, 'photo')}`} without enlarging. Nothing changes until you choose Keep.`
+    ? `Prepared drafts for ${promoted === total ? countNoun(promoted, 'photo') : `${countText(promoted)} of ${countNoun(total, 'photo')}`} without enlarging. Nothing changes until you choose Keep.`
     : 'Couldn’t prepare any drafts without enlarging.',
   trySmallerResults: (count: number) => count === 1 ? 'Try a Smaller Result (1)' : `Try Smaller Results (${count})`,
   trySmallerResultsHelp: 'Try drafts at smaller sizes with this look’s proportions and enlargement limit.',
   preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
   smallerResultsSummary: (promoted: number, total: number) => promoted > 0
-    ? `Prepared smaller drafts for ${promoted} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
-    : 'None of these photos passed the checks at a smaller size.',
+    ? `Prepared smaller drafts for ${countText(promoted)} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
+    : 'No smaller draft could be made.',
   showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,
   keptCount: (kept: number, total: number) => `${kept} of ${total} kept`,
@@ -536,6 +547,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   cardSubjectMaskFailed: (detail: string) => `Proposed outline didn’t pass checks (${detail}).`,
   cardSubjectMaskGeneric: 'Proposed outline didn’t pass safety checks.',
   cardCapabilitySafetyLimit: 'Stopped at its safety limit before changing the photo.',
+  /**
+   * A sample only the look model could answer, tried on a device without it. Kept in the past tense and naming no button:
+   * the sentence outlives the download, and the project page's suggested look shows it with no Download beside it.
+   */
+  sampleNeedsModel: 'Finding the product in this photo needs a one-time download that wasn’t on this device. Once it is downloaded, try again.',
   cardCapabilityHeldByStep: (name: string, detail: string) => `Held by “${name}”: ${detail}`,
   cardCapabilityVerdictFallback: (name: string) => `Held by “${name}” for manual review.`,
   cardCleanedByStep: (name: string) => `Cleaned by “${name}”`,
@@ -658,6 +674,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   newerVersionLooks: (count: number) => count === 1
     ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
     : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
+  unreadableLooks: (count: number) => count === 1
+    ? 'A saved look couldn’t be read. It’s still on this device, unchanged. Reload the page to update GIMPshop, which may make it readable.'
+    : `${countNoun(count, 'saved look')} couldn’t be read. They’re still on this device, unchanged. Reload the page to update GIMPshop, which may make them readable.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks
@@ -670,7 +689,6 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   useThisLook: 'Use This Look',
   fromProject: (name: string) => `From “${name}”`,
   otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
-  otherLookPlaceholderAlt: (name: string, projectName: string) => `Placeholder for ${name} in ${projectName}`,
   changeImportedSettings: 'Change Settings…',
   importedLookBanner: (name: string, fromProject?: string) => fromProject ? `“${name}” · From “${fromProject}”` : `“${name}”`,
   importedSamplesNeeded: 'Try these settings on samples from this project.',
@@ -787,14 +805,14 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'empty-subject': 'The product could not be found.',
   'cropped-at-source-frame': PROJECT_METHOD_SUBJECT_REASONS.cropped,
   'not-separated': 'The product could not be separated from its background.',
-  'subject-evidence-unavailable': 'The product couldn’t be separated from its background.',
+  'subject-evidence-unavailable': 'The product could not be separated from its background.',
   'admitted-matte-required': 'This look needed a clean product outline before changing the background.',
   'low-contrast': PROJECT_METHOD_SUBJECT_REASONS.lowContrast,
   'matte-confidence-unavailable': 'The product outline is uncertain.',
   'matte-confidence-too-low': 'The product outline is uncertain.',
   'split-subject': 'The product outline split into separate pieces.',
   'implausible-subject-size': 'The product outline is too small or too large to trust.',
-  'local-object-model-unavailable': 'The on-device object model wasn’t ready for this photo.',
+  'local-object-model-unavailable': 'The on-device product finder wasn’t ready for this photo.',
   'local-segmenter-unavailable': 'The on-device outline helper couldn’t run on this photo.',
   'source-enlargement-required': 'This size and margin would enlarge the product. Choose a smaller size or a larger margin.',
   'source-resource-limit': 'The photo is too large to process on this device.',
@@ -1007,7 +1025,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
   },
   'no-product-found': {
     title: 'No single product found',
-    fix: 'Open in the editor if it belongs in the catalogue, or select in the project to set aside.',
+    fix: 'Open in the editor if it belongs in the catalog, or select in the project to set aside.',
   },
   'person-or-animal': {
     title: 'May show a person or animal',

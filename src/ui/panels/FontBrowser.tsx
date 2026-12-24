@@ -2,7 +2,7 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSync
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
-import { Check, ChevronDown, HardDrive, Search, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, HardDrive, TriangleAlert } from 'lucide-react';
 
 import {
   buildFontCatalog,
@@ -10,6 +10,7 @@ import {
   fontBrowserListKeyboardAction,
   groupFontCatalog,
   primaryFontFamily,
+  type FontCatalogSource,
 } from '@/lib/shell/fontCatalog';
 import {
   canLoadSessionLocalFonts,
@@ -22,11 +23,18 @@ import { SearchInput } from '@/ui/primitives';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { useBrandKitFonts } from '@/ui/primitives/useBrandKitColors';
 
 interface FontBrowserProps {
   align?: 'start' | 'end';
   disabled?: boolean;
+  /** What this font is for, when a surface has more than one. */
+  label?: string;
+  /** The letters this sets use different fonts: the trigger shows "—" and no font is marked as chosen. */
+  mixed?: boolean;
   onChange: (fontFamily: string) => void;
+  /** Shown while `value` is empty. */
+  placeholder?: string;
   triggerClassName?: string;
   value: string;
 }
@@ -88,24 +96,31 @@ function fallbackInUse(value: string, installedFamilies: ReadonlySet<string>): s
 function fontRowDetail(
   availableLocally: boolean,
   faceCount: number,
-  source: 'current' | 'fallback' | 'local',
+  source: FontCatalogSource,
+  note: string | undefined,
   styles: readonly string[],
   missingFallback: string | null,
 ): string {
+  if (note && !missingFallback) {
+    return note;
+  }
+
   if (availableLocally) {
     const faces = faceCount === 1 ? '1 face' : faceCount.toString() + ' faces';
     const styleSummary = styles.slice(0, 2).join(', ');
     return styleSummary ? faces + ' · ' + styleSummary : faces + ' · Installed';
   }
 
-  if (source === 'current') {
+  if (source === 'current' || source === 'brand') {
     return missingFallback ? 'Not installed · using ' + missingFallback : 'Stored with this document';
   }
 
   return 'Built in';
 }
 
-export function FontBrowser({ align = 'end', disabled = false, onChange, triggerClassName, value }: FontBrowserProps) {
+const BRAND_FONT_USE = { heading: 'Heading', body: 'Body' } as const;
+
+export function FontBrowser({ align = 'end', disabled = false, label = 'Font', mixed = false, onChange, placeholder, triggerClassName, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
   const listRef = useRef<HTMLDivElement | null>(null);
   // The popover mounts its content after `open` commits, so the list itself says when it is there. It opens with the
@@ -132,21 +147,25 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
   const discovery = session;
   const previousStatusRef = useRef(discovery.status);
   const [activeOptionId, setActiveOptionId] = useState<string | null>(null);
-  const catalog = useMemo(() => buildFontCatalog(localFaces, value), [localFaces, value]);
+  const brandFonts = useBrandKitFonts();
+  const catalog = useMemo(
+    () => buildFontCatalog(localFaces, value, brandFonts.map(font => ({ value: font.value, note: font.kit + ' · ' + BRAND_FONT_USE[font.use] }))),
+    [brandFonts, localFaces, value],
+  );
   const filteredCatalog = useMemo(() => filterFontCatalog(catalog, query), [catalog, query]);
   const groups = useMemo(() => groupFontCatalog(filteredCatalog), [filteredCatalog]);
   const optionIds = useMemo(() => groups.flatMap((group) => group.entries.map((entry) => entry.id)), [groups]);
   // Roving tabindex: exactly one option is a tab stop. Prefer the last focused
   // option, then the selected family, then the first row — but always fall back
   // to a live option so filtering can never leave the list with no tab stop.
-  const selectedOptionId = filteredCatalog.find((entry) => entry.value === value)?.id ?? null;
+  const selectedOptionId = mixed ? null : filteredCatalog.find((entry) => entry.value === value)?.id ?? null;
   const rovingOptionId =
     (activeOptionId !== null && optionIds.includes(activeOptionId) ? activeOptionId : null)
     ?? selectedOptionId
     ?? optionIds[0]
     ?? null;
   const selectedEntry = catalog.find((entry) => entry.value === value);
-  const selectedLabel = selectedEntry?.label ?? primaryFontFamily(value);
+  const selectedLabel = mixed ? '—' : selectedEntry?.label ?? (value === '' && placeholder ? placeholder : primaryFontFamily(value));
   const canRequestLocalFonts = canLoadSessionLocalFonts(discovery.status);
   const installedFamilies = useMemo(
     () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))),
@@ -155,7 +174,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
   const localFamilyCount = installedFamilies.size;
   // A document font is only called missing once the browser has shared a real
   // installed list; idle, denied or an empty share would make it a false alarm.
-  const missingFallback = discovery.status === 'loaded' && localFamilyCount > 0 && selectedEntry?.source === 'current' && !selectedEntry.availableLocally
+  const missingFallback = !mixed && discovery.status === 'loaded' && localFamilyCount > 0 && (selectedEntry?.source === 'current' || selectedEntry?.source === 'brand') && !selectedEntry.availableLocally
     ? fallbackInUse(value, installedFamilies)
     : null;
 
@@ -273,7 +292,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
     <Popover.Root onOpenChange={handleOpenChange} open={open}>
       <Popover.Trigger asChild>
         <button
-          aria-label={'Font: ' + selectedLabel}
+          aria-label={label + ': ' + (mixed ? 'Mixed' : selectedLabel)}
           className={clsx(
             'btn btn-quiet focus-ring mo-press flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover',
             triggerClassName,
@@ -299,7 +318,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
           align={align}
           aria-label="Font browser"
           collisionPadding={8}
-          className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+          className="z-dialog w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           data-gimpshop-focus-layer="true"
           sideOffset={6}
         >
@@ -318,7 +337,8 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
             />
           </div>
 
-          <div className="mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2">
+          {/* Once fonts are in the list there is nothing left to do or read here; the result is still announced. */}
+          <div className={discovery.status === 'loaded' && localFamilyCount > 0 ? 'sr-only' : 'mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2'}>
             {discovery.status === 'loading' ? (
               <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><BusyMark size={14} /></span>
             ) : (
@@ -341,8 +361,8 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                 type="button"
               >
                 {discovery.status === 'loading'
-                  ? 'Loading local fonts…'
-                  : discovery.status === 'idle' ? 'Load local fonts' : 'Try Again'}
+                  ? 'Loading installed fonts…'
+                  : discovery.status === 'idle' ? 'Load Installed Fonts' : 'Try Again'}
               </button>
             ) : null}
           </div>
@@ -378,8 +398,9 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                     Clear Search
                   </button>
                 )}
-                icon={Search}
-                message="No matching fonts. Try a family, style, or group such as serif or local."
+                spot="searchMiss"
+                spotSize={72}
+                message="No matching fonts. Try a family, style, or group such as serif or installed."
               />
             ) : null}
 
@@ -404,8 +425,8 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
                   </div>
                   <div className="space-y-0.5">
                     {group.entries.map((entry) => {
-                      const selected = entry.value === value;
-                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.styles, entry.id === selectedEntry?.id ? missingFallback : null);
+                      const selected = !mixed && entry.value === value;
+                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.note, entry.styles, entry.id === selectedEntry?.id ? missingFallback : null);
 
                       return (
                         <Popover.Close asChild key={entry.id}>

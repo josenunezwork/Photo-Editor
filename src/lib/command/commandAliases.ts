@@ -28,15 +28,18 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   new: 'new document new canvas create blank document canvas start',
   open: 'import load file browse',
   'place as layer': 'import embed insert picture photo logo watermark',
+  'brand kits': 'brand kit colors fonts logo my brand house style',
   'try sample': 'demo example layered sample showcase tour',
   'try sample: editable type': 'editable type demo text typography properties headline sample tour',
   'try sample: live stack': 'live stack mask demo layers group effects styles sample tour',
   'try sample: handoff': 'try sample: try sample text as code handoff css sample demo text html svg export code tour',
   'open recent': 'history previous files',
   'open folder in tabs': 'directory batch photos catalogue catalog browse folder',
+  'duplicate document': 'duplicate copy clone photo image tab second version',
   'close document': 'quit exit leave tab file photo image',
   'save project': 'store gimpshop archive',
   'save project as': 'save project store gimpshop archive rename',
+  'revert to saved': 'revert go back last saved version restore original discard changes start over',
   'quick export': 'fast download last format image render publish',
   'quick export png': 'save download image png render export for web publish share social fast',
   'export for web': 'save download render image png jpg jpeg webp avif tiff pdf bmp export for web publish optimize quality share social print compress',
@@ -61,7 +64,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy active layer status': 'active layer status state summary geometry opacity blend effects styles handoff copy clipboard',
   'copy selection status': 'selection status bounds feather coverage mask handoff copy clipboard',
   'free transform': 'scale rotate skew distort resize warp straighten level horizon perspective',
-  preferences: 'settings options configuration config accounts api key sign in providers',
+  preferences: 'settings options configuration config storage disk space accounts api key sign in providers',
 
   // Image — auto enhance
   'auto levels': 'enhance automatic correct tone',
@@ -80,6 +83,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'rotate 90° ccw': 'turn orientation counterclockwise left ccw',
   'rotate 180°': 'turn upside down half turn 180 degrees',
   'content-aware scale': 'seam carving smart stretch liquid rescale protect subject',
+  'rotate image by angle': 'arbitrary free degrees tilt custom',
+  'reveal all': 'uncrop show hidden outside canvas grow',
+  trim: 'autocrop auto crop remove empty border whitespace blank edges',
   'crop to selection': 'trim cut frame crop photo framing selected area',
   'flatten image': 'merge combine collapse single',
 
@@ -197,6 +203,9 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy layer position html and css': 'layer html css handoff geometry position snippet embed absolute web developer export clipboard',
   'copy layer stack summary': 'layer stack layers hierarchy list structure groups visible hidden locked active handoff copy clipboard',
   'merge down': 'combine flatten layer below',
+  'merge layers': 'combine selected join',
+  'merge group': 'combine flatten join',
+  'merge visible': 'combine flatten all layers keep hidden',
   'merge selected as hdr (exposure fusion)': 'hdr merge exposure blend bracketed bracket fusion mertens tone map dynamic range combine photos',
   'focus stack selected layers': 'focus stack sharpness depth of field macro bracket combine photos all in focus',
   'stamp visible': 'merge visible composite snapshot new layer flatten copy',
@@ -291,7 +300,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'refine edge': 'hair fringe matte decontaminate cutout edge',
   // Remove-background wording finds Subject and Background; their ordinary selections can create a layer mask.
   // Gaussian Blur owns background-blur wording. Bare words also match ("blur" would list Background), so
-  // `commandPaletteRanking.magic2.test.ts` pins ordinary searches as well as complete request phrases.
+  // check ordinary searches as well as complete request phrases.
   subject: 'select the subject person people product object foreground main cut out cutout isolate remove the background',
   background: 'select the background behind backdrop remove the background replace background',
   sky: 'select the sky replace the sky',
@@ -331,7 +340,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',
-  'about gimpshop web': 'version info credits',
+  'about gimpshop web': 'version info credits license licence',
 
   // Tools
   move: 'arrange position select',
@@ -339,6 +348,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   lasso: 'freehand select draw remove object remove selected object select object first isolate unwanted object',
   'magnetic lasso': 'intelligent scissors edge snap magnetic livewire trace outline subject cut out select object',
   'magic wand': 'select similar contiguous wand auto',
+  'quick selection': 'select paint object edge grow smart auto',
   crop: 'trim cut frame crop photo reframe straighten level horizon composition',
   straighten: 'straighten horizon level tilt crooked align vertical edge crop',
   brush: 'paint draw stroke airbrush spray',
@@ -403,7 +413,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
   'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
   straighten: ['straighten', 'straighten it', 'level the horizon', 'straighten the horizon', 'fix the horizon', 'fix the tilt', 'level it', 'straighten image', 'straighten picture'],
-  'free transform': ['straighten it', 'level the horizon', 'perspective', 'fix perspective', 'correct perspective', 'perspective correction'],
+  'free transform': ['transform', 'straighten it', 'level the horizon', 'perspective', 'fix perspective', 'correct perspective', 'perspective correction'],
   'crop: square (1:1)': ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram'],
   'crop: 4:3': ['crop 4:3'],
   'crop: 4:5': ['crop 4:5', 'instagram portrait'],
@@ -492,6 +502,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   hand: ['pan', 'pan around', 'pan canvas', 'pan image', 'pan photo', 'move canvas', 'drag canvas', 'move around'],
   lasso: ['lasso tool'],
   'magic wand': ['magic wand tool'],
+  'quick selection': ['quick selection tool', 'quick select', 'smart select'],
   pencil: ['pencil tool'],
   eraser: ['eraser tool'],
   smudge: ['smudge tool'],
@@ -505,7 +516,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   shape: ['shapes', 'add shape', 'insert shape', 'add circle', 'add square', 'add line'],
   invert: ['invert colors', 'invert image', 'invert photo'],
   'add contact shadow': ['add drop shadow'],
-  'browse effect presets': ['filters', 'photo filters', 'effects', 'presets'],
+  'browse looks': ['browse effect presets', 'effect presets', 'save effect preset', 'filters', 'photo filters', 'effects', 'presets'],
 };
 
 /** Articles carry no command meaning; content words remain available to the coverage check. */
@@ -531,11 +542,19 @@ for (const [title, phrases] of Object.entries(COMMAND_PHRASES)) {
   }
 }
 
+/** The titles a whole typed phrase names, the likeliest first, in the spelling `commandAliasTitle` gives. */
+export function commandPhraseTitles(query: string): readonly string[] {
+  return PHRASE_TITLES.get(normalizeCommandPhrase(query)) ?? [];
+}
+
+/** A command title as the phrase table spells it. */
+export function commandAliasTitle(title: string): string {
+  return normalizeAliasTitle(title);
+}
+
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
-  const normalizedQuery = normalizeCommandPhrase(query);
-  const titles = PHRASE_TITLES.get(normalizedQuery) ?? [];
-  const rank = titles.indexOf(normalizeAliasTitle(title));
+  const rank = commandPhraseTitles(query).indexOf(commandAliasTitle(title));
   return rank < 0 ? null : rank;
 }
 

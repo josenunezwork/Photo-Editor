@@ -85,7 +85,7 @@ export function projectMethodArrivalPhotoIds(
   return arrivals;
 }
 
-const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
+export const ATTEMPTED = 1, PREPARED = 2, KEPT = 3;
 
 interface PhotoReplacementLineageState {
   readonly activeEpoch: number;
@@ -163,7 +163,7 @@ function itemCoverage(
 }
 
 /** Uses only saved Job metadata. Samples, detached pixels, and source files are never loaded here. */
-async function readProjectMethodStates(project: LibraryProject, methodQueries: readonly (string | ProjectMethodCoverageQuery)[] | null,
+export async function readProjectMethodStates(project: LibraryProject, methodQueries: readonly (string | ProjectMethodCoverageQuery)[] | null,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>, signal?: AbortSignal) {
   const photos = projectMethodPhotos(project);
   const states = new Map<string, Map<string, number>>();
@@ -249,34 +249,9 @@ export async function readProjectMethodCoverage(project: LibraryProject, methodQ
   }));
 }
 
-export async function readProjectMethodKeptPhotoIds(
-  project: LibraryProject,
-  methodId: string,
-  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-): Promise<readonly string[]> {
-  const { photos, states } = await readProjectMethodStates(project, [methodId], database);
-  const coverage = states.get(methodId);
-  if (!coverage) return [];
-  return photos.filter(ref => coverage.get(ref.id) === KEPT).map(ref => ref.id);
-}
-
-export async function readProjectKeptLooks(project: LibraryProject, database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-  signal: AbortSignal): Promise<ReadonlyMap<string, readonly string[]>> {
-  const { states } = await readProjectMethodStates(project, null, database, signal);
-  const kept = new Map<string, string[]>();
-  for (const [methodId, photos] of states) {
-    for (const [refId, state] of photos) {
-      if (state !== KEPT) continue;
-      const looks = kept.get(refId);
-      if (looks) looks.push(methodId); else kept.set(refId, [methodId]);
-    }
-  }
-  return kept;
-}
-
 export type ProjectPhotoLookState = 'kept' | 'ready' | 'needs-check' | 'none';
 
-const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
+export const LOOK_STATE_RANK: Record<ProjectPhotoLookState, number> = { none: 0, 'needs-check': 1, ready: 2, kept: 3 };
 const RANK_TO_LOOK_STATE: readonly ProjectPhotoLookState[] = ['none', 'needs-check', 'ready', 'kept'];
 
 function itemLookStateRank(
@@ -308,10 +283,10 @@ function itemLookStateRank(
 }
 
 /**
- * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLookStates` gives it.
+ * Visits every saved item of `project`'s method runs with the look-state rank `readProjectPhotoLooks` gives it.
  * One walk for both readers below, so "held" means the same photo in the grid and in a fix recorded from Ask.
  */
-async function visitProjectItemRanks(
+export async function visitProjectItemRanks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal: AbortSignal | undefined,
@@ -350,20 +325,53 @@ async function visitProjectItemRanks(
   }
 }
 
-/**
- * Summarizes each project photo's highest-settled look state across saved job ledgers.
- * Photos with no matching job record are absent from the returned map and read as `'none'`.
- */
-export async function readProjectPhotoLookStates(
+/** When a run ended: `Infinity` while it is going, paused or stopped, `-Infinity` for a finished record that does not say. */
+export function projectMethodRunEndedAt({ status, outcome }: Pick<AutomationJobRecord, 'status' | 'outcome'>): number {
+  return outcome?.completedAt ?? (isTerminalAutomationJob(status) ? -Infinity : Infinity);
+}
+
+/** A run that left the photo, as it is now, for the person to settle. */
+export interface ProjectPhotoOpenRun {
+  readonly jobId: string;
+  readonly createdAt: number;
+  /** `projectMethodRunEndedAt` of the run. */
+  readonly endedAt: number;
+  /** When the run finished with the photo; the run's own time for a record that does not say. */
+  readonly madeAt: number;
+  /** True for a result nobody has kept; false for a photo the run held for a check. */
+  readonly ready: boolean;
+}
+
+/** Each photo's look state, and the runs that left it to the person. */
+export interface ProjectPhotoLooks {
+  /** Photos with no matching job record are absent and read as `'none'`. */
+  readonly states: ReadonlyMap<string, ProjectPhotoLookState>;
+  /** By photo id; whether the person has answered since is not known here (`photoAnswers.ts`). */
+  readonly openRuns: ReadonlyMap<string, readonly ProjectPhotoOpenRun[]>;
+  /** When each run that was read was created, by job id. */
+  readonly runCreatedAt: ReadonlyMap<string, number>;
+}
+
+/** Summarizes each project photo's highest-settled look state across saved job ledgers. */
+export async function readProjectPhotoLooks(
   project: LibraryProject,
   database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
   signal?: AbortSignal,
-): Promise<ReadonlyMap<string, ProjectPhotoLookState>> {
+): Promise<ProjectPhotoLooks> {
   const ranks = new Map<string, number>();
-  await visitProjectItemRanks(project, database, signal, (_job, item, _target, rank) => {
-    if (rank > (ranks.get(item.documentRefId) ?? 0)) ranks.set(item.documentRefId, rank);
+  const openRuns = new Map<string, ProjectPhotoOpenRun[]>();
+  const runCreatedAt = new Map<string, number>();
+  await visitProjectItemRanks(project, database, signal, (job, { documentRefId, endedAt: madeAt }, _target, rank) => {
+    const { id: jobId, createdAt } = job;
+    runCreatedAt.set(jobId, createdAt);
+    if (rank > (ranks.get(documentRefId) ?? 0)) ranks.set(documentRefId, rank);
+    const ready = rank === LOOK_STATE_RANK.ready;
+    if (ready || rank === LOOK_STATE_RANK['needs-check']) {
+      openRuns.set(documentRefId, [...openRuns.get(documentRefId) ?? [],
+        { jobId, createdAt, endedAt: projectMethodRunEndedAt(job), madeAt: madeAt ?? createdAt, ready }]);
+    }
   });
-  return new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!]));
+  return { states: new Map([...ranks].map(([id, rank]) => [id, RANK_TO_LOOK_STATE[rank]!])), openRuns, runCreatedAt };
 }
 
 /** The run result that holds a photo for the person: the newest run's needs-check item, with the head it recorded. */
@@ -371,34 +379,6 @@ export interface ProjectHeldPhotoRun {
   readonly jobId: string;
   readonly ordinal: number;
   readonly recordedHead: { readonly tileDocumentId: string | null; readonly revisionAtAdd: number | null; readonly versionCount: number };
-}
-
-/**
- * The run that holds `documentRefId` (its look state is `needs-check`), or null when the photo is not held: kept,
- * ready, untried or unreadable. The recorded head is the one Review's Fix ledger records for that result.
- */
-export async function readProjectHeldPhotoRun(
-  project: LibraryProject,
-  documentRefId: string,
-  database: Pick<AutomationJobsDatabase, 'list' | 'listItems'>,
-): Promise<ProjectHeldPhotoRun | null> {
-  let best = 0;
-  let held: (ProjectHeldPhotoRun & { readonly createdAt: number }) | null = null;
-  await visitProjectItemRanks(project, database, undefined, (job, item, target, rank) => {
-    if (item.documentRefId !== documentRefId) return;
-    best = Math.max(best, rank);
-    if (rank !== LOOK_STATE_RANK['needs-check'] || (held && held.createdAt >= job.createdAt)) return;
-    const head = item.methodResult?.sourceHead ?? item.methodFailureSourceHead;
-    const recordedHead = head
-      ? { tileDocumentId: head.headTileDocumentId, revisionAtAdd: head.revisionAtAdd, versionCount: head.versionCount }
-      : target?.headTileDocumentId !== undefined
-        ? { tileDocumentId: target.headTileDocumentId, revisionAtAdd: target.revisionAtAdd ?? null, versionCount: target.versionCount ?? 0 }
-        : null;
-    if (recordedHead) held = { jobId: job.id, ordinal: item.ordinal, recordedHead, createdAt: job.createdAt };
-  });
-  const found = held as (ProjectHeldPhotoRun & { readonly createdAt: number }) | null;
-  return best === LOOK_STATE_RANK['needs-check'] && found
-    ? { jobId: found.jobId, ordinal: found.ordinal, recordedHead: found.recordedHead } : null;
 }
 
 const CONTENT_DIGEST_HEX = /^[a-f0-9]{64}$/;

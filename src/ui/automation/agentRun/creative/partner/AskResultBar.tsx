@@ -50,7 +50,7 @@ export function stripResultBarTrailingPeriod(name: string): string {
 }
 
 /**
- * An amount on its own ("24 px", "45 px blocks", "+6 %", "−0.5 EV", "+2.1°"). Ask names one edit as
+ * An amount on its own ("24 px", "45 px blocks", "+6%", "−0.5 EV", "+2.1°"). Ask names one edit as
  * "Pixelated, 45 px blocks", so the comma before an amount is inside that edit's name, not between edits.
  */
 const BAR_AMOUNT = /^[+−-]?\d+(?:\.\d+)?\s*(?:px blocks|px|%|EV|°)$/u;
@@ -77,7 +77,7 @@ export function askResultBarReply(name: string, overflow: boolean): string {
  * `aria-disabled`, never natively disabled: a disabled button drops focus to the page, so its reason is read by nobody.
  */
 const BAR_BUTTON_BASE = 'focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
-export const ASK_RESULT_BAR_GHOST_CLASS = `btn btn-ghost ${BAR_BUTTON_BASE} text-secondary hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary`;
+export const ASK_RESULT_BAR_GHOST_CLASS = `btn btn-ghost ${BAR_BUTTON_BASE} text-secondary hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary`;
 /** Keep also lifts 1 px under the pointer, as Send does, and clips the ready sheen that crosses it. */
 export const ASK_RESULT_BAR_KEEP_CLASS = `btn btn-solid ${BAR_BUTTON_BASE} ask-focus-ring relative min-w-16 overflow-hidden bg-ask-action px-3 text-on-ask-action hover:bg-ask-action-hover motion-safe:[&:not([aria-disabled=true])]:hover:-translate-y-px`;
 
@@ -129,6 +129,8 @@ export interface AskResultBarKeep {
   readonly checking?: boolean;
   /** Nothing to keep (the result is the photo again): Keep keeps its seat and is not shown. */
   readonly hidden?: boolean;
+  /** The bar has just taken the seat of a pill: a press aimed at its Undo or Bring Back must not keep or discard. */
+  readonly seatHeld?: 'held' | false;
   /** Counts Keep's ready beats; each new value above zero draws the tick and crosses the sheen once. */
   readonly beat?: number;
   /** Hovering or focusing Keep, so the owner can hold back anything that would move it. */
@@ -367,7 +369,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         // The × that took focus leaves with the part; the request box gets it, as removing a reference photo does.
         document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
       }}
-      className="btn btn-ghost focus-ring inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">
+      className="btn btn-ghost btn-hit focus-ring mo-press inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary">
       <svg aria-hidden="true" focusable="false" width={10} height={10} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
         <path d={ASK_BARE_CROSS_PATH} />
       </svg>
@@ -410,7 +412,7 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
                 setMorePartsOpen(false);
                 morePartsToggleRef.current?.focus();
               }}
-              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded border border-border floating-material p-1 shadow-xl shadow-black/30 ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
+              className={`absolute left-0 z-[12] min-w-36 max-w-64 rounded-floating border border-hairline floating-material p-1 shadow-floating ${stackSide === 'below' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'}`}>
               <ul className="grid gap-0.5 text-[12px] leading-4 text-primary">
                 {collapsedMiddle.map(part => <li key={part.key} data-ask-result-hidden-part={part.key} className="truncate px-2 py-1">{part.name}</li>)}
               </ul>
@@ -452,8 +454,8 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
         {before.inspect ?? null}
       </span>
       <AskTip content={askKeyTitle(ASK_COPY.discard, 'Esc')}><button type="button" className={ASK_RESULT_BAR_GHOST_CLASS} data-ask-result-part="discard"
-        aria-disabled={discard.disabled || undefined} aria-keyshortcuts={ASK_ARIA_KEYS.discard}
-        onClick={() => { if (!discard.disabled) discard.onDiscard(); }}>
+        aria-disabled={discard.disabled || Boolean(keep.seatHeld) || undefined} data-swap-held={keep.seatHeld && !discard.disabled ? 'true' : undefined} aria-keyshortcuts={ASK_ARIA_KEYS.discard}
+        onClick={() => { if (!discard.disabled && !keep.seatHeld) discard.onDiscard(); }}>
         <AskDraftDiscardGlyph /><span className={glyphOnly ? 'sr-only' : undefined}>{ASK_COPY.discard}</span></button></AskTip>
       {/* Last, spaced from Discard so a misplaced click cannot take its neighbour, and the only filled control. Its
           label never changes, so its place never moves; the words beside the name say when it is checking or keeping.
@@ -461,9 +463,9 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
       <AskTip content={before.showing ? COPY.keepWhileBefore : !keep.canKeep && keep.reason ? keep.reason : askKeyTitle(partCount > 1 ? PARTS_COPY.keepCountTip(partCount) : ASK_COPY.keep, COPY.keepKeys(ASK_ARIA_KEYS.keep, enterKeeps))}><button type="button"
         className={`${ASK_RESULT_BAR_KEEP_CLASS} ml-1.5`} data-ask-result-part="keep" data-ask-keep="bar" data-ask-keep-checking={keep.checking ? 'true' : undefined}
         data-ask-keep-ready-beat={keep.beat !== undefined && keep.beat > 0 ? keep.beat : undefined}
-        aria-disabled={keepOff || undefined} aria-describedby={said ? statusId : undefined}
+        aria-disabled={keepOff || Boolean(keep.seatHeld) || undefined} data-swap-held={keep.seatHeld && !keepOff ? 'true' : undefined} aria-describedby={said ? statusId : undefined}
         aria-keyshortcuts={enterKeeps ? `${ASK_ARIA_KEYS.keep} Enter` : ASK_ARIA_KEYS.keep}
-        onClick={() => { if (!keepOff) keep.onKeep(); }} style={keep.hidden ? { visibility: 'hidden' } : undefined}
+        onClick={() => { if (!keepOff && !keep.seatHeld) keep.onKeep(); }} style={keep.hidden ? { visibility: 'hidden' } : undefined}
         onPointerEnter={() => { keepHoverRef.current = true; reportKeepInteraction(); }}
         onPointerLeave={() => { keepHoverRef.current = false; reportKeepInteraction(); }}
         onFocus={() => { keepFocusRef.current = true; reportKeepInteraction(); }}

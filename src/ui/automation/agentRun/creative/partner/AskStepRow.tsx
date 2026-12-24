@@ -1,6 +1,8 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import type { AskMessage } from './askPresentationTypes';
-import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
+import { AskTurnAgain, AskTurnCopy, AskTurnReuse, canCopyAskTurn } from './AskTurnActions';
 import { AskTurnMark, showHistoryPanel } from './AskTurnGlyph';
 import { askKeepDropped, askTurnKey, type AskKeepStanding } from './askTurnFate';
 import { ASK_REFINE_TURN_WORDS, ASK_STEP_COPY } from './askStepCopy';
@@ -22,7 +24,10 @@ const TEXT_TONE: Readonly<Record<AskStepTone, string>> = {
   'not-kept': 'text-muted', replaced: 'text-muted', 'no-change': 'text-muted',
 };
 
-const TOGGLE_CLASS = 'focus-ring grid h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-button-fill';
+const TOGGLE_CLASS = 'focus-ring grid min-h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-button-fill';
+
+/** Ask's own sentences wrap whole within this; longer words a person typed keep one line until the row is opened. */
+const WRAPPED_WORDS = 80;
 
 /** Closed it points right; open it points down. The step row and the fold line share it. */
 function StepChevron({ open, className = '' }: Readonly<{ open: boolean; className?: string }>) {
@@ -42,31 +47,36 @@ export interface AskStepRowProps {
   readonly details?: ReactNode;
   /** An older kept step: its opened state offers Show in History, which opens the History panel. */
   readonly showInHistory?: boolean;
+  /** The latest request's row in a reopened thread, where More Options' Latest Request goes. */
+  readonly rowRef?: Ref<HTMLLIElement> | undefined;
 }
 
 /**
- * One settled turn as one 24 px line: its mark, what it reads as, and one state word. Click or Enter opens it in
+ * One settled turn as one row: its mark, what it reads as, and one state word. Click or Enter opens it in
  * place to the person's exact words, Ask's whole reply and Ask Again; nothing in it is ever cut short once open.
  */
-export function AskStepRow({ step, open, onToggle, action = null, again = null, details = null, showInHistory = false }: AskStepRowProps) {
+export function AskStepRow({ step, open, onToggle, action = null, again = null, details = null, showInHistory = false, rowRef }: AskStepRowProps) {
   const panelId = useId();
   const { message } = step;
   const asked = message.role === 'user';
   const showCopy = asked && canCopyAskTurn();
   const reply = asked ? formatAskReplySentence(message.reply) : null;
-  return <li data-ask-row-id={step.id} data-ask-step={step.tone} data-ask-request={asked ? 'true' : undefined} className="min-w-0">
-    <div className="flex h-6 min-w-0 items-center gap-1">
+  return <li ref={rowRef} tabIndex={rowRef ? -1 : undefined} data-ask-row-id={step.id} data-ask-step={step.tone} data-ask-request={asked ? 'true' : undefined} className={rowRef ? 'focus-ring min-w-0 rounded' : 'min-w-0'}>
+    <div className="group/step flex min-h-6 min-w-0 items-start gap-1">
       {/* The mark sits outside the row's button: a kept step's mark is itself the way to its History entry. */}
-      <span className="-mt-0.5 flex shrink-0"><AskTurnMark fate={step.glyph} /></span>
+      <span className="flex h-6 shrink-0 items-center"><AskTurnMark fate={step.glyph} inHistory={!isAskRestoredTurn(message)} /></span>
       <button type="button" data-ask-step-toggle="true" aria-expanded={open} aria-controls={open ? panelId : undefined} title={step.primary}
         onClick={onToggle} className={`group/step ${TOGGLE_CLASS}`}>
-        <span data-ask-step-primary="true" className={`min-w-0 truncate text-[13px] leading-6 ${TEXT_TONE[step.tone]}`}>{step.primary}</span>
+        <span data-ask-step-primary="true" className={`min-w-0 py-0.5 text-[13px] leading-5 ${step.primary.length > WRAPPED_WORDS ? 'truncate' : 'break-words'} ${TEXT_TONE[step.tone]}`}>{step.primary}</span>
         {/* The chevron keeps its seat and shows on hover, on focus and while open, so a still list stays plain text. */}
-        <span className="flex shrink-0 items-center gap-1 text-muted">
+        <span className="flex h-6 shrink-0 items-center gap-1 text-muted">
           {step.meta ? <span data-ask-step-state="true" className="shrink-0 text-[11px] leading-6 text-muted">{step.meta}</span> : null}
           <StepChevron open={open} className={`shrink-0 ${open ? '' : 'opacity-0 group-hover/step:opacity-100 group-focus-visible/step:opacity-100'}`} />
         </span>
       </button>
+      {/* Opened, the row says Ask Again in words instead. */}
+      {asked && again && !open ? <AskTurnReuse messageId={message.id} words={askTurnWords(message)} onUseRequestAsDraft={again.onAgain}
+        label={again.review ? ASK_STEP_COPY.askAgainReview : undefined} disabledReason={again.disabledReason} reasonId={again.reasonId} /> : null}
       {action}
     </div>
     {open ? <div id={panelId} data-ask-step-open="true" className="grid min-w-0 gap-1 pb-2 pl-6 pr-1 pt-1">
@@ -122,7 +132,16 @@ export interface AskStepStackProps {
   readonly history?: AskStepHistory | null;
   /** The turn in progress, after `turns`: a refine of the newest step folds that step into it. */
   readonly next?: AskMessage | null;
+  /** The photo's name while several are open, so the heading says whose steps these are. */
+  readonly photoName?: string | null;
+  /** Takes these settled turns out of the thread; the host keeps them for its Undo. */
+  readonly onClear?: ((messageIds: readonly string[]) => void) | undefined;
+  /** Set where the newest row is also the latest request (a reopened thread). */
+  readonly latestRef?: Ref<HTMLLIElement> | undefined;
 }
+
+/** An earlier session longer than this shows its newest steps and folds the rest into one line. */
+const ASK_RESTORED_ROWS = 6;
 
 /** Less or More from the refine row: the same change at another amount, not a change of its own. */
 function isAskRefineTurn(turn: AskMessage): boolean {
@@ -143,11 +162,27 @@ function askStepRefined(step: AskStepSummary, refine: AskStepSummary, keeps: Ask
   return keep !== undefined && keep === keeps.keepOf?.get(askTurnKey(refine.message));
 }
 
+/**
+ * "A bit more" from an earlier session, after the step it refined: its words mean nothing alone and its History is
+ * gone, so the step's own words stand for both.
+ */
+function askRestoredRefine(step: AskStepSummary, before: AskStepSummary | undefined): boolean {
+  return isAskRestoredTurn(step.message) && isAskRefineTurn(step.message) && before?.message.role === 'user'
+    && !(step.tone === 'kept' && before.tone !== 'kept');
+}
+
 /** A turn's row, with one correction `askTurnSummary` cannot see: a Keep undone and then cleared from Redo changed nothing. */
 function askStepSummary(turn: AskTurnMessage, keeps: AskKeepStanding): AskStepSummary {
   const step = askTurnSummary(turn, keeps);
   return step.tone === 'earlier' && askKeepDropped(turn, keeps)
     ? { ...step, tone: 'no-change', meta: ASK_STEP_COPY.state['no-change'], muted: true, glyph: 'said', primary: askTurnWords(turn) } : step;
+}
+
+/** A row's Undo or Redo. One component for both, so it sees the swap: the second click of a double click must not reverse the first. */
+function AskStepHistoryButton({ kind, onPress }: { readonly kind: 'undo' | 'redo'; readonly onPress: () => void }) {
+  const held = useHeldAfterSwap(kind);
+  return <button type="button" {...(kind === 'undo' ? { 'data-ask-step-undo': 'true' } : { 'data-ask-step-redo': 'true' })} className={ASK_QUIET_ACTION_CLASS}
+    {...busyRefusal(held, onPress)}>{ASK_STEP_COPY[kind]}</button>;
 }
 
 /** The newest row whose key is in `keys`: one Keep can settle several turns, and only its newest carries the action. */
@@ -166,32 +201,54 @@ function newestIn(steps: readonly AskStepSummary[], tone: AskStepTone, keys: Rea
  * The newest kept row carries Undo while its Keep is the top of History; an undone row carries Redo while its Keep
  * is the top of Redo; every other kept row offers Show in History when opened.
  */
-export function AskStepStack({ turns, keeps, rowAction, again = null, details, history = null, next = null }: AskStepStackProps) {
+export function AskStepStack({ turns, keeps, rowAction, again = null, details, history = null, next = null, photoName = null, onClear, latestRef }: AskStepStackProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [openFold, setOpenFold] = useState<string | null>(null);
+  const [openOlder, setOpenOlder] = useState(false);
   if (turns.length === 0) return null;
   const summaries = turns.map(turn => askStepSummary(turn, keeps));
   const following = next ? askStepSummary(next, keeps) : null;
-  const steps = summaries.filter((step, index) => {
-    const after = index + 1 < summaries.length ? summaries[index + 1]! : following;
+  const refinedAway = new Set<string>();
+  summaries.reduce<AskStepSummary | undefined>((before, step) => {
+    if (!askRestoredRefine(step, before)) return step;
+    refinedAway.add(step.id);
+    return before;
+  }, undefined);
+  const steps = summaries.filter(step => !refinedAway.has(step.id)).filter((step, index, shown) => {
+    const after = index + 1 < shown.length ? shown[index + 1]! : following;
     return !(after && isAskRefineTurn(after.message) && step.message.role === 'user' && askStepRefined(step, after, keeps));
   });
   if (steps.length === 0) return null;
   const undoRow = history && history.undoAvailable !== false ? newestIn(steps, 'kept', keeps.top) : null;
   const redoRow = history?.onRedo ? newestIn(steps, 'undone', keeps.redoTop) : null;
-  const earlier = turns.some(turn => isAskRestoredTurn(turn));
+  const restored = steps.filter(step => isAskRestoredTurn(step.message));
+  const reopened = restored.length === steps.length;
+  const kept = steps.some(step => step.tone === 'kept');
+  const heading = reopened ? photoName ? ASK_STEP_COPY.earlierSessionOn(photoName) : ASK_STEP_COPY.earlierSession
+    : kept ? photoName ? ASK_STEP_COPY.headingOn(photoName) : ASK_STEP_COPY.heading
+    : photoName ? ASK_STEP_COPY.earlierOn(photoName) : ASK_STEP_COPY.earlier;
+  // Restored turns always come first, so the folded ones are the start of the list. One more row costs what the fold does.
+  const older = restored.length > ASK_RESTORED_ROWS + 1 ? steps.slice(0, restored.length - ASK_RESTORED_ROWS) : [];
+  const clearable = turns.filter(turn => !turn.unkept).map(turn => turn.id);
   const historyAction = (step: AskStepSummary): ReactNode => step.id === undoRow && history
-    ? <button type="button" data-ask-step-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={history.onUndo}>{ASK_STEP_COPY.undo}</button>
-    : step.id === redoRow && history?.onRedo
-      ? <button type="button" data-ask-step-redo="true" className={ASK_QUIET_ACTION_CLASS} onClick={history.onRedo}>{ASK_STEP_COPY.redo}</button> : null;
+    ? <AskStepHistoryButton kind="undo" onPress={history.onUndo} />
+    : step.id === redoRow && history?.onRedo ? <AskStepHistoryButton kind="redo" onPress={history.onRedo} /> : null;
   const row = (step: AskStepSummary) => <AskStepRow key={step.id} step={step} open={openRow === step.id}
     onToggle={() => setOpenRow(current => current === step.id ? null : step.id)}
     action={rowAction?.(step.message) ?? historyAction(step)} again={again} details={details?.(step.message)}
-    showInHistory={step.tone === 'kept' && step.id !== undoRow} />;
-  return <section data-ask-step-stack="true" aria-label={ASK_STEP_COPY.heading} className="grid min-w-0 grid-cols-1">
-    {earlier ? <p data-ask-step-earlier="true" className="px-1 pb-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
-    {steps.some(step => step.tone === 'kept') ? <h3 data-ask-step-heading="true" className="flex h-6 items-center px-1 text-[11px] font-medium leading-4 text-secondary">{ASK_STEP_COPY.heading}</h3> : null}
-    <ol className="grid min-w-0 grid-cols-1">{askFoldSteps(steps).map(item => item.kind === 'row' ? row(item.step)
+    showInHistory={step.tone === 'kept' && step.id !== undoRow && !isAskRestoredTurn(step.message)}
+    rowRef={latestRef && step === steps[steps.length - 1] ? latestRef : undefined} />;
+  return <section data-ask-step-stack="true" aria-label={heading} className="grid min-w-0 grid-cols-1">
+    {kept || reopened || photoName || onClear ? <div className="flex h-6 min-w-0 items-center gap-1">
+      <h3 data-ask-step-heading="true" data-ask-step-earlier={reopened ? 'true' : undefined} title={photoName ? heading : undefined}
+        className="min-w-0 flex-1 truncate px-1 text-[11px] font-medium leading-4 text-secondary">{heading}</h3>
+      {onClear && clearable.length > 0 ? <button type="button" data-ask-step-clear="true" aria-label={ASK_STEP_COPY.clearName} title={ASK_STEP_COPY.clearName}
+        className={ASK_QUIET_ACTION_CLASS} onClick={() => onClear(clearable)}>{ASK_STEP_COPY.clear}</button> : null}
+    </div> : null}
+    {restored.length > 0 && !reopened ? <p data-ask-step-earlier="true" className="px-1 pb-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
+    <ol className="grid min-w-0 grid-cols-1">
+      {older.length > 0 ? <AskStepFold id="fold:older" label={ASK_STEP_COPY.older(older.length)} open={openOlder} onToggle={() => setOpenOlder(open => !open)}>{older.map(row)}</AskStepFold> : null}
+      {askFoldSteps(steps.slice(older.length)).map(item => item.kind === 'row' ? row(item.step)
       : <AskStepFold key={item.id} id={item.id} label={item.label} open={openFold === item.id}
         onToggle={() => setOpenFold(current => current === item.id ? null : item.id)}>{item.steps.map(row)}</AskStepFold>)}</ol>
   </section>;

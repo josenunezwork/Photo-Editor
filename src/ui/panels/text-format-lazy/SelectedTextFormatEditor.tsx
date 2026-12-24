@@ -7,16 +7,15 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { Select } from '@/ui/primitives/Select';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_CHIP_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { TEXT_FORMAT_COPY as COPY } from './textFormatCopy';
 import {
   EMPTY_TEXT_FORMAT_DRAFT, TEXT_FORMAT_NUMBERS, isTextFormatInvalid, textFormatChange, type TextFormatField, type TextFormatNumber,
 } from './textFormatModel';
 
 const SET_OPTIONS = [{ value: 'unchanged', label: COPY.unchanged }, { value: 'set', label: COPY.set }];
-const FIELD_CLASS =
-  'focus-ring h-8 min-w-0 w-full rounded bg-elevated px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:text-muted aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [@media(pointer:coarse)]:min-h-11';
-const PRESET_PILL_BASE =
-  'focus-ring inline-flex h-6 items-center justify-center rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-muted [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog;
 const SUBMIT_REASON_CLASS =
   'aria-disabled:hover:ring-0';
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -27,7 +26,7 @@ const messageLabels: Record<TextFormatField, string> = {
 
 const SCRUB_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 const GLYPH_TILE = 'pointer-events-none relative grid h-8 w-10 shrink-0 place-items-center overflow-hidden rounded bg-elevated text-primary shadow-[inset_0_0_0_1px_var(--hairline)]';
-const GLYPH_EASE = 'transition-[font-size,font-weight,transform] duration-150 ease-pro motion-reduce:transition-none';
+const GLYPH_EASE = 'transition-transform duration-150 ease-pro motion-reduce:transition-none';
 
 const snapScrub = (value: number, min: number, max: number, step: number): number => {
   const next = min + Math.round((value - min) / step) * step;
@@ -92,7 +91,7 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
         : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? value - unit : value + unit;
     onChange(snapScrub(next, min, max, step));
   };
-  return <div className={'flex items-center gap-2 ' + (disabled ? 'opacity-40' : '')} data-text-scrub={field}>
+  return <div className={'flex items-center gap-2 ' + (disabled ? 'opacity-dim' : '')} data-text-scrub={field}>
     <TextFormatGlyph field={field} value={value} />
     <div aria-disabled={disabled || undefined} aria-label={`${label} slider`} aria-valuemax={max} aria-valuemin={min} aria-valuenow={value}
       className="focus-ring relative h-8 min-w-0 flex-1 touch-none select-none overflow-hidden rounded bg-control-track [@media(pointer:fine)]:cursor-ew-resize aria-disabled:cursor-not-allowed"
@@ -107,10 +106,10 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
       onPointerMove={event => { if (dragging.current === event.pointerId) onChange(at(event)); }}
       onPointerUp={event => { if (dragging.current === event.pointerId) { dragging.current = null; event.currentTarget.releasePointerCapture?.(event.pointerId); } }}
       role="slider" tabIndex={disabled ? -1 : 0}>
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25 transition-[left,width] duration-150 ease-pro motion-reduce:transition-none"
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25"
         data-scrub-fill={field} style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />
       {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-strong opacity-60" style={{ left: `${origin * 100}%` }} /> : null}
-      <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent transition-[left] duration-150 ease-pro motion-reduce:transition-none"
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent"
         style={{ left: `${fraction * 100}%` }} />
     </div>
   </div>;
@@ -170,13 +169,9 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
       </div>
       {field === 'fontStretch' ? <p className="text-[11px] leading-4 text-muted" id={`${id}-${field}-help`}>{COPY.widthHelp}</p> : null}
       {field === 'fontWeight' ? <div className="flex flex-wrap gap-1.5">
-        <button className={PRESET_PILL_BASE + ' ' + (draft.fontWeight === '400'
-          ? 'bg-accent-surface text-primary'
-          : 'text-secondary hover:bg-control-fill-hover hover:text-primary')}
+        <button aria-pressed={draft.fontWeight === '400'} className={BUTTON_CHIP_TOGGLE}
           onClick={() => setDraft(previous => ({ ...previous, fontWeight: '400' }))} type="button">{COPY.regular}</button>
-        <button className={PRESET_PILL_BASE + ' ' + (draft.fontWeight === '700'
-          ? 'bg-accent-surface text-primary'
-          : 'text-secondary hover:bg-control-fill-hover hover:text-primary')}
+        <button aria-pressed={draft.fontWeight === '700'} className={BUTTON_CHIP_TOGGLE}
           onClick={() => setDraft(previous => ({ ...previous, fontWeight: '700' }))} type="button">{COPY.bold}</button>
       </div> : null}
     </div>;
@@ -209,7 +204,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           onChange={event => setDraft(previous => ({ ...previous, defaults: event.target.checked }))} />
       </div>
 
-      <fieldset className="space-y-2.5 disabled:opacity-40" disabled={draft.defaults}>
+      <fieldset className="space-y-2.5 disabled:opacity-dim" disabled={draft.defaults}>
         <div className="space-y-2.5 rounded-floating bg-control-fill p-2.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.font} &amp; {COPY.color}</div>
 

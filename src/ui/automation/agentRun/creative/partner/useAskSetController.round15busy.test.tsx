@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -64,6 +65,10 @@ const SET_CHANGING = {
   startEngine: c => c.startEngine('consent'),
   authorizeEngineWholePhoto: c => c.authorizeEngineWholePhoto('photo-2', { taskId: 'task', intentRevision: 0 }),
   answerEngineQuestion: c => c.answerEngineQuestion('photo-2', { text: 'Which?', intentRevision: 0 }, 'Blue'),
+  correctEnginePhoto: c => c.correctEnginePhoto('photo-2', 'make them warmer\nthe left edge is rough'),
+  // It may draw Before again.
+  enginePhotoAsShown: c => c.enginePhotoAsShown('photo-2'),
+  requeueEngineTile: c => c.requeueEngineTile('photo-2', 'make every photo brighter'),
   handleFollowUp: c => c.handleFollowUp('make them all warmer'),
   keepTile: c => c.keepTile('photo-2'),
   keepAll: c => c.keepAll(),
@@ -74,6 +79,7 @@ const SET_CHANGING = {
   sendTileToEngine: c => c.sendTileToEngine('photo-2'),
   fixTileAtPoint: c => c.fixTileAtPoint('photo-2', { x: 1, y: 1 }),
   changeScope: c => c.changeScope('project'),
+  finishSample: c => c.finishSample(),
   // A repeat of a kept fix drafts on other photos, so it waits for the Keep like every other set change.
   repeatKeptFix: c => c.repeatKeptFix({ kind: 'set', needsConsent: false, projectId: 'project', jobId: 'job', reason: 'empty-subject',
     words: 'make them warmer', refIds: ['photo-2'], count: 1 }),
@@ -82,9 +88,12 @@ const SET_CHANGING = {
 const LIFECYCLE = ['startSetDraft', 'stop', 'close', 'retire'] as const;
 /**
  * Reading only: the view, the 100% inspection, the preview-shown mark, the Keep fidelity choice and the way to the
- * project's Looks… dialog change no photo.
+ * project's Looks… dialog change no photo. The remembered scope only decides which photos a later request covers.
+ * `takesWords` and `draftCounts` answer the host's scope line and its Discard Drafts question; `enginePress` and
+ * `enginePhotoGone` only whether a press still stands and its photo has gone.
  */
-const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks'] as const;
+const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks', 'rememberedScope', 'forgetScope',
+  'takesWords', 'draftCounts', 'enginePress', 'enginePhotoGone'] as const;
 
 async function keepInFlight() {
   const finish = { open: () => undefined as void };

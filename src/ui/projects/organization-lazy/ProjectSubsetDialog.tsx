@@ -7,15 +7,9 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogDetails,
-  DialogPreviewStrip,
-  type DialogFact,
-  type DialogPreviewImage,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip, type DialogPreviewImage } from '@/ui/primitives/dialogChoiceParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { PROJECT_SUBSET_COPY as COPY } from '@/ui/projects/projectSubsetCopy';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
@@ -196,7 +190,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
             {COPY.name}
           </label>
           <input
-            className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover read-only:opacity-70"
+            className={TEXT_FIELD_CLASS.dialog}
             id={nameId}
             maxLength={256}
             onChange={(event) => workflow.changeName(shown, event.currentTarget.value)}

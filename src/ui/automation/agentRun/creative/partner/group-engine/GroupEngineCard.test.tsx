@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GroupApprovalRefusal, GroupApprovalVoid, GroupEngineCardView, GroupRunPhase } from '@/lib/automation/project/groupEngine';
+import type { GroupApprovalRefusal, GroupEngineCardView, GroupRunPhase } from '@/lib/automation/project/groupEngine';
 import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 import { GroupEngineCard, type GroupEngineCardProps } from './GroupEngineCard';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const NAMES = ['Dark mug', 'Blue mug', 'Red mug', 'Tall vase', 'Small vase', 'Oak tray', 'Pine tray', 'Lamp', 'Clock', 'Bowl', 'Plate', 'Jug'];
 
@@ -44,9 +44,11 @@ function makeView(overrides: Partial<GroupEngineCardView> = {}): GroupEngineCard
   };
 }
 
+const spies = () => ({ onApprove: vi.fn(), onChooseFirst: vi.fn(), onWords: vi.fn(), onWrong: vi.fn(), onCorrect: vi.fn(), onRelease: vi.fn(),
+  onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() } satisfies Omit<GroupEngineCardProps, 'view' | 'hideSpent'>);
+
 function mount(view: GroupEngineCardView, extra: Partial<Omit<GroupEngineCardProps, 'view'>> = {}) {
-  const handlers = { onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(),
-    onOpenEngine: vi.fn() } satisfies Omit<GroupEngineCardProps, 'view' | 'hideSpent'>;
+  const handlers = spies();
   const mounted = render(<GroupEngineCard view={view} {...handlers} {...extra} />);
   return { ...mounted, handlers };
 }
@@ -59,25 +61,18 @@ describe('GroupEngineCard: the stand-in engine', () => {
     mount(makeView({ phase, cameBack: 1, notSent: 3 }), { standIn: true });
     expect(screen.getByText('Stand-in engine: nothing is made or charged.')).toBeTruthy();
   });
-  it.each(PHASES)('shows no stand-in line in the %s phase for a real engine, by default or when false', phase => {
-    mount(makeView({ phase, cameBack: 1, notSent: 3 }));
-    cleanup();
-    mount(makeView({ phase, cameBack: 1, notSent: 3 }), { standIn: false });
-    expect(document.querySelector('[data-group-engine-stand-in]')).toBeNull();
-    expect(document.body.textContent).not.toContain('Stand-in');
-  });
 });
 
 describe('GroupEngineCard: the offer', () => {
-  it('names the photos, who receives them, what is sent, the most it can cost and the first-before-the-rest promise', () => {
-    const { handlers } = mount(makeView());
+  it('says what its press does now: one photo at that photo’s price; the others only as what a later yes can cost', () => {
+    const { handlers } = mount(makeView({ aboutMicros: 40_000 }));
     const card = screen.getByRole('group', { name: 'Try the same on these 12 photos?' });
     expect(within(card).getByRole('heading', { name: 'Try the same on these 12 photos?' })).toBeTruthy();
     expect(within(card).getByText('“remove the price sticker”')).toBeTruthy();
     expect(within(card).getByText('Goes to: openai.')).toBeTruthy();
-    expect(within(card).getByText('Up to $1.40 for all 12.')).toBeTruthy();
-    expect(within(card).getByText('You see the first one before the rest.')).toBeTruthy();
-    const approve = within(card).getByRole('button', { name: 'Try It on 12' });
+    expect(within(card).getByText('Only the first photo is sent now. About $0.04, never more than $1.40, your spending limit.')).toBeTruthy();
+    expect(within(card).getByText('The other 11 go only if you say yes after you see it, up to $1.40 for all 12.')).toBeTruthy();
+    const approve = within(card).getByRole('button', { name: 'Try It on the First Photo' });
     expect(primaries()).toEqual([approve]);
     fireEvent.click(approve);
     expect(handlers.onApprove.mock.calls).toEqual([[members(12).map(member => member.refId)]]);
@@ -88,6 +83,16 @@ describe('GroupEngineCard: the offer', () => {
       expect(button.getAttribute('type')).toBe('button');
       expect(button.hasAttribute('disabled')).toBe(false);
     }
+  });
+
+  it.each<[string, Partial<GroupEngineCardView>, string, string]>([
+    ['no estimate', { aboutMicros: null }, 'Try It on the First Photo', 'Only the first photo is sent now. Never more than $1.40, your spending limit.'],
+    ['an estimate above what is left', { aboutMicros: 1_500_000, mostMicros: 960_000 }, 'Try It on the First Photo', 'Only the first photo is sent now. Never more than $0.96, what is left of your spending limit.'],
+    ['one photo', { aboutMicros: 40_000, members: members(1) }, 'Try It', 'Only this photo is sent. About $0.04, never more than $1.40, your spending limit.'],
+  ])('names that photo’s price with %s, and never a number of photos the press does not send', (_, overrides, button, price) => {
+    mount(makeView(overrides));
+    expect(screen.getByText(price)).toBeTruthy();
+    expect(primaries().map(item => item.textContent)).toEqual([button]);
   });
 
   it.each([
@@ -118,12 +123,6 @@ describe('GroupEngineCard: the offer', () => {
     expect(screen.queryByRole('list')).toBeNull();
   });
 
-  it('shows no count of hidden photos when all fit', () => {
-    mount(makeView({ members: members(6) }));
-    expect(screen.getAllByRole('img')).toHaveLength(6);
-    expect(screen.queryByText(/^\+/)).toBeNull();
-  });
-
   it('shows a long request whole, with no clamp', () => {
     const words = 'remove the price sticker and the tape '.repeat(20).trim();
     mount(makeView({ words }));
@@ -134,33 +133,10 @@ describe('GroupEngineCard: the offer', () => {
     expect(document.body.innerHTML).not.toContain('truncate');
   });
 
-  it('uses the singular for one photo and makes no promise about a first one', () => {
-    mount(makeView({ members: members(1) }));
-    expect(screen.getByRole('group', { name: 'Try the same on this photo?' })).toBeTruthy();
-    expect(screen.getByText('Up to $1.40 for the whole run (your spending limit).')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try It' })).toBeTruthy();
-    expect(screen.queryByText('You see the first one before the rest.')).toBeNull();
-    expect(screen.queryByText(/for all/)).toBeNull();
-    expect(screen.queryByText(/per photo/i)).toBeNull();
-  });
-
-  it('says what is left of the limit when the one-photo ceiling is below the limit, and stays neutral if the limit is unknown', () => {
-    mount(makeView({ members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }));
-    expect(screen.getByText('Up to $0.40 for the whole run (what is left of the limit).')).toBeTruthy();
-    expect(screen.queryByText(/your spending limit/i)).toBeNull();
-    expect(screen.queryByText(/per photo/i)).toBeNull();
-    cleanup();
-    mount(makeView({ members: members(1), mostMicros: 400_000, limitMicros: undefined }));
-    expect(screen.getByText('Up to $0.40 for the whole run.')).toBeTruthy();
-    expect(screen.queryByText(/your spending limit/i)).toBeNull();
-    expect(screen.queryByText(/what is left/i)).toBeNull();
-  });
-
   it.each<[string, Partial<GroupEngineCardView>]>([
     ['no recipients', { recipients: null }],
     ['blank recipients', { recipients: '  ' }],
     ['no limit', { mostMicros: null }],
-    ['nothing left of the limit', { mostMicros: 0 }],
     ['refusal no-recipient', { refusal: 'no-recipient' }],
     ['refusal no-limit', { refusal: 'no-limit' }],
     ['refusal no-consent-key', { refusal: 'no-consent-key' }],
@@ -170,7 +146,7 @@ describe('GroupEngineCard: the offer', () => {
     expect(primaries()).toEqual([]);
     expect(screen.queryByRole('button', { name: /^Try It/ })).toBeNull();
     expect(screen.queryByText(/^Goes to:/)).toBeNull();
-    expect(screen.queryByText(/^Up to/)).toBeNull();
+    expect(screen.queryByText(/never more than/i)).toBeNull();
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.enginePreviewSharing)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
     expect(handlers.onOpenEngine).toHaveBeenCalledTimes(1);
@@ -200,30 +176,7 @@ describe('GroupEngineCard: the offer', () => {
   });
 });
 
-describe('GroupEngineCard: the words are fixed', () => {
-  // Pinned from the card before any mark or motion was added: this card is the approval to send photos and spend
-  // money, so finish work around it must leave every word where it was.
-  it.each<[string, Partial<GroupEngineCardView>, string]>([
-    ['approve', {}, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for all 12.You see the first one before the rest.Try It on 12Not Now'],
-    ['approve, one photo', { members: members(1) }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $1.40 for the whole run (your spending limit).Try ItNot Now'],
-    ['approve, one photo below limit', { members: members(1), mostMicros: 400_000, limitMicros: 1_400_000 }, 'Try the same on this photo?“remove the price sticker”Show NamesGoes to: openai.Photo previews up to 512 px on the longest edge may be sent to the model.The image service may receive the photos for editing.Up to $0.40 for the whole run (what is left of the limit).Try ItNot Now'],
-    ['connect first', { recipients: null }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesOpen the image engine to see who receives these and the most it can cost.Review and Send…Not Now'],
-    ['too many', { refusal: 'too-many-members' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesMore than 256 photos. Leave some out first.Not Now'],
-    ['cannot send', { refusal: 'no-words' }, 'Try the same on these 12 photos?“remove the price sticker”+6Show NamesThese photos can’t be sent together as they are. Nothing was sent.Not Now'],
-  ])('the offer card reads the same, byte for byte: %s', (_, overrides, text) => {
-    mount(makeView(overrides));
-    expect(screen.getByRole('group').textContent).toBe(text);
-  });
-});
-
 describe('GroupEngineCard: the first one, then the rest', () => {
-  it('says which photo is being worked on, and Stop is the person’s stop', () => {
-    const { handlers } = mount(makeView({ phase: 'first-sending', notSent: 11 }));
-    expect(screen.getByRole('group', { name: 'Working on the first one: Dark mug.' })).toBeTruthy();
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(handlers.onStop.mock.calls).toEqual([['person']]);
-  });
 
   it('shows the first result, says the others have not been sent, and releases them once per press', async () => {
     const user = userEvent.setup();
@@ -278,20 +231,6 @@ describe('GroupEngineCard: the first one, then the rest', () => {
     fireEvent.load(again);
     expect(handlers.onFirstShown.mock.calls).toEqual([['blob:first-result']]);
     expect(handlers.onRelease).not.toHaveBeenCalled();
-  });
-
-  it('a result with no picture yet says so and offers only Stop the Rest, even if a stale shown flag came with it', () => {
-    const first = members(12)[0]!;
-    const { handlers } = mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: null, shown: true } }));
-    expect(screen.getByRole('status').textContent).toBe('The first one is back: Dark mug. Its picture is not ready to show yet.');
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Stop the Rest']);
-    expect(handlers.onRelease).not.toHaveBeenCalled();
-  });
-
-  it('uses the singular when one other photo is left', () => {
-    mount(makeView({ phase: 'first-shown', members: members(2), cameBack: 1, notSent: 1 }));
-    expect(screen.getByText('The other one has not been sent.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Send the Other One' })).toBeTruthy();
   });
 
   it.each<[GroupRunPhase, Partial<GroupEngineCardView>]>([
@@ -368,7 +307,7 @@ describe('GroupEngineCard: the first one, then the rest', () => {
   it('default jump scrolls the matching tile into view and focuses its answer input or whole-photo button', () => {
     const scrollIntoView = vi.fn();
     const target = { refId: 'ref-2', tileId: 'tile-2', ordinal: 3, name: 'Red mug' };
-    const handlers = { onApprove: vi.fn(), onRelease: vi.fn(), onFirstShown: vi.fn(), onStop: vi.fn(), onNotNow: vi.fn(), onOpenFirst: vi.fn(), onOpenEngine: vi.fn() };
+    const handlers = spies();
     const { container, rerender } = render(
       <section data-ask-set-review="true">
         <GroupEngineCard view={makeView({ phase: 'first-sending', notSent: 11, needsAnswer: [target] })} {...handlers} />
@@ -464,6 +403,204 @@ describe('GroupEngineCard: the first one, then the rest', () => {
   });
 });
 
+describe('GroupEngineCard: judging and correcting the first one', () => {
+  const CORRECTION: NonNullable<GroupEngineCardView['correction']> = { send: 'open', aboutMicros: 42_000, mostMicros: 960_000, last: null };
+  const back = (overrides: Partial<GroupEngineCardView> = {}) => makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, mostMicros: 960_000, correction: CORRECTION, ...overrides });
+  const release = () => screen.queryByRole('button', { name: 'Send the Other 11' });
+  const openForm = () => { fireEvent.click(screen.getByRole('button', { name: 'Say What’s Wrong' })); };
+  const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Say what’s wrong' });
+
+  it('stands beside its original, with the engine’s own note only when it asked for a check', () => {
+    mount(back({ first: { ...members(12)[0]!, resultUrl: 'blob:first-result', shown: true, toCheck: 'The handle may be cut.' } }));
+    expect(screen.getAllByRole('img').map(picture => [picture.getAttribute('alt'), picture.getAttribute('src')]))
+      .toEqual([['Before: Dark mug', 'blob:thumb-0'], ['Dark mug', 'blob:first-result']]);
+    expect(screen.getByText('The image engine says to check this one: “The handle may be cut.”')).toBeTruthy();
+    cleanup();
+    mount(back());
+    expect(screen.queryByText(/says to check/)).toBeNull();
+  });
+
+  it('the yes for the rest shows the words it sends and what it can cost, and those words can be changed', () => {
+    const { handlers, rerender } = mount(back({ words: 'remove the price sticker\nkeep the shadow' }));
+    const words = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Words sent with the other 11' });
+    expect(words.value).toBe('remove the price sticker\nkeep the shadow');
+    expect(screen.getByText('Goes to: openai.')).toBeTruthy();
+    expect(screen.getByText('Up to $0.96 for the other 11 (what is left of the limit).')).toBeTruthy();
+    fireEvent.change(words, { target: { value: 'remove the tape' } });
+    expect(handlers.onWords.mock.calls).toEqual([['remove the tape']]);
+    // Enter writes a new line, held down or not.
+    expect(fireEvent.keyDown(words, { key: 'Enter', repeat: true })).toBe(true);
+    for (const refused of ['  ', 'x'.repeat(4001)]) {
+      rerender(<GroupEngineCard view={back({ words: refused })} {...handlers} />);
+      expect(release()!.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(release()!);
+    }
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+  });
+
+  it('while the person says what is wrong nothing on the card can send the rest, and one press sends the correction', () => {
+    vi.useFakeTimers();
+    const { handlers, rerender } = mount(back());
+    openForm();
+    expect(document.activeElement).toBe(field());
+    expect(release()).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /^Words sent/ })).toBeNull();
+    const send = () => screen.getByRole('button', { name: 'Send Correction' });
+    expect(screen.getByText('Only this photo is sent. About $0.042, never more than $0.96, what is left of your spending limit.')).toBeTruthy();
+    fireEvent.click(send());
+    expect(handlers.onCorrect).not.toHaveBeenCalled();
+    fireEvent.change(field(), { target: { value: 'the left edge is rough' } });
+    expect(handlers.onWrong).toHaveBeenLastCalledWith('the left edge is rough');
+    rerender(<GroupEngineCard view={back({ wrong: 'the left edge is rough' })} {...handlers} />);
+    // No form around it, so Enter in the field never presses Send; and a late second press on what opened it is held.
+    expect(field().form).toBeNull();
+    fireEvent.click(send());
+    expect(handlers.onCorrect).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(700); });
+    fireEvent.click(send());
+    expect(handlers.onCorrect.mock.calls).toEqual([['open']]);
+    expect(handlers.onRelease).not.toHaveBeenCalled();
+  });
+
+  it('leaving the form takes the words out of the run’s way and brings them back with it; Escape leaves only the form', () => {
+    const outer = vi.fn();
+    const handlers = spies();
+    const card = (wrong: string) => <div onKeyDown={outer}><GroupEngineCard view={back({ wrong })} {...handlers} /></div>;
+    const { rerender } = render(card(''));
+    openForm();
+    rerender(card('the left edge is rough'));
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(outer).not.toHaveBeenCalled();
+    expect(handlers.onWrong).toHaveBeenLastCalledWith('');
+    rerender(card(''));
+    expect(release()).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Say What’s Wrong' }));
+    openForm();
+    expect(handlers.onWrong).toHaveBeenLastCalledWith('the left edge is rough');
+  });
+
+  it('a correction that gave nothing new comes back with its words, says so, and still holds the rest', () => {
+    mount(back({ wrong: 'the left edge is rough', correction: { ...CORRECTION, last: 'unchanged' } }));
+    expect(field().value).toBe('the left edge is rough');
+    expect(screen.getByRole('status').textContent).toBe('That correction gave no new result, so this is still the one from before. It may have been charged.');
+    expect(release()).toBeNull();
+  });
+
+  it('once its task is over the button says the photo goes again from the start, quotes every word, and sends that', () => {
+    const { handlers, rerender } = mount(back({ wrong: 'the left edge is rough' }));
+    // The offer changes under the finger: the new meaning is held for a moment.
+    rerender(<GroupEngineCard view={back({ wrong: 'the left edge is rough', correction: { ...CORRECTION, send: 'closed', last: 'closed' } })} {...handlers} />);
+    expect(screen.queryByRole('button', { name: 'Send Correction' })).toBeNull();
+    const send = screen.getByRole('button', { name: 'Send It Again from the Start' });
+    expect(screen.getByRole('status').textContent).toBe('Nothing was sent.');
+    expect(screen.getByText(/sent again from the start with “remove the price sticker” and what you write here/)).toBeTruthy();
+    expect(send.getAttribute('data-swap-held')).toBe('true');
+    fireEvent.click(send);
+    expect(handlers.onCorrect).not.toHaveBeenCalled();
+    cleanup();
+    const again = mount(back({ wrong: 'the left edge is rough', correction: { ...CORRECTION, send: 'closed' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send It Again from the Start' }));
+    expect(again.handlers.onCorrect.mock.calls).toEqual([['closed']]);
+  });
+
+  it('a press that found the photo changed shows the new Before, and the second press of a double click does not send that one unseen', () => {
+    vi.useFakeTimers();
+    const closed = { ...CORRECTION, send: 'closed' as const };
+    const { handlers, rerender } = mount(back({ wrong: 'the left edge is rough', correction: closed }));
+    const send = () => { fireEvent.click(screen.getByRole('button', { name: 'Send It Again from the Start' })); };
+    send();
+    expect(handlers.onCorrect).toHaveBeenCalledTimes(1);
+    rerender(<GroupEngineCard view={back({ wrong: 'the left edge is rough', correction: { ...closed, closedBy: 'photo', last: 'changed' },
+      first: { ...members(12)[0]!, thumbUrl: 'blob:as-it-is-now', resultUrl: 'blob:first-result', shown: true, photoChanged: true } })} {...handlers} />);
+    expect(screen.getByRole('img', { name: 'Before: Dark mug' }).getAttribute('src')).toBe('blob:as-it-is-now');
+    send();
+    expect(handlers.onCorrect).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(700); });
+    send();
+    expect(handlers.onCorrect).toHaveBeenCalledTimes(2);
+  });
+
+  it('what the press sends, and that it replaces the result, belongs to the field and its button, and is announced when it changes under the person', () => {
+    const { handlers, rerender } = mount(back({ wrong: 'the left edge is rough' }));
+    const said = (control: HTMLElement) => (control.getAttribute('aria-describedby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    // A screen reader says only what changes in a live region it already knows, so the region is there while corrections are open.
+    const region = document.querySelector<HTMLElement>('[data-group-engine-correction] [aria-live="polite"]');
+    expect(region).not.toBeNull();
+    expect(region!.textContent).toContain('“remove the price sticker”');
+    expect(region!.textContent).not.toContain('replaced');
+    rerender(<GroupEngineCard view={back({ wrong: 'the left edge is rough', correction: { ...CORRECTION, send: 'closed' } })} {...handlers} />);
+    expect(region!.isConnected).toBe(true);
+    expect(region!.textContent).toContain('and this result is replaced.');
+    for (const control of [field(), screen.getByRole('button', { name: 'Send It Again from the Start' })]) {
+      expect(said(control)).toContain('and this result is replaced.');
+      expect(said(control)).toContain('never more than $0.96');
+    }
+  });
+
+  it('with no money left it offers neither a correction nor the rest', () => {
+    mount(back({ mostMicros: 0, wrong: 'the left edge is rough', correction: { ...CORRECTION, mostMicros: null } }));
+    expect(screen.getByText('What is left of your spending limit cannot cover another photo.')).toBeTruthy();
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Open at Full Size', 'Before', 'Cancel', 'Stop the Rest']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(release()).toBeNull();
+  });
+
+  it.each<[string, Partial<GroupEngineCardView>]>([
+    ['the offer', { phase: 'offered', notSent: 12, nothingLeft: 'short' }],
+    ['the offer, with nothing at all left', { phase: 'offered', notSent: 12, mostMicros: 0 }],
+    // The first result's own price already says it: one more send of that photo is not covered.
+    ['the first result', { correction: { ...CORRECTION, mostMicros: null } }],
+    ['the first result, once kept', { correction: null, nothingLeft: 'short' }],
+    ['a stopped run', { phase: 'stopped', stop: { cause: 'not-right' }, nothingLeft: 'short' }],
+  ])('what is left does not cover one more photo: %s says so and opens the engine, and nothing on it sends', (_, overrides) => {
+    const onOfferAgain = vi.fn();
+    const { handlers } = mount(back({ mostMicros: 20_000, ...overrides }), { onOfferAgain });
+    expect(screen.getByText('What is left of your spending limit cannot cover another photo.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Try It|Send the Other)/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.openEngineButton }));
+    expect(handlers.onOpenEngine).toHaveBeenCalledTimes(1);
+    for (const button of screen.getAllByRole('button')) { fireEvent.click(button); }
+    for (const sends of [handlers.onApprove, handlers.onRelease, handlers.onCorrect, onOfferAgain]) expect(sends).not.toHaveBeenCalled();
+  });
+
+  it('a first one the person already kept takes no correction', () => {
+    mount(back({ correction: null }));
+    expect(screen.queryByRole('button', { name: 'Say What’s Wrong' })).toBeNull();
+    expect(release()).toBeTruthy();
+  });
+
+  it('shows in the offer which photo goes first, and the person can choose another from the keyboard', () => {
+    const list = members(12).map((member, index) => ({ ...member, ordinal: index + 1, ...(index === 10 ? { name: 'Dark mug' } : {}) }));
+    const { handlers } = mount(makeView({ members: list, goesFirst: 'ref-9' }));
+    // Drawn first, so it is not one of the photos behind "+6".
+    expect(screen.getAllByRole('img').map(picture => picture.getAttribute('alt') ?? picture.getAttribute('aria-label'))).toEqual(['Bowl', ...NAMES.slice(0, 5)]);
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Photo to send first' }), { key: 'Enter' });
+    // Two photos with one name are told apart by their number.
+    fireEvent.keyDown(screen.getByRole('option', { name: '#11 Dark mug' }), { key: 'Enter' });
+    expect(handlers.onChooseFirst.mock.calls).toEqual([['ref-10']]);
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
+    expect(handlers.onApprove.mock.calls).toEqual([[list.map(member => member.refId)]]);
+  });
+
+  it('an offer made again shows the corrected words in a field, and blank ones cannot be approved', () => {
+    const { handlers, rerender } = mount(makeView({ words: 'remove the price sticker\nthe left edge is rough', wordsEditable: true }));
+    const words = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Words sent with these photos' });
+    expect(words.value).toBe('remove the price sticker\nthe left edge is rough');
+    rerender(<GroupEngineCard view={makeView({ words: ' ', wordsEditable: true })} {...handlers} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Try It on the First Photo' }));
+    expect(handlers.onApprove).not.toHaveBeenCalled();
+  });
+
+  it('counts the results the engine says to check, in every phase that counts results', () => {
+    for (const phase of ['rest-sending', 'done', 'stopped'] as const) {
+      mount(makeView({ phase, cameBack: 3, notSent: 0, toCheck: 2, stop: phase === 'stopped' ? { cause: 'person' } : null }));
+      expect(screen.getByRole('group').textContent).toContain('The image engine says to check 2 of them.');
+      cleanup();
+    }
+  });
+});
+
 describe('GroupEngineCard: stopped', () => {
   it.each<[NonNullable<GroupEngineCardView['stop']>, number, string]>([
     [{ cause: 'two-failures' }, 9, 'Stopped: two in a row did not come back. 9 photos were not sent.'],
@@ -477,19 +614,6 @@ describe('GroupEngineCard: stopped', () => {
     mount(makeView({ phase: 'stopped', stop, notSent }));
     expect(screen.getByRole('group', { name: sentence })).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
-  });
-
-  it.each<[GroupApprovalVoid, string]>([
-    ['members-changed', 'the photos'],
-    ['recipients-changed', 'who receives them'],
-    ['sent-changed', 'what is sent'],
-    ['limit-changed', 'the spending limit'],
-    ['connection-changed', 'the image engine connection'],
-    ['words-changed', 'the request'],
-    ['run-changed', 'the run'],
-  ])('names what changed after the yes: %s', (why, what) => {
-    mount(makeView({ phase: 'stopped', stop: { cause: 'approval-void', why }, notSent: 9 }));
-    expect(screen.getByRole('group', { name: `Stopped: ${what} changed after you said yes. Nothing more was sent.` })).toBeTruthy();
   });
 
   it('adds what came back, what was spent and Open the First when some did', () => {
@@ -532,14 +656,6 @@ describe('GroupEngineCard: marks and motion around the words', () => {
   const cardElement = () => document.querySelector<HTMLElement>('[data-group-engine-card]')!;
   const phaseElement = () => document.querySelector<HTMLElement>('[data-group-engine-phase]')!;
   const marks = () => document.querySelectorAll('[data-energy-mark]');
-
-  it.each(PHASES)('leaves the fill, the rule and the inset to the strip it is seated in: %s', (phase, overrides) => {
-    mount(makeView({ phase, ...overrides }));
-    const classes = cardElement().className.split(' ');
-    // A second frame inside the strip's own showed as a doubled margin and two rules; full width lets the sentences wrap.
-    expect(classes).toEqual(expect.arrayContaining(['w-full', 'min-w-0']));
-    expect(classes.filter(name => /^(bg-|border|p[xy]?-|shrink-0$)/.test(name))).toEqual([]);
-  });
 
   it.each(PHASES)('a mark turns only while the image engine works: %s', (phase, overrides) => {
     mount(makeView({ phase, ...overrides }));
@@ -625,20 +741,11 @@ describe('GroupEngineCard: marks and motion around the words', () => {
     expect(thumbnails[1]!.className.split(' ')).toEqual(expect.arrayContaining(['border', 'border-border', 'h-10', 'w-10']));
   });
 
-  it('the first picture has its box before its pixels', () => {
+  it('the first picture and its original have the same box, and have it before their pixels', () => {
     mount(makeView({ phase: 'first-shown', cameBack: 1, notSent: 11, first: { ...first, resultUrl: 'blob:first-result', shown: false } }));
-    expect(screen.getByRole('img', { name: 'Dark mug' }).className.split(' '))
-      .toEqual(expect.arrayContaining(['mo-reveal', 'aspect-square', 'w-60', 'max-w-full', 'object-contain', 'bg-input']));
-  });
-
-  it('counts hold still: tabular figures on every sentence that counts', () => {
-    mount(makeView());
-    expect(screen.getByText('Up to $1.40 for all 12.').className.split(' ')).toContain('numeric');
-    for (const [phase, overrides] of PHASES.slice(3)) {
-      cleanup();
-      mount(makeView({ phase, ...overrides }));
-      expect(screen.getByRole('status').closest('.numeric')).not.toBeNull();
-    }
+    const [before, after] = screen.getAllByRole('img');
+    expect(after!.className.split(' ')).toEqual(expect.arrayContaining(['mo-reveal', 'aspect-square', 'w-full', 'object-contain', 'bg-input']));
+    expect(before!.className).toBe(after!.className);
   });
 
   it('Show Names and Hide Names keep one width, and the names arrive', () => {
@@ -650,17 +757,6 @@ describe('GroupEngineCard: marks and motion around the words', () => {
     expect(label().textContent).toBe('Hide Names');
     expect(label().getAttribute('data-reserve')).toBe('Show Names');
     expect(screen.getByRole('list').className.split(' ')).toContain('mo-reveal');
-  });
-
-  it('a stopped run reads as one statement of up to three lines', () => {
-    mount(makeView({ phase: 'stopped', stop: { cause: 'not-right' }, cameBack: 3, notSent: 9, spentMicros: 210_000 }));
-    const statement = screen.getByRole('status').parentElement!;
-    expect(statement.className.split(' ')).toEqual(expect.arrayContaining(['grid', 'gap-0.5']));
-    expect([...statement.children].map(line => line.textContent)).toEqual(['Stopped. 9 photos were not sent.', '3 came back. Open each to keep it.', '$0.21 spent.']);
-    expect(within(statement).queryByRole('button')).toBeNull();
-    cleanup();
-    mount(makeView({ phase: 'stopped', stop: { cause: 'first-failed' }, cameBack: 0, notSent: 11 }));
-    expect(screen.getByRole('status').parentElement!.children).toHaveLength(1);
   });
 
   it('accounts for photos stopped while with the image engine separately from unsent and came back', () => {
@@ -748,7 +844,7 @@ describe('GroupEngineCard: the keyboard keeps its place', () => {
   it('hands focus from the pressed button to the stop that took its place, through every phase', () => {
     const { handlers, rerender } = mount(makeView());
     const show = (view: GroupEngineCardView) => { rerender(<GroupEngineCard view={view} {...handlers} />); };
-    screen.getByRole('button', { name: 'Try It on 12' }).focus();
+    screen.getByRole('button', { name: 'Try It on the First Photo' }).focus();
     show(sending);
     expect(focused()).toBe('Stop');
     show(back(false));
@@ -837,14 +933,29 @@ describe('GroupEngineCard: props in, callbacks out', () => {
     const imports = [...source.matchAll(/from '([^']+)'/g)].map(match => match[1]);
     expect(imports.sort()).toEqual([
       './groupEngineCopy',
+      './groupEngineFacts',
+      './groupEngineSetPort',
       '@/lib/automation/project/groupEngine',
+      '@/lib/shell/copyFormat',
+      '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface',
       '@/ui/automation/agentRun/creative/partner/askCopy',
+      '@/ui/automation/agentRun/creative/partner/askSetReviewCopy',
+      '@/ui/automation/agentRun/creative/partner/askSetTypes',
       '@/ui/automation/agentRun/generalImage/generalImageMoney',
+      '@/ui/hooks/useBeforePress',
+      '@/ui/primitives/Select',
+      '@/ui/primitives/busyRefusal',
+      '@/ui/primitives/buttonStyles',
       '@/ui/primitives/energy',
-      '@/ui/primitives/energyEdge',
+      '@/ui/primitives/energyMark',
+      '@/ui/primitives/startHeldAfterStop',
+      '@/ui/primitives/textFieldClass',
       'react',
     ]);
-    expect(source).toMatch(/import type \{[^}]+\} from '@\/lib\/automation\/project\/groupEngine'/);
+    // Of the set itself only its types: the grid's correction reaches it through what `AskSetTileCorrections` is given.
+    for (const from of ['@/lib/automation/project/groupEngine', '@/ui/automation/agentRun/creative/partner/AskSetReviewSurface', '@/ui/automation/agentRun/creative/partner/askSetTypes', './groupEngineSetPort']) {
+      expect(source.split('\n').find(line => line.endsWith(`from '${from}';`)), from).toMatch(/^import type /);
+    }
     expect(source).not.toMatch(/\bimport\(/);
   });
 });

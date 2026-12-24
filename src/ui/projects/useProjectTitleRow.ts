@@ -1,11 +1,18 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
-type TitleRowLayout = 'full' | 'stacked';
+/** `folded`: still one row, with Export Photos… in the project's ⋯ menu instead of beside Looks…. */
+type TitleRowLayout = 'full' | 'folded' | 'stacked';
+/** `compact` keeps the grid tools on one row beside an open Ask panel; `stacked` gives them their own row. */
+export type ProjectGridToolsLayout = 'roomy' | 'compact' | 'stacked';
 
 const TITLE_SPACE = 288;
+/** What the find, filter, sort and select row needs before it wraps, with the shortest roomy search box. */
+const ROOMY_TOOLS_WIDTH = 850;
 
-export function projectTitleRowLayout(available: number, controlsWidth: number): TitleRowLayout {
-  return available >= controlsWidth + TITLE_SPACE ? 'full' : 'stacked';
+/** `controlsWidth` counts every control, the foldable one included; `foldableWidth` is that one with its gap. */
+export function projectTitleRowLayout(available: number, controlsWidth: number, foldableWidth = 0): TitleRowLayout {
+  if (available >= controlsWidth + TITLE_SPACE) return 'full';
+  return foldableWidth > 0 && available >= controlsWidth - foldableWidth + TITLE_SPACE ? 'folded' : 'stacked';
 }
 
 export function useProjectTitleRow(hasPhotos: boolean, hasContinue: boolean) {
@@ -13,6 +20,9 @@ export function useProjectTitleRow(hasPhotos: boolean, hasContinue: boolean) {
   const title = useRef<HTMLInputElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<TitleRowLayout>('full');
+  const [narrow, setNarrow] = useState(false);
+  /** The foldable control's width the last time it was drawn, so the row knows when there is room for it again. */
+  const foldableWidth = useRef(0);
 
   useLayoutEffect(() => {
     const header = row.current;
@@ -24,9 +34,13 @@ export function useProjectTitleRow(hasPhotos: boolean, hasContinue: boolean) {
       const width = (element: Element) => element.getBoundingClientRect().width;
       const gap = parseFloat(getComputedStyle(controls).columnGap) || 0;
       // Measuring each control keeps the one-row threshold stable when the controls wrap.
-      const controlsWidth = Array.from(controls.children).reduce((sum, child) => sum + width(child) + gap, width(back) + gap);
+      const drawnWidth = Array.from(controls.children).reduce((sum, child) => sum + width(child) + gap, width(back) + gap);
+      const foldable = controls.querySelector('[data-project-title-foldable]');
+      if (foldable) foldableWidth.current = width(foldable) + gap;
+      const controlsWidth = drawnWidth + (foldable ? 0 : foldableWidth.current);
       const available = width(header);
-      if (available > 0) setLayout(projectTitleRowLayout(available, controlsWidth));
+      if (available > 0) setLayout(projectTitleRowLayout(available, controlsWidth, foldableWidth.current));
+      if (available > 0) setNarrow(available < ROOMY_TOOLS_WIDTH);
     };
 
     measure();
@@ -36,7 +50,8 @@ export function useProjectTitleRow(hasPhotos: boolean, hasContinue: boolean) {
     observer.observe(back);
     for (const child of controls.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [hasContinue, hasPhotos]);
+  }, [hasContinue, hasPhotos, layout]);
 
-  return { row, title, actions, layout };
+  const tools: ProjectGridToolsLayout = layout === 'stacked' ? 'stacked' : narrow ? 'compact' : 'roomy';
+  return { row, title, actions, layout, tools };
 }

@@ -1,8 +1,13 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Download, Palette, Trash2 } from 'lucide-react';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronDown, Download, X } from 'lucide-react';
+import { BrandKit } from '@/ui/icons/glyphs/file';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import {
   BRAND_KIT_LIMITS,
+  brandKitLogoIds,
+  brandKitLook,
   brandKitFileName,
   deleteBrandKit,
   MAX_BRAND_KIT_FILE_BYTES,
@@ -12,26 +17,36 @@ import {
   saveBrandKit,
   serializeBrandKitFile,
   type BrandKitInput,
+  type BrandKitLogoRef,
   type BrandKitsRead,
   type BrandKitV1,
   type BrandKitWriteResult,
 } from '@/lib/library/brandKitStore';
+import { createBrandKitLogoStore, type BrandKitLogoStore } from '@/lib/library/brandKitLogoStore';
+import { buildFontCatalog, primaryFontFamily } from '@/lib/shell/fontCatalog';
 import { saveTextFile } from '@/lib/export/encode';
+import { FileOpenRefusal } from '@/ui/canvas/hooks/fileOpenRefusal';
 import { useLibraryStore } from '@/state/libraryStore';
-import { ColorSwatch, ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { FontBrowser } from '@/ui/panels/FontBrowser';
+import { ConfirmDialog, Dialog, Dropdown, Select, Tooltip } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
-import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
+import { BrandKitColors } from './BrandKitColors';
+import { BrandKitLogoField, logoDraftOf, LogoPicture, useLogoUrl, type LogoDraft } from './BrandKitLogo';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const ROW = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-floating bg-control-fill p-3';
-const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger';
-const CHOOSE_LOOK = '__choose__';
+const INPUT = TEXT_FIELD_CLASS.dialog;
+const NO_LOOK = '__none__';
 const KEEP_CURRENT = '__keep__';
 /** The form value each field edits. */
 const FIELD_KEY = { name: 'name', look: 'lookKey', swatches: 'swatches' } as const;
@@ -47,6 +62,10 @@ interface BrandKitsDialogProps {
   readonly storage?: Storage | null;
   /** Test seam for reading saved looks from every project on this device. */
   readonly readLooks?: (signal: AbortSignal) => Promise<readonly OtherProjectSavedLook[]>;
+  /** Test seam; this browser's logo database otherwise. */
+  readonly logos?: BrandKitLogoStore;
+  /** Places a kit's logo on the open photo. Left out where no photo is open to place it on. */
+  readonly onPlaceLogo?: (file: File) => Promise<boolean>;
 }
 
 interface FormState {
@@ -54,7 +73,17 @@ interface FormState {
   readonly name: string;
   readonly lookKey: string;
   readonly swatches: string;
+  readonly logo: LogoDraft;
+  readonly logoDark: LogoDraft;
+  /** Font stacks; empty when none is chosen. */
+  readonly heading: string;
+  readonly body: string;
 }
+
+/** Whether leaving the form would lose something. A logo taken out again counts as nothing; one read in counts, whichever it is. */
+const formChanged = (form: FormState, start: FormState) =>
+  (['name', 'lookKey', 'swatches', 'heading', 'body'] as const).some(key => form[key] !== start[key])
+  || (['logo', 'logoDark'] as const).some(key => form[key] !== start[key] && !(form[key].kind === 'none' && start[key].kind === 'none'));
 
 const loadLookShare = () => import('@/ui/projects/project-methods-lazy/projectMethodShare');
 
@@ -96,42 +125,66 @@ function readFileText(file: Blob): Promise<string> {
   });
 }
 
-/** Where the picker starts when the kit has no color yet. */
-const FIRST_PICK = '#808080';
-
 /** Colors as people write them: commas or spaces between, `#` optional, `#fff` for `#ffffff`. */
-function readTypedColors(text: string): { readonly colors: readonly string[]; readonly unread: string | null } {
+function readTypedColors(text: string): { readonly colors: readonly string[]; readonly unread: readonly string[] } {
   const colors: string[] = [];
-  let unread: string | null = null;
+  const unread: string[] = [];
   for (const word of text.split(/[\s,;]+/u).filter(Boolean)) {
     const short = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/iu.exec(word);
     const color = normalizeBrandKitSwatches([short ? `#${short.slice(1).map(digit => digit + digit).join('')}` : word])?.[0];
-    if (!color) unread ??= word;
+    if (!color) unread.push(word);
     else if (!colors.includes(color)) colors.push(color);
   }
   return { colors, unread };
 }
 
-function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
-  return <span className="flex flex-wrap items-center gap-1.5">
-    {swatches.map(swatch => <span aria-label={swatch} className="h-5 w-5 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
-      role="img" style={{ backgroundColor: swatch }} />)}
+const deviceLogos = createBrandKitLogoStore();
+const FONT_NAMES = new Map(buildFontCatalog().map(entry => [entry.value, entry.label]));
+const fontName = (value: string) => FONT_NAMES.get(value) ?? primaryFontFamily(value);
+
+/** A kit's fonts by name, each in its own face. */
+function KitFonts({ fonts }: { readonly fonts: NonNullable<BrandKitV1['fonts']> }) {
+  const values = [...new Set([fonts.heading, fonts.body].filter(value => value !== undefined))];
+  const names = values.map(fontName).join(', ');
+  return <span aria-label={COPY.kitFonts(names)} className="truncate text-[12px] text-secondary" data-brand-kit-fonts="true" role="img" title={COPY.kitFonts(names)}>
+    {values.map((value, index) => <Fragment key={value}>{index ? ' · ' : null}<span style={{ fontFamily: value }}>{fontName(value)}</span></Fragment>)}
   </span>;
 }
 
-/** The kit's colors as bands on one tile, so a row is recognised before its name is read. */
-function KitTile({ swatches }: { readonly swatches: readonly string[] }) {
-  if (!swatches.length) return <span aria-hidden="true" className="flex h-9 w-14 items-center justify-center rounded bg-inset text-muted ring-1 ring-inset ring-hairline">
-    <Palette className="h-4 w-4" />
+/** The kit's logo over its colors, or the colors as bands, so a row is recognised before its name is read. */
+function KitTile({ kit, logos }: { readonly kit: BrandKitV1; readonly logos: BrandKitLogoStore }) {
+  const { swatches } = kit;
+  const logo = kit.logo ?? kit.logoDark;
+  const { url, missing } = useLogoUrl(logoDraftOf(logo), logos);
+  const shown = logo !== undefined && !missing;
+  if (!shown && !swatches.length) return <span aria-hidden="true" className="flex h-11 w-16 items-center justify-center rounded bg-inset text-muted ring-1 ring-inset ring-hairline">
+    <BrandKit className="h-4 w-4" />
   </span>;
-  return <span aria-label={COPY.kitColors(swatches)} className="relative flex h-9 w-14 overflow-hidden rounded after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-hairline"
-    data-brand-kit-swatches="true" role="img">
-    {swatches.map(swatch => <span className="h-full flex-1" key={swatch} style={{ backgroundColor: swatch }} />)}
+  const label = [shown ? COPY.kitLogo(kit.name) : null, swatches.length ? COPY.kitColors(swatches) : null].filter(Boolean).join('. ');
+  return <span aria-label={label} className="relative flex h-11 w-16 flex-col overflow-hidden rounded after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-hairline"
+    role="img">
+    {shown ? <LogoPicture className="w-full flex-1 p-1" ground={kit.logo ? 'light' : 'dark'} url={url} /> : null}
+    {swatches.length ? <span className={`flex w-full ${shown ? 'h-2 shrink-0' : 'flex-1'}`} data-brand-kit-swatches="true">
+      {swatches.map(swatch => <span className="h-full flex-1" key={swatch} style={{ backgroundColor: swatch }} />)}
+    </span> : null}
   </span>;
 }
 
-/** Hub dialog that creates, edits, saves to file, opens from file and deletes device-local brand kits. */
-export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: BrandKitsDialogProps) {
+/** Places the kit's logo; a kit with both versions asks which. */
+function PlaceLogo({ kit, onPlace }: { readonly kit: BrandKitV1; readonly onPlace: (kit: BrandKitV1, logo: BrandKitLogoRef) => void }) {
+  const { logo, logoDark } = kit;
+  const only = logo ?? logoDark;
+  if (!only) return null;
+  if (logo && logoDark) return <Dropdown align="end"
+    items={[{ label: COPY.placeLogoMain, onSelect: () => onPlace(kit, logo) }, { label: COPY.placeLogoDark, onSelect: () => onPlace(kit, logoDark) }]}
+    trigger={<button aria-label={COPY.placeLogoFor(kit.name)} className={SECONDARY} data-brand-kit-place-logo="true" type="button">
+      {COPY.placeLogo}<ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+    </button>} />;
+  return <button aria-label={COPY.placeLogoFor(kit.name)} className={SECONDARY} data-brand-kit-place-logo="true" onClick={() => onPlace(kit, only)} type="button">{COPY.placeLogo}</button>;
+}
+
+/** Creates, edits, saves to file, opens from file and deletes device-local brand kits, and places a kit's logo on the open photo. */
+export function BrandKitsDialog({ open, onOpenChange, storage, readLooks, logos = deviceLogos, onPlaceLogo }: BrandKitsDialogProps) {
   const store = storage === undefined ? undefined : storage;
   const [state, setState] = useState<BrandKitsRead>(() => readBrandKits(store));
   const [form, setForm] = useState<FormState | null>(null);
@@ -139,10 +192,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const [looksFailed, setLooksFailed] = useState(false);
   const [error, setError] = useState<DialogError | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  /** The color in the open picker, before it joins the field. */
-  const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState({ logo: false, logoDark: false });
+  const readingLogo = reading.logo || reading.logoDark;
   const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const formStart = useRef<FormState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const looksRequest = useRef<AbortController | null>(null);
   const readLooksRef = useRef(readLooks);
@@ -158,6 +213,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
   const focusLooksOnLoad = useRef(false);
   const list = useRef<HTMLDivElement>(null);
+  const kitList = useRef<HTMLUListElement>(null);
   const focusReturn = useRef<FocusReturn | null>(null);
   // Read by the dialog once its content has mounted: the name field when the form is open, else the
   // first kit's Edit button, else New Brand Kit…, so focus never starts on the close button.
@@ -170,7 +226,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const formId = useId();
   const errorId = useId();
   const limitId = useId();
-  const noLooksId = useId();
+  const swatchesId = useId();
+  const swatchesHintId = useId();
 
   const formOpen = form !== null;
   useLayoutEffect(() => {
@@ -207,8 +264,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     return () => { live.current = false; looksRequest.current?.abort(); looksRequest.current = null; };
   }, []);
   useEffect(() => {
-    if (open) setState(readBrandKits(store));
-  }, [open, store]);
+    if (!open) return;
+    const read = readBrandKits(store);
+    setState(read);
+    // A logo left behind by a save or delete that never finished. An entry this version cannot read may own one, and
+    // revision 0 means no kit list was found (or could be), which says nothing about whose the logos are.
+    if (read.status === 'ok' && read.revision > 0 && !read.unreadableCount) void logos.sweep(read.kits.flatMap(brandKitLogoIds));
+  }, [open, store, logos]);
   // A status line and cached look list belong to the visit that made them: closing resets both.
   useEffect(() => {
     if (!open) {
@@ -243,7 +305,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // After every commit: a pending return lands once the form has closed and the list shows again.
   useEffect(() => {
     const target = focusReturn.current;
-    if (!target || formOpen || deleting) return;
+    if (!target || formOpen || deleting || discarding) return;
     focusReturn.current = null;
     const row = target === 'new' ? null
       : [...(list.current?.querySelectorAll<HTMLElement>('[data-brand-kit-id]') ?? [])].find(item => item.dataset.brandKitId === target.kitId);
@@ -251,8 +313,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     (edit ?? newKitButton.current)?.focus();
   });
 
-  // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
-  const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
+  // Looks loaded and there are none to pick: the list would hold only its prompt, so a sentence takes its place.
+  const noLooksToPick = form !== null && !(form.editing && brandKitLook(form.editing)) && !looksFailed && looks !== null && looks.length === 0;
 
   const closeForm = () => {
     formToken.current += 1;
@@ -266,7 +328,11 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     setError(null);
     setMessage(null);
     formToken.current += 1;
-    setForm({ editing, name: editing?.name ?? '', lookKey: editing ? KEEP_CURRENT : '', swatches: editing?.swatches.join(', ') ?? '' });
+    setReading({ logo: false, logoDark: false });
+    const start: FormState = { editing, name: editing?.name ?? '', lookKey: editing && brandKitLook(editing) ? KEEP_CURRENT : NO_LOOK, swatches: editing?.swatches.join(', ') ?? '',
+      logo: logoDraftOf(editing?.logo), logoDark: logoDraftOf(editing?.logoDark), heading: editing?.fonts?.heading ?? '', body: editing?.fonts?.body ?? '' };
+    formStart.current = start;
+    setForm(start);
     if (looks === null && !looksRequest.current) loadLooks();
   };
 
@@ -277,18 +343,17 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   };
 
   const submit = async () => {
-    if (!form || busy || noLooksToPick) return;
+    if (!form || busy || readingLogo) return;
     const name = form.name.trim();
     if (!name) { refuse('name', COPY.errors.name); return; }
     const { colors: swatches, unread } = readTypedColors(form.swatches);
-    if (unread) { refuse('swatches', COPY.errors.swatches(unread)); return; }
+    if (unread.length) { refuse('swatches', COPY.errors.swatches(unread[0]!)); return; }
     if (swatches.length > BRAND_KIT_LIMITS.maxSwatches) { refuse('swatches', COPY.errors.tooManySwatches); return; }
-    let lookName: string;
-    let lookText: string;
-    if (form.lookKey === KEEP_CURRENT && form.editing) {
-      lookName = form.editing.lookName;
-      lookText = form.editing.lookText;
-    } else {
+    // Left out keeps the kit's look; null saves it without one.
+    let kitLook: Pick<BrandKitInput, 'lookName' | 'lookText'> = {};
+    if (form.lookKey === NO_LOOK) kitLook = { lookName: null, lookText: null };
+    else if (form.lookKey !== KEEP_CURRENT) {
+      let lookText: string;
       const look = looks?.find(entry => lookKeyOf(entry) === form.lookKey);
       if (!look) { refuse('look', COPY.errors.look); return; }
       setBusy(true);
@@ -309,14 +374,39 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       if (!live.current) return;
       setBusy(false);
       if (token !== formToken.current) return;
-      lookName = look.name;
+      kitLook = { lookName: look.name, lookText };
     }
-    const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, lookName, lookText };
+    // The pictures are stored first, so a kit never points at a logo that is not there.
+    const added: string[] = [];
+    const undoLogos = () => { void logos.remove(added); };
+    const kept: { logo?: BrandKitLogoRef | null; logoDark?: BrandKitLogoRef | null } = {};
+    for (const field of ['logo', 'logoDark'] as const) {
+      const draft = form[field];
+      // Only a logo this form showed: one added in another tab meanwhile was never taken out here.
+      if (draft.kind === 'none' && form.editing?.[field]) kept[field] = null;
+      if (draft.kind !== 'new') continue;
+      setBusy(true);
+      const token = formToken.current;
+      const written = await logos.save(draft.png);
+      if (written.status === 'saved') { added.push(written.ref.id); kept[field] = written.ref; }
+      if (!live.current) { undoLogos(); return; }
+      setBusy(false);
+      if (token !== formToken.current) { undoLogos(); return; }
+      if (written.status !== 'saved') {
+        undoLogos();
+        setError({ text: written.status === 'full' ? COPY.errors.logoFull : COPY.errors.logoFailed });
+        return;
+      }
+    }
+    const fonts = form.heading || form.body ? { ...(form.heading ? { heading: form.heading } : {}), ...(form.body ? { body: form.body } : {}) } : null;
+    const input: BrandKitInput = { ...(form.editing ? { id: form.editing.id } : {}), name, swatches, ...kitLook, ...kept, fonts };
     const result = saveBrandKit(input, store);
     if (result.status !== 'saved') {
-      setError(result.status === 'invalid' ? { field: 'look', text: COPY.errors.lookUnreadable } : { text: writeError(result) });
+      undoLogos();
+      setError(result.status === 'invalid' && kitLook.lookText ? { field: 'look', text: COPY.errors.lookUnreadable } : { text: writeError(result) });
       return;
     }
+    void logos.remove(result.released);
     closeForm();
     setMessage(COPY.saved(result.kit.name));
     refresh();
@@ -325,7 +415,26 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const saveToFile = (kit: BrandKitV1) => {
     const fileName = brandKitFileName(kit.name);
     saveTextFile(fileName, serializeBrandKitFile(kit), 'application/json;charset=utf-8');
-    setMessage(COPY.fileSaved(fileName));
+    setMessage(brandKitLogoIds(kit).length ? COPY.fileSavedWithoutLogo(fileName) : COPY.fileSaved(fileName));
+  };
+
+  const placeLogo = async (kit: BrandKitV1, logo: BrandKitLogoRef) => {
+    if (!onPlaceLogo || busy) return;
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    const png = await logos.read(logo);
+    let placed = false;
+    let reason = png ? COPY.errors.placeFailed : COPY.errors.logoGone(kit.name);
+    try {
+      placed = png !== null && await onPlaceLogo(new File([png], COPY.logoFileName(kit.name), { type: 'image/png' }));
+    } catch (failure) {
+      if (failure instanceof FileOpenRefusal) reason = failure.message;
+    }
+    if (!live.current) return;
+    setBusy(false);
+    if (placed) onOpenChange(false);
+    else setError({ text: reason });
   };
 
   const openFile = async (file: File | undefined) => {
@@ -337,11 +446,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     try { text = await readFileText(file); } catch { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
     if (!live.current) return;
     const parsed = parseBrandKitFile(text);
-    if (!parsed || !(await lookTextReadable(parsed.lookText))) { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
+    if (!parsed || (parsed.lookText != null && !(await lookTextReadable(parsed.lookText)))) { if (live.current) setError({ text: COPY.errors.fileInvalid }); return; }
     if (!live.current) return;
     const current = readBrandKits(store);
     const name = parsed.name.replace(/\s+/g, ' ').trim();
-    if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText)) {
+    if (current.status === 'ok' && current.kits.some(kit => kit.name === name && kit.lookText === parsed.lookText
+      // Without a look to tell two kits apart, their colors and fonts do.
+      && (kit.lookText !== undefined || JSON.stringify([kit.swatches, kit.fonts]) === JSON.stringify([parsed.swatches, parsed.fonts])))) {
       setError({ text: COPY.errors.duplicate(name) });
       return;
     }
@@ -355,6 +466,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     if (!deleting) return;
     const result = deleteBrandKit(deleting.id, store);
     if (result.status !== 'deleted' && result.status !== 'missing') throw new ConfirmDialogRefusal(writeError(result));
+    if (result.status === 'deleted') void logos.remove(result.released);
     const index = kits.findIndex(kit => kit.id === deleting.id);
     const left = kits.filter(kit => kit.id !== deleting.id);
     const next = left[Math.min(Math.max(index, 0), left.length - 1)];
@@ -370,6 +482,11 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     // Changing the field answers its refusal; one about another field stays.
     if (error && (!error.field || FIELD_KEY[error.field] in patch)) setError(null);
   };
+  /** A file is read while the form goes on being edited, so its logo lands on the form as it is by then. */
+  const changeLogo = (patch: Partial<Pick<FormState, 'logo' | 'logoDark'>>) => {
+    setForm(current => current && { ...current, ...patch });
+    if (error && !error.field) setError(null);
+  };
   /** What marks a field refused and ties it to the sentence under it. */
   const refusal = (field: NonNullable<DialogError['field']>) =>
     error?.field === field ? { 'aria-describedby': errorId, 'aria-invalid': true } : {};
@@ -377,13 +494,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     error?.field === field ? <p className="text-[12px] text-ai-error-raised" id={errorId} role="alert">{error.text}</p> : null;
 
   // The dialog takes the form's title, so the one heading on screen names what is being done.
-  const typedColors = readTypedColors(form?.swatches ?? '').colors;
-  const addPickedColor = (color: string) => {
-    setPicked(null);
-    if (!form || typedColors.includes(color)) return;
-    const typed = form.swatches.trim().replace(/[\s,;]+$/u, '');
-    editForm({ swatches: typed ? `${typed}, ${color}` : color });
-  };
+  const typed = readTypedColors(form?.swatches ?? '');
+  /** The tiles and the field are one list: a change to a tile rewrites the field, and keeps a word not yet a color. */
+  const setColors = (colors: readonly string[]) => editForm({ swatches: [...colors, ...typed.unread].join(', ') });
   const chosenLook = form ? looks?.find(look => lookKeyOf(look) === form.lookKey) : undefined;
   const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : undefined;
   const formView = form ? <form aria-label={formTitle} className="grid gap-4" data-brand-kit-form="true" id={formId}
@@ -395,28 +508,32 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       </label>
       {fieldError('name')}
     </div>
+    <div className="grid gap-1.5" data-brand-kit-logos="true">
+      <div className="grid grid-cols-2 gap-3">
+        <BrandKitLogoField disabled={busy} draft={form.logo} ground="light" label={COPY.logoLabel} onChange={logo => changeLogo({ logo })} onReading={logo => setReading(now => ({ ...now, logo }))} store={logos} />
+        <BrandKitLogoField disabled={busy} draft={form.logoDark} ground="dark" label={COPY.logoDarkLabel} onChange={logoDark => changeLogo({ logoDark })} onReading={logoDark => setReading(now => ({ ...now, logoDark }))} store={logos} />
+      </div>
+      <p className="text-[11px] leading-4 text-muted">{COPY.logoHint}</p>
+    </div>
     <div className="grid gap-1 text-[12px] text-secondary">
       <span>{COPY.lookFieldLabel}</span>
-      {noLooksToPick ? <p className="text-[13px] text-primary" id={noLooksId} role="status">{COPY.noLooks}</p> : <Select
-        className="h-auto min-h-8 w-full bg-control-fill px-2.5 text-[13px] hover:bg-control-fill-hover"
+      {noLooksToPick ? <p className="text-secondary" role="status">{COPY.noLooks}</p> : <Select
+        className="h-auto min-h-8 w-full bg-control-fill text-[13px] hover:bg-control-fill-hover"
         describedBy={error?.field === 'look' ? errorId : undefined}
         disabled={busy || (looks === null && !form.editing)}
         invalid={error?.field === 'look'}
         label={COPY.lookFieldLabel}
-        onChange={next => editForm({ lookKey: next === CHOOSE_LOOK ? '' : next })}
+        onChange={lookKey => editForm({ lookKey })}
         options={[
-          form.editing
-            ? { value: KEEP_CURRENT, label: COPY.keepCurrentLook(form.editing.lookName) }
-            : { value: CHOOSE_LOOK, label: COPY.chooseLook },
+          ...(form.editing?.lookName !== undefined ? [{ value: KEEP_CURRENT, label: COPY.keepCurrentLook(form.editing.lookName) }] : []),
+          { value: NO_LOOK, label: COPY.noLook },
           ...(looks ?? []).map(look => ({ value: lookKeyOf(look), label: COPY.lookOption(look.name, look.projectName) })),
         ]}
         triggerRef={lookSelect}
-        value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
+        value={form.lookKey}
       />}
-      {chosenLook && (chosenLook.samplePreviewDataUrl || chosenLook.settingsSummary) ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
-        {chosenLook.samplePreviewDataUrl ? <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-inset ring-1 ring-inset ring-hairline">
-          <img alt="" className="max-h-full max-w-full object-contain" draggable={false} src={chosenLook.samplePreviewDataUrl} />
-        </span> : null}
+      {chosenLook ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
+        <SavedLookThumbnail parameters={chosenLook.proof.parameters} src={chosenLook.samplePreviewDataUrl} version={chosenLook.version} />
         <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}</span>
       </div> : null}
       {fieldError('look')}
@@ -427,53 +544,67 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     </div>
       : looks === null ? <WaitRows local className="" name="your saved Looks" rows={2} status={COPY.looksLoading} /> : null}
     <div className="grid gap-1.5">
-      <label className="grid gap-1 text-[12px] text-secondary">
-        {COPY.swatchesLabel}
-        <input {...refusal('swatches')} className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
-          placeholder="#ffffff, #f4f3ef" ref={swatchInput} value={form.swatches} />
-        <span className="text-[11px] text-muted">{COPY.swatchesHint}</span>
-      </label>
+      <label className="text-[12px] text-secondary" htmlFor={swatchesId}>{COPY.swatchesLabel}</label>
+      <BrandKitColors colors={typed.colors} disabled={busy} max={BRAND_KIT_LIMITS.maxSwatches} onChange={setColors} />
+      <input {...refusal('swatches')} aria-describedby={error?.field === 'swatches' ? `${errorId} ${swatchesHintId}` : swatchesHintId} className={INPUT} id={swatchesId}
+        onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy} placeholder={COPY.swatchesPlaceholder} ref={swatchInput} value={form.swatches} />
       {fieldError('swatches')}
-      {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-        <SwatchRow swatches={typedColors} />
-        {/* The picker reports every tick; the color joins the field once, when it closes. */}
-        <ColorSwatch disabled={busy || typedColors.length >= BRAND_KIT_LIMITS.maxSwatches} disabledReason={busy ? undefined : COPY.errors.tooManySwatches}
-          label={COPY.addColor} onChange={setPicked} onClose={addPickedColor} value={picked ?? typedColors.at(-1) ?? FIRST_PICK} />
+      <p className="text-[11px] leading-4 text-muted" id={swatchesHintId}>{COPY.swatchesHint}</p>
+    </div>
+    <div className="grid gap-1.5" data-brand-kit-font-fields="true">
+      <div className="grid grid-cols-2 gap-3">
+        {([['heading', COPY.headingFont], ['body', COPY.bodyFont]] as const).map(([field, label]) => <div className="grid min-w-0 gap-1.5" key={field}>
+          <span className="text-[12px] text-secondary">{label}</span>
+          <span className="flex min-w-0 items-center gap-1">
+            <FontBrowser align="start" disabled={busy} label={label} onChange={font => editForm({ [field]: font })} placeholder={COPY.chooseFont} triggerClassName="h-8 flex-1" value={form[field]} />
+            {form[field] ? <Tooltip content={COPY.clearFont(label)} side="top"><button aria-label={COPY.clearFont(label)} className={ICON_GHOST} onClick={event => {
+              // This button leaves with the font; the list it cleared has focus next.
+              event.currentTarget.parentElement?.querySelector<HTMLElement>('[data-font-browser-trigger]')?.focus();
+              editForm({ [field]: '' });
+            }} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip> : null}
+          </span>
+        </div>)}
       </div>
+      <p className="text-[11px] leading-4 text-muted">{COPY.fontsHint}</p>
     </div>
   </form> : null;
 
   // Pinned below the scrolling body: a long list of kits never pushes the one main action out of view.
-  const footer = form ? <>
+  const footer = <>
+    {/* In the footer, so an outcome never pushes the rows down under the pointer; mounted while empty, so it is spoken when it lands. */}
+    <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={form ? undefined : message ?? undefined}>{form ? null : message}</p>
+    {form ? <Fragment key="form">
+    {/* Keyed: without keys New Brand Kit… would become this form's submit button under the click that opened it, and submit it empty. */}
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
-    <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
-  </> : <>
-    {/* In the footer, so an outcome never pushes the rows down under the pointer. */}
-    {message ? <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={message}>{message}</p> : null}
-    <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
+    <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy && form) { if (formStart.current && formChanged(form, formStart.current)) setDiscarding(true); else closeForm(); } }} type="button">{COPY.cancel}</button>
+    <button aria-disabled={busy || readingLogo || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
+  </Fragment> : <Fragment key="list">
+    <button className={BUTTON_GHOST_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
+    </Fragment>}
   </>;
 
   return <>
-    <Dialog description={form ? COPY.formDescription : COPY.description} dismissable={!busy} footer={footer} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={formTitle ?? COPY.title}>
+    <Dialog description={form ? COPY.formDescription : COPY.description} dismissable={!busy} footer={footer} icon={BrandKit} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={formTitle ?? COPY.title}>
       <div className="mt-4 grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
         {atLimit && !form ? <p className="text-[12px] text-secondary" id={limitId}>{COPY.errors.tooMany(BRAND_KIT_LIMITS.maxKits)}</p> : null}
         {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
-          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
-          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
+          {state.status === 'ok' && !kits.length ? <DialogEmptyState spot="looks" message={COPY.emptyHelp} title={COPY.empty} /> : null}
+          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2" ref={kitList}>
+            <ListMotion of={kitList} order={kits.map(kit => kit.id)} />
             {kits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
-              <KitTile swatches={kit.swatches} />
+              <KitTile kit={kit} logos={logos} />
               <div className="grid min-w-0 gap-0.5">
                 <span className="truncate text-[13px] font-medium text-primary" title={kit.name}>{kit.name}</span>
-                <span className="truncate text-[12px] text-secondary" title={kit.lookName}>{COPY.lookLabel(kit.lookName)}</span>
+                {kit.lookName !== undefined ? <span className="truncate text-[12px] text-secondary" title={kit.lookName}>{COPY.lookLabel(kit.lookName)}</span> : null}
+                {kit.fonts ? <KitFonts fonts={kit.fonts} /> : null}
               </div>
               <div className="flex items-center gap-1">
-                <button aria-label={`${COPY.edit} ${kit.name}`} className={SECONDARY} data-brand-kit-edit="true" onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
+                {onPlaceLogo ? <PlaceLogo kit={kit} onPlace={(from, logo) => void placeLogo(from, logo)} /> : null}
+                <button aria-label={`${COPY.edit} ${kit.name}`} className={GHOST} data-brand-kit-edit="true" onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
                 <Tooltip content={COPY.saveToFile} side="top"><button aria-label={`${COPY.saveToFile} ${kit.name}`} className={ICON_GHOST} onClick={() => saveToFile(kit)} type="button">
                   <Download aria-hidden="true" className="h-3.5 w-3.5" /></button></Tooltip>
                 <Tooltip content={COPY.delete} side="top"><button aria-label={`${COPY.delete} ${kit.name}`} className={ICON_GHOST} onClick={() => setDeleting(kit)} type="button">
@@ -482,12 +613,14 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
             </li>)}
           </ul> : null}
         </div>}
-        <input accept=".json,application/json" className="sr-only" data-brand-kit-file-input="true"
+        <input accept=".json,application/json" className="hidden" data-brand-kit-file-input="true"
           onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
       </div>
     </Dialog>
-    <ConfirmDialog body={deleting ? COPY.deleteBody(deleting.name) : ''} confirmLabel={COPY.deleteConfirm} icon={Trash2} tone="danger"
+    <ConfirmDialog body={deleting ? (brandKitLogoIds(deleting).length ? COPY.deleteBodyWithLogo : COPY.deleteBody)(deleting.name, brandKitLook(deleting) !== null) : ''} confirmLabel={COPY.deleteConfirm} icon={Trash2} tone="danger"
       onConfirm={confirmDelete} onOpenChange={next => { if (!next) setDeleting(null); }} open={deleting !== null} title={COPY.deleteTitle} />
+    <ConfirmDialog body={COPY.discardBody} cancelLabel={COPY.discardCancel} confirmLabel={COPY.discardConfirm} onConfirm={closeForm}
+      onOpenChange={setDiscarding} open={discarding} title={form?.editing ? COPY.discardEditTitle : COPY.discardTitle} />
   </>;
 }
 

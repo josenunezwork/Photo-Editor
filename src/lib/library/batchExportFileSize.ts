@@ -13,7 +13,7 @@ export const MAX_BATCH_EXPORT_FILE_KB = 100_000;
 export const FILE_SIZE_QUALITY_FLOOR = 60;
 /**
  * Size steps keep the shorter edge at or above this; the same 1000 px marketplace zoom minimum as
- * CATALOGUE_RELEASE_MIN_EDGE in scripts/catalogue/localMethod.ts (scripts cannot be imported from src).
+ * CATALOGUE_RELEASE_MIN_EDGE in src/lib/automation/generalImage/methodSmallPhoto.ts, which an export need not load.
  */
 export const FILE_SIZE_MIN_SHORT_EDGE_PX = 1000;
 export const FILE_SIZE_EDGE_STEP = 0.9;

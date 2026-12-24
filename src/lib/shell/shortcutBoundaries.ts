@@ -6,7 +6,8 @@ import { hasOpenModalLayer } from './focusLayer';
 // workspace, the Project Hub. `keymap.ts` asks these before it dispatches and re-exports the
 // public names. The four it does not re-export (`documentHistoryShortcut`,
 // `isStandardEditableTarget`, `isDocumentNavigationBoundary`, `commandChordSurvivesBoundary`)
-// exist for that dispatch alone; import everything else through `@/lib/shell/keymap`.
+// exist for that dispatch and for on-canvas boxes that must let its History keys through; import everything
+// else through `@/lib/shell/keymap`.
 
 // A closed menubar trigger (`button[role="menuitem"][aria-expanded="false"]`) receives focus after
 // Escape closes a menu; let global editor shortcuts keep working there, matching closed Select triggers.
@@ -216,6 +217,14 @@ export function commandChordSurvivesBoundary(
 ): boolean {
   return (event.metaKey || event.ctrlKey)
     && isDocumentNavigationBoundary(event.target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
+}
+
+/**
+ * A focused Layers or History row takes no paste of its own, so an image pasted there goes to the
+ * photo, as Cmd/Ctrl+C from the same row already does.
+ */
+export function rowPassesPasteToCanvas(target: EventTarget | null): boolean {
+  return !hasOpenModalLayer() && isDocumentNavigationBoundary(target, DOCUMENT_NAVIGATION_BOUNDARY_SELECTOR);
 }
 
 interface CommandPaletteKeyboardEvent {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Keyboard, Search } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { currentPlatformLabel, shortcutDisplayLabel, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
@@ -16,6 +16,7 @@ import { SHORTCUT_CONTEXT_LABELS, detectShortcutContext, type ShortcutContext } 
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, SearchInput, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { motionStill } from '@/ui/primitives/motion';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
@@ -28,7 +29,7 @@ const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
 ];
 
 const KEY_CAP_CLASS =
-  'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-[5px] bg-control-fill px-1.5 py-0.5 '
+  'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-sm bg-control-fill px-1.5 py-0.5 '
   + 'font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)]';
 
 const EMPTY_STATE_BUTTON_CLASS =
@@ -65,18 +66,46 @@ export interface ShortcutKeyPart {
 /** What a chord acts on, said in words after its cap: the mask, a thumbnail, the box Enter works in. */
 const KEY_WITH_TARGET = /^(\S+)( (?:mask|layer thumbnail|in .+))$/;
 
-/** Splits a printed chip into its caps and the words around them. The parts joined give the chip back unchanged. */
+/** One cap per key, as on the keyboard: "⇧⌘N" is three, "Ctrl+Shift+N" is three, "⌥-click" is one and what to do with it. */
+function chordParts(chord: string): ShortcutKeyPart[] {
+  const glyphs = /^([⌃⌥⇧⌘]+)(-(?=.))?(.*)$/u.exec(chord);
+  if (glyphs) {
+    const [, modifiers, dash, rest] = glyphs;
+    return [
+      ...Array.from(modifiers!, (text): ShortcutKeyPart => ({ kind: 'key', text })),
+      ...(rest ? [{ kind: dash ? 'text' : 'key', text: rest } satisfies ShortcutKeyPart] : []),
+    ];
+  }
+  // A plus with a key on both sides joins two keys; the last one in "Ctrl++" is the key itself.
+  return chord.split(/(?<=[^+])\+(?=.)/u).map((text) => ({ kind: /^(?:double-)?(?:click|drag)\b/iu.test(text) ? 'text' : 'key', text }));
+}
+
+/** The words of a search, marked where they stand in a row. */
+function Marked({ query, text }: { query: string; text: string }) {
+  const words = query.trim().split(/\s+/u).filter((word) => word.length > 1);
+  if (words.length === 0) return <>{text}</>;
+  const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'));
+  return (
+    <>
+      {text.split(new RegExp(`(${escaped.join('|')})`, 'iu')).map((piece, index) => (
+        index % 2 === 1 ? <mark className="rounded-[2px] bg-accent-surface-strong text-primary" key={index}>{piece}</mark> : piece
+      ))}
+    </>
+  );
+}
+
+/** Splits a printed chip into its caps and the words around them. */
 export function shortcutKeyParts(chip: string): ShortcutKeyPart[] {
   // A row of bare glyphs ("] [", "← →") is one cap each; "Arrow keys" is a name and stays whole.
   const separator = chip.split(' ').every((token) => Array.from(token).length === 1) && !chip.includes(' / ')
     ? /( )/
     : /( \/ | · )/;
   return chip.split(separator).flatMap((token, index): ShortcutKeyPart[] => {
-    if (index % 2 === 1) return [{ kind: 'text', text: token }];
+    if (index % 2 === 1) return [{ kind: 'text', text: token === ' / ' ? 'or' : token.trim() }];
     const target = KEY_WITH_TARGET.exec(token);
     return target
-      ? [{ kind: 'key', text: target[1]! }, { kind: 'text', text: target[2]! }]
-      : [{ kind: 'key', text: token }];
+      ? [...chordParts(target[1]!), { kind: 'text', text: target[2]!.trim() }]
+      : chordParts(token);
   });
 }
 
@@ -160,18 +189,6 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   const totalShortcutCount = countShortcutRows(SHORTCUT_SHEET_SECTIONS);
   const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
 
-  // Nothing here, but the key may belong to another screen: "rate" is a project-photo key however hard the editor is searched.
-  const elsewhere = useMemo(() => {
-    if (pinned || filteredSections.length > 0) return null;
-    for (const item of BROWSE_CONTEXT_ITEMS) {
-      const other = item.value as ShortcutContext;
-      if (other === context) continue;
-      const count = countShortcutRows(filterShortcutSections(sheetSections(other), shortcutSearch));
-      if (count > 0) return { context: other, count };
-    }
-    return null;
-  }, [context, filteredSections, pinned, shortcutSearch]);
-
   const contextSwitcherItems = useMemo<ToggleGroupItem[]>(() => {
     if (BROWSE_CONTEXT_ITEMS.some((item) => item.value === detectedContext)) {
       return [...BROWSE_CONTEXT_ITEMS];
@@ -181,6 +198,22 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       ...BROWSE_CONTEXT_ITEMS,
     ];
   }, [detectedContext]);
+
+  // The key may belong to another screen: in the editor "rate" finds Desaturate, and the rating keys are Project photos'.
+  // A key more than one screen lists counts once, for the first of them.
+  const elsewhere = useMemo(() => {
+    if (pinned || !shortcutSearch.trim()) return [];
+    const listed = new Set(SHORTCUT_SHEET_SECTIONS.flatMap((section) => section.rows.map((row) => row.action)));
+    return contextSwitcherItems.flatMap((item) => {
+      const other = item.value as ShortcutContext;
+      if (other === context) return [];
+      const fresh = filterShortcutSections(sheetSections(other), shortcutSearch)
+        .flatMap((section) => section.rows)
+        .filter((row) => !listed.has(row.action));
+      for (const row of fresh) listed.add(row.action);
+      return fresh.length > 0 ? [{ context: other, count: fresh.length }] : [];
+    });
+  }, [SHORTCUT_SHEET_SECTIONS, context, contextSwitcherItems, pinned, shortcutSearch]);
 
   useEffect(() => {
     if (!open) {
@@ -222,7 +255,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   };
 
   const renderSection = (section: ShortcutHelpSection) => (
-    <section className="space-y-2" key={section.title}>
+    <section className="space-y-2" data-shortcut-section={section.title} key={section.title}>
       <h3 className={`${DIALOG_SECTION_LABEL_CLASS} border-b border-hairline pb-1.5`}>
         {section.title}
       </h3>
@@ -231,10 +264,10 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           const gesture = isGestureShortcut(row.shortcut);
           return (
             <div
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-0.5 text-[12px]"
+              className="-mx-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded px-1.5 py-0.5 text-[12px] transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-control-fill"
               key={row.action + row.shortcut}
             >
-              <span className="min-w-0 leading-4 text-secondary">{row.action}</span>
+              <span className="min-w-0 leading-4 text-secondary"><Marked query={shortcutSearch} text={row.action} /></span>
               {gesture ? (
                 <span className="text-right text-[11px] leading-4 text-muted">{row.shortcut}</span>
               ) : (
@@ -255,6 +288,30 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
     </section>
   );
 
+  // Set by hand: `scrollIntoView` would also move the page behind the dialog.
+  const showSection = (title: string) => {
+    const scroller = sheetRef.current?.parentElement;
+    const section = [...sheetRef.current?.querySelectorAll<HTMLElement>('[data-shortcut-section]') ?? []]
+      .find((node) => node.dataset.shortcutSection === title);
+    if (!scroller || !section) return;
+    const bar = searchRef.current?.closest('.sticky')?.getBoundingClientRect().height ?? 0;
+    scroller.scrollTo({
+      behavior: motionStill() ? 'auto' : 'smooth',
+      top: scroller.scrollTop + section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - bar - 4,
+    });
+  };
+
+  const elsewhereButtons = (label: (count: number, screen: string) => string) => elsewhere.map((other) => (
+    <button
+      className={EMPTY_STATE_BUTTON_CLASS}
+      key={other.context}
+      onClick={() => showElsewhere(other.context)}
+      type="button"
+    >
+      {label(other.count, SHORTCUT_CONTEXT_LABELS[other.context])}
+    </button>
+  ));
+
   const footer = (
     <button
       className={DIALOG_CANCEL_BUTTON_CLASS}
@@ -273,6 +330,9 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`Keys for ${SHORTCUT_CONTEXT_LABELS[context]}`}
+      // One height whatever is listed, so typing a search or changing screens never moves the field under the pointer.
+      // Quick Look's handful of rows keep their own height.
+      surfaceClassName={pinned ? undefined : 'h-[min(720px,calc(100vh-24px))] [&>.overflow-y-auto]:flex-1'}
       surfaceWidthClass="w-[min(720px,calc(100vw-24px))]"
       title="Keyboard Shortcuts"
       tone="tool"
@@ -307,20 +367,26 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
               value={context}
             />
           ) : null}
+          {SHORTCUT_SHEET_SECTIONS.length > 3 && !shortcutSearch.trim() ? (
+            <nav aria-label="Shortcut groups" className="-mx-2 flex basis-full flex-wrap gap-x-0.5">
+              {SHORTCUT_SHEET_SECTIONS.map((section) => (
+                <button
+                  className="btn btn-ghost focus-ring mo-press h-6 rounded px-2 text-[12px] text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-button-fill hover:text-primary"
+                  key={section.title}
+                  onClick={() => showSection(section.title)}
+                  type="button"
+                >
+                  {section.title}
+                </button>
+              ))}
+            </nav>
+          ) : null}
         </div>
         {emptyState ? (
           <DialogEmptyState
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {elsewhere ? (
-                  <button
-                    className={EMPTY_STATE_BUTTON_CLASS}
-                    onClick={() => showElsewhere(elsewhere.context)}
-                    type="button"
-                  >
-                    {SHORTCUT_SHEET_COPY.showElsewhere(elsewhere.count, SHORTCUT_CONTEXT_LABELS[elsewhere.context])}
-                  </button>
-                ) : null}
+                {elsewhereButtons(SHORTCUT_SHEET_COPY.showElsewhere)}
                 <button
                   className={EMPTY_STATE_BUTTON_CLASS}
                   onClick={clearShortcutSearch}
@@ -330,8 +396,8 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
                 </button>
               </div>
             }
-            icon={Search}
-            message={elsewhere ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
+            spot="searchMiss"
+            message={elsewhere.length > 0 ? SHORTCUT_SHEET_COPY.noneHere(shortcutSearch.trim(), SHORTCUT_CONTEXT_LABELS[context]) : emptyState.body}
           />
         ) : (
           <div className="cq-grid-pair grid items-start gap-x-6 gap-y-5 pb-2 pr-1">
@@ -341,6 +407,11 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
             {rightSections.length > 0 ? (
               <div className="space-y-5">
                 {rightSections.map(renderSection)}
+              </div>
+            ) : null}
+            {elsewhere.length > 0 ? (
+              <div className="col-span-full flex flex-wrap gap-2">
+                {elsewhereButtons(SHORTCUT_SHEET_COPY.showMoreElsewhere)}
               </div>
             ) : null}
           </div>

@@ -138,6 +138,20 @@ describe('Replace Contents on a layered scene', () => {
     } finally { reject.mockRestore(); capture.mockRestore(); }
   });
 
+  it.each(['replaced', 'owner changed', 'too large'] as const)('lets go of the pixels its size check kept: %s', async ending => {
+    const { result } = setup();
+    const release = vi.fn();
+    vi.mocked(probePlacedImageSourceSize).mockImplementationOnce(async file => {
+      if (ending === 'owner changed') useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Other'));
+      const side = ending === 'too large' ? 100_000 : 2;
+      return { file, width: side, height: side, source: { width: side, height: side }, kept: { take: () => null, release } };
+    });
+    const work = result.current.replaceLayerContents(new File(['image'], 'new.heic', { type: 'image/heic' }));
+    if (ending === 'replaced') await work;
+    else await expect(work).rejects.toThrow();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('rejects a stale document after the image probe without allocating a stage', async () => {
     const { before, original, resources, result } = setup();
     let release!: (value: never) => void;

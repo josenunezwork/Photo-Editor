@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Aperture, Layers, SunMedium, X } from 'lucide-react';
+import { Layers, SunMedium, X } from 'lucide-react';
+import { Aperture } from '@/ui/icons/moreIcons';
 
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
@@ -11,9 +12,10 @@ import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogChoiceCards, DialogDetails, DialogIconTile, DialogPreviewStrip,
-  type DialogChoice, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, DialogPreviewStrip, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { IconButton } from '@/ui/primitives/IconButton';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { LayerPhotographicMergeReview } from './layerPhotographicMergeReviewModel';
 import { LAYER_PHOTOGRAPHIC_MERGE_REVIEW_COPY as COPY } from './layerPhotographicMergeReviewCopy';
@@ -78,7 +80,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const statusTone = phase === 'running' ? 'bg-control-fill' : phase === 'confirmed' ? 'bg-success-surface' : 'bg-warn-surface';
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-photographic-merge-dialog="true"
         onKeyDownCapture={closeTooltip.wake}
@@ -171,7 +173,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             ref={primaryRef} type="button">{WORKFLOW.fresh}</button> : null}
           {settled ? null : <button aria-describedby={blocked && status ? statusId : undefined} aria-disabled={blocked}
             className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:hover:ring-0 aria-disabled:active:scale-100'}
-            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button">{phase === 'running' ? COPY.creating : COPY.create}</button>}
+            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button"><SteadyLabel busy={phase === 'running'} rest={COPY.create} working={COPY.creating} /></button>}
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

@@ -4,7 +4,7 @@
  */
 
 import { hasRawImageExtension } from '@/lib/image/foreignImageFormat';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
 
@@ -13,6 +13,7 @@ import {
   LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE,
   LIBRARY_PROJECT_MISSING_ERROR,
 } from './libraryDb';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 
 /** Per-batch outcome: how many refs were added and which files were skipped. */
 export interface IngestSummary {
@@ -78,7 +79,7 @@ function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | 
  * A stopped ingest leads with the number of photos it was able to add.
  */
 export function ingestStoppedSummary(added: number, total: number, destination = ''): string {
-  return `Stopped after adding ${added.toString()} of ${countNoun(total, 'photo')}${destination}.`;
+  return `Stopped after adding ${countText(added)} of ${countNoun(total, 'photo')}${destination}.`;
 }
 
 /** The Import Results button's label (projectImportResultCopy.ts `review`); a test keeps the two equal. */
@@ -108,7 +109,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string,
     return alreadyInProjectSentence(already);
   }
 
-  const counted = `${summary.added.toString()} of ${countNoun(summary.total, 'photo')}`;
+  const counted = `${countText(summary.added)} of ${countNoun(summary.total, 'photo')}`;
   if (summary.storageFull?.startsWith(STORAGE_STOP_PREFIX)) {
     return `Storage is full, so the import stopped after ${counted}. The other files are unchanged. `
       + 'Remove saved photos or versions you no longer need, then add them again.';
@@ -132,6 +133,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string,
 export const INGEST_SKIP_REASONS = {
   rawConvert: 'camera RAW — convert to JPEG, PNG or TIFF to import',
   unsupportedFileType: 'file type not supported (try JPEG, PNG, WebP, HEIC, TIFF or PSD)',
+  rawOffline: 'camera RAW photos need an internet connection the first time',
   heicOffline: 'HEIC photos need an internet connection the first time',
   photoshopOffline: 'Photoshop files need an internet connection the first time',
   unsupportedTiff: 'unsupported TIFF layout — save as standard TIFF, PNG or JPEG',
@@ -140,10 +142,10 @@ export const INGEST_SKIP_REASONS = {
   tooLargeToStore: 'photo is too large to store in a project — keep it linked or resize it first',
   exceedsImportLimit: 'file is above the 512 MB import limit',
   exceedsUnpackedLimit: 'file is too large to open once unpacked',
+  emptyFile: 'file is empty (0 bytes)',
   damagedOrUnreadable: 'file may be empty or damaged',
 } as const;
 
-const PER_RECORD_SNAPSHOT_BUDGET_MESSAGE = 'Project document snapshot exceeds the per-record storage budget.';
 const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.svg', '.xcf', '.ai', '.eps', '.jxl', '.jp2'] as const;
 
 /**
@@ -169,6 +171,11 @@ export function classifyError(error: unknown): string {
     const name = typeof candidate.name === 'string' ? candidate.name : '';
     const message = typeof candidate.message === 'string' ? candidate.message : '';
 
+    if (name === 'RawDecoderUnavailableError') return INGEST_SKIP_REASONS.rawOffline;
+    if (name === 'RawImageDecodeError') {
+      if (candidate.code === 'unsupported') return INGEST_SKIP_REASONS.rawConvert;
+      if (candidate.code === 'too-large') return INGEST_SKIP_REASONS.exceedsUnpackedLimit;
+    }
     if (name === 'HeicDecoderUnavailableError') {
       return INGEST_SKIP_REASONS.heicOffline;
     }
@@ -194,7 +201,7 @@ export function classifyError(error: unknown): string {
     if (name === 'NotAllowedError' || name === 'SecurityError') {
       return INGEST_SKIP_REASONS.permissionDenied;
     }
-    if (message === PER_RECORD_SNAPSHOT_BUDGET_MESSAGE) {
+    if (message === PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE) {
       return INGEST_SKIP_REASONS.tooLargeToStore;
     }
     at = candidate.cause;

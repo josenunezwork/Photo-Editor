@@ -5,7 +5,7 @@ import { Blend, RotateCcw, X } from 'lucide-react';
 import { BLEND_IF_BANDS, BLEND_IF_CHANNEL_LABEL, blendIfTrackGradient, type BlendIfBand } from '@/lib/shell/blendIfMeta';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { BLEND_IF_CHANNELS, type BlendIf, type BlendIfChannel, type BlendIfRange } from '@/model/Layer';
-import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/properties/blendIfReviewOwner';
+import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/adjust/blendIfReviewOwner';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
   dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
@@ -14,6 +14,7 @@ import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BLEND_IF_EDITOR_COPY as COPY } from './blendIfReviewCopy';
 import { blendIfDraft, blendIfFieldName, boundedBlendIfText, resetBlendIfBand, reviewedBlendIf, reviewedBlendIfBand, type BlendIfDraft } from './blendIfReviewModel';
 
@@ -28,7 +29,7 @@ export interface BlendIfReviewProps {
   readonly dispatch: (owner: BlendIfReviewOwner, candidate: BlendIf) => BlendIfApplyResult;
 }
 
-const FIELD = 'focus-ring block h-8 w-full rounded border-0 bg-control-fill px-2 text-right text-[13px] text-primary tabular-nums transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:h-11';
+const FIELD = TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS;
 
 /** The range as a gradient strip with a tick at each endpoint; its numbers sit in the caption, not in a second grid. */
 function RangeStrip({ range, channel, label }: { readonly range: BlendIfRange | null; readonly channel: BlendIfChannel; readonly label: string }) {

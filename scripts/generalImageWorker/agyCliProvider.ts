@@ -7,8 +7,8 @@ import { runWorkerRaster } from './computePool';
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { currentGeneralImageProviderState, generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
-import { generalImageMissingCommandProblem, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
+import { generalImageProviderStateKindForCause, type GeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
+import { generalImageMissingCommandProblem, type GeneralImageEnginePinSide, type GeneralImageEngineProblem } from '@/lib/automation/generalImage/engineProblem';
 import { GEMINI_4_CARBON_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -20,14 +20,16 @@ import {
 } from '@/lib/automation/generalImage/types';
 import type { GeneralImageProviderBackend } from './provider';
 import { ImageServiceFailure } from './imageServiceFailure';
+import { refusedBeforeSending, UnsentModelTurnError } from './unsentModelTurnError';
 import { createPlannerRoutingPolicy, matchesProviderRoutingPolicy } from './policyIdentity';
-import { PlannerExecutableProfileError } from './claudeCliProcess';
+import { currentPlannerState, PlannerExecutableChangedError, PlannerExecutableProfileError, plannerUsageLimit, recheckClaudeExecutable } from './claudeCliProcess';
 import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage, formatSchemaTopLevelReminder } from './cliPlannerRetry';
 import {
   AGY_CLI_DEFAULT_MODEL,
   AGY_REFUSED_BEFORE_ANY_TURN,
   admitAgyStream,
   agyRefusalCause,
+  agyResetWaitMs,
   classifyAgyFailureText,
   projectAgyRequest,
   type AgyCliProjectedRequest,
@@ -135,6 +137,10 @@ export interface AgyCliGeneralImageProviderOptions {
   /** Maximum silence on the ACP output stream before retrying a hung turn once (default 120 s). */
   readonly inactivityTimeoutMs?: number;
   readonly executableProfile?: AgyCliExecutableProfile;
+  /** The profile was read from the installed build at this start, so a restart accepts an updated one; false for a fixed pin. */
+  readonly profileFollowsInstall?: boolean;
+  /** Set when accepting the installed build for this side in the saved settings surely clears a refusal (see acceptInstalledSides). */
+  readonly pinSide?: GeneralImageEnginePinSide;
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
@@ -165,6 +171,8 @@ export function resolveAgySessionReuse(option: AgySessionReuseMode | undefined, 
 }
 
 export const AGY_CLI_HALT_COOLDOWN_MS = 60_000;
+/** Most time the start-up warm-up may take before it gives up and leaves the first turn to start agy itself. */
+const AGY_CLI_WARMUP_TIMEOUT_MS = 30_000;
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback;
@@ -286,6 +294,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
+  const warmRunner = createAgyAcpWarmRunner();
+  // A version check whose process was not proved gone; the runner never saw that process.
+  let checkUnproved = false;
   const haltCooldownMs = bounded(options.haltCooldownMs, AGY_CLI_HALT_COOLDOWN_MS, 1_000, 3_600_000);
   // An uncertain cleanup refuses turns for a cooling-off period, then re-verifies the executable instead of
   // refusing every later request for the life of the engine.
@@ -304,11 +315,20 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     haltedAt = performance.now();
     haltedAtEpoch = Date.now();
     halted = true;
+    // The runner owns every start, so a turn already past the checks here is stopped there.
+    warmRunner.halt?.();
   };
   const stillHalted = () => {
     if (halted && performance.now() - haltedAt >= cooldownNow()) {
-      halted = false;
-      verified = null;
+      if (warmRunner.resume?.() === false) {
+        // The old process is still there: another, longer cooling-off instead of a second process beside it.
+        consecutiveHalts += 1;
+        haltedAt = performance.now();
+        haltedAtEpoch = Date.now();
+      } else {
+        halted = false;
+        verified = null;
+      }
     }
     return halted;
   };
@@ -320,8 +340,37 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     }
   };
   let verified: VerifiedClaudeExecutable | null = null;
-  const executable = async (signal: AbortSignal, deadline: number) => verified ??= await verifyAgyExecutable(path, signal, deadline, profile);
-  const warmRunner = createAgyAcpWarmRunner();
+  /**
+   * The approved executable. A file that is no longer the one verified (updated, reinstalled) is accepted again only by
+   * the same full check as at start: approved size, sha256 and version line. Different bytes are refused.
+   */
+  const executable = async (signal: AbortSignal, deadline: number): Promise<VerifiedClaudeExecutable> => {
+    const known = verified;
+    if (known) {
+      try {
+        await recheckClaudeExecutable(known, signal, deadline);
+        return known;
+      } catch (error) {
+        if (!(error instanceof PlannerExecutableChangedError)) throw error;
+        if (verified === known) verified = null;
+      }
+    }
+    const checked = await verifyAgyExecutable(path, signal, deadline, profile).catch((error: unknown) => {
+      if (error instanceof AgyCliCleanupUncertainError) { checkUnproved = true; halt(); }
+      throw error;
+    });
+    verified = checked;
+    return checked;
+  };
+  const executableProblem = (error: unknown): GeneralImageEngineProblem | null =>
+    error instanceof PlannerExecutableProfileError
+      // A fixed pin refuses this build after a restart too, so only a pin read at start may say that restarting helps.
+      ? options.profileFollowsInstall
+        ? { kind: 'cli-updated', tool: AGY_CLI_PLANNER_PROVIDER }
+        : { kind: 'cli-not-accepted', tool: AGY_CLI_PLANNER_PROVIDER, ...(options.pinSide ? { pin: options.pinSide } : {}) }
+      : generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
+  const warmupAbort = new AbortController();
+  let warming = null as Promise<void> | null;
   const sessionReuse = resolveAgySessionReuse(options.sessionReuse, process.env);
   // Opt-in reuse bookkeeping: the live warm session per key and the full prompt its history starts with.
   const liveSessions = new Map<string, { sessionId: string; head: readonly AgyPromptBlock[] }>();
@@ -329,12 +378,20 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const busyKeys = new Set<string>();
   const forgetSession = async (key: string) => {
     liveSessions.delete(key);
-    try { await warmRunner.closeSession?.(key); } catch { /* A failed close leaves the runner's own eviction rules in charge. */ }
+    try { await warmRunner.closeSession?.(key); } catch (error) {
+      // Any other failed close leaves the runner's own eviction rules in charge.
+      if (error instanceof AgyCliCleanupUncertainError) halt();
+    }
   };
   const reportedProviderState = (): GeneralImageProviderState | null => {
     if (halted) return { kind: 'halted', since: haltedAtEpoch, until: haltedAtEpoch + cooldownNow() };
-    providerState = currentGeneralImageProviderState(providerState, Date.now());
+    providerState = currentPlannerState(providerState, Date.now());
     return providerState;
+  };
+  /** A used-up quota, with its end when the text that refused this very turn said how long is left. */
+  const quotaUsedUp = (waitMs: number | null | undefined) => {
+    const now = Date.now();
+    return plannerUsageLimit(AGY_CLI_PLANNER_PROVIDER, typeof waitMs === 'number' ? now + waitMs : null, now);
   };
 
   return {
@@ -348,7 +405,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         } catch (error) {
           if (error instanceof AgyCliCleanupUncertainError) halt();
           verified = null;
-          missing = generalImageMissingCommandProblem(error, AGY_CLI_PLANNER_PROVIDER);
+          missing = executableProblem(error);
           reportUnavailable(error);
         }
       }
@@ -370,21 +427,21 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     },
     async propose(request, signal, deadlineAt) {
       if (signal.aborted || (deadlineAt !== undefined && Date.now() >= deadlineAt)) throw aborted();
-      if (stillHalted()) throw new GeneralImageModelTurnError('model-provider-unavailable');
+      if (stillHalted()) throw new UnsentModelTurnError('model-provider-unavailable');
       const route = request.routing.route;
       if (
         !matchesProviderRoutingPolicy(request, policy.policyId)
         || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))
       ) {
-        throw new GeneralImageModelTurnError('provider-refused');
+        throw new UnsentModelTurnError('provider-refused');
       }
       const selected = policy[route];
       const { model, effort } = routes[route];
       const reservedMicros = selected.maxCostMicrosPerCall;
       if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) {
-        throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:allowance', 'allowance-exhausted');
+        throw new UnsentModelTurnError('provider-refused', null, 'agy-cli:allowance', 'allowance-exhausted');
       }
-      if (inFlight >= policy.maxConcurrentModelCalls) throw new GeneralImageModelTurnError('provider-refused');
+      if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');
       const routeTimeoutMs = route === 'repair' ? Math.min(turnTimeoutMs, repairTurnTimeoutMs) : turnTimeoutMs;
       const deadline = performance.now() + Math.min(routeTimeoutMs, deadlineAt === undefined ? routeTimeoutMs : deadlineAt - Date.now());
       let hold: GeneralImageModelReceipt = { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: policy.policyId, route, model, reservedMicros, usage: null };
@@ -402,23 +459,33 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
       let protocolErrorRetries = 0;
       // The contract path the pending invalid-proposal retry asked to fix; cleared when a JSON-format retry replaces that note.
       let retriedProposalPath = null as string | null;
+      // False only while every attempt of this turn is known to have ended before its prompt was written to agy.
+      let maybeSent = false;
       const firstDispatch = () => invalidJsonRetries + invalidProposalRetries + inactivityRetries + protocolErrorRetries === 0;
       inFlight += 1;
       let turnResult: { proposal: NonNullable<ReturnType<typeof admitAgyStream>['proposal']>; receipt: GeneralImageModelReceipt };
       try {
         // Verified review contexts are keyed by the caller's request identity.
-        const projectedMain = await runWorkerRaster(signal, () => projectAgyRequest(request));
+        const projectedMain = await refusedBeforeSending(() => runWorkerRaster(signal, () => projectAgyRequest(request)));
         const projected = options.projectionVariant ? options.projectionVariant(projectedMain, request) : projectedMain;
-        let admitted: VerifiedClaudeExecutable;
-        try {
-          admitted = await executable(signal, deadline - 5000);
-        } catch (error) {
-          if (error instanceof AgyCliCleanupUncertainError) halt();
-          if (signal.aborted) throw aborted();
-          if (performance.now() >= deadline - 5000) throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
-          verified = null;
-          throw new GeneralImageModelTurnError('model-provider-unavailable');
-        }
+        const admit = async (): Promise<VerifiedClaudeExecutable> => {
+          try {
+            return await executable(signal, deadline - 5000);
+          } catch (error) {
+            if (error instanceof AgyCliCleanupUncertainError) halt();
+            if (signal.aborted) throw aborted();
+            // A second check follows an attempt; only a turn with no attempt that may have been sent gives its hold back.
+            const Refusal = maybeSent ? GeneralImageModelTurnError : UnsentModelTurnError;
+            if (performance.now() >= deadline - 5000) throw new Refusal('provider-refused', null, 'agy-cli:verify-deadline', 'turn-deadline');
+            verified = null;
+            reportUnavailable(error);
+            const problem = executableProblem(error);
+            if (problem) throw new Refusal('provider-refused', null, `agy-cli:${problem.kind}`, null, undefined, problem);
+            throw new Refusal('model-provider-unavailable');
+          }
+        };
+        let admitted = await admit();
+        let executableRechecked = false;
         let currentPromptBlocks: readonly AgyPromptBlock[] = projected.promptBlocks;
         let continuation = null as readonly AgyPromptBlock[] | null;
         if (sessionReuse === 'task-role') {
@@ -439,6 +506,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           let result: AgyProcessResult;
           const live = reuseKey !== null ? liveSessions.get(reuseKey) : undefined;
           const sendContinuation = live !== undefined && continuation !== null;
+          // The runner names its server before it writes a prompt, so a runner that failed without one wrote nothing.
+          let serverReady = false;
           try {
             result = await warmRunner.runTurn({
               ...(reuseKey !== null ? { sessionKey: reuseKey } : {}),
@@ -450,15 +519,17 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               promptBlocks: currentPromptBlocks,
               deadline,
               inactivityTimeoutMs,
-              onStart,
+              onStart: pid => { serverReady = true; return onStart?.(pid); },
               beforeDispatch,
             }, signal);
           } catch (error) {
+            maybeSent ||= serverReady;
             if (signal.aborted) throw aborted();
             if (error instanceof GeneralImageModelTurnError) throw error;
-            throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:process:setup');
+            throw new (maybeSent ? GeneralImageModelTurnError : UnsentModelTurnError)('provider-refused', null, 'agy-cli:process:setup');
           }
           processReceipt = result.receipt;
+          maybeSent ||= processReceipt.pid !== null && result.promptNeverSent !== true;
           sessionReused = result.sessionReused === true;
           continuationSent = sendContinuation && sessionReused && result.sessionId === live.sessionId;
           if (reuseKey !== null) {
@@ -472,6 +543,15 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           if (!processReceipt.groupAbsent || !processReceipt.workspaceRemoved) halt();
           else if (!halted) consecutiveHalts = 0;
           if (processReceipt.failure === 'spawn-error' && processReceipt.pid === null) verified = null;
+          // The file changed after this turn's check and before anything was sent: verify it once more, then send the one prompt.
+          if (processReceipt.failure === 'executable-changed') {
+            verified = null;
+            if (!executableRechecked && !halted && !signal.aborted && performance.now() < deadline - 5000) {
+              executableRechecked = true;
+              admitted = await admit();
+              continue;
+            }
+          }
           if (signal.aborted) throw aborted();
           if (processReceipt.failure !== null || processReceipt.exitCode !== 0) {
             // A silent ACP hang detected by the inactivity watchdog retries once while time remains, distinct from slow streaming.
@@ -500,14 +580,11 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               reported = AGY_CLI_USAGE_LIMIT;
               options.onUnavailable?.(AGY_CLI_USAGE_LIMIT);
             }
-            // A deadline or inactivity stop is named as such: its diagnostics include the warm server's shared stderr
-            // tail, which may hold an earlier or sibling turn's limit line.
+            // A deadline or inactivity stop is named as such: its diagnostics include what the shared
+            // server wrote during the turn, which may be a sibling turn's limit line.
             const timedOut = processReceipt.failure === 'deadline' || processReceipt.failure === 'inactivity';
             const refusalCause = processReceipt.failure === 'deadline' ? 'turn-deadline' : timedOut ? null : agyRefusalCause(result);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
-            if (stateKind) providerState = { kind: stateKind, since: Date.now() };
-            const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
-            const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
             // Decided from THIS turn's own prompt response (never the shared server diagnostics): a sibling failed by another
             // turn's error, or a turn whose reply had started, keeps its hold.
             // The cause behind that mark is read from this turn's own prompt error alone; an error that names no quota,
@@ -515,8 +592,19 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
               ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
               : null;
+            // Only the error that refused this turn may say when the quota comes back. The server's output during the
+            // turn may hold a sibling's line, whose wait is not this turn's.
+            const usedUp = stateKind === 'quota' ? quotaUsedUp(ownCause === 'provider-quota' ? agyResetWaitMs(result.ownPromptError ?? '') : null) : null;
+            if (stateKind) providerState = usedUp?.state ?? { kind: stateKind, since: Date.now() };
+            const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
+            const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
+            // Nothing was written to agy in any attempt, so nothing was sent and the hold goes back. A timeout or a cleanup
+            // that could not be proved stays uncertain, and so does a refusal of a prompt agy did receive.
+            if (!maybeSent && !timedOut && processReceipt.failure !== 'cleanup-uncertain') {
+              throw new UnsentModelTurnError('provider-refused', null, detail, refusalCause, undefined, usedUp?.problem);
+            }
             const noTurnRan = firstDispatch() && processReceipt.failure === 'protocol-error' && refusalCause !== null && ownCause !== null;
-            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause);
+            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, noTurnRan ? `${detail}${AGY_REFUSED_BEFORE_ANY_TURN}` : detail, refusalCause, undefined, usedUp?.problem);
           }
           stage = 'admission';
           const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
@@ -559,7 +647,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             }
             // A service notice (quota, rate limit, sign-in) read from the reply text is remembered and told like a process refusal.
             const noticeState = generalImageProviderStateKindForCause(error.refusalCause);
-            if (noticeState) providerState = { kind: noticeState, since: Date.now() };
+            const usedUp = noticeState === 'quota' ? quotaUsedUp(admission.resetWaitMs) : null;
+            if (noticeState) providerState = usedUp?.state ?? { kind: noticeState, since: Date.now() };
             if (error.refusalCause === 'provider-auth' && reported !== AGY_CLI_NOT_SIGNED_IN) {
               reported = AGY_CLI_NOT_SIGNED_IN;
               options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
@@ -569,7 +658,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             }
             // An agy notice on the first and only dispatch, with no usage: agy refused before any model turn ran.
             const noTurnRan = firstDispatch() && error.refusalCause !== null && usage === null;
-            throw new GeneralImageModelTurnError(error.reason, receipt, noTurnRan ? `${error.detail ?? ''}${AGY_REFUSED_BEFORE_ANY_TURN}` : error.detail, error.refusalCause);
+            throw new GeneralImageModelTurnError(error.reason, receipt, noTurnRan ? `${error.detail ?? ''}${AGY_REFUSED_BEFORE_ANY_TURN}` : error.detail, error.refusalCause, undefined, usedUp?.problem);
           }
           if (usage === null) {
             throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:usage');
@@ -620,8 +709,23 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
     async imageEdit() {
       throw new ImageServiceFailure('auth', 'notSent', 'The optional image service is unavailable.');
     },
+    warmup() {
+      warming ??= (async () => {
+        const deadline = performance.now() + AGY_CLI_WARMUP_TIMEOUT_MS;
+        try {
+          if (stillHalted()) return;
+          await warmRunner.warmup?.(await executable(warmupAbort.signal, deadline), warmupAbort.signal, deadline);
+        } catch (error) {
+          // Silent otherwise: the next status read or turn meets the same condition and reports it.
+          if (error instanceof AgyCliCleanupUncertainError) halt();
+        }
+      })();
+      return warming;
+    },
     async close() {
-      await warmRunner.close();
+      warmupAbort.abort();
+      try { await warmRunner.close(); } finally { await warming; }
+      if (checkUnproved) throw new AgyCliCleanupUncertainError();
     },
   };
 }

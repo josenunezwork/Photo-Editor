@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp } from './cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
-import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
+import { createAdjustmentNode, defaultCurveMap, OP_DEFINITIONS } from '@/engine/ops/registry';
 
 function makeGradientRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -119,9 +120,6 @@ describe('applyAdjustmentNodeToRaster', () => {
       96, 96, 96, 255,
       255, 0, 0, 255,
     ));
-    const legacy = applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 5, height: 1 }, null,
-      { type: 'black-white', params: {} }, ROLE_PROGRAM_SCHEMA);
-    expect(legacy.data).toEqual(source.data);
   });
 
   it('preserves pixels outside ROI, where alpha is zero, and where source alpha is zero', () => {
@@ -157,6 +155,22 @@ describe('applyAdjustmentNodeToRaster', () => {
     expect(out.data[activePixel]!).toBeGreaterThan(source.data[activePixel]!);
   });
 
+  it('draws or refuses every editor operation, and never returns the photo unchanged for one it lacks', () => {
+    const source = makeGradientRaster(8, 8);
+    for (const { type } of OP_DEFINITIONS) {
+      const { params } = createAdjustmentNode(type);
+      const run = () => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type, params });
+      if (isCpuAdjustmentOp(type)) expect(run, type).not.toThrow();
+      else expect(run, type).toThrow(AdjustmentUnavailableOnDeviceError);
+    }
+    // The end points of an alpha curve hold outwards, so this one makes an opaque photo translucent.
+    const curves = { ...defaultCurveMap(), alpha: [{ x: 0, y: 0 }, { x: 0.8, y: 0.8 }] };
+    expect(() => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type: 'curves', params: { curves } }))
+      .toThrow(AdjustmentUnavailableOnDeviceError);
+    expect(() => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type: 'color-fill', params: { subjectSafeMask: true } }))
+      .toThrow(AdjustmentUnavailableOnDeviceError);
+  });
+
   it('returns an exact copy when opacity is zero and rejects invalid ops or out-of-bounds ROI/matte', () => {
     const source = makeGradientRaster(8, 8);
     const fullRoi: PixelRect = { x: 0, y: 0, width: 8, height: 8 };
@@ -172,7 +186,7 @@ describe('applyAdjustmentNodeToRaster', () => {
     expect(() => applyAdjustmentNodeToRaster(source, fullRoi, null, {
       type: 'nonexistent-op' as AdjustmentNodeValue['type'],
       params: {},
-    })).toThrow(/Unsupported adjustment node type/);
+    })).toThrow(AdjustmentUnavailableOnDeviceError);
 
     expect(() => applyAdjustmentNodeToRaster(source, { x: 6, y: 0, width: 4, height: 4 }, null, {
       type: 'exposure',
@@ -330,9 +344,12 @@ describe('applyAdjustmentNodeToRaster', () => {
       const full = applyAdjustmentNodeToRaster(source, fullRoi, fullAlpha, node);
       expect(meanDeltaInRect(source, full, roi)).toBeGreaterThan(0);
       expect(maxOutsideMatteDelta(source, tight, roi, alpha)).toBe(0);
-      expect(tight.data.slice(transparent, transparent + 4)).toEqual(source.data.slice(transparent, transparent + 4));
-      expect(tight.data.filter((_, index) => index % 4 === 3))
-        .toEqual(source.data.filter((_, index) => index % 4 === 3));
+      // A blur softens a cut-out's edge, so it moves alpha as the editor does; the others never do.
+      if (node.type !== 'gaussian-blur') {
+        expect(tight.data.slice(transparent, transparent + 4)).toEqual(source.data.slice(transparent, transparent + 4));
+        expect(tight.data.filter((_, index) => index % 4 === 3))
+          .toEqual(source.data.filter((_, index) => index % 4 === 3));
+      }
       expect(maxOutsideMatteDelta(tight, full, roi, new Uint8Array(alpha.length))).toBe(0);
     });
   });

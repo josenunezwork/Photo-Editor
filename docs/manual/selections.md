@@ -10,7 +10,7 @@ out of a photograph.
 Everything described here works in both the **Essentials** and **Pro** workspaces, in a local
 development build and in a hosted or static build, with no sign-in and no network access. Two
 presentation details differ by workspace and are called out where they apply: which tools sit
-directly on the toolbar, and where the on-canvas selection HUD is drawn. The retained editor selection controls work locally.
+directly on the toolbar, and where the on-canvas selection bar is drawn. The retained editor selection controls work locally.
 
 ## What a selection actually is
 
@@ -36,24 +36,24 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
-| Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
+| **Select** menu | All, None, Reselect, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Transform Selection, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Smooth…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
+| Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**), Quick Selection (**Q**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
-| On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
+| On-canvas selection bar | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
 | Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
-In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, and Magic
-Wand live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
-still work). In **Pro**, all four are on the toolbar. The selection HUD is drawn at the top-left of
+In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, Magic
+Wand, and Quick Selection live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
+still work). In **Pro**, all five are on the toolbar. The selection bar is drawn at the top-left of
 the canvas in Essentials and at the bottom-left in Pro.
 
 ## Local Subject, Background, and Sky selection
 
 The **Select** menu also offers **Subject**, **Background**, **Replace Background…**, and **Sky…**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection or layer changes until you inspect the preview (**Replace Background…** live-previews choices on the canvas before **Keep**) and confirm (**Use Selection** for selection commands). Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
 
-The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labelled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
+The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is labeled **Sky (Experimental)** in the review dialog because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary proposal without changing the selection.
 
 After reviewing a **Subject** selection, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, or canvas changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
 
@@ -72,9 +72,12 @@ wand (**Smooth edge**) and Color Range (Smooth / Hard) expose an edge choice.
 Modifiers while dragging:
 
 - **Shift** constrains to a square (or circle). It overrides the ratio preset.
-- **Alt/Option** draws from the centre instead of from the corner.
+- **Alt/Option** draws from the center instead of from the corner.
+- **Space** moves the outline while you keep the button down; let go to carry on drawing. Lasso does the same.
 
-Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
+Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
+
+Ratio presets are **Free**, **Square**, **4:3**, **3:4**, **3:2**, **2:3**, **4:5**, **16:9**, and **9:16**. They only apply in
 **Drag** style.
 
 **Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **Width** and
@@ -87,7 +90,7 @@ nothing. History records `Marquee select`.
 **Exact size…** in the Marquee options opens Exact Size Selection, which lets you enter document-space X, Y, Width and
 Height for a rectangle or ellipse, with combine mode and feather. Current selection bounds can
 seed a new shape; they do not reconstruct an irregular selection. Invalid or out-of-document
-geometry stays visible for correction. Opening and cancelling make no selection change.
+geometry stays visible for correction. Opening and canceling make no selection change.
 
 Apply uses the same native selection operations and creates one History step. A changed document,
 selection, editing session or departed review requires reopening. The action is document-wide,
@@ -99,9 +102,10 @@ and History before making another selection.
 The **Freehand / Polygon / Circle** toggle chooses the mode.
 
 - **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
-- **Polygon**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
-  the canvas also closes it once at least three points exist. **Esc** abandons the in-progress
-  polygon.
+- **Polygon**: click to place each corner. **Enter** closes the shape once it has three corners; a double-click on
+  the canvas also closes it once at least three points exist. Hold **Shift** to snap the next edge to 45°.
+  **Backspace** or **Undo** (**Cmd+Z** / **Ctrl+Z**) removes the last corner and **Redo** puts it back; an edit
+  you made after that corner goes first; **Esc** abandons the in-progress polygon.
 - **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
   it becomes a selection.
 
@@ -132,10 +136,10 @@ Tool options:
 The dotted live segment is a preview only: nothing enters the selection or History until the
 boundary closes. The path solver works in a window around the current anchor and pointer. If that
 window would exceed 1,500,000 pixels — which happens when you move very far from the last anchor —
-the preview turns into a dashed grey straight line for that span. Drop an anchor closer in and edge
+the preview turns into a dashed gray straight line for that span. Drop an anchor closer in and edge
 snapping resumes. History records `Magnetic lasso select`.
 
-### Magic Wand — select by colour similarity (W)
+### Magic Wand — select by color similarity (W)
 
 Click a pixel; the wand selects pixels close enough to it.
 
@@ -146,14 +150,14 @@ Tool options:
 | **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
 | **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | Composite | Which quantity is compared |
 | **Touching / Everywhere** | — | Touching | Limit to pixels connected to the click point, or match everywhere in the sampled source |
-| **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbours as connected |
+| **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbors as connected |
 | **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
 | **Smooth edge** (pressed or not) | — | Pressed | Antialias the matched edge; release it to keep the edge hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |
 | **Preview** (pressed or not) | — | Pressed | Show a provisional outline under the pointer |
 
 `Composite` compares the largest of the red, green, and blue differences (a Chebyshev distance).
-`H`, `S`, and `V` compare hue, saturation, or value; hue treats a grey pixel and a coloured pixel as
+`H`, `S`, and `V` compare hue, saturation, or value; hue treats a gray pixel and a colored pixel as
 maximally different rather than wrapping around an undefined hue.
 
 With **Preview** on, hovering the canvas draws a lower-emphasis blue outline of what a click would
@@ -163,12 +167,27 @@ the **Threshold** readout keeps that seed's outline visible during the scrub and
 the pointer returns to the canvas. **Esc** clears the preview; so does leaving the canvas or
 switching tools.
 
-History records `Fuzzy select`.
+History records `Magic wand select`.
+
+### Quick Selection — paint over something to select it (Q)
+
+Paint over the thing you want. The outline grows out from the brush to the edges of what is under it, live while
+you drag, and settles on those edges at full size when you let go. It all runs on this device, with nothing to download.
+
+- With a selection already there, a stroke adds to it. Hold **Alt/Option**, or choose **Subtract** in the options bar,
+  to paint something out. Hold **Shift** to add while **Subtract** is chosen.
+- **[** and **]** change the brush size, and so does **Size** in the options bar (5–1000 px, 60 to start). The size is
+  this tool's own, so your paint brush keeps its size.
+- **All layers / This layer** (All layers to start) chooses whose edges it follows.
+- A larger brush reaches further past its ring. Over an even area it stops a little way beyond the ring, so paint
+  on to take more.
+- A crisp edge gets a crisp outline. A soft one, such as hair or a blurred background, keeps some of its softness.
+- **Esc** drops the stroke. Each stroke is one History step, `Quick selection`.
 
 ## Selection algebra: New, Add, Subtract, Intersect
 
 The **Selection mode** toggle in the tool options bar decides how a new shape combines with what is
-already selected. The four buttons are labelled **New**, **Add**, **Subtract**, and **Intersect**.
+already selected. The four buttons are labeled **New**, **Add**, **Subtract**, and **Intersect**.
 
 | Mode | Internal name | Per-pixel rule | Tooltip |
 | --- | --- | --- | --- |
@@ -181,8 +200,8 @@ Because the arithmetic runs on fractional coverage, the modes behave sensibly on
 two 50% areas gives 100%, subtracting a 30% area from a 100% area leaves 70%, and intersecting takes
 the lower of the two.
 
-When there is no current selection, **Add** and **Intersect** behave like **New**, and **Subtract** produces an
-empty selection.
+When there is no current selection, every mode behaves like **New** in the selection tools and in **Subject** and
+**Background**.
 
 The same four modes appear, with fuller labels, in three other places:
 
@@ -192,7 +211,9 @@ The same four modes appear, with fuller labels, in three other places:
   Layer Bounds from Selection", and so on).
 
 The mode stays where you leave it until you change it. With a selection already on the photo, holding
-**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click.
+**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click. The mode is set
+by the first click of a Polygon or Magnetic Lasso trace; keys pressed later in the trace do not change it.
+The mode buttons and the pointer show the mode in force while the keys are down.
 
 ## Feather and antialiasing
 
@@ -201,7 +222,7 @@ Two different softenings are in play.
 **Antialiasing** is edge coverage from geometry. Marquee and lasso shapes are sampled at four
 sub-positions per pixel, so a diagonal or curved edge lands on partial coverage automatically. There
 is no toggle for this. The wand and Color Range instead expose a smooth-or-hard edge choice (the wand's **Smooth edge** button), because their edge
-comes from a colour comparison rather than from geometry.
+comes from a color comparison rather than from geometry.
 
 **Feather** is a Gaussian blur of the mask. The **Feather** field (0–256 px, default 0) applies it at the
 moment a marquee, lasso, magnetic-lasso, or wand selection is committed. Internally the radius is
@@ -214,25 +235,42 @@ as `feather N px`, and what a stored selection carries when you save it.
 
 ## The Select menu
 
-### All, None, Invert
+### All, None, Reselect, Invert
 
 | Command | Shortcut | Effect |
 | --- | --- | --- |
 | **Select ▸ All** | **Cmd/Ctrl+A** | Sets every pixel to fully selected. History: `Select all` |
 | **Select ▸ None** | **Cmd/Ctrl+D** | Clears the selection entirely (back to unrestricted). History: `Select none` |
+| **Select ▸ Reselect** | **Shift+Cmd/Ctrl+D** | Brings back the last selection you let go of, exactly as it was. History: `Reselect` |
 | **Select ▸ Invert** | **Shift+Cmd/Ctrl+I** | Replaces each value with `1 − value`. History: `Invert selection` |
 
-All three are disabled without an open document. The shortcuts are ignored while a text field has
-focus.
+All four are disabled without an open document, and **Invert** is off while nothing is selected. **Reselect** is
+on while nothing is selected and the last selection you dropped in this document still fits it; one is kept,
+until you close or reload the app. The
+shortcuts are ignored while a text field has focus.
 
-Invert is a literal per-pixel inversion, with no special case for the empty state. Inverting when
-nothing is selected produces an *empty* selection, not a full one; inverting a full **Select All**
-produces an empty selection too. See [What can go wrong](#what-can-go-wrong).
+Inverting a full **Select All** produces an *empty* selection. A plain click with Marquee or Lasso lets it go. See [What can go wrong](#what-can-go-wrong).
+
+### Transform Selection
+
+Puts a box around the outline so you can place it by hand. Only the selection changes, never the photo.
+
+- Drag inside the box to move it, a handle to scale it, and outside the box to turn it.
+- While scaling, **Shift** keeps the proportions and **Alt/Option** scales from the center. While turning, **Shift**
+  holds to steps of 15°. While moving, **Shift** keeps to one axis.
+- The arrow keys move the box 1 px, or 10 px with **Shift**. **Cmd/Ctrl+Z** closes the box,
+  unless you edited the photo after you last changed it: then that edit goes first.
+- **W**, **H** and **Angle** in the bar take typed numbers, in pixels and degrees. The box keeps its center.
+- **Enter**, a double-click inside or **Apply** commits one History step, `Transform selection`. **Esc** or
+  **Cancel** leaves the selection as it was, and so does changing tools.
+
+Soft edges stay soft. Whatever lands outside the photo is cut off when you apply, and a box that is wholly off
+the photo cannot be applied.
 
 ### Feather…, Grow…, Shrink…, Border…
 
 These four open **Refine Selection**, a small nonmodal panel beside the canvas. Choose an adjustment
-and a **Radius** (0–1024). The panel remembers each adjustment's radius during this visit. Editing
+and a **Radius** (0–1024; the slider covers the first 100 px, and larger values are typed). The panel remembers each adjustment's radius during this visit. Editing
 the radius does not change the selection. **View** shows the expected result on the canvas as **Marching Ants**,
 **Overlay**, **On Black**, **On White** or **Black and White**. **Expected size and position** gives
 its bounds. For example, Grow 8 px on a 240 × 180 px selection at
@@ -300,7 +338,7 @@ each leave your current selection and your History untouched and say so:
 - "This layer has no light pixels to select."
 
 Each also has its own unavailable sentence for a layer that cannot supply the source at all, rather
-than the generic *unavailable* every greyed command used to share.
+than the generic *unavailable* every grayed command used to share.
 
 ### Color Range…
 
@@ -313,7 +351,7 @@ title names.
 
 | Field | Range / values | Seeded from |
 | --- | --- | --- |
-| **Reference** | a colour swatch (`#rrggbb`) | the current foreground colour |
+| **Reference** | a color swatch (`#rrggbb`) | the current foreground color |
 | **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | the wand's **Select by** |
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
 | **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
@@ -327,7 +365,8 @@ With no document open, **Select Colors** is disabled and the line "Open a photo 
 
 While the dialog is open the canvas previews the match as a blue outline, recomputed about 150 ms
 after you stop changing a control. The preview is presentation only — `document.selection` and
-History move exactly once, when you press **Select Colors**.
+History move exactly once, when you press **Select Colors**. If no pixels match, it says so and changes
+nothing.
 
 Color Range samples the merged composite once when the dialog opens and reuses those pixels for the
 rest of the dialog session. If the document changes underneath (for example from another window or
@@ -344,12 +383,15 @@ While Quick Mask is on:
 - The **unselected** area is tinted red at 50% opacity. Alpha per pixel is `0.5 × (1 − coverage)`, so
   a feathered edge reads as a soft red ramp and a fully selected area is untinted. The pasteboard
   outside the canvas is never tinted.
+- With Brush, Pencil or Eraser in hand, the color swatches in the options bar change the tint to yellow, green or blue, for a red subject. The choice is
+  remembered, and a layer mask's Overlay view uses it too.
 - Marching ants for the committed selection are not drawn — the tint replaces them. Wand and Color
   Range *previews* still draw their outlines.
 - **Brush**, **Pencil**, and **Eraser** paint the selection mask instead of any layer:
-  - White paints selection in, black paints it out, mid-greys paint partial coverage. The value used
-    is the sRGB luma of the current foreground colour.
-  - The eraser always removes coverage, whatever the foreground colour is.
+  - White paints selection in and black paints it out. The swatches are pure white and black while Quick Mask is
+    on, starting with white, and your painting colors come back when you leave. **Select** and **Remove** in the
+    options bar, or **X**, switch between them. Lower **Opacity** or **Flow** paints partial coverage.
+  - The eraser always removes coverage, whichever color is in front.
   - Brush size, hardness, opacity, flow, spacing, smoothing, and custom brush tips all apply.
   - The stroke is not clipped by the selection it is editing, and it works even when the active
     layer is locked, is a group, or does not exist.
@@ -377,7 +419,7 @@ Destructive pixel commands — **Delete**, foreground/background fill (**Alt+Bac
 **Cmd/Ctrl+Backspace**), **Cut Pixels** (**Cmd/Ctrl+X**), **Content-Aware Fill**, **Smooth Fill**,
 **Remove Red-eye**, baked **Image** photo actions, and **Match Color** — are refused aloud while
 Quick Mask is on so they cannot mutate layer pixels under the red overlay. To reshape the mask
-itself use **Select ▸ Refine Edge…**, **Feather…**, **Grow…**, **Shrink…**, or **Border…**.
+itself use **Select ▸ Refine Edge…**, **Feather…**, **Grow…**, **Shrink…**, **Border…**, or **Smooth…**.
 
 The tint raster is capped at 4,000,000 screen pixels and is nearest-sampled above that, so a very
 large document cannot make the overlay allocate a document-resolution buffer.
@@ -397,8 +439,9 @@ The dialog says so before it happens. It lists what the document already has, wi
 the eight-per-document cap; it names the slot a repeated name would replace and calls the action
 **Replace** rather than **Save**; and it names the auto-number an empty field will take. Stored
 selections are reversible document edits: Save, Replace, Rename and Delete each mark the document unsaved
-and add one History entry. Undo restores the previous stored records. **Load** and **Delete**
-open with the keyboard on the **Source** picker, the control those modes exist to use.
+and add one History entry. Undo restores the previous stored records. **Load**
+opens with the keyboard on **Apply to Selection**, so Enter loads the selection shown; **Delete** opens on the
+**Source** picker.
 
 The item is disabled without a selection ("Make a selection before saving it").
 
@@ -491,9 +534,9 @@ retained History, opening refuses instead of silently dropping capacity-exceedin
 documents and records needed for Undo are protected from cache pruning. Permanently retiring
 History releases its saved-selection reservations; ordinary Undo keeps them for Redo.
 
-Save Project captures the exact stored-record list together with the document. New tiled crash
-checkpoints also preserve the complete named collection, including parked tabs. Older checkpoints
-may omit it. Invalid or over-capacity recovery records refuse restoration and keep the checkpoint
+Save Project captures the exact stored-record list together with the document. New recovery
+copies also preserve the complete named collection, including parked tabs. Older copies
+may omit it. Invalid or over-capacity recovery records refuse restoration and keep the copy
 available. Recovery counts each serialized coverage record against its limits, even when native
 records share memory. Library tile snapshots still omit named selections; use a `.gimpshop` file
 for a deliberate portable save.
@@ -522,17 +565,18 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 
 - **Painting.** Brush, pencil, eraser, and the retouch tools multiply their per-pixel coverage by
   the selection value at that document pixel, so a feathered selection produces a feathered stroke
-  boundary. Paint, fill, and adjustment or filter clipping respect the active selection where the
-  operation supports it.
+  boundary. Paint and fill respect the active selection where the operation supports it.
+- **Adjustments and filters.** One added while something is selected changes only that area and keeps
+  it after the selection changes. See
+  [An adjustment keeps the area it was made in](adjustments.md#an-adjustment-keeps-the-area-it-was-made-in).
 - **Cut.** **Cmd/Ctrl+X** cuts the selected pixels of the active unlocked raster layer to the
   clipboard. With no selected pixels on that layer it reports "No selected pixels on the active
   layer."; with no suitable layer, "Select an unlocked raster layer to cut pixels."
 - **Content-Aware Fill** and **Smooth Fill** (Edit menu) both require an unlocked raster
   layer *and* a selection, and both need surrounding pixels outside the selection to sample from.
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for
-  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact while
-  layer positions, guides and selection coverage shift into the cropped canvas. It can be undone from
-  History.
+  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact. Layer
+  positions, guides and selection coverage shift into the cropped canvas. One Undo brings it back.
 - **Layer ▸ Masks ▸ Reveal Selection** (or **Hide Selection**) turns the selection into a layer mask, which is the
   reversible way to hide part of a layer instead of deleting it.
 - **Layer geometry commands** — Center Layer in Selection, Align Layer to Selection …, Snap Layer to
@@ -546,9 +590,9 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 The **status bar** shows `Selection:` followed by, for example, `240 × 180 px · box 3.2% of canvas ·
 feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
 selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
-canvas HUD reports the weighted coverage. Its tooltip adds the origin.
+selection bar reports the weighted coverage. Its tooltip adds the origin.
 
-The **on-canvas selection HUD** appears whenever the selection has bounds, and shows its size and any
+The **on-canvas selection bar** appears whenever the selection has bounds, and shows its size and any
 feather beside four buttons:
 
 - **Fit selection in view**
@@ -571,6 +615,9 @@ Coverage: 38214 px weighted (0.3%)
 its pixel count. On success the toast reads "Copied selection status"; with no selection, "Make a
 selection before copying selection status".
 
+The outline runs where coverage crosses one half. A selection that never reaches it, such as one light Quick Mask
+stroke, is active with no outline, and the HUD says "less than half selected, so no outline".
+
 The **marching ants** outline is extracted once per mask, viewport, and canvas-size change, then
 animated. Above a fixed complexity budget the app switches to a faithful, visible-resolution raster
 boundary (capped at 4,000,000 screen pixels) rather than drawing an unbounded path or misrepresenting
@@ -578,7 +625,7 @@ a scattered mask as its bounding rectangle. At zooms below 100% a screen pixel s
 selected document pixel falls under it, so a sparse selection does not silently collapse into a box.
 
 In the **History** panel, selection steps carry the `Selection` kind filter — click it to show only
-`Marquee select`, `Fuzzy select`, `Invert selection`, `Feather selection`, and their siblings.
+`Marquee select`, `Magic wand select`, `Invert selection`, `Feather selection`, and their siblings.
 History rows also carry composite thumbnails: hovering a row, or focusing it from the keyboard,
 scrubs that past state onto the canvas as a preview without committing anything, which is a quick way
 to confirm which step introduced the selection you want back.
@@ -604,15 +651,13 @@ The older reviewed-run selection workflow is retired. Ask and the retained edito
 The same Color Range command is also reachable headlessly through `run-editor-command` with the full
 `editor.select.color-range` parameter set. It commits through exactly the same maths as the dialog,
 and refuses with a code when there is no document ("Color Range needs an open document.") or no rendered canvas ("Color Range needs a rendered document to
-sample."). A colour that matches nothing gives an empty selection.
+sample."). Unlike the dialog, a color that matches nothing gives an empty selection.
 
 ## What can go wrong
 
-**"I inverted and now nothing paints."** Invert is a literal `1 − value` with no empty-state special
-case. Inverting when nothing is selected, or inverting a full **Select All**, leaves an *empty*
-selection: every pixel at 0. The status bar reads "No selection" because the bounds are empty, but
-paint strokes are still being multiplied by zero, so nothing appears. Press **Cmd/Ctrl+D**
-(**Select ▸ None**) to clear the mask completely and restore unrestricted editing.
+**"I inverted and now nothing paints."** Inverting a full **Select All** leaves an *empty* selection:
+every pixel at 0, so edits change nothing. The note at the bottom of the canvas says so. Click the photo
+with Marquee or Lasso, or press **Cmd/Ctrl+D** (**Select ▸ None**), to clear it.
 
 **The Magic Wand does nothing when I click.** The wand needs an active, unlocked **raster** layer,
 even in **Merged** mode. If the active layer is a group, an adjustment layer, or locked, the click is
@@ -622,7 +667,8 @@ ignored without a message. Select a raster layer and unlock it.
 usually because there is no rendered canvas yet. Close the dialog, let the document draw, and try
 again.
 
-**Color Range matched nothing.** Raise the **Threshold**, or change **Select by** — matching on `Composite` at a low
+**“No pixels match. Raise Threshold or pick another color.”** Color Range matched nothing, so it
+kept your selection and left the dialog open. Raise **Threshold**, pick another **Reference**, or change **Select by** — matching on `Composite` at a low
 threshold is strict.
 
 **A paint tool does nothing and shows a red canvas.** Quick Mask is on. The toast "Quick mask is on:
@@ -650,8 +696,7 @@ layer really is fully transparent. Neither changes the current selection.
 anchor closer in; snapping resumes on the next segment.
 
 **A marquee drag committed nothing.** The rectangle was smaller than 1 × 1 px after clamping to the
-canvas. Note also that **Esc** does not cancel a marquee drag (it cancels lasso, magnetic lasso,
-crop, and transform); drag back to a zero-area box instead, or undo after release.
+canvas. **Esc** also cancels a drag in progress.
 
 **A lasso committed nothing.** Freehand and polygon both need at least three points.
 
@@ -663,8 +708,11 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Lasso | **L** |
 | Magnetic Lasso | **Shift+W** |
 | Magic Wand | **W** |
+| Quick Selection | **Q** |
+| Quick Selection brush size | **[** / **]** |
 | Select all | **Cmd/Ctrl+A** |
 | Deselect | **Cmd/Ctrl+D** |
+| Bring back the last selection | **Shift+Cmd/Ctrl+D** |
 | Invert selection | **Shift+Cmd/Ctrl+I** |
 | Toggle Quick Mask | **Shift+Q** |
 | Mask or pixel alpha to selection (without switching layer) | **Cmd/Ctrl-click** the mask or pixel thumbnail |
@@ -672,14 +720,14 @@ crop, and transform); drag back to a zero-area box instead, or undo after releas
 | Cut selected pixels | **Cmd/Ctrl+X** |
 | Close polygon lasso / magnetic lasso | **Enter** |
 | Remove last magnetic-lasso anchor | **Backspace** or **Delete** |
-| Cancel lasso or magnetic lasso | **Esc** |
+| Cancel a marquee, lasso or magnetic lasso | **Esc** |
 | Clear the wand's hover preview | **Esc** |
 | Constrain marquee to a square | **Shift**-drag |
-| Draw marquee from the centre | **Alt/Option**-drag |
+| Draw marquee from the center | **Alt/Option**-drag |
 | Search Commands | **Cmd/Ctrl+K** |
 
 **Help ▸ Keyboard Shortcuts** (**?**) lists these across its sections: **Select** holds Select all,
-Select none, Invert selection, Quick mask, and the mask thumbnail gestures; **Tools** holds
+Select none, Reselect, Invert selection, Quick mask, and the mask thumbnail gestures; **Tools** holds
 the four tool keys; **Edit** holds Cut pixels; **Canvas and Pointer** holds Enter and Esc; and
 **Search Commands** holds Cmd/Ctrl+K. The Shift/Alt marquee modifiers and Backspace anchor-removal
 keys live in this table.

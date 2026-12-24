@@ -65,12 +65,14 @@ const AGENT_WORKSPACE_LEDGER_KEY = 'gimpshop:agentWorkspaceLedgerOpen';
 const AGENT_WORKSPACE_SHARED_WIDTH_KEY = 'gimpshop:agentWorkspaceSharedWidth';
 const AGENT_WORKSPACE_DOCK_BESIDE_ASK_KEY = 'gimpshop:agentWorkspaceDockBesideAsk';
 
+/** Script twin of `--toolbar-w`; the same in Essentials and Pro. */
+export const TOOL_RAIL_WIDTH = 52;
+
 /*
  * Ask and the panel dock share a desktop row when the photo keeps a usable width:
  * rail | canvas | 4 px | Ask | 4 px | dock. The separate shared-width preference
  * keeps resizing this row from overwriting the ordinary column's width.
- * At 1280 px, a 360 px Ask and 240 px dock leave 620 px in Essentials (52 px rail)
- * or 584 px in Pro (88 px rail). Wider panels fall back to the single column
+ * At 1280 px, a 360 px Ask and 240 px dock leave 620 px for the photo. Wider panels fall back to the single column
  * whenever they would leave less than 560 px for the photo.
  */
 export const AGENT_WORKSPACE_SHARED_ROW_MIN_VIEWPORT_WIDTH = 1280;
@@ -88,7 +90,7 @@ export function clampAgentWorkspaceSharedWidth(width: number, max = AGENT_WORKSP
 
 export interface AgentWorkspaceSharedRowInput {
   readonly viewportWidth: number;
-  /** The tool rail's width: 52 px, or 88 px for Pro's two-column rail. */
+  /** The tool rail's width (`TOOL_RAIL_WIDTH`). */
   readonly toolbarWidth: number;
   /** The dock's own (persisted) width. */
   readonly dockWidth: number;
@@ -339,6 +341,8 @@ interface AgentWorkspaceLayoutState {
   editorAskBeforeHub: SavedEditorAskContext | null;
   /** Active transient Keep/Inspect leases started from Hub Ask so temporary document tabs do not retire Hub Ask. */
   hubAskTransientLeaseCount: number;
+  /** Ask Keeps running from a project page, each saving its photos behind it: the page stays in reach but writes nothing. */
+  hubKeepCount: number;
   showAskOnPhotoOpen: boolean;
   /** Ask and the legacy workspace share one shell; this preference grants no work. */
   surface: 'legacy' | 'ask';
@@ -456,6 +460,7 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   hubAskProjectId: null,
   editorAskBeforeHub: null,
   hubAskTransientLeaseCount: 0,
+  hubKeepCount: 0,
   showAskOnPhotoOpen: loadShowAskOnPhotoOpen(),
   surface: 'ask',
   editorPanelsVisible: false,
@@ -645,6 +650,36 @@ export function acquireHubAskTransientLease(): () => void {
       hubAskTransientLeaseCount: Math.max(0, state.hubAskTransientLeaseCount - 1),
     }));
   };
+}
+
+/** Holds the project page for one Keep, or for a whole Keep All so the page does not flicker between its photos. */
+export function beginHubKeep(): () => void {
+  let released = false;
+  useAgentWorkspaceStore.setState((state) => ({ hubKeepCount: state.hubKeepCount + 1 }));
+  return () => {
+    if (released) return;
+    released = true;
+    useAgentWorkspaceStore.setState((state) => ({ hubKeepCount: Math.max(0, state.hubKeepCount - 1) }));
+  };
+}
+
+/** Said when a press or chord outside the project page is refused while Ask keeps photos behind it. */
+export const HUB_KEEP_WAIT = 'Ask is still keeping photos. Try again when it finishes.';
+
+export function hubKeepRunning(): boolean {
+  return useAgentWorkspaceStore.getState().hubKeepCount > 0;
+}
+
+/**
+ * Input the busy fences let through while a Keep runs behind the project page: presses and plain keys on the page
+ * itself, which refuses its own writes meanwhile. Drops, pastes and the app's chords still wait.
+ */
+export function hubKeepLetsThrough(event: Event): boolean {
+  if (!hubKeepRunning()) return false;
+  if (!(event.target instanceof Element) || !event.target.closest('[data-project-detail]')) return false;
+  if (event.type !== 'keydown') return event.type === 'click' || event.type === 'pointerdown' || event.type === 'contextmenu';
+  const key = event as KeyboardEvent;
+  return !key.ctrlKey && !key.metaKey && !key.altKey;
 }
 
 /** Open Ask without changing the editor's dock or starting work. */

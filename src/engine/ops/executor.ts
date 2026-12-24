@@ -1,4 +1,7 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { adjustmentAreaKey } from '@/model/AdjustmentArea';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
+import type { Document } from '@/model/Document';
 import type { DocumentLutAssets, LutAsset } from '@/model/LutAsset';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import { linearToSrgbChannel } from '@/lib/color/color';
@@ -30,6 +33,7 @@ import {
   stringParam,
   tuple3Param,
 } from './curveMath';
+import { AdjustmentAreaTextures } from './adjustmentAreaTextures';
 import { exactGaussianDirectFits, gaussianPyramidPlan } from './gaussianPyramid';
 import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
@@ -39,7 +43,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -175,24 +179,22 @@ function fillCacheFramebuffer(
 function layerEffectKeyParts(
   sourceRevision: number | string,
   source: { readonly width: number; readonly height: number },
-  selectionClip: SelectionClip | null,
   samplingMask: Texture | null,
   frame: DocumentCoordFrame | null | undefined,
   exactSpatialOps: boolean | undefined,
 ): { head: string; tail: string } {
-  const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
   const coordKey = frame ? `:doc:${frame.glOriginX},${frame.glOriginY},${frame.fullWidth},${frame.fullHeight}` : '';
   const exactKey = exactSpatialOps ? ':exact' : '';
   const maskKey = samplingMask ? ':mask:' + String(samplingMask.storageMutationGeneration) : '';
   return {
     head: String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height),
-    tail: selectionKey + coordKey + exactKey + maskKey,
+    tail: coordKey + exactKey + maskKey,
   };
 }
 
 /** The identity of one enabled node inside a layer's effect stack: any change to it recomputes that node and all above it. */
 function effectNodeHash(effect: AdjustmentNode): string {
-  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${effect.selection ?? ''}:${stableParamHash(effect.params)}`;
+  return `${effect.id}:${effect.type}:${effect.opacity ?? 1}:${adjustmentAreaKey(effect.area)}:${stableParamHash(effect.params)}`;
 }
 
 // ── 2. Execution Result Contracts ───────────────────────────────────────────────
@@ -200,18 +202,6 @@ function effectNodeHash(effect: AdjustmentNode): string {
 export interface EffectResult {
   texture: Texture;
   framebuffer: Framebuffer | null;
-}
-
-export interface SelectionClip {
-  texture: Texture;
-  documentSize: readonly [number, number];
-  layerOffset: readonly [number, number];
-  layerSize: readonly [number, number];
-  layerRotation: number;
-  layerIsDocument: boolean;
-  /** Optional quad forward map (source texture px → document px); null keeps the affine path. */
-  layerHomography: Homography | null;
-  cacheKey: string;
 }
 
 // ── 3. GPU Operation Executor ─────────────────────────────────────────────────
@@ -259,6 +249,7 @@ export class OpExecutor {
   private static readonly MAX_RETAINED_LUTS = 128;
   private readonly lut3dCache = new Map<string, Lut3dCacheEntry>();
   private lutAssets: DocumentLutAssets = {};
+  private readonly areaTextures: AdjustmentAreaTextures;
   /** Optional full-document GL coordinate frame when rendering a windowed Ask draft region. */
   private docCoordFrame: DocumentCoordFrame | null = null;
   /** Reused column-major upload buffer for the optional quad clip homography. */
@@ -271,6 +262,7 @@ export class OpExecutor {
     this.formats = formats;
     this.pool = pool;
     this.quad = quad;
+    this.areaTextures = new AdjustmentAreaTextures(gl);
     this.programCache = new ProgramCache(gl, fullscreenVertexShader);
   }
 
@@ -306,6 +298,28 @@ export class OpExecutor {
     ];
   }
 
+  /**
+   * Called by the compositor before each document render, so an area no adjustment uses any more frees its texture.
+   */
+  keepAdjustmentAreas(document: Pick<Document, 'layers'>): void {
+    this.areaTextures.keepOnly(new Set(documentAdjustmentAreaRecords(document).map((record) => record.id)));
+  }
+
+  /** True while something drawn since {@link forgetRefusedAreas} lacks an adjustment whose area the card refused. */
+  get drewWithoutAnArea(): boolean {
+    return this.areaTextures.drewWithout;
+  }
+
+  /**
+   * True when the graphics card refused an area since the last call. Every cached layer result is then stale: a group's
+   * or an adjustment layer's key names the layers below it, not whether their areas were drawn.
+   */
+  forgetRefusedAreas(): boolean {
+    if (!this.areaTextures.takeRefusal()) return false;
+    for (const layerId of new Set([...this.layerCache.keys(), ...(this.prefixCache?.keys() ?? [])])) this.markLayerStale(layerId);
+    return true;
+  }
+
   /** Called by the compositor for each document render; no global asset registry exists. */
   setDocumentLutAssets(assets: DocumentLutAssets): void {
     this.lutAssets = assets;
@@ -327,14 +341,13 @@ export class OpExecutor {
     source: Texture,
     effects: AdjustmentNode[],
     sourceRevision: number | string,
-    selectionClip: SelectionClip | null = null,
     samplingMask: Texture | null = null,
   ): Texture | null {
     const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
     if (enabled.length === 0) {
       return source;
     }
-    const { head, tail } = layerEffectKeyParts(sourceRevision, source, selectionClip, samplingMask, this.docCoordFrame, this.exactSpatialOps);
+    const { head, tail } = layerEffectKeyParts(sourceRevision, source, samplingMask, this.docCoordFrame, this.exactSpatialOps);
     const key = head + ':' + effectsHash(enabled) + tail;
     const cached = this.layerCache.get(layerId);
     return cached && cached.key === key ? cached.framebuffer.texture : null;
@@ -345,7 +358,6 @@ export class OpExecutor {
     source: Texture,
     effects: AdjustmentNode[],
     sourceRevision: number | string,
-    selectionClip: SelectionClip | null = null,
     samplingMask: Texture | null = null,
   ): Texture {
     const enabled = effects.filter((effect) => effect.enabled && !isNeutralShadowsHighlights(effect));
@@ -355,7 +367,7 @@ export class OpExecutor {
       return source;
     }
 
-    const { head, tail } = layerEffectKeyParts(sourceRevision, source, selectionClip, samplingMask, this.docCoordFrame, this.exactSpatialOps);
+    const { head, tail } = layerEffectKeyParts(sourceRevision, source, samplingMask, this.docCoordFrame, this.exactSpatialOps);
     const baseKey = head + tail;
     const key = head + ':' + effectsHash(enabled) + tail;
     const cached = this.layerCache.get(layerId);
@@ -431,10 +443,9 @@ export class OpExecutor {
             source,
             enabled,
             cached,
-            selectionClip,
             samplingMask,
           )
-        : this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+        : this.applyEffects(source, enabled, source.width, source.height, samplingMask);
     } catch (error) {
       // Eviction now precedes the stack, so a throwing pass must not strand the
       // framebuffer it handed back: nothing else references it any more.
@@ -474,11 +485,10 @@ export class OpExecutor {
     source: Texture,
     enabled: AdjustmentNode[],
     previousCached: CachedLayerEffects | undefined,
-    selectionClip: SelectionClip | null,
     samplingMask: Texture | null,
   ): EffectResult {
     if (!this.prefixCache || enabled.length < 2) {
-      return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+      return this.applyEffects(source, enabled, source.width, source.height, samplingMask);
     }
 
     const prefixEntry = this.prefixCache.get(layerId);
@@ -511,7 +521,6 @@ export class OpExecutor {
             enabled.slice(startIdx, targetPrefixLen),
             source.width,
             source.height,
-            selectionClip,
             samplingMask,
           );
           // The extended checkpoint was rendered from the old one, which is no longer read.
@@ -526,7 +535,7 @@ export class OpExecutor {
           if (this.activeEffectInputContext) {
             this.activeEffectInputContext.upstreamHash = nodeHashes.slice(0, targetPrefixLen).join('|');
           }
-          return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, selectionClip, samplingMask);
+          return this.applyEffects(nextFb.texture, enabled.slice(targetPrefixLen), source.width, source.height, samplingMask);
         }
       }
       if (this.activeEffectInputContext) {
@@ -537,7 +546,6 @@ export class OpExecutor {
         enabled.slice(startIdx),
         source.width,
         source.height,
-        selectionClip,
         samplingMask,
       );
     }
@@ -558,7 +566,7 @@ export class OpExecutor {
       if (this.activeEffectInputContext) {
         this.activeEffectInputContext.upstreamHash = '';
       }
-      return this.applyEffects(source, enabled, source.width, source.height, selectionClip, samplingMask);
+      return this.applyEffects(source, enabled, source.width, source.height, samplingMask);
     }
 
     if (this.activeEffectInputContext) {
@@ -569,7 +577,6 @@ export class OpExecutor {
       enabled.slice(0, splitIdx),
       source.width,
       source.height,
-      selectionClip,
       samplingMask,
     );
     const prefixFb = this.retainPassResult(prefixResult.texture, prefixResult.framebuffer, prefixEntry?.framebuffer, source.width, source.height);
@@ -590,7 +597,6 @@ export class OpExecutor {
       enabled.slice(splitIdx),
       source.width,
       source.height,
-      selectionClip,
       samplingMask,
     );
   }
@@ -811,7 +817,7 @@ export class OpExecutor {
     return recycled;
   }
 
-  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null, samplingMask: Texture | null = null): EffectResult {
+  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, samplingMask: Texture | null = null): EffectResult {
     let current = source;
     let owned: Framebuffer | null = null;
     const ctx = this.activeEffectInputContext ?? null;
@@ -823,7 +829,9 @@ export class OpExecutor {
 
     try {
       for (const effect of effects) {
-        if (!effect.enabled) {
+        // An area whose coverage is lost, or whose texture the graphics card refused, leaves the picture alone; it must never widen to the whole layer.
+        const area = effect.enabled && effect.area ? this.areaTextures.clip(effect.area) : null;
+        if (!effect.enabled || (effect.area && !area)) {
           continue;
         }
         if (ctx) {
@@ -843,9 +851,8 @@ export class OpExecutor {
           pending = faded;
         }
 
-        // A node kept for the whole layer is not clipped by a selection drawn later (AdjustmentNode.selection).
-        if (selectionClip && effect.selection !== 'ignore') {
-          const clipped = this.applySelectionClip(current, pending.texture, width, height, selectionClip);
+        if (area) {
+          const clipped = this.applyAreaClip(current, pending.texture, width, height, area.texture, area.map);
           this.pool.release(pending);
           pending = clipped;
         }
@@ -1035,6 +1042,7 @@ export class OpExecutor {
       entry.texture.destroy();
     }
     this.lut3dCache.clear();
+    this.areaTextures.dispose();
   }
 
   dispose(): void {
@@ -2509,6 +2517,7 @@ export class OpExecutor {
       program.setUniform('uSize', Math.max(0.001, numberParam(node, 'size', 1)));
       program.setUniform('uSeed', numberParam(node, 'seed', 0));
       program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', true) ? 1 : 0 });
+      program.setUniform('uEven', { kind: 'int', value: usesEvenGrain(node.params) ? 1 : 0 });
       this.quad.drawFullscreen(program);
     });
   }
@@ -2775,29 +2784,19 @@ export class OpExecutor {
     });
   }
 
-  private applySelectionClip(original: Texture, adjusted: Texture, width: number, height: number, selectionClip: SelectionClip): Framebuffer {
+  private applyAreaClip(original: Texture, adjusted: Texture, width: number, height: number, area: Texture, map: Homography): Framebuffer {
     return leasePass(this.pool, width, height, (target) => {
       const program = this.program('selection-clip', selectionClipFragmentShader);
       target.bind();
       program.use();
       original.bind(0);
       adjusted.bind(1);
-      selectionClip.texture.bind(2);
+      area.bind(2);
       program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
       program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
-      program.setUniform('uSelection', { kind: 'sampler2D', value: 2 });
-      program.setUniform('uSourceSize', [width, height]);
-      program.setUniform('uDocumentSize', selectionClip.documentSize);
-      program.setUniform('uLayerOffset', selectionClip.layerOffset);
-      program.setUniform('uLayerSize', selectionClip.layerSize);
-      program.setUniform('uLayerRotation', selectionClip.layerRotation);
-      program.setUniform('uLayerIsDocument', { kind: 'int', value: selectionClip.layerIsDocument ? 1 : 0 });
-      program.setUniform('uUseHomography', { kind: 'int', value: selectionClip.layerHomography ? 1 : 0 });
-
-      if (selectionClip.layerHomography) {
-        program.setUniform('uLayerHomography', homographyToColumnMajor(selectionClip.layerHomography, this.homographyScratch));
-      }
-
+      program.setUniform('uArea', { kind: 'sampler2D', value: 2 });
+      program.setUniform('uAreaSize', [area.width, area.height]);
+      program.setUniform('uAreaMap', homographyToColumnMajor(map, this.homographyScratch));
       this.quad.drawFullscreen(program);
     });
   }

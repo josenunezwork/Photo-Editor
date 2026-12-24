@@ -1,8 +1,11 @@
 import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
-import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
+import { layerRowMetaText, layerTypeLabel } from '@/lib/layer/layerMeta';
+import { layerRowMetaTooltip } from '@/lib/layer/layerPanelMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
-import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
+import type { LayerDocumentBounds } from '@/lib/layer/layerTransform';
+import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionBarCopy';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
@@ -43,7 +46,7 @@ function pickerTargetLongLabel(target: PickedColorReadout['target']): string {
 }
 
 function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged' : 'Layer';
+  return source === 'merged' ? 'All layers' : 'This layer';
 }
 
 function pickerSourceLongLabel(source: PickedColorReadout['source']): string {
@@ -205,13 +208,20 @@ export function statusBarTargetMeta(
   };
 }
 
-export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null {
+/** `groupBounds` is where a group's layers sit; a group's own stored offset never moves, so it is not shown. */
+export function statusBarGeometryMeta(layer: Layer | null, groupBounds: LayerDocumentBounds | null = null): StatusBarMeta | null {
   if (!layer) {
     return null;
   }
 
+  if (layer.type === 'group') {
+    if (!groupBounds) return null;
+    const label = 'x ' + rounded(groupBounds.x) + ', y ' + rounded(groupBounds.y) + ' · ' + dimensionText(rounded(groupBounds.w), rounded(groupBounds.h));
+    return { ariaLabel: 'Group contents for ' + layer.name + ': ' + label, label, tooltip: 'Group contents for ' + layer.name + ' · ' + label };
+  }
+
   if (layer.type === 'raster' && quadTransform(layer)) {
-    const bounds = layerDocumentBounds(layer);
+    const bounds = layerContentBounds(layer);
     const position = 'x ' + rounded(bounds.x) + ', y ' + rounded(bounds.y);
     const size = dimensionText(rounded(bounds.w), rounded(bounds.h));
 
@@ -223,8 +233,9 @@ export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null
   }
 
   const rotationDegrees = layer.rotation * RAD_TO_DEG;
-  const position = 'x ' + rounded(layer.offset.x) + ', y ' + rounded(layer.offset.y);
-  const size = dimensionText(rounded(layer.size.w), rounded(layer.size.h));
+  const frame = layerContentFrame(layer);
+  const position = 'x ' + rounded(frame.offset.x) + ', y ' + rounded(frame.offset.y);
+  const size = dimensionText(rounded(frame.size.w), rounded(frame.size.h));
   const rotation = Math.abs(rotationDegrees) > 1e-6 ? ' · ' + rounded(rotationDegrees, 1) + '°' : '';
   const label = position + ' · ' + size + rotation;
 
@@ -292,11 +303,11 @@ export function statusBarPickerMeta(
     };
   }
 
+  // The position stays out of the label: the live pointer readout beside it has the same shape.
   const hex = lastPickedColor.hex.toUpperCase();
   const label = hex + ' to ' + pickerTargetShortLabel(lastPickedColor.target) +
     ' · ' + pickerSourceShortLabel(lastPickedColor.source) +
-    ' · ' + pickerSampleSizeShortLabel(lastPickedColor.sampleSize) +
-    ' · x ' + lastPickedColor.x.toString() + ', y ' + lastPickedColor.y.toString();
+    ' · ' + pickerSampleSizeShortLabel(lastPickedColor.sampleSize);
 
   return {
     ariaLabel: 'Last picked color ' + hex + ' into the ' + pickerTargetLongLabel(lastPickedColor.target) +

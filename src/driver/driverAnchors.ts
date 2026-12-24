@@ -5,8 +5,7 @@
  * A selector prefers an attribute the app already writes and that is not copy (`data-*`, an element id).
  * Where none existed, the owning component carries a `data-testid` named `drive-<area>-<thing>`; the
  * attribute changes nothing the person sees. An entry marked `fragile: true` can only be reached by its
- * accessible name, which is copy: it may break when the words change, and it is exempt from the source
- * check in `driverAnchors.test.ts`.
+ * accessible name, which is copy: it may break when the words change.
  *
  * Several elements can match one anchor (one grid per Review section, one card per photo). `locate`
  * returns the first in document order.
@@ -25,7 +24,7 @@ export const DRIVER_ANCHORS = {
   // Ask
   'ask-composer': { selector: 'textarea[data-ask-composer="true"]', note: 'The Ask text box.' },
   'ask-send': { selector: '[data-testid="drive-ask-send"]', note: 'The Ask send button (disabled until there are words).' },
-  'ask-starter': { selector: '[data-ask-starter]', note: 'A starting-point tile in Ask; the first one in the document.' },
+  'ask-starter': { selector: '[data-ask-job-row]', note: 'A starter row in Ask; the first one in the document.' },
   'ask-keep-bar': { selector: '[data-ask-keep="bar"]', note: 'Keep on the draft bar over the photo, once Ask has a draft.' },
   'ask-point-tool': { selector: '[data-ask-area-tool="point"]', note: 'Ask Point, which marks an object.' },
   'ask-brush-tool': { selector: '[data-ask-area-tool="brush"]', note: 'Ask Brush, which marks an area.' },
@@ -50,9 +49,13 @@ export const DRIVER_ANCHORS = {
   'project-detail-back': { selector: '[data-project-detail-back]', note: 'Back from the open project.' },
   'project-options': { selector: '[data-project-options-trigger]', note: 'The Project options menu trigger.' },
   'catalogue-look-proposal': { selector: '[data-catalogue-look-proposal]', note: 'The look proposal; its value says preparing, ready, starting or stuck.' },
+  'look-model-question': { selector: '[data-object-model-ask="ask"]', note: 'The line that asks before the look model downloads, while nobody has answered it.' },
 
   // Review
   'automation-job': { selector: '[data-automation-job]', note: 'A job row in the Automation jobs dialog; the first one in the document.' },
+  'automation-job-more': { selector: '[data-automation-job] details[data-automation-job-more] > summary', note: 'More on the first job row, which holds its report and files.' },
+  'automation-job-report': { selector: '[data-automation-artifact="report"]', note: 'The run report inside the files list.' },
+  'automation-job-files': { selector: '[data-automation-artifact-heading]', note: 'The report and files list inside More on a job row.' },
   'review': { selector: '[data-project-method-review]', note: 'The Review screen of a project run.' },
   'review-grid': { selector: '[data-testid="drive-review-grid"]', note: 'The first photo grid in Review (one per section); its tiles are cards.' },
   'review-card': { selector: '[data-project-method-result]', note: 'A result card; the first one in the document.' },

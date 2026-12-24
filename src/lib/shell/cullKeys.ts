@@ -1,4 +1,4 @@
-import { SHORTCUTS } from './shortcutLabels';
+import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
 
 /**
  * Pure keyboard mapper for the IMP9 Lightroom-style cull overlay (see
@@ -24,6 +24,9 @@ import { SHORTCUTS } from './shortcutLabels';
  * - `Z` toggles between fit and 100% inspection;
  * - `L` keeps the 100% view while browsing;
  * - `C` opens or closes a side-by-side comparison;
+ * - `F` opens the list that narrows Cull to unflagged photos, picks, rejects or unrated photos;
+ * - `ArrowUp` / `ArrowDown` outline the other photo and `S` swaps the two, in
+ *   Compare only; in single view the overlay lets both through;
  * - `Escape` closes the overlay.
  *
  * In single view, setting a rating or flag advances immediately while the write
@@ -44,6 +47,10 @@ export type CullAction =
   | { type: 'zoom' }
   | { type: 'lock-zoom' }
   | { type: 'compare' }
+  | { type: 'filter' }
+  | { type: 'switch-side' }
+  | { type: 'swap' }
+  | { type: 'info' }
   | { type: 'consume' }
   | { type: 'close' };
 
@@ -102,6 +109,15 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
       return { type: 'lock-zoom' };
     case 'c':
       return { type: 'compare' };
+    case 'f':
+      return { type: 'filter' };
+    case 'ArrowUp':
+    case 'ArrowDown':
+      return { type: 'switch-side' };
+    case 's':
+      return { type: 'swap' };
+    case 'i':
+      return { type: 'info' };
     case 'p':
       return { type: 'flag', flag: 'pick' };
     case 'x':
@@ -129,31 +145,6 @@ export function cullActionAdvances(action: CullAction, comparing = false): boole
   return !comparing && (action.type === 'rate' || action.type === 'flag');
 }
 
-/**
- * Human-readable legend for the cull key model above, the single source of truth
- * for the keyboard-shortcuts cheat-sheet's "Cull" section (see
- * `KEYBOARD_SHORTCUT_SECTIONS` in `shortcutHelp.ts`) and the wave-2 in-overlay legend.
- * Keeping it beside {@link cullKeyAction} means the documented keys and the keys
- * the overlay actually honors can never drift.
- */
-export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
-  { action: 'Previous or next photo', shortcut: '← →' },
-  { action: 'Next photo', shortcut: 'Space' },
-  { action: 'First or last photo', shortcut: 'Home / End' },
-  { action: 'Next unflagged photo', shortcut: 'Shift+→' },
-  { action: 'Rate, then next photo', shortcut: '1–5' },
-  { action: 'Clear rating', shortcut: '0' },
-  { action: 'Pick, then next photo', shortcut: 'P' },
-  { action: 'Reject, then next photo', shortcut: 'X' },
-  { action: 'Clear flag', shortcut: 'U' },
-  { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
-  { action: 'Zoom to 100%', shortcut: 'Z' },
-  { action: 'Keep 100% between photos', shortcut: 'L' },
-  { action: 'Compare two photos', shortcut: 'C' },
-  { action: 'Show these keys', shortcut: '?' },
-  { action: 'Close Cull', shortcut: 'Esc' },
-];
-
 const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
   '← →': 'Change the photo on the right',
   Space: 'Next photo on the right',
@@ -163,9 +154,14 @@ const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
   P: 'Pick the outlined photo',
   X: 'Reject the outlined photo',
   C: 'Stop comparing',
+  '↑ / ↓': 'Choose the other photo',
+  S: 'Swap: pin the photo on the right',
+  Z: 'Zoom both to 100%',
 };
 
-const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);
+const COMPARE_ONLY_SHORTCUTS = new Set(['↑ / ↓', 'S']);
+
+const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'F', 'L']);
 
 /**
  * Shortcut legend rows for Cull's in-overlay `?` popover, derived from
@@ -175,11 +171,11 @@ export function cullShortcutRows(
   comparison: boolean,
   desktop = true,
 ): ReadonlyArray<{ readonly action: string; readonly shortcut: string }> {
-  const rows = !comparison && !desktop
-    ? CULL_SHORTCUT_HINTS.filter((hint) => !DESKTOP_ONLY_SHORTCUTS.has(hint.shortcut))
-    : CULL_SHORTCUT_HINTS;
-  if (!comparison) return rows;
-  return rows.map((hint) => ({
+  if (!comparison) {
+    return CULL_SHORTCUT_HINTS.filter((hint) => !COMPARE_ONLY_SHORTCUTS.has(hint.shortcut)
+      && (desktop || !DESKTOP_ONLY_SHORTCUTS.has(hint.shortcut)));
+  }
+  return CULL_SHORTCUT_HINTS.map((hint) => ({
     shortcut: hint.shortcut,
     action: COMPARE_ACTION_OVERRIDES[hint.shortcut] ?? hint.action,
   }));

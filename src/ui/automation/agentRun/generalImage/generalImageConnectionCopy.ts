@@ -1,4 +1,6 @@
+import type { GeneralImageEnginePinSide, GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
+import { isAppPageOrigin } from '@/lib/platform/host/appPageOrigin';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
 import { generalImageMoney } from './generalImageMoney';
@@ -7,13 +9,20 @@ import { clockTimeText } from '@/lib/shell/timeFormat';
 
 const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
 
-export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin): string {
+export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin, flags = ''): string {
   const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
-  const page = origin === null ? null : new URL(origin);
-  if (page && (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin)) throw Error('Invalid editor origin.');
+  if (origin !== null && !isAppPageOrigin(origin)) {
+    const page = new URL(origin);
+    if (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin) throw Error('Invalid editor origin.');
+  }
   const port = new URL(GENERAL_IMAGE_WORKER_ORIGIN).port;
-  return `cd '${quotedFolder}' && npm run ${script}${page ? ` -- --origin '${page.origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : ''}`;
+  const passed = [origin !== null ? `--origin '${origin.replace(/'/g, "'\\''")}'${port === '48732' ? '' : ` --port ${port}`}` : '', flags].filter(Boolean).join(' ');
+  return `cd '${quotedFolder}' && npm run ${script}${passed ? ` -- ${passed}` : ''}`;
 }
+
+/** The one builder of a copied start or restart command. */
+const startAgain = (carry = '', first = ''): string => engineSetupCommand(repositoryFolder, 'engine', undefined,
+  [first, ...carry.split(',')].filter(Boolean).map(entry => `--${entry.replace(':', ' ')}`).join(' '));
 
 const connected = 'The image engine is ready.';
 
@@ -63,6 +72,11 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
+  /** Starts the engine again with the saved settings and the typed ones it can repeat; null when that would be another engine (engineProblem.ts). */
+  restartCommand: (restart?: GeneralImageEngineRestart | null): string | null => restart?.omits === 'models' ? null : startAgain(restart?.carry),
+  /** The same, accepting the installed build on the side that refused it in place of a fixed version in its settings. */
+  acceptInstalledCommand: (side: GeneralImageEnginePinSide, carry?: string) => startAgain(carry, `${side}-executable-profile:installed`),
+  copyStart: 'Copy Start Command',
   troubleshooting: 'Image generation and troubleshooting',
   doctor: 'For connection or model setup problems:',
   get doctorCommand() { return engineSetupCommand(repositoryFolder, 'engine:doctor'); },
@@ -98,6 +112,14 @@ export const ENGINE_SPENDING_COPY = Object.freeze({
   saved: 'Spending limits saved.',
   unavailable: 'Could not read the engine’s spending limits.',
   saveFailed: 'Could not confirm the change. Close and reopen Spending limits to check the current limits.',
+  raiseTitle: 'Raise the spending limit?',
+  raiseSession: (from: string, to: string) => `Raise the session limit for paid image work from ${from} to ${to}?`,
+  raiseDaily: (from: string, to: string) => `Raise the daily limit for paid image work from ${from} to ${to}?`,
+  alsoLowersSession: (from: string, to: string) => `The session limit goes down from ${from} to ${to} at the same time.`,
+  alsoLowersDaily: (from: string, to: string) => `The daily limit goes down from ${from} to ${to} at the same time.`,
+  raiseConfirm: 'Raise limit',
+  raiseExpired: 'That question is out of date, so the limits have not changed. Press Save to ask again.',
+  raiseOldEngine: 'This image engine is too old to raise a limit from here. Update it, then try again.',
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */
@@ -163,6 +185,11 @@ export const ENGINE_RECHECK_DEBOUNCE_MS = 2_000;
 const PROVIDER_STATE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', 'claude-cli': 'Claude', 'codex-cli': 'Codex', 'agy-cli': 'Antigravity',
 });
+
+/** Provider ids joined with a comma ("openai, gemini") as the names a person knows; an id with no name stays as it is. */
+export function engineProviderNames(recipients: string): string {
+  return recipients.split(',').map(id => { const key = id.trim(); return Object.hasOwn(PROVIDER_STATE_NAMES, key) ? PROVIDER_STATE_NAMES[key] : key; }).join(', ');
+}
 
 /**
  * What the engine's provider state means for the person, naming the provider when the planner and critic share one.

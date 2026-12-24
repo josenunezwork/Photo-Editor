@@ -31,6 +31,7 @@ import {
   readProjectSubsetDestination,
   isLibraryStorageUnavailableError,
   LIBRARY_DB_MESSAGES,
+  ProjectFromNewerVersionError,
   loadProjectStrict,
   loadProjectsStrict,
   loadPendingProjectSeriesCleanupV1,
@@ -47,6 +48,7 @@ import {
   pushProjectDocumentVersion,
   pushProjectDocumentVersionIfCapacityV1,
   restoreProjectDocumentVersion,
+  removeDeletedLooksWithoutProject,
   removeProjectDocumentWithTileIntegrity,
   removeProjectDocumentsWithTileIntegrity,
   replaceProjectWithTileIntegrity,
@@ -65,9 +67,12 @@ import type { ProjectDocumentVersionNextV1 } from '@/lib/library/libraryVersionA
 import { subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import { sameChangeValue, undoneProject, type ProjectChange, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
+import { shareUnchangedDocuments } from '@/lib/library/shareUnchangedDocuments';
 import { markedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
 import type { ProjectNameReservation } from '@/lib/library/projectNames';
+import { projectStartKey, setProjectPinned } from '@/lib/library/projectsHomePrefs';
 import type {
+  ClosedLibraryProject,
   LibraryDocumentRef,
   LibraryProductFamilyOverride,
   LibraryProject,
@@ -79,7 +84,7 @@ import type {
   RecentAsset,
   SnapshotFidelity,
 } from '@/lib/library/types';
-import { recordedWrite } from './projectChangeOrder';
+import { clearProjectChanges, recordedWrite } from './projectUndoStack';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -160,6 +165,8 @@ export type CullRequest =
        */
       readonly documentIds: readonly string[];
       readonly rememberPosition?: true;
+      /** The photo to begin on, ahead of a remembered one: the photo that was selected when Cull was pressed. */
+      readonly startPhotoId?: string;
     }
   | {
       readonly source: 'review';
@@ -325,6 +332,8 @@ interface LibraryState {
   hydrationFailure: LibraryHydrationFailure | null;
   /** Durable projects, newest-updated first (mirrors `loadProjects`). */
   projects: LibraryProject[];
+  /** Stored projects this build cannot read: listed by name so none goes missing without a word, never opened or written. */
+  closedProjects: readonly ClosedLibraryProject[];
   /** Recent-asset side-table records keyed by their deterministic id. */
   recentAssets: Record<string, RecentAsset>;
   /** Durable cleanup journal projection; only explicit retry resumes its captured targets. */
@@ -395,9 +404,14 @@ interface LibraryState {
     name: string,
     documents?: readonly LibraryDocumentRef[],
     nameReservation?: ProjectNameReservation,
-    options?: { readonly folderSource?: LibraryProjectFolderSource },
+    options?: {
+      readonly folderSource?: LibraryProjectFolderSource;
+      /** A project started from a template has these from its first save. */
+      readonly brief?: Omit<LibraryProjectBriefV1, 'updatedAt'>;
+      readonly colorTag?: ProjectColorTag;
+    },
   ) => Promise<LibraryProject>;
-  /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
+  /** Renames a project (bumps `updatedAt`) and persists it, recorded for `undoProjectChange`. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<ProjectMutationResult>;
   /**
    * Duplicates a project: clones its name (+ " copy"), notes, standing brief,
@@ -471,8 +485,8 @@ interface LibraryState {
    */
   setDocumentsMark: (projectId: string, refIds: readonly string[], mark: ReviewMark) =>
     Promise<{ result: ProjectMutationResult; receipt: ReviewMarkReceipt | null }>;
-  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. The caller holds the project's turn and retires the change. */
-  undoProjectChange: (change: ProjectChange) => Promise<ProjectChangeUndo>;
+  /** Puts back one recorded change in one write, leaving photos that hold a newer value alone. `whole` writes nothing if any photo does. The caller holds the project's turn and retires the change. */
+  undoProjectChange: (change: ProjectChange, whole?: boolean) => Promise<ProjectChangeUndo>;
   /**
    * Records a new saved version of a snapshot-backed document. The CALLER first
    * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
@@ -558,6 +572,8 @@ interface LibraryState {
     projectId: string,
     brief: Omit<LibraryProjectBriefV1, 'updatedAt'>,
   ) => Promise<void>;
+  /** Puts back fields a project backup held, as they were. Pass only fields the archive's own reader let through. */
+  restoreProjectRecord: (projectId: string, record: Pick<LibraryProject, 'brief' | 'decisions'> | Readonly<Record<string, unknown>>) => Promise<void>;
   /** Appends an exact local-only instruction from the latest durable brief. */
   appendProjectBriefInstruction: (
     projectId: string,
@@ -620,7 +636,7 @@ interface LibraryState {
    * Opens the immersive cull overlay on `projectId`, starting at `initialIndex`
    * within `documentIds` — the ids the grid was showing, in its own order.
    */
-  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[], rememberPosition?: true) => void;
+  openCull: (projectId: string, initialIndex: number, documentIds: readonly string[], rememberPosition?: true, startPhotoId?: string) => void;
   /**
    * CR9 § 3D — opens the same overlay on one rollout job's results.
    *
@@ -675,16 +691,20 @@ export function projectSyncAuthorityProjection(
  * What this device keeps beside a project outside the library, removed when the person deletes the project for
  * good: Review's Holds and Not This One's set-asides (`projectMethodReviewHolds.ts`, by id and creation time), and
  * the watched folder's re-shot answers, written-file names and last visit (`away/reshot.ts`, `away/keptFiles.ts`,
- * `away/since.ts`, by id). Exact keys only, so no other project's data is touched. Never throws.
+ * `away/since.ts`, by id), the grid's view and the looks a restored backup brought (`projectBackupLooks.ts`, by id), and its pin and
+ * the look it was started with (`projectsHomePrefs.ts`). Exact keys only, so no other project's data is touched. Never throws.
  */
 export function removeProjectDeviceLeftovers(project: Pick<LibraryProject, 'id' | 'createdAt'>): void {
   const scoped = `${project.id}:${project.createdAt}`;
   for (const key of [
     `gimpshop.projectMethodReview.holds.v1:${scoped}`, `gimpshop.projectMethodReview.asides.v1:${scoped}`,
     `gimpshop.reshot.v1:${project.id}`, `gimpshop.keptFiles.v1:${project.id}`, `gimpshop.projectLeftAt.v1:${project.id}`,
+    `gimpshop.projectBackupLooks.v1:${project.id}`, `gimpshop.projectGrid.v1:${project.id}`,
+    projectStartKey(project),
   ]) {
     try { globalThis.localStorage?.removeItem(key); } catch { /* Storage refused: the keys hold no pictures. */ }
   }
+  setProjectPinned(project, false);
 }
 
 // ── 4. Cache ordering and cross-tab refresh ──────────────────────────────────
@@ -783,16 +803,22 @@ function applyProjectMutation(
   projectId: string,
   result: ProjectMutationResult,
   reorder: boolean,
+  /** The write cannot link a photo to another file (see `shareUnchangedDocuments`). */
+  handlesKept = false,
 ): LibraryProject[] {
   if (result.status === 'missing') {
     return projects.filter((project) => project.id !== projectId);
   }
+  const cached = projects.find((project) => project.id === result.project.id);
+  const next = cached && cached.createdAt === result.project.createdAt
+    ? { ...result.project, documents: shareUnchangedDocuments(cached.documents, result.project.documents, handlesKept) }
+    : result.project;
   if (reorder) {
-    return upsertProject(projects, result.project);
+    return upsertProject(projects, next);
   }
-  return projects.some((project) => project.id === result.project.id)
-    ? projects.map((project) => (project.id === result.project.id ? result.project : project))
-    : [...projects, result.project];
+  return cached
+    ? projects.map((project) => (project.id === next.id ? next : project))
+    : [...projects, next];
 }
 
 // Prevent a read begun before a committed deletion from resurrecting its cache row.
@@ -821,13 +847,14 @@ export function subscribeLibraryProjectRefresh(): () => void {
     const hintsAtStart = hints;
     let failed = false;
     try {
-      const projects = all ? await loadProjectsStrict() : [
+      let closed: readonly ClosedLibraryProject[] | null = null;
+      const projects = all ? await loadProjectsStrict(rows => { closed = rows; }) : [
         ...before.filter(project => !ids.includes(project.id)),
         ...(await Promise.all(ids.map(loadProjectStrict))).filter(project => project !== null),
       ];
       if (!active) return;
       if (useLibraryStore.getState().projects === before) {
-        useLibraryStore.setState({ projects: sortByUpdatedDesc(projects) });
+        useLibraryStore.setState({ projects: sortByUpdatedDesc(projects), ...(closed ? { closedProjects: closed } : {}) });
       } else {
         // A local write or hydration won the race. Read again from the new cache baseline.
         refreshAll ||= all;
@@ -895,6 +922,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrationStatus: 'loading',
   hydrationFailure: null,
   projects: [],
+  closedProjects: [],
   lastDeletedProjectId: null,
   lastArchivedProjectId: null,
   recentAssets: {},
@@ -924,16 +952,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     let projectsAtStart = get().projects;
     let deletionsAtStart = projectDeletionRevision;
     if (!isCurrent) set({ hydrationStatus: 'loading', hydrationFailure: null });
+    let closedProjects: readonly ClosedLibraryProject[] = [];
+    const noteClosed = (rows: readonly ClosedLibraryProject[]) => { closedProjects = rows; };
     try {
       const [stored, recentAssets, pendingProjectCleanup] = await Promise.all([
-        loadProjectsStrict(), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
+        loadProjectsStrict(noteClosed), loadRecentAssetsStrict(), loadPendingProjectSeriesCleanupV1(),
       ]);
       let projects = stored;
       // A lifecycle change can remove a row absent from the boot cache. Re-read before merging.
       while (!isCurrent && projectDeletionRevision !== deletionsAtStart) {
         projectsAtStart = get().projects;
         deletionsAtStart = projectDeletionRevision;
-        projects = await loadProjectsStrict();
+        projects = await loadProjectsStrict(noteClosed);
       }
       const byId: Record<string, RecentAsset> = {};
       for (const asset of recentAssets) {
@@ -949,6 +979,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           hydrationStatus: 'ready',
           hydrationFailure: null,
           projects: mergeHydratedProjects(projects, projectsAtStart, state.projects),
+          closedProjects,
           recentAssets: mergeHydratedRecentAssets(byId, recentAssetsAtStart, state.recentAssets),
           // A deletion/retry can settle while hydration reads an older journal.
           pendingProjectCleanup: state.pendingProjectCleanup === cleanupAtStart
@@ -956,6 +987,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         };
       });
       if (!published) return false;
+      // A failure leaves the rows for the next start.
+      void removeDeletedLooksWithoutProject().catch(() => undefined);
       // Tile DB unavailability must not turn successful metadata hydration into
       // a false Library error. Maintenance is deliberately nonblocking.
       void loadProjectDocuments().then(({ reconcileProjectDocumentTileIntegrity }) => (
@@ -991,6 +1024,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       updatedAt: now,
       documents: [...documents],
       ...(options?.folderSource ? { folderSource: { ...options.folderSource } } : {}),
+      ...(options?.brief ? { brief: { ...options.brief, updatedAt: now } } : {}),
+      ...(options?.colorTag ? { colorTag: options.colorTag } : {}),
     }, nameReservation);
     set((state) => ({ projects: upsertProject(state.projects, project) }));
     askToKeepProjectsAfterSave();
@@ -999,11 +1034,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   renameProject: async (id, name) => {
     const now = Date.now();
-    const result = await mutateProject(id, (project) => ({
-      ...project,
-      name,
-      updatedAt: bumpedUpdatedAt(project, now),
-    }));
+    let before = name;
+    const { result } = await recordedWrite(id, () => mutateProject(id, (project) => {
+      before = project.name;
+      return { ...project, name, updatedAt: bumpedUpdatedAt(project, now) };
+    }), (written): ProjectChange | null => written.status === 'changed' && before !== name
+      ? { projectId: id, createdAt: written.project.createdAt, field: 'name', changes: [{ id, before, after: name }] } : null);
     set((state) => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
     return result;
   },
@@ -1022,6 +1058,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       if (existing.brief !== undefined) next.brief = existing.brief;
       if (existing.decisions !== undefined) next.decisions = existing.decisions;
       if (existing.colorTag !== undefined) next.colorTag = existing.colorTag;
+      if (existing.productSheet !== undefined) next.productSheet = existing.productSheet;
       return next;
     }, now);
     if (!duplicate) return null;
@@ -1149,6 +1186,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   permanentlyDeleteProject: async (id, expectedDeletedAt) => {
+    // Storage answers "nothing to delete" for a project it cannot fully read; the person hears why instead.
+    if (get().projects.some(project => project.id === id && project.unreadablePhotos)) throw new ProjectFromNewerVersionError();
     let pending: { operationId: string; projectId: string } | null = null;
     let deleted: LibraryProject | null = null;
     try {
@@ -1275,7 +1314,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       else updated.rating = rating;
       return updated;
     }), (written) => singleMarkReceipt(projectId, refId, written, 'rating', before, rating));
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true, true) }));
     return { ...result, receipt };
   },
 
@@ -1288,7 +1327,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       else updated.flag = flag;
       return updated;
     }), (written) => singleMarkReceipt(projectId, refId, written, 'flag', before, flag));
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true, true) }));
     return { ...result, receipt };
   },
 
@@ -1356,18 +1395,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       replaced = marked?.receipt ?? null;
       return marked?.project ?? null;
     }), (written) => written.status === 'changed' ? replaced : null);
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true, true) }));
     return { result, receipt };
   },
 
-  undoProjectChange: async (change) => {
+  undoProjectChange: async (change, whole) => {
     let outcome: ProjectChangeUndo = { status: 'gone', restored: 0, changedSince: 0, missing: 0 };
     const result = await mutateProject(change.projectId, (project) => {
-      const undone = undoneProject(project, change, Date.now());
+      const undone = undoneProject(project, change, Date.now(), whole);
       outcome = undone.outcome;
       return undone.project;
     });
-    set((state) => ({ projects: applyProjectMutation(state.projects, change.projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, change.projectId, result, true, true) }));
     return outcome;
   },
 
@@ -1505,6 +1544,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         },
       };
     });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
+  },
+
+  restoreProjectRecord: async (projectId, record) => {
+    const result = await mutateProject(projectId, (project) => ({ ...project, ...record }));
+    if (result.status === 'missing') throw new Error('The project is no longer in the Library.');
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
   },
 
@@ -1652,9 +1697,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ projectAutomationProjectId: null });
   },
 
-  openCull: (projectId, initialIndex, documentIds, rememberPosition) => {
+  openCull: (projectId, initialIndex, documentIds, rememberPosition, startPhotoId) => {
     set({
-      cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}) },
+      cullRequest: { source: 'library', projectId, initialIndex, documentIds, ...(rememberPosition ? { rememberPosition } : {}), ...(startPhotoId ? { startPhotoId } : {}) },
       cullExitAction: null,
     });
   },
@@ -1748,3 +1793,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }));
   },
 }));
+
+/** The project whose page is open. Opening one of its photos in the editor does not leave it. */
+const openProjectPage = (state: Pick<LibraryState, 'hubSection' | 'hubProjectId'>) => state.hubSection === 'projects' ? state.hubProjectId : null;
+// One place for every way out of a project (Back, another project, another section, delete): its Undo and Redo go with
+// it. Entering drops what was changed from outside the page, so Cmd+Z only ever takes back what was done in this visit.
+useLibraryStore.subscribe((next, previous) => {
+  const [from, to] = [openProjectPage(previous), openProjectPage(next)];
+  if (from === to) return;
+  if (from !== null) clearProjectChanges(from);
+  if (to !== null) clearProjectChanges(to);
+});

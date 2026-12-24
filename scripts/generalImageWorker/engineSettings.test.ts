@@ -1,24 +1,29 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ENGINE_SETTINGS_FLAGS, INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsFromArgs, engineSettingsPath, installedPlannerProfile, installedPythonTools,
-  defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
+  ENGINE_SETTINGS_FLAGS, INSTALLED_PYTHON_TOOLS, engineDoctor, engineDoctorPorts, engineDoctorReport, engineSettingsPath, installedPlannerProfile, installedPythonTools,
+  defaultEngineImageService, mergeEngineSettings, parseEngineSettings, prepareEngineLaunch, type EngineDoctorPorts,
 } from './engineSettings';
+import { engineSettingsChange } from './engineSettingsSave';
 import { GEMINI_IMAGE_DEFAULT_MODEL, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { geminiImageCostBound } from './imagePrices';
 import { generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { launcherCredentialErrors } from './launcherCredentials';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
+import { engineSettingsFor, type SetupDetail } from '../../desktop/src/engineSetup';
+import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
 
 const readySessionClient = (credentials: Record<string, string>) => async () => ({
   SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
   getCachedSessionCredentials: async ({ aliases }: { profile: string; aliases: readonly string[] }) =>
     Object.fromEntries(aliases.map(alias => [alias, credentials[alias]])),
 });
+
+const settingsIn = (args: readonly string[]) => engineSettingsChange(args).set;
 
 const ports = (overrides: Partial<EngineDoctorPorts> = {}): EngineDoctorPorts => ({
   exists: async () => true,
@@ -104,6 +109,20 @@ describe('engine settings', () => {
     expect(required.checks.find(check => check.name === 'Image service')?.ok).toBe(false);
   });
 
+  it('keeps agy when the key of the service after it is missing, and says once which one was left out', async () => {
+    const start = async (order: string, environment: NodeJS.ProcessEnv, more: string[] = []) => {
+      const prepared = await prepareEngineLaunch(['--planner-provider', 'agy-cli', '--image-providers', order, ...more], ports({ environment, defaultAgyExecutable: '/opt/agy' }));
+      return { config: generalImageLauncherBackendConfiguration(prepared.args), check: prepared.checks.find(check => check.name === 'Image service')! };
+    };
+    const alone = await start('agy,gemini', {}, ['--image-cost-micros', '1500000']);
+    expect(alone.config).toMatchObject({ imageProvider: 'agy', imageCost: 1 });
+    expect(alone.check).toMatchObject({ ok: true, detail: expect.stringContaining('On: agy') });
+    expect(alone.check.detail.match(/gemini/giu)).toHaveLength(1);
+    const middle = await start('agy,gemini,openai', { OPENAI_API_KEY: 'fixture' });
+    expect(middle.config).toMatchObject({ imageProviders: ['agy', 'openai'], imageCost: 1_500_000 });
+    expect((await start('agy,gemini', { GEMINI_API_KEY: 'fixture' })).config).toMatchObject({ imageProviders: ['agy', 'gemini'] });
+  });
+
   it('falls back for an unavailable optional session image credential without weakening session diagnostics', async () => {
     const args = ['--planner-provider', 'codex-cli', '--credential-source', 'photo-editor-session'];
     const missing = await prepareEngineLaunch(args, ports({ loadSessionClient: readySessionClient({}) }));
@@ -131,26 +150,30 @@ describe('engine settings', () => {
     expect(mergeEngineSettings([], saved)).toEqual(['--docker-socket', '/run/d.sock', '--planner-provider', 'codex-cli', '--planner-executable', '/opt/codex', '--planner-executable-profile', 'installed']);
   });
 
-  it('saves what a command line spells out and reads it back, with owner-only permissions', async () => {
-    const path = join(await mkdtemp(join(tmpdir(), 'engine-settings-')), 'nested', 'engine.json');
-    const settings = engineSettingsFromArgs(['--save-settings', '--docker-socket', '/run/docker.sock', '--planner-provider', 'codex-cli', '--port', '48732', '--fixture']);
-    expect(settings).toEqual({ 'docker-socket': '/run/docker.sock', 'planner-provider': 'codex-cli' });
-    await writeEngineSettings(path, settings);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
-    expect(await readEngineSettings(path)).toEqual(settings);
-    expect(await readEngineSettings(join(tmpdir(), 'engine-settings-absent.json'))).toEqual({});
-    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(settings);
-  });
-
   it('takes its path from the environment before the home directory', () => {
     expect(engineSettingsPath({ GIMPSHOP_ENGINE_SETTINGS: '/tmp/x.json' })).toBe('/tmp/x.json');
     expect(engineSettingsPath({})).toMatch(/\.config\/gimpshop\/engine\.json$/);
   });
 
   it('describes the installed planner build in the launcher’s own profile form', async () => {
-    const file = join(await mkdtemp(join(tmpdir(), 'engine-profile-')), 'cli');
+    const folder = await mkdtemp(join(tmpdir(), 'engine-profile-'));
+    const file = join(folder, 'cli');
     await writeFile(file, 'abc');
     expect(await installedPlannerProfile('claude-cli', file)).toBe('3:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    const codex = join(folder, 'codex-marker');
+    const seen = join(folder, 'env.json');
+    await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env));\nconsole.log('codex-cli 0.0.0');\n`, { mode: 0o700 });
+    const profile = await installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH, HOME: folder, CODEX_HOME: join(folder, 'codex-home'), OPENAI_API_KEY: 'SENTINEL_KEY' });
+    expect(profile.endsWith(':codex-cli 0.0.0')).toBe(true);
+    const recorded = JSON.parse(await readFile(seen, 'utf8')) as Record<string, string | undefined>;
+    expect(recorded.OPENAI_API_KEY).toBeUndefined();
+    expect(recorded.CODEX_HOME).toBe(join(folder, 'codex-home'));
+    expect(recorded.NO_COLOR).toBe('1');
+    // An npm copy needs the `node` beside the name it was asked for by.
+    expect(recorded.PATH?.split(':')[0]).toBe(await realpath(folder));
+    // A tool that is replaced while it is being asked is not accepted as the build that was measured.
+    await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').appendFileSync(__filename, '//');\nconsole.log('codex-cli 0.0.0');\n`);
+    await expect(installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH })).rejects.toThrow('changed');
   });
 
   it('persists planner-model and avoids leaking provider-specific executable/model overrides across providers', () => {
@@ -174,7 +197,7 @@ describe('engine settings', () => {
       'planner-provider': 'agy-cli',
       'planner-turn-timeout-sec': '600',
     });
-    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600'])).toEqual({
+    expect(settingsIn(['--planner-provider', 'codex-cli', '--planner-turn-timeout-sec', '600'])).toEqual({
       'planner-provider': 'codex-cli',
       'planner-turn-timeout-sec': '600',
     });
@@ -201,7 +224,7 @@ describe('engine settings', () => {
       'critic-provider': 'agy-cli',
       'critic-model': 'gemini-4-carbon',
     });
-    expect(engineSettingsFromArgs([
+    expect(settingsIn([
       '--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-carbon',
     ])).toEqual({
       'planner-provider': 'codex-cli',
@@ -299,7 +322,7 @@ describe('engine startup check', () => {
     expect(parseEngineSettings('{"planner-provider":"codex-cli","model-service-tier":"fast"}')).toEqual({
       'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
     });
-    expect(engineSettingsFromArgs(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'])).toEqual({
+    expect(settingsIn(['--planner-provider', 'codex-cli', '--model-service-tier', 'fast'])).toEqual({
       'planner-provider': 'codex-cli', 'model-service-tier': 'fast',
     });
     expect(mergeEngineSettings([], { 'planner-provider': 'codex-cli', 'model-service-tier': 'fast' })).toEqual([
@@ -401,7 +424,7 @@ describe('image service line', () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
     const saved = parseEngineSettings('{"image-provider":"openai","image-cost-micros":500000,"sam31-python":"/opt/sam/python"}');
     const merged = mergeEngineSettings(['--planner-provider', 'agy-cli', '--image-provider', 'none'], saved);
-    expect(engineSettingsFromArgs(merged)).toEqual({
+    expect(settingsIn(merged)).toEqual({
       'planner-provider': 'agy-cli',
       'image-provider': 'none',
       'sam31-python': '/opt/sam/python',
@@ -415,9 +438,9 @@ describe('image service line', () => {
 
   it('loads the provider order, honors either CLI override, and checks all configured recipients', async () => {
     const saved = parseEngineSettings('{"image-providers":"gemini,openai","image-cost-micros":1500000}');
-    expect(engineSettingsFromArgs(mergeEngineSettings([], saved))).toEqual(saved);
-    expect(engineSettingsFromArgs(mergeEngineSettings(['--image-provider', 'openai'], saved))).toEqual({ 'image-provider': 'openai', 'image-cost-micros': '1500000' });
-    expect(engineSettingsFromArgs(mergeEngineSettings(['--image-providers', 'openai,gemini'], { 'image-provider': 'gemini' }))).toEqual({ 'image-providers': 'openai,gemini' });
+    expect(settingsIn(mergeEngineSettings([], saved))).toEqual(saved);
+    expect(settingsIn(mergeEngineSettings(['--image-provider', 'openai'], saved))).toEqual({ 'image-provider': 'openai', 'image-cost-micros': '1500000' });
+    expect(settingsIn(mergeEngineSettings(['--image-providers', 'openai,gemini'], { 'image-provider': 'gemini' }))).toEqual({ 'image-providers': 'openai,gemini' });
     const args = mergeEngineSettings(['--planner-provider', 'codex-cli'], saved);
     expect(await imageService(args, { environment: { GEMINI_API_KEY: 'fixture-key' } })).toMatchObject({ ok: false, detail: expect.stringContaining('OPENAI_API_KEY') });
     expect(await imageService(args, { environment: { GEMINI_API_KEY: 'fixture-key', OPENAI_API_KEY: 'fixture-key' } })).toMatchObject({ ok: true, detail: expect.stringContaining('gemini → openai') });
@@ -594,7 +617,7 @@ describe('image service line', () => {
 
   it('persists and checks optional --image-best-of 2 for Gemini while keeping it off by default', async () => {
     expect(parseEngineSettings('{"image-best-of":2}')).toEqual({ 'image-best-of': '2' });
-    expect(engineSettingsFromArgs(['--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'])).toEqual({
+    expect(settingsIn(['--image-provider', 'gemini', '--image-cost-micros', '1500000', '--image-best-of', '2'])).toEqual({
       'image-provider': 'gemini', 'image-cost-micros': '1500000', 'image-best-of': '2',
     });
     const bestOf = await imageService(
@@ -752,4 +775,235 @@ describe('toolkit image at launch', () => {
       for (const flag of ENGINE_SETTINGS_FLAGS) expect(output.stdout).toContain(`--${flag}`);
     }
   }, 60_000);
+});
+
+describe('engineSettings.desktopLaunch', () => {
+/** The desktop app's own settings file, fed to the launcher the bundled engine runs, for each sandbox a person may have. */
+
+const SOCKET = '/fake/docker.sock';
+const V1 = 'gimpshop/general-image-worker:experimental-toolkit-v1';
+const LAMA = 'gimpshop/general-image-worker:toolkit-lama';
+const id = (digit: string) => 'sha256:' + digit.repeat(64);
+
+interface FakeImage { readonly created: string; readonly id: string; readonly label?: string; readonly toolkit: boolean }
+type Images = Readonly<Record<string, FakeImage>>;
+const plain: FakeImage = { created: '2026-12-01T10:00:00Z', id: id('1'), toolkit: true };
+const lama: FakeImage = { created: '2026-12-02T10:00:00Z', id: id('2'), label: GENERAL_IMAGE_INPAINT_HELPER_REVISION, toolkit: true };
+/** An image built before the helpers' packages were added. */
+const old: FakeImage = { created: '2026-10-26T10:00:00Z', id: id('3'), toolkit: false };
+
+/** `images` null: no runtime answers. */
+function fakeDocker(images: Images | null) {
+  const runs = [] as string[][];
+  const ports: EngineDoctorPorts = {
+    exists: async path => images !== null || !path.endsWith('.sock'),
+    command: async (_file, args) => {
+      if (images === null) throw new Error('no runtime');
+      if (args.includes('version')) return '29.0.0\n';
+      if (args.includes('ls')) return Object.keys(images).map(reference => `${reference}\n`).join('');
+      if (args.includes('run')) {
+        runs.push([...args]);
+        const image = Object.values(images).find(entry => args.includes(entry.id));
+        if (!image) throw new Error('absent');
+        return image.toolkit ? `${GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION}\n` : 'missing: scipy, pymatting\n';
+      }
+      const image = images[args.at(-1)!];
+      if (!image) throw new Error('absent');
+      const format = args[args.indexOf('--format') + 1]!;
+      return format === '{{.Id}}' ? `${image.id}\n` : `${format.startsWith('{{.Created}}') ? `${image.created} ` : ''}${image.id} ${image.label ?? ''}\n`;
+    },
+    environment: {}, defaultCodexExecutable: '/opt/codex',
+    loadSessionClient: async () => { throw new Error('uninjected-session-client'); },
+  };
+  return { ports, runs };
+}
+
+/** What the desktop app writes before a bundled start. */
+function desktopSettings(sandbox: SetupDetail['reply']['sandbox']): Record<string, string> {
+  const settings = engineSettingsFor({
+    reply: { runtime: 'bundled', sandbox, planner: { chosen: 'claude-cli', choices: ['claude-cli'], saved: null }, keyUse: { openai: false, gemini: false }, nativeModels: 'not-configured' },
+    socket: sandbox === 'ready' || sandbox === 'image-missing' ? SOCKET : null,
+    plannerExecutable: '/opt/homebrew/bin/claude',
+    preferences: { planner: null, keyUse: { openai: false, gemini: false } },
+  });
+  if (settings === null) throw new Error('no planner');
+  return settings;
+}
+
+async function launch(settings: Record<string, string>, images: Images | null) {
+  const docker = fakeDocker(images);
+  const prepared = await prepareEngineLaunch(mergeEngineSettings([], settings), docker.ports, []);
+  const value = (name: string) => { const at = prepared.args.indexOf(name); return at < 0 ? null : prepared.args[at + 1]; };
+  const detail = (name: string) => prepared.checks.find(check => check.name === name)?.detail ?? '';
+  return { ...prepared, runs: docker.runs, image: value('--docker-image'), tools: value('--qualified-python-tools'), detail, problems: prepared.checks.filter(check => !check.ok) };
+}
+
+describe('the desktop app’s settings start the bundled engine', () => {
+  it('with no container runtime: starts without the sandbox', async () => {
+    const started = await launch(desktopSettings('stopped'), null);
+    expect(started.problems).toEqual([]);
+    expect(started).toMatchObject({ image: null, tools: null, runs: [] });
+  });
+
+  it('with a runtime and no sandbox image: starts without the sandbox and says how to build it', async () => {
+    const started = await launch(desktopSettings('image-missing'), {});
+    expect(started.problems).toEqual([]);
+    expect(started).toMatchObject({ image: null, tools: null, runs: [] });
+    expect(started.detail('Sandbox image')).toContain('starts without its sandbox');
+  });
+
+  it('with the image the manual builds: starts with that image and its helpers', async () => {
+    const started = await launch(desktopSettings('ready'), { [GENERAL_IMAGE_DOCKER_IMAGE]: plain });
+    expect(started.problems).toEqual([]);
+    expect(started).toMatchObject({ image: GENERAL_IMAGE_DOCKER_IMAGE, tools: INSTALLED_PYTHON_TOOLS });
+    expect(started.detail('Named helpers')).toContain(`Offered for ${GENERAL_IMAGE_DOCKER_IMAGE}`);
+  });
+
+  it('with a LaMa image, under its own tag or the default one: starts with it and needs no package check', async () => {
+    for (const reference of [LAMA, GENERAL_IMAGE_DOCKER_IMAGE]) {
+      const started = await launch(desktopSettings('ready'), { [reference]: lama });
+      expect(started.problems).toEqual([]);
+      expect(started).toMatchObject({ image: reference, tools: INSTALLED_PYTHON_TOOLS, runs: [] });
+    }
+  });
+
+  it('with only another tag of our image: uses the newest of them and says so', async () => {
+    const started = await launch(desktopSettings('ready'), { [V1]: plain, 'gimpshop/general-image-worker:older': { ...plain, created: '2026-11-05T10:00:00Z', id: id('4') } });
+    expect(started.problems).toEqual([]);
+    expect(started).toMatchObject({ image: V1, tools: INSTALLED_PYTHON_TOOLS });
+    expect(started.detail('Sandbox image')).toContain(`Using ${V1}`);
+  });
+
+  it('with an image built before the helpers: starts on it without helpers and says why', async () => {
+    const started = await launch(desktopSettings('ready'), { [GENERAL_IMAGE_DOCKER_IMAGE]: old });
+    expect(started.problems).toEqual([]);
+    expect(started).toMatchObject({ image: GENERAL_IMAGE_DOCKER_IMAGE, tools: null });
+    expect(started.detail('Named helpers')).toContain('packages they need were not found');
+  });
+
+  it('when the image went away after the app looked: still starts', async () => {
+    const started = await launch(desktopSettings('ready'), {});
+    expect(started.problems).toEqual([]);
+    expect(started).toMatchObject({ image: null, tools: null });
+  });
+});
+
+describe('plain npm run engine with nothing saved about the sandbox', () => {
+  const settings = { 'planner-provider': 'codex-cli', 'docker-socket': SOCKET };
+
+  it('offers the helpers of the default image', async () => {
+    const started = await launch(settings, { [GENERAL_IMAGE_DOCKER_IMAGE]: plain });
+    expect(started).toMatchObject({ problems: [], image: GENERAL_IMAGE_DOCKER_IMAGE, tools: INSTALLED_PYTHON_TOOLS });
+  });
+
+  it('checks the packages in a closed container that can neither pull nor reach the network', async () => {
+    const { runs } = await launch(settings, { [GENERAL_IMAGE_DOCKER_IMAGE]: plain });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.slice(0, 3)).toEqual(['--host', `unix://${SOCKET}`, 'run']);
+    for (const pair of [['--pull', 'never'], ['--network', 'none'], ['--cap-drop', 'ALL'], ['--user', '65534:65534']]) expect(runs[0]!.join(' ')).toContain(pair.join(' '));
+    expect(runs[0]).toEqual(expect.arrayContaining(['--rm', '--read-only', plain.id]));
+  });
+
+  it('still refuses when no sandbox image is installed or its id cannot be read', async () => {
+    for (const images of [{}, { [GENERAL_IMAGE_DOCKER_IMAGE]: { ...plain, id: '' } }] as Images[]) {
+      const started = await launch(settings, images);
+      expect(started.image).toBeNull();
+      if (Object.keys(images).length === 0) expect(started.problems.map(check => check.name)).toEqual(['Sandbox image']);
+    }
+  });
+
+  it('leaves a saved image without helpers exactly as saved', async () => {
+    const started = await launch({ ...settings, 'docker-image': V1 }, { [V1]: plain });
+    expect(started).toMatchObject({ problems: [], image: V1, tools: null, runs: [] });
+  });
+
+  it('names one command and its download size when there is no local fill', async () => {
+    const started = await launch(settings, { [GENERAL_IMAGE_DOCKER_IMAGE]: plain });
+    expect(started.detail('Sandbox image')).toContain('npm run engine:setup-fill');
+    expect(started.detail('Sandbox image')).toContain('204 MB');
+  });
+});
+});
+
+describe('engineSettings.optionalSandbox', () => {
+  const base = ['--planner-provider', 'codex-cli', '--image-provider', 'none'];
+
+  function fakePorts(runtimeUp: boolean) {
+    const dockerCalls = [] as string[][];
+    const command = vi.fn(async (file: string, args: readonly string[]) => {
+      if (file === 'docker') {
+        dockerCalls.push([...args]);
+        if (!runtimeUp) throw new Error('no runtime');
+        if (args.includes('--format') && args.includes('image')) return 'sha256:abc\n';
+        return 'ok';
+      }
+      return 'ok';
+    });
+    const ports: EngineDoctorPorts = {
+      exists: async path => runtimeUp || !path.endsWith('.sock'),
+      command, environment: {}, defaultCodexExecutable: '/opt/codex',
+      loadSessionClient: async () => { throw new Error('uninjected-session-client'); },
+    };
+    return { ports, dockerCalls };
+  }
+
+  describe('sandbox: optional', () => {
+    it('required keeps a missing runtime a problem', async () => {
+      const { ports } = fakePorts(false);
+      const checks = await engineDoctor([...base, '--sandbox', 'required'], ports);
+      expect(checks.find(check => check.name === 'Container runtime')).toMatchObject({ ok: false });
+      expect(checks.every(check => check.ok)).toBe(false);
+    });
+
+    it('optional with no runtime passes every check and makes no docker call after the socket miss', async () => {
+      const { ports, dockerCalls } = fakePorts(false);
+      const prepared = await prepareEngineLaunch([...base, '--sandbox', 'optional', '--qualified-python-tools', 'installed', '--docker-image', 'toolkit:1'], ports);
+      expect(prepared.checks.every(check => check.ok)).toBe(true);
+      expect(prepared.checks.find(check => check.name === 'Container runtime')?.detail).toContain('Not running');
+      expect(prepared.checks.find(check => check.name === 'Sandbox image')).toMatchObject({ ok: true });
+      expect(prepared.checks.find(check => check.name === 'Named helpers')).toMatchObject({ ok: true });
+      expect(dockerCalls).toHaveLength(0);
+    });
+
+    it('optional with no runtime adds no qualified-python-tools, drops an installed one, and strips sandbox', async () => {
+      const { ports } = fakePorts(false);
+      const plain = await prepareEngineLaunch([...base, '--sandbox', 'optional'], ports);
+      expect(plain.args).not.toContain('--qualified-python-tools');
+      expect(plain.args).not.toContain('--sandbox');
+      const installed = await prepareEngineLaunch([...base, '--sandbox', 'optional', '--qualified-python-tools', 'installed', '--docker-image', 'toolkit:1'], ports);
+      expect(installed.args).not.toContain('--qualified-python-tools');
+      expect(installed.args).not.toContain('--sandbox');
+      expect(installed.args).toContain('--docker-image');
+      // A saved `installed` with no docker-image is not a problem while the sandbox is optional and down.
+      const noImage = await prepareEngineLaunch([...base, '--sandbox', 'optional', '--qualified-python-tools', 'installed'], ports);
+      expect(noImage.checks.every(check => check.ok)).toBe(true);
+      expect(noImage.args).not.toContain('--qualified-python-tools');
+    });
+
+    it('with the runtime answering, optional equals required apart from the stripped flag', async () => {
+      const args = [...base, '--docker-image', 'toolkit:1', '--qualified-python-tools', 'installed'];
+      const required = await prepareEngineLaunch([...args, '--sandbox', 'required'], fakePorts(true).ports);
+      const optional = await prepareEngineLaunch([...args, '--sandbox', 'optional'], fakePorts(true).ports);
+      const absent = await prepareEngineLaunch(args, fakePorts(true).ports);
+      expect(optional.checks).toEqual(required.checks);
+      expect(optional.args).toEqual(required.args);
+      expect(optional.args).toEqual(absent.args);
+      expect(optional.args).toContain('--qualified-python-tools');
+    });
+
+    it('keeps the second outline model from the worker, and never stops a start for it', async () => {
+      const plain = await prepareEngineLaunch(base, fakePorts(true).ports);
+      const started = await prepareEngineLaunch(mergeEngineSettings(base, parseEngineSettings('{"outline-python":"/nowhere/python"}')), fakePorts(true).ports);
+      expect(started.args).toEqual(plain.args);
+      expect(started.checks.filter(check => check.name !== 'Second outline')).toEqual(plain.checks);
+      expect(started.checks.find(check => check.name === 'Second outline')).toMatchObject({ ok: true, detail: expect.stringContaining('Not used') });
+    });
+
+    it('refuses an invalid sandbox value, in a settings file and on a launch', async () => {
+      expect(() => parseEngineSettings('{"sandbox":"maybe"}')).toThrow(/sandbox/);
+      expect(parseEngineSettings('{"sandbox":"optional"}')).toEqual({ sandbox: 'optional' });
+      await expect(prepareEngineLaunch([...base, '--sandbox', 'maybe'], fakePorts(true).ports)).rejects.toThrow(/sandbox/);
+      await expect(prepareEngineLaunch([...base, '--sandbox'], fakePorts(true).ports)).rejects.toThrow(/sandbox/);
+    });
+  });
 });

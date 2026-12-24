@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-// The held-photo group flow end to end with no browser: the repeat offer, Try It, the first photo alone, Send the
-// Other N, Stop, then Keep All, on the real chain the host wires (AskProjectNextStep → useDeferredAskSet →
+// The held-photo group flow end to end with no browser: the repeat offer, Try It, the first photo alone, a correction
+// of it, Send the Other N, Stop, then Keep All, on the real chain the host wires (AskProjectNextStep → useDeferredAskSet →
 // AskSetRuntime → useAskSetController → useGroupEngineRun → GroupEngineCard), mounted under StrictMode as the app
 // mounts. Only the stored run, the photo reads and the engine transport are stand-ins. What "sent" means here is the
 // worker's own call log (a photo is sent when the engine's first planning turn for it arrives), never a card sentence.
 // A browser still decides what jsdom cannot (a picture really loading, real storage); this file holds the counts.
+import { passSwapHold } from '@/test/passSwapHold';
 import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -111,6 +112,7 @@ const engineCost: AskSetEngineCostSummary = {
   recipients: 'openai / model', sharePreviews: true, imageServiceEnabled: false, consentKey: askSetEngineConsentKey(setup, workerStatus),
 };
 const WORDS = 'Remove the white label band from the jar';
+const WRONG = 'keep the reflection';
 
 /** The made engine's own record of what reached it, and the one gate that holds answers back while a test looks. */
 interface Log {
@@ -120,6 +122,8 @@ interface Log {
   outstanding: number;
   /** Planning turns that reached the engine (reviews are the second half of a photo already sent). */
   turns: number;
+  /** For each of those turns: the photo it was about, the request it carried and the corrections beside it. */
+  readonly asked: { readonly photo: string; readonly goal: string; readonly directions: readonly string[] }[];
   /** While set, planning turns wait here; the first photo is let through before it is set. */
   gate: Promise<void> | null;
   /** When true, the next planning turn asks one question instead of planning, then clears itself. */
@@ -136,6 +140,7 @@ function madeWorker(log: Log): GeneralImageWorkerPort {
     propose: vi.fn(async request => {
       if (request.layerProgram?.mode === 'review') return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Ready.' });
       log.turns += 1;
+      log.asked.push({ photo: request.assets[0]!.name, goal: request.goal, directions: request.userDirections });
       log.outstanding += 1;
       try {
         if (log.gate) await log.gate;
@@ -143,11 +148,12 @@ function madeWorker(log: Log): GeneralImageWorkerPort {
           log.askOnce = false;
           return generalImageTestTurn(request, { kind: 'question', question: 'Which sticker?', options: ['Top left', 'Bottom right'] });
         }
-        return generalImageTestTurn(request, {
-          kind: 'layer-program-plan', intent: [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }], queries: [],
-          pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } }],
-          reframe: null, post: [], summary: 'Adjust.',
-        });
+        const brighter = { id: 'l-1', kind: 'adjust' as const, where: { part: 'whole-photo' as const },
+          node: { type: 'exposure' as const, params: { exposure: 0.2 + request.userDirections.length }, opacity: 1 } };
+        const intent = [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }];
+        return generalImageTestTurn(request, request.layerProgram?.mode === 'diff'
+          ? { kind: 'layer-program-diff', intent, queries: [], removeLayerIds: [], upsertPre: [brighter], upsertPost: [], reframe: null, keepReframe: true, summary: 'Adjust.' }
+          : { kind: 'layer-program-plan', intent, queries: [], pre: [brighter], reframe: null, post: [], summary: 'Adjust.' });
       } finally { log.outstanding -= 1; }
     }),
     experiment: vi.fn(async () => ({
@@ -210,6 +216,12 @@ const phase = () => card()?.getAttribute('data-group-engine-card') ?? null;
 const keepAll = () => document.querySelector<HTMLButtonElement>('[data-ask-set-keep-all]');
 /** An image engine result ready in the set: its own Keep is the filled one. */
 const engineKeep = () => [...document.querySelectorAll<HTMLButtonElement>('[data-ask-set-keep]')].find(button => button.className === ASK_PRIMARY_CLASS) ?? null;
+/** The first result's picture on the card, once it is another one than `not`: its load is what the person seeing it is read from. */
+const resultPicture = (not: string | null = null) => waitFor(() => {
+  const image = card()!.querySelector<HTMLImageElement>('img[data-group-engine-result="after"]');
+  expect(image?.getAttribute('src') ?? not).not.toBe(not);
+  return image!;
+}, { timeout: 8_000 });
 /** Photos that have reached the engine; a copy, so a later assertion cannot be satisfied by the array growing under it. */
 const sent = () => [...log.photos];
 
@@ -229,7 +241,7 @@ async function settled(): Promise<void> {
 }
 
 beforeEach(async () => {
-  log = { photos: [], outstanding: 0, turns: 0, gate: null, applied: [] };
+  log = { photos: [], outstanding: 0, turns: 0, asked: [], gate: null, applied: [] };
   transport.worker = madeWorker(log);
   actions = madeActions(log);
   useAgentWorkspaceStore.setState({ projectScopeId: project.id, hubAskProjectId: null, editorAskBeforeHub: null });
@@ -271,7 +283,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('offer, approve, first photo alone, release, Stop, Keep All: sends only what was agreed and keeps no engine result', { timeout: 60_000 }, async () => {
+it('offer, approve, first photo alone, its correction, release, Stop, Keep All: sends only what was agreed and keeps no engine result', { timeout: 60_000 }, async () => {
   render(<StrictMode><AskNote /></StrictMode>);
   const user = userEvent.setup();
 
@@ -290,20 +302,37 @@ it('offer, approve, first photo alone, release, Stop, Keep All: sends only what 
   const first = sent();
   expect(first).toHaveLength(1);
   expect(GROUP.map(titleOf)).toContain(first[0]);
-  const picture = await waitFor(() => {
-    const image = card()!.querySelector<HTMLImageElement>('img.aspect-square');
-    expect(image).not.toBeNull();
-    return image!;
-  }, { timeout: 8_000 });
+  const picture = await resultPicture();
   fireEvent.load(picture);
-  const releaseButton = await screen.findByRole('button', { name: GROUP_ENGINE_COPY.release(4) });
+  await screen.findByRole('button', { name: GROUP_ENGINE_COPY.release(4) });
   await settled();
   expect(sent()).toEqual(first);
   expect(log.turns).toBe(1);
 
+  // Say what is wrong with it: writing sends nothing, the press sends that photo's own task the words, and no other
+  // photo goes. Its new picture has to be shown before the rest can be sent.
+  const beforeSrc = picture.getAttribute('src');
+  await user.click(screen.getByRole('button', { name: GROUP_ENGINE_COPY.sayWrongButton }));
+  await user.type(screen.getByRole('textbox', { name: GROUP_ENGINE_COPY.sayWrong }), WRONG);
+  await passSwapHold();
+  expect(log.turns).toBe(1);
+  await user.click(screen.getByRole('button', { name: GROUP_ENGINE_COPY.sendCorrection }));
+  const corrected = await resultPicture(beforeSrc);
+  expect(screen.queryByRole('button', { name: GROUP_ENGINE_COPY.release(4) })).toBeNull();
+  fireEvent.load(corrected);
+  const releaseButton = await screen.findByRole('button', { name: GROUP_ENGINE_COPY.release(4) });
+  await settled();
+  expect(sent()).toEqual(first);
+  expect(log.asked).toEqual([{ photo: first[0], goal: WORDS, directions: [] }, { photo: first[0], goal: WORDS, directions: [WRONG] }]);
+  // The yes for the rest shows the corrected words, and the person can still change them.
+  const words = screen.getByRole<HTMLTextAreaElement>('textbox', { name: GROUP_ENGINE_COPY.wordsForRest(4) });
+  expect(words.value).toBe(`${WORDS}\n${WRONG}`);
+  await user.type(words, ' and the lid');
+
   // Release: two at a time. Their answers are held, so both are in flight when Stop is pressed.
   let letGo!: () => void;
   log.gate = new Promise<void>(resolve => { letGo = resolve; });
+  await passSwapHold();
   await user.click(releaseButton);
   await waitFor(() => expect(sent()).toHaveLength(3), { timeout: 15_000 });
   await waitFor(() => expect(phase()).toBe('rest-sending'));
@@ -318,7 +347,7 @@ it('offer, approve, first photo alone, release, Stop, Keep All: sends only what 
   log.gate = null;
   await settled();
   expect(sent()).toEqual(atStop);
-  expect(log.turns).toBe(3);
+  expect(log.asked.slice(2)).toEqual(atStop.slice(1).map(photo => ({ photo, goal: `${WORDS}\n${WRONG} and the lid`, directions: [] })));
 
   // Keep All: the person looks at what came back (its picture loads in the set), so it is a draft ready to keep from its
   // own opened view. Keep All still never takes it: with the engine's draft ready, its count stays none.

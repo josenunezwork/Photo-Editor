@@ -1,3 +1,4 @@
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useId, useLayoutEffect, useRef } from 'react';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
@@ -18,7 +19,7 @@ export function SeriesComparisonReview({ controller, view, onClose, onReturnSele
   const heading = useRef<HTMLHeadingElement>(null);
   const sequence = view.comparison;
   const identity = sequence?.identity;
-  useLayoutEffect(() => { if (identity) heading.current?.focus(); }, [identity]);
+  useLayoutEffect(() => { if (identity) focusUnlessTyping(heading.current, {}); }, [identity]);
   const target = view.targets.find(item => item.documentRefId === view.inspectedId);
   const targetThumbnail = useLibraryThumbnailSource(target?.thumbnailUrl);
   if (!sequence || !target || sequence.targetRefIds[sequence.index] !== target.documentRefId) return null;

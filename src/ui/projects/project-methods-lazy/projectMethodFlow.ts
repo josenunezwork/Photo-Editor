@@ -2,6 +2,7 @@ import type { ProjectMethodKeepReconciliation, ProjectMethodUndoReconciliation }
 import { sha256Text } from '@/lib/automation/core/digest';
 import { INTERNAL_METHOD_ERROR, reportBrowserMethodError } from '@/lib/automation/generalImage/methodInvocation';
 import { listProjectMethods, readProjectMethods, saveProjectRecipeMethod, deleteProjectMethod, type GeneralImageRecipeSaveOptions } from '@/lib/automation/generalImage/methodLibrary';
+import { lookHasUnreadableVersion } from '@/lib/automation/generalImage/methodUnavailable';
 import { acceptMethodSampleTrial, createMethodSampleProof, nameMethodSampleProof, methodSampleWitness,
   type MethodProofContext, type MethodSampleProof, type MethodSampleTrial, type MethodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { suggestMethodSamples, type MethodSampleOption } from '@/lib/automation/generalImage/methodSampleSelection';
@@ -37,6 +38,7 @@ import type { AutomationJobItem, AutomationJobSubmission } from '@/lib/automatio
 import { projectMethodReviewItemMissing, projectMethodReviewItemState } from '@/ui/projects/projectMethodReviewModel';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { Size } from '@/lib/marketplace/types';
+import { objectModelRefusals, wasAnsweredWithoutModel } from '@/lib/segmentation/objectModelChoice';
 import { PROJECT_METHODS_COPY, projectMethodReasonText } from './projectMethodsCopy';
 import { runProjectMethodSampleTrial } from './projectMethodSampleTrialClient';
 export { prewarmProjectMethodSampleTrials } from './projectMethodSampleTrialClient';
@@ -137,6 +139,15 @@ export interface ProjectSampleTrial {
   readonly trial: MethodSampleTrial | null;
   readonly reason: string | null;
 }
+/** Refusals a route on this device gives in the look model's place, when only the model could have found the product. */
+const ANSWERED_FOR_MODEL: ReadonlySet<string> = new Set(['not-separated', 'no-subject', 'low-contrast']);
+/** The evidence's own reason when it stands for a look model that did not answer, else null. */
+function missingModelReason(evidence: { readonly refusalReason?: string } | null | undefined): string | null {
+  const reason = evidence?.refusalReason;
+  if (!evidence || !reason) return null;
+  return reason.split('; ').includes('local-object-model-unavailable')
+    || (wasAnsweredWithoutModel(evidence) && ANSWERED_FOR_MODEL.has(reason)) ? reason : null;
+}
 /** Runs the version on each sample on this device. Nothing is written, kept or sent. */
 export async function tryProjectMethodOnSamples(project: LibraryProject, version: GeneralImageMethodVersion, parameters: MethodProofContext['parameters'],
   refIds: readonly string[], readSource: ProjectMethodSourceReader, onProgress?: (done: number, trial: ProjectSampleTrial) => void,
@@ -211,11 +222,14 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
           : undefined;
         const sourceWithMark = markEvidence ? { ...source, markEvidence } : source;
         // Samples see the same on-device subject evidence the batch run will, so the proof describes the run.
+        const refusalsBefore = objectModelRefusals();
         const evidence = witness
           ? await (capabilityRunOptions
               ? subjectEvidence?.(version.definition, sourceWithMark, signal, capabilityRunOptions)
               : subjectEvidence?.(version.definition, sourceWithMark, signal))
           : undefined;
+        // Read here, before anything else can ask for the model: the refusal counter belongs to the page.
+        const missedForModel = objectModelRefusals() === refusalsBefore ? null : missingModelReason(evidence);
         if (signal?.aborted) break;
         const trial = witness
           ? await runProjectMethodSampleTrial(version, witness, evidence ? { ...sourceWithMark, evidence } : sourceWithMark, parameters, capabilityRunOptions,
@@ -244,7 +258,9 @@ export async function tryProjectMethodOnSamples(project: LibraryProject, version
             ?? r.capabilityVerdicts?.find(v => !v.pass)?.name;
           sampleReason = holdingStepName
             ? PROJECT_METHODS_COPY.cardCapabilityHeldByStep(holdingStepName, detail)
-            : detail;
+            : missedForModel && r.failures?.includes(missedForModel)
+              ? PROJECT_METHODS_COPY.sampleNeedsModel
+              : detail;
         }
         result = { refId, witness, trial, ...(enlargementFraming ? { enlargementFraming } : {}), reason: sampleReason };
       } catch (error) {
@@ -293,6 +309,7 @@ export type ProjectMethodSaveOptions = GeneralImageRecipeSaveOptions & {
 export async function saveProvenProjectMethod(projectId: string, current: MethodProofContext, proof: MethodSampleProof | null, options?: ProjectMethodSaveOptions): Promise<ProjectMethodSaveOutcome> {
   const existing = await readProjectMethods(projectId);
   if (existing.status !== 'ready' && existing.status !== 'empty') return 'failed';
+  if (existing.status === 'ready' && lookHasUnreadableVersion(existing, current.version.methodId)) return 'failed';
   const existingMethods = existing.status === 'ready' ? existing.methods : [];
   let protectedContentDigests = options?.protectedContentDigests;
   const sameMethodExisting = existingMethods.filter(v => v.methodId === current.version.methodId);
@@ -575,6 +592,8 @@ export interface ProjectMethodResultRow {
   readonly failure?: ProjectMethodFailureSummary;
   readonly hasCandidate?: true;
   readonly candidateDigest?: string;
+  /** When the run made the result that a Ready row (`changed`) shows. */
+  readonly madeAt?: number;
   readonly recordedHead?: ProjectMethodSourceHead;
   readonly missing?: true;
   readonly undoneOperationId?: string;
@@ -745,6 +764,7 @@ export async function projectMethodRowsFromItems(items: readonly AutomationJobIt
       : undefined;
     rows.push({ ordinal, documentRefId, state,
       ...(item.methodResult ? { hasCandidate: true, candidateDigest: item.methodResult.payloadDigest } : {}),
+      ...(state === 'changed' && item.endedAt ? { madeAt: item.endedAt } : {}),
       ...(resultSize ? { resultSize } : {}),
       ...(recordedHead ? { recordedHead } : {}),
       ...(peerBusy ? { peerBusy: true } : {}),

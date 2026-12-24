@@ -1,4 +1,6 @@
-import { documentPairSelectionBuffers, selectionRetainedBuffer } from '@/model/Selection';
+import { retainedBufferBytes } from '@/lib/retainedBufferBytes';
+import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
+import { documentPairSelectionBuffers, selectionRetainedBuffer, type SelectionRetainedBuffer } from '@/model/Selection';
 import type { SelectionHistoryEndpoint } from '@/model/selectionMask8';
 import type { Document } from '@/model/Document';
 import type { Command } from './history';
@@ -20,6 +22,17 @@ export function registerSelectionCommandEndpoints(command: Command, endpoints: S
 export function inheritSelectionCommandEndpoints(command: Command, published: Command): void {
   const endpoints = endpointsByCommand.get(command);
   if (endpoints && published !== command) endpointsByCommand.set(published, endpoints);
+}
+
+/** Coverage of the adjustment areas only one of the two documents uses: the step itself is what keeps those. */
+function areaBuffersHeldByStep(before: Document | null, after: Document | null): SelectionRetainedBuffer[] {
+  const old = documentAdjustmentAreaRecords(before), next = documentAdjustmentAreaRecords(after);
+  return [...old.filter((record) => !next.includes(record)), ...next.filter((record) => !old.includes(record))]
+    .map(({ data }) => ({ buffer: data.buffer, byteLength: retainedBufferBytes(data.buffer) }));
+}
+
+export function documentPairRetainedBuffers(before: Document | null, after: Document | null): readonly SelectionRetainedBuffer[] {
+  return [...documentPairSelectionBuffers(before, after), ...areaBuffersHeldByStep(before, after)];
 }
 
 /**
@@ -52,5 +65,5 @@ export function billRetainedSelectionMask(
     endpoints.after.trackBilledCommand(command);
     return;
   }
-  command.retainedSelectionBuffers = documentPairSelectionBuffers(before, after);
+  command.retainedSelectionBuffers = documentPairRetainedBuffers(before, after);
 }

@@ -9,6 +9,7 @@ import {
 } from '@/lib/platform/swUpdate';
 import { isDesktopAccountsHost } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -25,6 +26,8 @@ const COPY_BUTTON_TEXT: Record<CopyState, string> = {
   copied: 'Copied',
   failed: "Couldn't copy",
 };
+
+const NOTICE_LINK_CLASS = 'focus-ring rounded text-primary underline underline-offset-2';
 
 function formatAboutVersionLine(appVersion: string, buildSha: string): string {
   const version = appVersion.trim();
@@ -119,6 +122,13 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <span>{COPY_BUTTON_TEXT[copyState]}</span>
           </button>
         </div>
+        <p className="text-[12px] leading-4 text-secondary">Open source under the MIT License.</p>
+        <p className="text-[12px] leading-4 text-secondary" data-about-raw-notice="true">
+          Camera RAW photos are read with{' '}
+          <a className={NOTICE_LINK_CLASS} href="https://github.com/pedrocr/rawloader" rel="noreferrer" target="_blank">rawloader</a>
+          , used under the{' '}
+          <a className={NOTICE_LINK_CLASS} href="https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html" rel="noreferrer" target="_blank">GNU LGPL 2.1</a>.
+        </p>
         {/* The button's own name changes too, but a renamed button is not announced. */}
         <p className="sr-only" role="status">{copyState === 'idle' ? '' : label}</p>
         {!desktop && updateReady ? (
@@ -142,7 +152,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
               }}
               type="button"
             >
-              {reloading ? 'Saving…' : 'Reload to Update'}
+              <SteadyLabel busy={reloading} rest="Reload to Update" working="Saving…" />
             </button>
           </div>
         ) : null}

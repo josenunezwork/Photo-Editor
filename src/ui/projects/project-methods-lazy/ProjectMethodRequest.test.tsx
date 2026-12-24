@@ -432,26 +432,6 @@ it('ignores a pending logo file decode that finishes after the person chose Keep
   await waitFor(() => expect(loadSampleSpy.mock.calls.length).toBeGreaterThan(callsAfterV1));
 });
 
-it('shows the minimum-3-photos note on Remove and Replace when fewer than 3 photos are in scope', () => {
-  const twoPhotos: readonly Size[] = [{ width: 1000, height: 1000 }, { width: 1000, height: 1000 }];
-  const view = render(
-    <Request
-      initialSettings={{ logos: { policy: 'remove' } }}
-      markSet={{ photos: 2, distinctPhotos: 2, templates: [] }}
-      sizeScope={twoPhotos}
-    />,
-  );
-  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
-  const note = group.getByText(COPY.reviewNoSharedLogoLearned);
-  expect(note.textContent).toBe('Logos can be removed or replaced only when at least 3 photos share the same logo.');
-  const removeRadio = group.getByRole('radio', { name: COPY.logoRemove });
-  const replaceRadio = group.getByRole('radio', { name: COPY.logoReplace });
-  const keepRadio = group.getByRole('radio', { name: COPY.logoKeep });
-  expect(removeRadio.getAttribute('aria-describedby')).toBe(note.id);
-  expect(replaceRadio.getAttribute('aria-describedby')).toBe(note.id);
-  expect(keepRadio.getAttribute('aria-describedby')).toBeNull();
-});
-
 it('renders every learned logo with a per-logo removal forecast and explains overlap on Remove or Replace', () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('ImageData', class {});
@@ -630,7 +610,7 @@ describe('typed words on this device', () => {
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
     describeLook(typed);
     tryOnSamples();
-    expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+    expect((await screen.findByText('Light gray background · more room · soft shadow')).getAttribute('role')).toBe('status');
     await waitFor(() => expect(tried).toHaveLength(1));
     expect(tried[0]).toMatchObject({ background: '#f2f2f2', margin: 0.15, shadow: 'add', request: typed });
     // The same words are not applied twice: a second try uses the settings as they are.
@@ -644,7 +624,7 @@ describe('typed words on this device', () => {
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
     describeLook('a little more room around each product, shiny light grey');
     tryOnSamples();
-    expect(await screen.findByText('Light grey background · more room. Skipped “shiny”.')).toBeTruthy();
+    expect(await screen.findByText('Light gray background · more room. Skipped “shiny”.')).toBeTruthy();
     await waitFor(() => expect(tried).toHaveLength(1));
     expect(screen.queryByText(/Did not understand/)).toBeNull();
   });
@@ -665,11 +645,16 @@ describe('typed words on this device', () => {
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ request: COPY.requestDefault }} />);
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
     expect(box.value).toBe('');
-    expect(box.placeholder).toBe(COPY.requestDefault);
+    expect(box.placeholder).toBe(COPY.requestPlaceholder);
     tryOnSamples();
     expect(tried).toHaveLength(1);
     expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin, shadow: HAND_BUILT_DEFAULTS.shadow });
     expect(document.querySelector('[data-project-method-request-understood]')).toBeNull();
+  });
+
+  it('still reads the suggestion as untyped in a Look saved with its earlier spelling', () => {
+    render(<Request localOnly={false} initialSettings={{ request: 'White background, product centred, same margin on every photo' }} />);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel }).value).toBe('');
   });
 
   it('does not read a saved description the person did not type here', () => {

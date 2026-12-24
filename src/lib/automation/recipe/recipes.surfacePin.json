@@ -52,28 +52,43 @@
       "id": "social-pack-starter",
       "name": "Social Pack Starter",
       "loop": "social-variants",
-      "description": "Create an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.",
+      "description": "Crop each photo to a centered square, add a campaign look and a headline layer, and export square plus high-res proofs.",
       "tags": [
         "social",
         "campaign",
         "variant"
       ],
+      "parameters": [
+        {
+          "id": "headline",
+          "label": "Headline",
+          "description": "Goes at the top of every photo.",
+          "required": true,
+          "defaultValue": "New Arrival"
+        }
+      ],
       "steps": [
         {
+          "type": "resize-canvas",
+          "width": 1000,
+          "height": 1000,
+          "anchor": "center"
+        },
+        {
           "type": "apply-look-preset",
-          "presetId": "teal-orange"
+          "presetId": "vivid"
         },
         {
           "type": "add-text-layer",
           "text": {
             "name": "Campaign headline",
-            "content": "Campaign headline",
+            "content": "{{headline}}",
             "position": {
-              "x": 96,
-              "y": 144
+              "x": 56,
+              "y": 44
             },
-            "fontSize": 72,
-            "color": "#ffffff",
+            "fontSize": 68,
+            "color": "#1c1c1e",
             "bold": true,
             "align": "left"
           }
@@ -152,25 +167,30 @@
         "cover",
         "title"
       ],
+      "parameters": [
+        {
+          "id": "title",
+          "label": "Title",
+          "description": "Goes at the top of every photo.",
+          "required": true,
+          "defaultValue": "BIG IDEA"
+        }
+      ],
       "steps": [
         {
           "type": "apply-look-preset",
-          "presetId": "dramatic"
-        },
-        {
-          "type": "apply-photo-action",
-          "action": "oil-paint"
+          "presetId": "vivid"
         },
         {
           "type": "add-text-layer",
           "text": {
             "name": "Thumbnail title",
-            "content": "BIG IDEA",
+            "content": "{{title}}",
             "position": {
-              "x": 84,
-              "y": 108
+              "x": 48,
+              "y": 40
             },
-            "fontSize": 96,
+            "fontSize": 92,
             "color": "#ffffff",
             "bold": true,
             "align": "left"
@@ -178,7 +198,7 @@
         },
         {
           "type": "apply-layer-style-preset",
-          "presetId": "neon"
+          "presetId": "outline"
         },
         {
           "type": "export",
@@ -202,25 +222,34 @@
         "watermark",
         "client"
       ],
+      "parameters": [
+        {
+          "id": "brand",
+          "label": "Brand",
+          "description": "Goes in the corner of every photo.",
+          "required": true,
+          "defaultValue": "BRAND"
+        }
+      ],
       "steps": [
         {
           "type": "add-text-layer",
           "text": {
             "name": "Watermark",
-            "content": "BRAND",
+            "content": "{{brand}}",
             "position": {
-              "x": 64,
-              "y": 64
+              "x": 48,
+              "y": 44
             },
-            "fontSize": 32,
-            "color": "#ffffff",
+            "fontSize": 40,
+            "color": "#1c1c1e",
             "bold": true,
             "align": "left"
           }
         },
         {
           "type": "apply-layer-style-preset",
-          "presetId": "soft-shadow"
+          "presetId": "sticker"
         },
         {
           "type": "export",
@@ -251,7 +280,7 @@
       "steps": [
         {
           "type": "apply-look-preset",
-          "presetId": "portra-soft"
+          "presetId": "matte-fade"
         },
         {
           "type": "fit-to-window"
@@ -11612,6 +11641,10 @@
             "minLength": 1,
             "maxLength": 256
           },
+          "unreadableLooks": {
+            "type": "integer",
+            "minimum": 1
+          },
           "looks": {
             "type": "array",
             "items": {
@@ -22301,6 +22334,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 256
+            },
+            "unreadableLooks": {
+              "type": "integer",
+              "minimum": 1
             },
             "looks": {
               "type": "array",
@@ -34606,26 +34643,26 @@
     }
   ],
   "builtInMarkdown": [
-    "# Social Pack Starter\n\nCreate an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.\n\n- Recipe id: social-pack-starter\n- Loop: social-variants\n- Steps: 5 total, 3 editable, 2 export\n- Tags: social, campaign, variant\n\n## Steps\n\n1. Apply look preset: teal-orange\n2. Add text layer: Campaign headline\n3. Apply layer style preset: sticker\n4. Export social-square as JPEG\n5. Export social-retina as PNG",
+    "# Social Pack Starter\n\nCrop each photo to a centered square, add a campaign look and a headline layer, and export square plus high-res proofs.\n\n- Recipe id: social-pack-starter\n- Loop: social-variants\n- Steps: 6 total, 4 editable, 2 export\n- Tags: social, campaign, variant\n\n## Steps\n\n1. Crop to a centered square\n2. Apply look preset: vivid\n3. Add text layer: {{headline}}\n4. Apply layer style preset: sticker\n5. Export social-square as JPEG\n6. Export social-retina as PNG",
     "# Product Cleanup White BG\n\nIsolate the subject on this device and export white JPEG and transparent PNG assets, preserving original colour, lettering and texture. Photos without a confident cutout need a check.\n\n- Recipe id: product-cleanup-white-bg\n- Loop: product-cleanup\n- Steps: 4 total, 1 editable, 2 export\n- Tags: product, catalog, marketplace\n\n## Steps\n\n1. Isolate subject, preserving photo detail\n2. Note: Use Select → Crop to Selection first when the product needs tighter framing.\n3. Export marketplace-white as JPEG\n4. Export transparent-source as PNG",
-    "# Thumbnail Cover System\n\nBuild a high-contrast cover image with editable title text, pop styling, and web export settings.\n\n- Recipe id: thumbnail-cover-system\n- Loop: thumbnail-cover\n- Steps: 5 total, 4 editable, 1 export\n- Tags: thumbnail, cover, title\n\n## Steps\n\n1. Apply look preset: dramatic\n2. Apply photo action: Oil Paint\n3. Add text layer: BIG IDEA\n4. Apply layer style preset: neon\n5. Export thumbnail as JPEG",
-    "# Brand Watermark Export\n\nAdd a placeholder brand mark that can be edited, style it consistently, and export client-safe proofs.\n\n- Recipe id: brand-watermark-export\n- Loop: watermark-branding\n- Steps: 4 total, 2 editable, 1 export\n- Tags: brand, watermark, client\n\n## Steps\n\n1. Add text layer: BRAND\n2. Apply layer style preset: soft-shadow\n3. Export client-proof as JPEG\n4. Note: Replace the placeholder text with the client logo layer before final delivery.",
-    "# Proof Sheet Handoff\n\nPrepare an editable proof version and package a predictable export for review conversations.\n\n- Recipe id: proof-sheet-handoff\n- Loop: proofing-handoff\n- Steps: 4 total, 2 editable, 1 export\n- Tags: proof, handoff, review\n\n## Steps\n\n1. Apply look preset: portra-soft\n2. Fit document to window\n3. Export proof as WEBP\n4. Note: Copy the Editor Handoff Pack after export to include document status, layers, and history."
+    "# Thumbnail Cover System\n\nBuild a high-contrast cover image with editable title text, pop styling, and web export settings.\n\n- Recipe id: thumbnail-cover-system\n- Loop: thumbnail-cover\n- Steps: 4 total, 3 editable, 1 export\n- Tags: thumbnail, cover, title\n\n## Steps\n\n1. Apply look preset: vivid\n2. Add text layer: {{title}}\n3. Apply layer style preset: outline\n4. Export thumbnail as JPEG",
+    "# Brand Watermark Export\n\nAdd a placeholder brand mark that can be edited, style it consistently, and export client-safe proofs.\n\n- Recipe id: brand-watermark-export\n- Loop: watermark-branding\n- Steps: 4 total, 2 editable, 1 export\n- Tags: brand, watermark, client\n\n## Steps\n\n1. Add text layer: {{brand}}\n2. Apply layer style preset: sticker\n3. Export client-proof as JPEG\n4. Note: Replace the placeholder text with the client logo layer before final delivery.",
+    "# Proof Sheet Handoff\n\nPrepare an editable proof version and package a predictable export for review conversations.\n\n- Recipe id: proof-sheet-handoff\n- Loop: proofing-handoff\n- Steps: 4 total, 2 editable, 1 export\n- Tags: proof, handoff, review\n\n## Steps\n\n1. Apply look preset: matte-fade\n2. Fit document to window\n3. Export proof as WEBP\n4. Note: Copy the Editor Handoff Pack after export to include document status, layers, and history."
   ],
   "builtInJson": [
-    "{\n  \"id\": \"social-pack-starter\",\n  \"name\": \"Social Pack Starter\",\n  \"loop\": \"social-variants\",\n  \"description\": \"Create an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.\",\n  \"tags\": [\n    \"social\",\n    \"campaign\",\n    \"variant\"\n  ],\n  \"steps\": [\n    {\n      \"type\": \"apply-look-preset\",\n      \"presetId\": \"teal-orange\"\n    },\n    {\n      \"type\": \"add-text-layer\",\n      \"text\": {\n        \"name\": \"Campaign headline\",\n        \"content\": \"Campaign headline\",\n        \"position\": {\n          \"x\": 96,\n          \"y\": 144\n        },\n        \"fontSize\": 72,\n        \"color\": \"#ffffff\",\n        \"bold\": true,\n        \"align\": \"left\"\n      }\n    },\n    {\n      \"type\": \"apply-layer-style-preset\",\n      \"presetId\": \"sticker\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"social-square\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.9,\n        \"scale\": 1,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"social-retina\",\n        \"format\": \"png\",\n        \"scale\": 2,\n        \"background\": \"transparent\"\n      }\n    }\n  ]\n}",
+    "{\n  \"id\": \"social-pack-starter\",\n  \"name\": \"Social Pack Starter\",\n  \"loop\": \"social-variants\",\n  \"description\": \"Crop each photo to a centered square, add a campaign look and a headline layer, and export square plus high-res proofs.\",\n  \"tags\": [\n    \"social\",\n    \"campaign\",\n    \"variant\"\n  ],\n  \"parameters\": [\n    {\n      \"id\": \"headline\",\n      \"label\": \"Headline\",\n      \"description\": \"Goes at the top of every photo.\",\n      \"required\": true,\n      \"defaultValue\": \"New Arrival\"\n    }\n  ],\n  \"steps\": [\n    {\n      \"type\": \"resize-canvas\",\n      \"width\": 1000,\n      \"height\": 1000,\n      \"anchor\": \"center\"\n    },\n    {\n      \"type\": \"apply-look-preset\",\n      \"presetId\": \"vivid\"\n    },\n    {\n      \"type\": \"add-text-layer\",\n      \"text\": {\n        \"name\": \"Campaign headline\",\n        \"content\": \"{{headline}}\",\n        \"position\": {\n          \"x\": 56,\n          \"y\": 44\n        },\n        \"fontSize\": 68,\n        \"color\": \"#1c1c1e\",\n        \"bold\": true,\n        \"align\": \"left\"\n      }\n    },\n    {\n      \"type\": \"apply-layer-style-preset\",\n      \"presetId\": \"sticker\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"social-square\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.9,\n        \"scale\": 1,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"social-retina\",\n        \"format\": \"png\",\n        \"scale\": 2,\n        \"background\": \"transparent\"\n      }\n    }\n  ]\n}",
     "{\n  \"id\": \"product-cleanup-white-bg\",\n  \"name\": \"Product Cleanup White BG\",\n  \"loop\": \"product-cleanup\",\n  \"description\": \"Isolate the subject on this device and export white JPEG and transparent PNG assets, preserving original colour, lettering and texture. Photos without a confident cutout need a check.\",\n  \"tags\": [\n    \"product\",\n    \"catalog\",\n    \"marketplace\"\n  ],\n  \"steps\": [\n    {\n      \"type\": \"isolate-subject\"\n    },\n    {\n      \"type\": \"operator-note\",\n      \"note\": \"Use Select → Crop to Selection first when the product needs tighter framing.\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"marketplace-white\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.92,\n        \"scale\": 1,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"transparent-source\",\n        \"format\": \"png\",\n        \"scale\": 1,\n        \"background\": \"transparent\"\n      }\n    }\n  ]\n}",
-    "{\n  \"id\": \"thumbnail-cover-system\",\n  \"name\": \"Thumbnail Cover System\",\n  \"loop\": \"thumbnail-cover\",\n  \"description\": \"Build a high-contrast cover image with editable title text, pop styling, and web export settings.\",\n  \"tags\": [\n    \"thumbnail\",\n    \"cover\",\n    \"title\"\n  ],\n  \"steps\": [\n    {\n      \"type\": \"apply-look-preset\",\n      \"presetId\": \"dramatic\"\n    },\n    {\n      \"type\": \"apply-photo-action\",\n      \"action\": \"oil-paint\"\n    },\n    {\n      \"type\": \"add-text-layer\",\n      \"text\": {\n        \"name\": \"Thumbnail title\",\n        \"content\": \"BIG IDEA\",\n        \"position\": {\n          \"x\": 84,\n          \"y\": 108\n        },\n        \"fontSize\": 96,\n        \"color\": \"#ffffff\",\n        \"bold\": true,\n        \"align\": \"left\"\n      }\n    },\n    {\n      \"type\": \"apply-layer-style-preset\",\n      \"presetId\": \"neon\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"thumbnail\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.88,\n        \"scale\": 1,\n        \"background\": \"black\"\n      }\n    }\n  ]\n}",
-    "{\n  \"id\": \"brand-watermark-export\",\n  \"name\": \"Brand Watermark Export\",\n  \"loop\": \"watermark-branding\",\n  \"description\": \"Add a placeholder brand mark that can be edited, style it consistently, and export client-safe proofs.\",\n  \"tags\": [\n    \"brand\",\n    \"watermark\",\n    \"client\"\n  ],\n  \"steps\": [\n    {\n      \"type\": \"add-text-layer\",\n      \"text\": {\n        \"name\": \"Watermark\",\n        \"content\": \"BRAND\",\n        \"position\": {\n          \"x\": 64,\n          \"y\": 64\n        },\n        \"fontSize\": 32,\n        \"color\": \"#ffffff\",\n        \"bold\": true,\n        \"align\": \"left\"\n      }\n    },\n    {\n      \"type\": \"apply-layer-style-preset\",\n      \"presetId\": \"soft-shadow\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"client-proof\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.86,\n        \"scale\": 1,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"operator-note\",\n      \"note\": \"Replace the placeholder text with the client logo layer before final delivery.\"\n    }\n  ]\n}",
-    "{\n  \"id\": \"proof-sheet-handoff\",\n  \"name\": \"Proof Sheet Handoff\",\n  \"loop\": \"proofing-handoff\",\n  \"description\": \"Prepare an editable proof version and package a predictable export for review conversations.\",\n  \"tags\": [\n    \"proof\",\n    \"handoff\",\n    \"review\"\n  ],\n  \"steps\": [\n    {\n      \"type\": \"apply-look-preset\",\n      \"presetId\": \"portra-soft\"\n    },\n    {\n      \"type\": \"fit-to-window\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"proof\",\n        \"format\": \"webp\",\n        \"quality\": 0.82,\n        \"scale\": 0.5,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"operator-note\",\n      \"note\": \"Copy the Editor Handoff Pack after export to include document status, layers, and history.\"\n    }\n  ]\n}"
+    "{\n  \"id\": \"thumbnail-cover-system\",\n  \"name\": \"Thumbnail Cover System\",\n  \"loop\": \"thumbnail-cover\",\n  \"description\": \"Build a high-contrast cover image with editable title text, pop styling, and web export settings.\",\n  \"tags\": [\n    \"thumbnail\",\n    \"cover\",\n    \"title\"\n  ],\n  \"parameters\": [\n    {\n      \"id\": \"title\",\n      \"label\": \"Title\",\n      \"description\": \"Goes at the top of every photo.\",\n      \"required\": true,\n      \"defaultValue\": \"BIG IDEA\"\n    }\n  ],\n  \"steps\": [\n    {\n      \"type\": \"apply-look-preset\",\n      \"presetId\": \"vivid\"\n    },\n    {\n      \"type\": \"add-text-layer\",\n      \"text\": {\n        \"name\": \"Thumbnail title\",\n        \"content\": \"{{title}}\",\n        \"position\": {\n          \"x\": 48,\n          \"y\": 40\n        },\n        \"fontSize\": 92,\n        \"color\": \"#ffffff\",\n        \"bold\": true,\n        \"align\": \"left\"\n      }\n    },\n    {\n      \"type\": \"apply-layer-style-preset\",\n      \"presetId\": \"outline\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"thumbnail\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.88,\n        \"scale\": 1,\n        \"background\": \"black\"\n      }\n    }\n  ]\n}",
+    "{\n  \"id\": \"brand-watermark-export\",\n  \"name\": \"Brand Watermark Export\",\n  \"loop\": \"watermark-branding\",\n  \"description\": \"Add a placeholder brand mark that can be edited, style it consistently, and export client-safe proofs.\",\n  \"tags\": [\n    \"brand\",\n    \"watermark\",\n    \"client\"\n  ],\n  \"parameters\": [\n    {\n      \"id\": \"brand\",\n      \"label\": \"Brand\",\n      \"description\": \"Goes in the corner of every photo.\",\n      \"required\": true,\n      \"defaultValue\": \"BRAND\"\n    }\n  ],\n  \"steps\": [\n    {\n      \"type\": \"add-text-layer\",\n      \"text\": {\n        \"name\": \"Watermark\",\n        \"content\": \"{{brand}}\",\n        \"position\": {\n          \"x\": 48,\n          \"y\": 44\n        },\n        \"fontSize\": 40,\n        \"color\": \"#1c1c1e\",\n        \"bold\": true,\n        \"align\": \"left\"\n      }\n    },\n    {\n      \"type\": \"apply-layer-style-preset\",\n      \"presetId\": \"sticker\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"client-proof\",\n        \"format\": \"jpeg\",\n        \"quality\": 0.86,\n        \"scale\": 1,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"operator-note\",\n      \"note\": \"Replace the placeholder text with the client logo layer before final delivery.\"\n    }\n  ]\n}",
+    "{\n  \"id\": \"proof-sheet-handoff\",\n  \"name\": \"Proof Sheet Handoff\",\n  \"loop\": \"proofing-handoff\",\n  \"description\": \"Prepare an editable proof version and package a predictable export for review conversations.\",\n  \"tags\": [\n    \"proof\",\n    \"handoff\",\n    \"review\"\n  ],\n  \"steps\": [\n    {\n      \"type\": \"apply-look-preset\",\n      \"presetId\": \"matte-fade\"\n    },\n    {\n      \"type\": \"fit-to-window\"\n    },\n    {\n      \"type\": \"export\",\n      \"export\": {\n        \"fileSuffix\": \"proof\",\n        \"format\": \"webp\",\n        \"quality\": 0.82,\n        \"scale\": 0.5,\n        \"background\": \"white\"\n      }\n    },\n    {\n      \"type\": \"operator-note\",\n      \"note\": \"Copy the Editor Handoff Pack after export to include document status, layers, and history.\"\n    }\n  ]\n}"
   ],
   "builtInStats": [
     {
-      "editableStepCount": 3,
+      "editableStepCount": 4,
       "exportStepCount": 2,
       "noteCount": 0,
-      "parameterCount": 0,
-      "totalStepCount": 5
+      "parameterCount": 1,
+      "totalStepCount": 6
     },
     {
       "editableStepCount": 1,
@@ -34635,17 +34672,17 @@
       "totalStepCount": 4
     },
     {
-      "editableStepCount": 4,
+      "editableStepCount": 3,
       "exportStepCount": 1,
       "noteCount": 0,
-      "parameterCount": 0,
-      "totalStepCount": 5
+      "parameterCount": 1,
+      "totalStepCount": 4
     },
     {
       "editableStepCount": 2,
       "exportStepCount": 1,
       "noteCount": 1,
-      "parameterCount": 0,
+      "parameterCount": 1,
       "totalStepCount": 4
     },
     {
@@ -34658,8 +34695,9 @@
   ],
   "builtInStepLabels": [
     [
-      "Apply look preset: teal-orange",
-      "Add text layer: Campaign headline",
+      "Resize canvas: 1000 × 1000",
+      "Apply look preset: vivid",
+      "Add text layer: {{headline}}",
       "Apply layer style preset: sticker",
       "Export social-square as JPEG",
       "Export social-retina as PNG"
@@ -34671,30 +34709,35 @@
       "Export transparent-source as PNG"
     ],
     [
-      "Apply look preset: dramatic",
-      "Apply photo action: Oil Paint",
-      "Add text layer: BIG IDEA",
-      "Apply layer style preset: neon",
+      "Apply look preset: vivid",
+      "Add text layer: {{title}}",
+      "Apply layer style preset: outline",
       "Export thumbnail as JPEG"
     ],
     [
-      "Add text layer: BRAND",
-      "Apply layer style preset: soft-shadow",
+      "Add text layer: {{brand}}",
+      "Apply layer style preset: sticker",
       "Export client-proof as JPEG",
       "Note: Replace the placeholder text with the client logo layer before final delivery."
     ],
     [
-      "Apply look preset: portra-soft",
+      "Apply look preset: matte-fade",
       "Fit document to window",
       "Export proof as WEBP",
       "Note: Copy the Editor Handoff Pack after export to include document status, layers, and history."
     ]
   ],
   "builtInDefaultVariables": [
+    {
+      "headline": "New Arrival"
+    },
     {},
-    {},
-    {},
-    {},
+    {
+      "title": "BIG IDEA"
+    },
+    {
+      "brand": "BRAND"
+    },
     {}
   ],
   "taskPackCommandJson": [
@@ -34792,28 +34835,43 @@
         "id": "social-pack-starter",
         "name": "Social Pack Starter",
         "loop": "social-variants",
-        "description": "Create an editable campaign look, add a reusable headline layer, and export square plus high-res proofs.",
+        "description": "Crop each photo to a centered square, add a campaign look and a headline layer, and export square plus high-res proofs.",
         "tags": [
           "social",
           "campaign",
           "variant"
         ],
+        "parameters": [
+          {
+            "id": "headline",
+            "label": "Headline",
+            "description": "Goes at the top of every photo.",
+            "required": true,
+            "defaultValue": "New Arrival"
+          }
+        ],
         "steps": [
           {
+            "type": "resize-canvas",
+            "width": 1000,
+            "height": 1000,
+            "anchor": "center"
+          },
+          {
             "type": "apply-look-preset",
-            "presetId": "teal-orange"
+            "presetId": "vivid"
           },
           {
             "type": "add-text-layer",
             "text": {
               "name": "Campaign headline",
-              "content": "Campaign headline",
+              "content": "{{headline}}",
               "position": {
-                "x": 96,
-                "y": 144
+                "x": 56,
+                "y": 44
               },
-              "fontSize": 72,
-              "color": "#ffffff",
+              "fontSize": 68,
+              "color": "#1c1c1e",
               "bold": true,
               "align": "left"
             }

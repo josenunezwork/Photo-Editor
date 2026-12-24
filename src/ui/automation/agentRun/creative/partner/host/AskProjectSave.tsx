@@ -17,10 +17,12 @@ import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/stor
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
+import { nextProjectPhoto } from '@/ui/projects/projectShownOrder';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { AskKeptSeatContext, AskKeptSeatReport } from '@/ui/automation/agentRun/creative/partner/askKeptStep';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ASK_PROJECT_SAVE_COPY as COPY } from './askProjectSaveCopy';
 
 // Quiet words on the thread's line, not boxed buttons: the line sits among the thread's other quiet actions.
@@ -48,9 +50,8 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
   const project = projects.find(item => item.id === link?.projectId);
   const ref = project?.documents.find(item => item.id === link?.refId);
   const savedLook = useProjectSavedLookLabel(active && !hubOpen && document && project && ref && ref.source.kind !== 'placeholder' ? project.id : null);
-  const openableDocs = project?.documents.filter(item => item.source.kind !== 'placeholder') ?? [];
-  const currentIndex = ref ? openableDocs.findIndex(item => item.id === ref.id) : -1;
-  const nextRef = currentIndex >= 0 && currentIndex + 1 < openableDocs.length ? openableDocs[currentIndex + 1]! : null;
+  // Import order is not an order the person has seen: the next photo is the next one in the project's grid.
+  const nextRef = project && ref ? nextProjectPhoto(project, ref.id) : null;
   const [busy, setBusy] = useState(false);
   const [pressed, setPressed] = useState<'save' | 'next' | 'retry' | null>(null);
   const [nextFailed, setNextFailed] = useState<{ refId: string; title: string } | null>(null);
@@ -168,9 +169,9 @@ export function AskProjectSave({ actions, active, otherwise = null }: Readonly<{
       ? <div data-ask-project-save-line="true" className="grid gap-1">
         <p>{COPY.keptDirty(project.name)}</p>
         <div className="flex items-center gap-2">
-          {nextRef ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}>{pressed === 'next' ? COPY.savingNext : COPY.saveAndNext}</button> : null}
+          {nextRef ? <button type="button" className={`${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} title={COPY.saveAndNextTooltip} onClick={() => { void save(undefined, nextRef.id); }}><SteadyLabel busy={pressed === 'next'} rest={COPY.saveAndNext} working={COPY.savingNext} /></button> : null}
           <button type="button" className={nextRef ? SECONDARY_SAVE_CLASS : `${ASK_PRIMARY_CLASS} w-fit`} aria-disabled={busy || undefined} aria-label={busy && pressed === 'save' ? COPY.saving : COPY.saveToProject(project.name)}
-            onClick={() => { void save(); }}>{busy && pressed === 'save' ? COPY.saving : COPY.save}</button>
+            onClick={() => { void save(); }}><SteadyLabel busy={busy && pressed === 'save'} rest={COPY.save} working={COPY.saving} /></button>
         </div>
       </div> : null}
     {nextFailed ? <div data-ask-save-next-failed="true" className="flex flex-wrap items-center gap-1.5">

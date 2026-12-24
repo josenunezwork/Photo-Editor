@@ -5,14 +5,18 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
-import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
+import { Bot, CheckCircle2, Clipboard, Download, Files, FileText, Play, Radio, Save, Upload } from 'lucide-react';
+import { FileJson } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { WandSparkles } from '@/ui/icons/toolIcons';
 
 import { automationAgentPlaybookMarkdown } from '@/lib/automation/recipe/agentPlaybook';
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackCommandJson } from '@/lib/automation/recipe/designerLoopTaskPacks';
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
 import { automationRecipeJson, automationRecipeMarkdown } from '@/lib/automation/recipe/recipeMarkdown';
-import { automationRecipeStats, automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
+import { automationRecipeStats } from '@/lib/automation/recipe/recipeStats';
+import { builtInRecipeStepLabel } from '@/lib/automation/recipe/builtInRecipeFit';
 import { CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
 import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
 import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
@@ -52,32 +56,35 @@ import {
   EditorCommandRefusalError,
   findAutomationEditorCommand,
   listAutomationEditorCommands,
-} from '@/lib/automation/recipe/editorCommands';
+} from '@/lib/automation/recipe/editorCommandExecution';
 import {
-  AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
   AUTOMATION_BROWSER_API_METHODS,
   AUTOMATION_EVENT_COMMANDS,
   AUTOMATION_REPORT_EVENT,
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
-  automationBridgeHealth,
   isOpenAiAutomationBrowserRunEventDetail,
 } from '@/lib/automation/recipe/bridge';
+import { AUTOMATION_BRIDGE_SELF_TEST_RECIPE, automationBridgeHealth } from '@/lib/automation/recipe/automationBridgeHealth';
 import {
-  aiTreatmentPlanReplayReportMarkdown,
-  automationReportEventDetailFromUnknown,
-  openAiAutomationPanelReportMarkdown,
-  openAiAutomationVerificationText,
   type AutomationReportEventDetail,
   type OpenAiAutomationPanelReportMetadata,
   type OpenAiAutomationReportSource,
   type OpenAiAutomationVerificationState,
 } from '@/lib/automation/recipe/reports';
 import {
-  automationBatchReportMarkdown,
-  automationRunReportMarkdown,
-  automationVariantReportMarkdown,
+  automationReportEventDetailFromUnknown,
+  aiTreatmentPlanReplayReportMarkdown,
+  openAiAutomationPanelReportMarkdown,
+  openAiAutomationVerificationText,
+} from '@/lib/automation/recipe/automationPanelReports';
+import {
   runAutomationBatch,
 } from '@/lib/automation/recipe/runtime';
+import {
+  automationBatchReportMarkdown,
+  automationRunReportMarkdown,
+  automationVariantReportMarkdown
+} from '@/lib/automation/recipe/automationRunReports';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { saveTextFile } from '@/lib/export/encode';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
@@ -94,13 +101,15 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, customRecipeStorageFailure, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
 //   2. Report and Input Helpers       — Report projections, editor text, verification labels, and document creation share panel inputs.
 //   3. Automation Panel Closure       — Recipe, batch, brief, mock-edit, command, and export UI share one operator state boundary.
-// Search for "── N." to jump. Readers that parse this file as text: AutomationPanel.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Agent and Companion Boundaries ─────────────────────────────────────────
@@ -163,10 +172,10 @@ function AutomationLatestReport({
         <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
       </div>
       <div className="mb-1.5 grid grid-cols-2 gap-1.5">
-        <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
-        <button className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
+        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 py-1 text-center text-[12px] leading-4 text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
+        <button className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 py-1 text-center text-[12px] leading-4 text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
       </div>
-      <textarea aria-label={report.title + ' report'} className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none" readOnly value={report.text} />
+      <textarea aria-label={report.title + ' report'} className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'} readOnly value={report.text} />
     </div>
   );
 }
@@ -304,10 +313,9 @@ function aiVerificationBadgeClass(state: AiVerificationBadgeState): string {
 }
 
 function creativeBriefPlanSummary(result: AutomationCreativeBriefAgentPlan): string {
-  return result.summary.jobCount.toString()
-    + ' jobs / '
-    + result.summary.bundleCount.toString()
-    + ' bundles'
+  return countNoun(result.summary.jobCount, 'run')
+    + ' / '
+    + countNoun(result.summary.bundleCount, 'bundle')
     + (result.summary.warningCount > 0 ? ' / ' + result.summary.warningCount.toString() + ' warning' + (result.summary.warningCount === 1 ? '' : 's') : '');
 }
 
@@ -755,7 +763,7 @@ export function AutomationPanel() {
 
     if (parsed.errors.length > 0) {
       setParameterErrors(parsed.errors);
-      actions?.showToast('Job parameters need valid JSON before running.', 'error');
+      actions?.showToast('Run parameters need valid JSON before running.', 'error');
       return null;
     }
 
@@ -893,7 +901,7 @@ export function AutomationPanel() {
       if (!validation.plan) throw new Error(validation.errors.join('\n'));
       const receipt = await submitProjectBatch(projectAutomationSubmission(validation.plan));
       actions.showToast(
-        (receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' “' + selectedRecipe.name + '” for ' + selectedBatchProject.name + '. Open Jobs to track it.',
+        (receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' “' + selectedRecipe.name + '” for ' + selectedBatchProject.name + '. Open Activity to track it.',
         'success',
       );
     } catch {
@@ -1693,10 +1701,10 @@ export function AutomationPanel() {
         });
         setAgentCommandResult(receipt.status === 'deduped'
           ? matchingSavedProjectAutomationJobResult(receipt.jobId)
-          : 'Queued project automation job ' + receipt.jobId + '. Open Jobs to track progress and results.');
+          : 'Queued project run ' + receipt.jobId + '. Open Activity to track progress and results.');
         actions?.showToast(receipt.status === 'deduped'
           ? MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST
-          : 'Queued project automation. Open Jobs to track it.', 'success');
+          : 'Queued project run. Open Activity to track it.', 'success');
         return;
       }
 
@@ -2112,7 +2120,7 @@ export function AutomationPanel() {
       {agentRunAvailable ? (
         <div>
           <button
-            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-50"
+            className="focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-floating bg-control-fill p-3 text-left text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-dim"
             data-agent-run-panel-opener="true"
             onClick={() => { openAskEntry(__AGENT_RUNS__); }}
             disabled={legacyRunActive}
@@ -2165,7 +2173,7 @@ export function AutomationPanel() {
         <div className="mt-2">
           <DialogDetails summary="Review Recipe Steps">
             <DialogChecklist
-              facts={selectedRecipe.steps.map((step, index) => ({ label: automationRecipeStepLabel(step), value: (index + 1).toString() }))}
+              facts={selectedRecipe.steps.map((step, index) => ({ label: builtInRecipeStepLabel(selectedRecipe, step), value: (index + 1).toString() }))}
               label="Recipe steps"
             />
           </DialogDetails>
@@ -2180,14 +2188,14 @@ export function AutomationPanel() {
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-primary">Job Parameters</div>
+              <div className="truncate text-[12px] font-medium text-primary">Run Parameters</div>
               <div className="numeric mt-0.5 text-[11px] text-muted">{parameterIds.join(', ')}</div>
             </div>
             <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
           </div>
           <textarea
-            aria-label="Automation job parameters"
-            className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+            aria-label="Automation run parameters"
+            className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
             onChange={(event) => {
               setParameterText(event.currentTarget.value);
               setParameterErrors([]);
@@ -2210,7 +2218,7 @@ export function AutomationPanel() {
           <div className="mb-1.5 text-[11px] leading-4 text-muted">Run one recipe across multiple parameter sets</div>
           <textarea
             aria-label="Automation variant queue"
-            className="h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+            className={TEXT_AREA_CLASS.panel + ' h-28 resize-none'}
             onChange={(event) => {
               setVariantQueueText(event.currentTarget.value);
               setVariantQueueErrors([]);
@@ -2283,10 +2291,10 @@ export function AutomationPanel() {
               <button
                 aria-pressed={batchSource === source}
                 className={
-                  'focus-ring inline-flex h-7 min-w-0 items-center justify-center rounded px-2 text-[12px] transition-colors duration-150 ease-pro '
+                  'btn btn-ghost focus-ring mo-press inline-flex h-7 min-w-0 items-center justify-center rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro '
                   + (batchSource === source
-                    ? 'bg-accent-surface font-medium text-primary'
-                    : 'text-secondary hover:bg-hover hover:text-primary')
+                    ? 'bg-accent-surface-strong text-primary'
+                    : 'text-secondary hover:bg-button-fill hover:text-primary')
                 }
                 data-automation-batch-source-option={source}
                 key={source}
@@ -2325,7 +2333,7 @@ export function AutomationPanel() {
               />
             </div>
             <div className="mb-1.5 text-[11px] leading-4 text-muted">
-              Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
+              Project runs continue locally. Follow them in Activity. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
             <button
               className="btn btn-quiet focus-ring mo-press inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
@@ -2428,7 +2436,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="Import recipe JSON"
-          className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
           onChange={(event) => {
             setImportText(event.currentTarget.value);
             setImportErrors([]);
@@ -2454,7 +2462,7 @@ export function AutomationPanel() {
         </button>
       </div>
 
-      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="plan-jobs">Plan jobs</div>
+      <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="plan-jobs">Plan runs</div>
       <div
         className="rounded-floating bg-control-fill p-3"
         data-automation-creative-brief="ready"
@@ -2468,7 +2476,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="Automation creative brief"
-          className="h-32 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-32 resize-none'}
           onChange={(event) => {
             setCreativeBriefText(event.currentTarget.value);
             setCreativeBriefErrors([]);
@@ -2484,7 +2492,7 @@ export function AutomationPanel() {
         ) : null}
         <div className="mt-1.5 grid grid-cols-2 gap-1.5">
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 py-1 text-center text-[12px] leading-4 text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={loadCreativeBriefExample}
             type="button"
           >
@@ -2492,7 +2500,7 @@ export function AutomationPanel() {
             <span className="truncate">Example</span>
           </button>
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 py-1 text-center text-[12px] leading-4 text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={() => buildCreativeBriefJobSheet()}
             type="button"
           >
@@ -2500,7 +2508,7 @@ export function AutomationPanel() {
             <span className="truncate">Plan</span>
           </button>
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 py-1 text-center text-[12px] leading-4 text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={copyCreativeBriefJobSheet}
             type="button"
           >
@@ -2508,7 +2516,7 @@ export function AutomationPanel() {
             <span className="truncate">Copy Sheet</span>
           </button>
           <button
-            className="focus-ring inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 py-1 text-center text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 py-1 text-center text-[12px] leading-4 text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
             onClick={downloadCreativeBriefJobSheet}
             type="button"
           >
@@ -2517,12 +2525,12 @@ export function AutomationPanel() {
           </button>
         </div>
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
           onClick={loadCreativeBriefFirstCommand}
           type="button"
         >
           <Bot aria-hidden="true" className="h-3.5 w-3.5" />
-          <span className="truncate">Load First Job Into Agent Command</span>
+          <span className="truncate">Load First Run Into Agent Command</span>
         </button>
         {creativeBriefResult ? (
           <>
@@ -2536,7 +2544,7 @@ export function AutomationPanel() {
             ) : null}
             <textarea
               aria-label="Automation planned job sheet"
-              className="mt-1.5 h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+              className={TEXT_AREA_CLASS.panel + ' mt-1.5 h-28 resize-none'}
               data-automation-creative-brief-result="ready"
               readOnly
               value={creativeBriefResult}
@@ -2573,7 +2581,7 @@ export function AutomationPanel() {
                   <div className="mt-0.5 text-[11px] leading-4 text-muted">{pack.task}</div>
                 </div>
                 <span className="numeric shrink-0 rounded-full bg-elevated px-2 py-0.5 text-[11px] text-muted">
-                  {pack.command.command === 'create-and-run-recipe-json-variants' ? pack.command.payload.jobs.length.toString() + ' jobs' : '1 job'}
+                  {pack.command.command === 'create-and-run-recipe-json-variants' ? countNoun(pack.command.payload.jobs.length, 'run') : '1 run'}
                 </span>
               </div>
               <div className="mt-1.5 grid grid-cols-3 gap-1.5">
@@ -2649,7 +2657,7 @@ export function AutomationPanel() {
         </div>
 
         <button
-          className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className={`${BUTTON_SECONDARY} mt-1.5 w-full`}
           onClick={runBridgeSelfTest}
           type="button"
         >
@@ -2684,7 +2692,7 @@ export function AutomationPanel() {
         </div>
         <textarea
           aria-label="AI edit instruction"
-          className="h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-24 resize-none'}
           onChange={(event) => {
             setAiInstructionText(event.currentTarget.value);
             setAiHarnessErrors([]);
@@ -2803,7 +2811,7 @@ export function AutomationPanel() {
         {aiHarnessResult ? (
           <textarea
             aria-label="AI edit harness result"
-            className="mt-1.5 h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+            className={TEXT_AREA_CLASS.panel + ' mt-1.5 h-28 resize-none'}
             data-automation-openai-harness-result="ready"
             readOnly
             value={aiHarnessResult}
@@ -2879,7 +2887,7 @@ export function AutomationPanel() {
                   </div>
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <button
-                      className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      className="btn btn-quiet focus-ring mo-press inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[11px] text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                       onClick={() => {
                         agentCommandGestureRef.current += 1;
                         setAgentCommandText(arrival.commandJson);
@@ -2893,7 +2901,7 @@ export function AutomationPanel() {
                       <span className="truncate">Load Into Agent Command</span>
                     </button>
                     <button
-                      className="focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      className="btn btn-quiet focus-ring mo-press inline-flex h-7 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[11px] text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                       onClick={() => {
                         agentCommandGestureRef.current += 1;
                         if (mcpLoadedArrival?.id === arrival.id) setMcpLoadedArrival(null);
@@ -2912,7 +2920,7 @@ export function AutomationPanel() {
         ) : null}
         <textarea
           aria-label="Automation agent command"
-          className="h-32 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
+          className={TEXT_AREA_CLASS.panel + ' h-32 resize-none'}
           onChange={(event) => {
             const nextText = event.currentTarget.value;
 
@@ -2951,7 +2959,7 @@ export function AutomationPanel() {
         {agentCommandResult ? (
           <textarea
             aria-label="Automation agent command result"
-            className="mt-1.5 h-24 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+            className={TEXT_AREA_CLASS.panel + ' mt-1.5 h-24 resize-none'}
             data-automation-agent-command-result="ready"
             readOnly
             value={agentCommandResult}
@@ -2962,7 +2970,7 @@ export function AutomationPanel() {
       <div className={DIALOG_SECTION_LABEL_CLASS} data-automation-integrations-section="prompts-and-docs">Prompts and docs</div>
       <div className="grid grid-cols-1 gap-1.5" data-automation-agent-playbook="ready">
         <button
-          className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="btn btn-quiet focus-ring mo-press flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={copyLlmPrompt}
           type="button"
         >
@@ -2970,7 +2978,7 @@ export function AutomationPanel() {
           <span className="truncate">Copy AI Prompt</span>
         </button>
         <button
-          className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-inset px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="btn btn-quiet focus-ring mo-press flex h-8 min-w-0 items-center justify-center gap-1.5 rounded bg-button-fill px-2 text-[12px] text-primary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={copyAgentPlaybook}
           type="button"
         >
@@ -2981,7 +2989,7 @@ export function AutomationPanel() {
 
       <textarea
         aria-label="Recipe Markdown"
-        className="h-28 w-full resize-none rounded bg-inset p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
+        className={TEXT_AREA_CLASS.panel + ' h-28 resize-none'}
         readOnly
         value={automationRecipeMarkdown(selectedRecipe)}
       />

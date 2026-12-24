@@ -118,7 +118,7 @@ The shipped Select Subject/Background/Sky dialog currently says, verbatim:
 - title “Select Subject, Background, or Sky” (`src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx:194-202`)
 - buttons “Cancel Local Generation,” “Cancel,” “Generate Locally,” “Use Selection,” and “Remove Background…” (`src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx:219-224`).
 
-Those strings remain unchanged for the shipped dialog. Circle It does **not** delete or globally rename them. In its new surface only, it replaces the generic activity/candidate/action concepts with “Matching the ring locally…,” “Subject candidate ready. It covers `<coverage>` of the ring,” “Find Local Match,” and “Use Selected Region.” The existing dialog tests pin its current button/focus contract (`src/ui/canvas/LocalSegmentationSelectionDialog.test.tsx`, `src/ui/canvas/LocalSegmentationSelectionDialog.cancel.test.tsx`); new Circle It tests must import CR7 copy constants rather than quoting them. All CR7 sentences live in the proposed `src/ui/canvas/segmentation-lazy/circleItCopy.ts` or the Cut 1 workspace copy module.
+Those strings remain unchanged for the shipped dialog. Circle It does **not** delete or globally rename them. In its new surface only, it replaces the generic activity/candidate/action concepts with “Matching the ring locally…,” “Subject candidate ready. It covers `<coverage>` of the ring,” “Find Local Match,” and “Use Selected Region.” The existing dialog tests pin its current button/focus contract (`LocalSegmentationSelectionDialog.test.tsx`, `LocalSegmentationSelectionDialog.cancel.test.tsx`); new Circle It tests must import CR7 copy constants rather than quoting them. All CR7 sentences live in the proposed `src/ui/canvas/segmentation-lazy/circleItCopy.ts` or the Cut 1 workspace copy module.
 
 ### 1.9 Phone and assistive-technology facts
 
@@ -611,7 +611,7 @@ May create:
 - `src/lib/shell/transientResourcePlane.ts`
 - `src/lib/shell/transientResourcePlane.test.ts`
 - `src/lib/shell/transientResourcePlane.authority.test.ts` — neutral import-graph guard: no `src/lib/automation/agent/**`, `src/automationRuntime/**`, Agent Run UI, or store import
-- `src/ui/canvas/transientResourcePlaneWiring.contract.test.ts` — static action/ref/lease-pairing/release-on-clear guard
+- `transientResourcePlaneWiring.contract.test.ts` — static action/ref/lease-pairing/release-on-clear guard
 
 May edit, narrowly:
 
@@ -653,13 +653,13 @@ May edit, narrowly:
 May create:
 
 - `src/ui/canvas/segmentation-lazy/CircleItCandidateHost.tsx`
-- `src/ui/canvas/segmentation-lazy/CircleItCandidateHost.test.tsx`
+- `CircleItCandidateHost.test.tsx`
 - `src/ui/canvas/segmentation-lazy/circleItCandidateModel.ts`
-- `src/ui/canvas/segmentation-lazy/circleItCandidateModel.test.ts`
+- `circleItCandidateModel.test.ts`
 - `src/ui/canvas/segmentation-lazy/circleItCopy.ts`
 - `src/ui/canvas/segmentation-lazy/circleItConsent.contract.test.ts`
-- `src/ui/canvas/segmentation-lazy/circleItSegmentationSeam.test.ts`
-- `src/ui/canvas/hooks/useCanvasInteraction.circleIt.test.ts`
+- `circleItSegmentationSeam.test.ts`
+- `useCanvasInteraction.circleIt.test.ts`
 - `tests/e2e/circle-it.agent-run.browser.spec.ts`
 
 May edit, narrowly:
@@ -669,10 +669,10 @@ May edit, narrowly:
 - `src/ui/canvas/CanvasActionsContext.tsx` only to add the agent-agnostic `requestLocalSelectionCandidatePreview` action and closed type
 - `src/ui/canvas/CanvasView.tsx` only after CR1 and Cut 1 have landed, for dynamic host mount and ring callbacks
 - `src/lib/automation/spatial/localSegmentation.ts` and `src/lib/automation/spatial/localSegmentation.test.ts` only to expose an honestly named ring-only skin estimate from already shipped class bits
-- `src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx` and `src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.test.tsx` only to route the Circle It request into the new statically owned candidate host
+- `src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx` and `LocalSegmentationSelectionHost.test.tsx` only to route the Circle It request into the new statically owned candidate host
 - `src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts` only if one-inference candidate derivation needs a typed result seam
 - `src/lib/automation/spatial/localSegmentationRuntime.test.ts` — the runtime's **existing** test, which lives under `src/lib/automation/spatial/` and imports the runtime by alias (`:3`), only to keep it green if the typed result seam above is taken
-- `scripts/check-segmentation-lazy-boundary.ts` and `src/ui/canvas/segmentation-lazy/segmentationLazyBoundary.test.ts` only to add the exact new source members to the existing-root boundary
+- `scripts/check-segmentation-lazy-boundary.ts` and `segmentationLazyBoundary.test.ts` only to add the exact new source members to the existing-root boundary
 
 > **REVISION (review, 2026-09-03): the runtime's existing test is `src/lib/automation/spatial/localSegmentationRuntime.test.ts`; no test of that name exists under `src/ui/canvas/segmentation-lazy/`. It was in no ownership list, so a lane taking the permitted "typed result seam" edit would have had to break it and then stop. It is now owned and listed in § 10.2, and the proposed new same-basename file is renamed `circleItSegmentationSeam.test.ts` so greps and failure triage stay unambiguous.**
 
@@ -765,7 +765,7 @@ Run, one file per invocation while iterating:
 ```sh
 npx vitest run src/lib/shell/transientResourcePlane.test.ts
 npx vitest run src/lib/shell/transientResourcePlane.authority.test.ts
-npx vitest run src/ui/canvas/transientResourcePlaneWiring.contract.test.ts
+npx vitest run transientResourcePlaneWiring.contract.test.ts
 npx vitest run src/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan.test.ts
 npx vitest run src/lib/automation/agent/local/agentReviewedRegionAdjustmentCapability.test.ts
 npx vitest run src/lib/automation/agent/layer/agentLayerDuplicateExecution.test.ts
@@ -793,14 +793,14 @@ Expected: all pass; legacy no-proof live-selection cases remain explicit red-pat
 Run:
 
 ```sh
-npx vitest run src/ui/canvas/segmentation-lazy/circleItCandidateModel.test.ts
-npx vitest run src/ui/canvas/segmentation-lazy/CircleItCandidateHost.test.tsx
+npx vitest run circleItCandidateModel.test.ts
+npx vitest run CircleItCandidateHost.test.tsx
 npx vitest run src/ui/canvas/segmentation-lazy/circleItConsent.contract.test.ts
-npx vitest run src/ui/canvas/segmentation-lazy/circleItSegmentationSeam.test.ts
+npx vitest run circleItSegmentationSeam.test.ts
 npx vitest run src/lib/automation/spatial/localSegmentationRuntime.test.ts
-npx vitest run src/ui/canvas/hooks/useCanvasInteraction.circleIt.test.ts
+npx vitest run useCanvasInteraction.circleIt.test.ts
 npx vitest run src/lib/automation/spatial/localSegmentation.test.ts
-npx vitest run src/ui/canvas/segmentation-lazy/segmentationLazyBoundary.test.ts
+npx vitest run segmentationLazyBoundary.test.ts
 npx vitest run src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
 npm run docs:source-pins -- scripts/check-segmentation-lazy-boundary.ts
 npm run docs:source-pins -- src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx
@@ -1222,7 +1222,7 @@ Circle It now turns an explicitly reviewed live selection into a masked duplicat
 > **DEVIATION (implementation, 2026-09-05): assumed § 3.4's "visible Lasso option named
 > `Circle Region`" could be added inside Cut 2's ownership; source now shows `LassoMode` is
 > `'freehand' | 'polygon'` at `src/model/EditorValueTypes.ts:51`, consumed by an exhaustive
-> `Record` at `src/lib/shell/toolStatus.ts:154`, a toggle-item table at `:431`, its test at
+> `Record` at `src/lib/shell/toolOptionControls.ts:154`, a toggle-item table at `:431`, its test at
 > `src/lib/shell/toolStatus.test.ts:328`, and the render site at
 > `src/ui/layout/ToolOptionsBar.tsx:348-351` — five files, none in § 8's Cut 2 list. Implemented
 > the mode where § 8 does grant it: `LassoInteraction.mode` gains `'ring-assist'`

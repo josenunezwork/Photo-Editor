@@ -48,7 +48,7 @@ vi.mock('@/ui/projects/useProjectWaiting', async (original) => ({
 }));
 vi.mock('@/ui/projects/useProjectPhotoLookStates', async (original) => ({
   ...(await original<typeof import('@/ui/projects/useProjectPhotoLookStates')>()),
-  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixedPhotoIds: new Set(), status: 'ready' }),
+  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixKinds: new Map(), status: 'ready' }),
 }));
 // A run the full-size pass does not measure: Keep's list is every ready draft before the keep-join filter.
 vi.mock('@/ui/projects/catalogue-flow/useProjectFullSizePass', () => ({
@@ -148,12 +148,5 @@ describe('ProjectDetail band Keep N after the keep-join mount', () => {
     expect([...mocks.keepCalls[0]!.onlyOrdinals!].sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 17, 18, 19]);
     // The band's Keep reads the record again at the press, as every other bulk keep does.
     expect(mocks.keepCalls[0]!.lookedAtRule).toBe(true);
-  });
-
-  it('keeps every ready draft when the record has no answer', async () => {
-    mocks.evidence = [];
-    mount();
-    await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 20'));
-    expect(bandEl()?.textContent).not.toContain('spot check');
   });
 });

@@ -1,18 +1,21 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import jpeg from 'jpeg-js';
+import { afterAll, beforeAll, expect, it, vi, afterEach } from 'vitest';
 import { PNG } from 'pngjs';
-import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { PAID_PATCH_PROMPT_LIMIT } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { srgbIccProfile } from '@/lib/export/srgbProfile';
-import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
-import { buildAiKeysCommand, buildGeminiInteractionsRequestBody, parseGeminiPilotResponse } from '../engine-eval/imggenCoreFlowPilot';
+import {
+  buildAiKeysCommand,
+  buildGeminiInteractionsRequestBody,
+  parseGeminiPilotResponse,
+  type SingleCallPayload,
+  type SingleCallReply,
+} from '../engine-eval/imggenCoreFlowPilot';
 import { encodePngBytes } from '../engine-eval/imageIo';
-import { decodePilotCandidateImage } from '../engine-eval/imggenPilotRegistration';
-import { maskCrop, outsideWrites } from '../engine-eval/removalMaskAtlas';
-import { CLEAN_PLATE_MAX_REGISTRATION_LOSS, CleanPlateMisalignedError, finishCleanPlate, opaqueCleanPlatePermission, prepareCleanPlate, registerCleanPlate, selectCleanPlateSamePhotoReference } from './generatedCleanPlate';
+import { outsideWrites } from '../engine-eval/removalMaskAtlas';
+import { CLEAN_PLATE_MAX_REGISTRATION_LOSS, CleanPlateMisalignedError, prepareCleanPlate, registerCleanPlate, selectCleanPlateSamePhotoReference, CleanPlateHallucinationError, CLEAN_PLATE_HARD_MASK_MODEL } from './generatedCleanPlate';
 import { GEMINI_SAME_PHOTO_REFERENCE_LABEL, verifySamePhotoReferenceAgainstSource } from '../generalImageWorker/geminiSelectedReferenceContext';
 import { geminiRegionalPromptBytes } from '../generalImageWorker/geminiEditInput';
 import { geminiRegionalLowCostBound } from '../generalImageWorker/imagePrices';
@@ -21,9 +24,10 @@ import { assertPilotReview, dispatchFeasibleCleanPlate, runGeneratedCleanPlate }
 import { classifyPatchFeasibility } from '@/lib/automation/generalImage/feasibilityClassifier';
 import { cleanPlateDigest, encodeCleanPlateReviewPng, keepCleanPlateFiles } from './generatedCleanPlateReview';
 import { cleanPlateSpendCap, openCleanPlateLedger } from './generatedCleanPlateSpend';
-import { DRIFT_SKIP_CODE } from '../generalImageWorker/generativeDriftCorrection';
 import { createGeminiFrameMapping, prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
 import { catalogueWriteScope } from './shopReadyRubric';
+import { describe } from 'vitest';
+import { buildBatchGenerateContentRequest } from '../generalImageWorker/geminiBatchImageService';
 
 let scratch: string;
 beforeAll(async () => {
@@ -59,71 +63,6 @@ function scene(width: number, height: number) {
   return { source, permission, protect };
 }
 
-it('runs the production Gemini envelope through G01 and all finish stages, with both grids scope-locked', async () => {
-  const work = scene(421, 329), native = scene(703, 504);
-  const plan = prepareCleanPlate(native.source, native.permission, { protectedPixels: native.protect })!;
-  expect(plan.roi.width * plan.roi.height).toBeLessThan(native.source.width * native.source.height / 3);
-  expect(plan.roi.x).toBeGreaterThan(0);
-  const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload));
-  expect(body).toMatchObject({ store: false, tools: [], response_format: { type: 'image', image_size: '1K' } });
-  expect(body.input.map((part: { type: string }) => part.type)).toEqual(['text', 'text', 'image', 'text', 'image']);
-  expect(body.input[0].text).toBe(plan.payload.prompt);
-  expect(plan.payload.prompt).toMatch(new RegExp(`^Edit Image 1 in place to return the ${plan.payload.carrierWidth}x${plan.payload.carrierHeight} px`, 'u'));
-  expect(plan.payload.prompt).toContain('untinted factory finish continuing unbroken where the marking was');
-  expect(plan.payload.prompt).not.toMatch(/lettering|labels|moulding/u);
-  expect(plan.payload.prompt).toContain('brightness, contrast, and white balance');
-  expect(plan.payload.prompt.length).toBeLessThanOrEqual(PAID_PATCH_PROMPT_LIMIT);
-  const sourceCarrier = PNG.sync.read(Buffer.from(plan.payload.sourcePngBase64, 'base64'));
-  const maskCarrier = PNG.sync.read(Buffer.from(plan.payload.maskPngBase64, 'base64'));
-  const returned: Raster = { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
-    data: new Uint8Array(sourceCarrier.data) };
-  for (let offset = 0; offset < returned.data.length; offset += 4) {
-    if (maskCarrier.data[offset]!) returned.data.set([123, 108, 111, 255], offset);
-  }
-  const response = parseGeminiPilotResponse(plan.payload, { steps: [{ type: 'model_output',
-    content: [{ type: 'image', mime_type: 'image/png', data: Buffer.from(encodePngBytes(returned)).toString('base64') }] }],
-  usage: { total_input_tokens: 700, total_output_tokens: 1120,
-    input_tokens_by_modality: [{ modality: 'image', tokens: 600 }],
-    output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }] } });
-  expect(response).toMatchObject({ ok: true, costStatus: 'actual', chargedMicros: 34_650 });
-  const decoded = await decodePilotCandidateImage(Buffer.from(response.imageBase64!, 'base64'), response.mimeType!);
-  const registered = registerCleanPlate(native.source, plan, decoded);
-  expect(registered.registration.anchorCount).toBeGreaterThan(0);
-  const roi = { x: 36, y: 24, width: 360, height: 294 };
-  const workPermission = opaqueCleanPlatePermission(work.source, work.permission);
-  const alpha = maskCrop(workPermission, work.source.width, roi);
-  const matte: ResolvedMatte = { roi, alpha, band: new Uint8Array(alpha.length), reliable: true, edge: 'bounded' };
-  const working = { ...work.source, data: downsampleWholePhotoRgba(native.source.data, native.source.width,
-    native.source.height, work.source.width, work.source.height) };
-  const result = await finishCleanPlate({ native: native.source, working, draft: registered.draft, matte, ink,
-    nativePermission: native.permission, workingPermission: workPermission, nativeProtected: native.protect, workingProtected: work.protect });
-  expect(result.metrics.gridsFinished).toBe(2);
-  expect(result.metrics.shopReady).toMatchObject({
-    preview: { reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } },
-    native: { reached: 1, final: { outsideWrites: 0, alphaChanges: 0 } },
-  });
-  expect(result.metrics.rail.fitCalls).toBeGreaterThan(0);
-  expect(result.metrics.rail.crossingsExtruded).toBeGreaterThan(0);
-  expect(result.metrics.ghost.entered).toBe(1);
-  expect(result.metrics.b13?.boundarySamples).toBeGreaterThan(0);
-  expect(outsideWrites(working, result.preview, workPermission)).toBe(0);
-  for (const draft of [...Object.values(result.stages), result.native]) {
-    expect(outsideWrites(native.source, draft, plan.mask)).toBe(0);
-    expect(draft.data.filter((_, p) => p % 4 === 3)).toEqual(native.source.data.filter((_, p) => p % 4 === 3));
-  }
-  const rail = result.stages.rail.data;
-  const plate = result.stages.plate.data;
-  const resultNative = result.native.data;
-  let railPixels = 0;
-  for (let p = 0; p < rail.length; p += 4) {
-    if (rail[p] === plate[p] && rail[p + 1] === plate[p + 1] && rail[p + 2] === plate[p + 2]) continue;
-    railPixels++;
-    expect(resultNative.subarray(p, p + 4)).toEqual(rail.subarray(p, p + 4));
-  }
-  expect(railPixels).toBeGreaterThan(0);
-  expect(prepareCleanPlate(native.source, new Uint8Array(native.permission.length))).toBeUndefined();
-}, 20_000);
-
 it('adds two native pixels of shadow fringe only where opaque permission allows it', () => {
   const { source } = scene(431, 329);
   const width = source.width;
@@ -150,56 +89,6 @@ it('adds two native pixels of shadow fringe only where opaque permission allows 
   wide.fill(255, 4 * width + 2, 4 * width + 369);
   expect(prepareCleanPlate(source, wide)?.roi).toEqual({ x: 0, y: 0, width: 431, height: 282 });
 });
-
-it('corrects a measured exposure shift on a glyph-shaped patch from a JPEG before paste', async () => {
-  const { width, height } = { width: 413, height: 319 };
-  const source = { width, height, data: new Uint8Array(width * height * 4) };
-  const truth = { ...source, data: source.data.slice() };
-  const permission = new Uint8Array(width * height), protectedPixels = permission.slice();
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const p = y * width + x;
-    const label = x >= 184 && x < 195 && y >= 161 && y < 178;
-    const glyph = x >= 139 && x < 216 && y >= 132 && y < 208
-      && (x < 175 || (x >= 175 && y >= 151 && y < 188));
-    const level = 120 + Math.round(4 * Math.sin(y / 19) + 3 * Math.sin(x / 21));
-    truth.data.set(label ? [37, 37, 37, 255] : [level, level, level, 255], 4 * p);
-    source.data.set(glyph && !label ? [...ink.rgb, 255] : truth.data.subarray(4 * p, 4 * p + 4), 4 * p);
-    permission[p] = glyph ? 255 : 0;
-    protectedPixels[p] = label ? 255 : 0;
-  }
-  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
-  const clean = prepareCleanPlate(truth, permission, { protectedPixels })!;
-  const mapping = createGeminiFrameMapping(clean.reference.width, clean.reference.height, clean.payload.carrierWidth, clean.payload.carrierHeight)!;
-  const carrier = prepareGeminiFullFrame(clean.reference.data, mapping);
-  const maskCarrier = PNG.sync.read(Buffer.from(plan.payload.maskPngBase64, 'base64')).data;
-  const jpegReturn = async (shift: number, shiftInterior = true) => {
-    const data = carrier.map((value, i) => i % 4 === 3 || (!shiftInterior && maskCarrier[i]) ? value : value + shift);
-    const { data: bytes } = jpeg.encode({ data, width: clean.payload.carrierWidth, height: clean.payload.carrierHeight }, 99);
-    return decodePilotCandidateImage(Buffer.from(bytes), 'image/jpeg');
-  };
-  const corrected = registerCleanPlate(source, plan, await jpegReturn(8));
-  const control = registerCleanPlate(source, plan, await jpegReturn(0));
-  const exteriorOnly = registerCleanPlate(source, plan, await jpegReturn(8, false));
-  expect(corrected.drift.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-  expect(corrected.drift.appliedToPlate).toBe(true);
-  expect(corrected.drift.driftCalibrationPixels).toBeGreaterThan(5_000);
-  expect(control.drift.driftSkipCode).toBe(DRIFT_SKIP_CODE.noGain);
-  expect(exteriorOnly.drift.driftSkipCode).toBe(DRIFT_SKIP_CODE.applied);
-  expect(exteriorOnly.drift.appliedToPlate).toBe(false);
-  for (const { draft } of [corrected, control, exteriorOnly]) {
-    expect(catalogueWriteScope({ source, draft, permission, protectedPixels })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
-  }
-  let error = 0, exteriorOnlyError = 0, samples = 0;
-  for (let y = 158; y < 181; y++) for (let x = 151; x < 170; x++) {
-    const p = (y * width + x) * 4;
-    error += Math.abs(corrected.draft.data[p]! - truth.data[p]!);
-    exteriorOnlyError += Math.abs(exteriorOnly.draft.data[p]! - truth.data[p]!);
-    samples++;
-  }
-  expect(error / samples).toBeLessThan(1);
-  expect(exteriorOnlyError / samples).toBeLessThan(1);
-  console.info(`Clean-plate JPEG registerCleanPlate reached=3 applied=1 worse-seam=1 calibration=${corrected.drift.driftCalibrationPixels} planted glyph luma MAE=${(error / samples).toFixed(2)}`);
-}, 20_000);
 
 it('requires an explicit cap and uses only the Gemini keys route', async () => {
   for (const raw of [undefined, '0', '3.000001', 'Infinity', '1e-1']) expect(() => cleanPlateSpendCap(raw)).toThrow();
@@ -570,4 +459,327 @@ it('refuses a 1.25x-zoomed clean-plate candidate with a typed error while accept
     expect(passLoss).toBeLessThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
   }
   expect(23.74).toBeGreaterThan(CLEAN_PLATE_MAX_REGISTRATION_LOSS);
+});
+
+describe('generatedCleanPlate.compose', () => {
+// Synthetic panel with a planted glyph and a protected label; the "provider" carrier is the clean panel with a
+// global tone shift larger than the ring drift envelope (the ig-red failure: a whole-panel shift on the plate).
+const width = 400, height = 340;
+const ink = [215, 30, 80] as const;
+function scene(fringe = 0) {
+  const source: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+  const truth: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+  const permission = new Uint8Array(width * height), protectedPixels = permission.slice();
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = y * width + x;
+    const label = x >= 170 && x < 180 && y >= 150 && y < 165;
+    const glyph = x >= 130 && x < 230 && y >= 110 && y < 200 && (x < 170 || (y >= 135 && y < 180));
+    const level = 120 + Math.round(6 * Math.sin(y / 7) + 5 * Math.sin(x / 9));
+    truth.data.set(label ? [37, 37, 37, 255] : [level, level + 3, level - 4, 255], 4 * p);
+    source.data.set(glyph && !label ? [...ink, 255] : truth.data.subarray(4 * p, 4 * p + 4), 4 * p);
+    permission[p] = glyph ? 255 : 0;
+    protectedPixels[p] = label ? 255 : 0;
+  }
+  // Optional faint ink fringe one pixel outside the mask (antialiased artwork the permission did not cover). It is
+  // part of the photograph outside the edit, so the truth keeps it too.
+  if (fringe > 0) for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const p = y * width + x;
+    if (permission[p] || protectedPixels[p]) continue;
+    if (![p - 1, p + 1, p - width, p + width].some(q => permission[q])) continue;
+    for (let c = 0; c < 3; c++) {
+      const value = Math.round(truth.data[4 * p + c]! * (1 - fringe) + ink[c]! * fringe);
+      truth.data[4 * p + c] = value;
+      source.data[4 * p + c] = value;
+    }
+  }
+  return { source, truth, permission, protectedPixels };
+}
+
+/** The clean panel as a provider carrier, with `shift` added inside the edit guide only (the plate came back off tone). */
+function shiftedReturn(truth: Raster, plan: NonNullable<ReturnType<typeof prepareCleanPlate>>, shift: number, shiftScope: 'guide' | 'carrier' = 'guide'): Raster {
+  const clean = prepareCleanPlate(truth, plan.mask.map(v => v), {})!;
+  const mapping = createGeminiFrameMapping(clean.reference.width, clean.reference.height, plan.payload.carrierWidth, plan.payload.carrierHeight)!;
+  const carrier = prepareGeminiFullFrame(clean.reference.data, mapping);
+  const guide = prepareGeminiFullFrame(plan.guide, mapping);
+  return { width: plan.payload.carrierWidth, height: plan.payload.carrierHeight,
+    data: carrier.map((value, i) => i % 4 === 3 || (shiftScope === 'guide' && !guide[i - (i % 4) + 3]) ? value : Math.max(0, Math.min(255, value + shift))) };
+}
+
+/** Mean |plate - truth| on the inner seam band (<= 3 px inside the mask), including the protected label's surround. */
+function seamError(draft: Raster, truth: Raster, mask: Uint8Array): { error: number; samples: number } {
+  let error = 0, samples = 0;
+  for (let y = 4; y < height - 4; y++) for (let x = 4; x < width - 4; x++) {
+    const p = y * width + x;
+    if (!mask[p]) continue;
+    let near = false;
+    for (let d = -3; d <= 3 && !near; d++) for (let e = -3; e <= 3 && !near; e++) near = !mask[(y + d) * width + x + e];
+    if (!near) continue;
+    error += Math.abs(draft.data[4 * p]! - truth.data[4 * p]!);
+    samples++;
+  }
+  return { error: error / samples, samples };
+}
+
+it('an off-tone plate is matched to the surrounding panel before the locked paste', () => {
+  const { source, truth, permission, protectedPixels } = scene();
+  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
+  // The whole returned carrier is off tone (the ig-red failure). A shift confined to the edit guide sits inside the
+  // dilated write zone, where no seam the blend can see exists; no code ever matched that case.
+  const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 6, 'carrier'));
+  expect(catalogueWriteScope({ source, draft: registered.draft, permission, protectedPixels })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
+  for (let y = 150; y < 165; y++) for (let x = 170; x < 180; x++) {
+    const p = (y * width + x) * 4;
+    expect([...registered.draft.data.subarray(p, p + 4)]).toEqual([...source.data.subarray(p, p + 4)]);
+  }
+  const seam = seamError(registered.draft, truth, plan.mask);
+  console.info(`clean-plate off-tone seam error=${seam.error.toFixed(2)} samples=${seam.samples}`);
+  expect(seam.samples).toBeGreaterThan(200);
+  expect(seam.error).toBeLessThan(4);
+  expect(registered.compose.outsideWrites).toBe(0);
+  // A whole-panel shift is corrected by the ring drift fit or, where that is refused, by the seam blend.
+  expect(registered.drift.appliedToPlate || registered.compose.seamBlendDrivenSamples > 0).toBe(true);
+  expect(registered.compose.hallucinationFlagged).toBe(0);
+}, 20_000);
+
+it('an unshifted clean return keeps its interior (no blend is driven) and writes only inside the mask', () => {
+  const { source, truth, permission, protectedPixels } = scene();
+  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
+  const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 0));
+  expect(catalogueWriteScope({ source, draft: registered.draft, permission, protectedPixels })).toEqual({ outsideWrites: 0, alphaChanges: 0 });
+  let error = 0, samples = 0;
+  for (let i = 0; i < plan.mask.length; i++) if (plan.mask[i]) { error += Math.abs(registered.draft.data[4 * i]! - truth.data[4 * i]!); samples++; }
+  expect(error / samples).toBeLessThan(2);
+}, 20_000);
+
+it('never pastes RGB where the provider return is not opaque', () => {
+  const { source, truth, permission, protectedPixels } = scene();
+  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
+  const clean = shiftedReturn(truth, plan, 0);
+  const transparent = { ...clean, data: clean.data.map((value, i) => i % 4 === 3 ? 0 : value) };
+  expect(Buffer.from(registerCleanPlate(source, plan, transparent).draft.data).equals(Buffer.from(source.data))).toBe(true);
+  // Top half of the carrier partly transparent: no native mask pixel in the top of the ROI is written.
+  const partial = { ...clean, data: clean.data.map((value, i) => i % 4 === 3 && i < clean.data.length / 2 ? 128 : value) };
+  const draft = registerCleanPlate(source, plan, partial).draft;
+  let topWrites = 0, bottomWrites = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const p = (y * width + x) * 4;
+    const changed = draft.data[p] !== source.data[p] || draft.data[p + 1] !== source.data[p + 1] || draft.data[p + 2] !== source.data[p + 2];
+    if (y < plan.roi.y + plan.roi.height * 0.4) topWrites += Number(changed);
+    if (y > plan.roi.y + plan.roi.height * 0.6) bottomWrites += Number(changed);
+  }
+  expect(topWrites).toBe(0);
+  expect(bottomWrites).toBeGreaterThan(0);
+}, 30_000);
+
+it('an ink fringe just outside the mask does not pull a correct plate toward it', () => {
+  const { source, truth, permission, protectedPixels } = scene(0.12);
+  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
+  const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 0));
+  const seam = seamError(registered.draft, truth, plan.mask);
+  console.info(`clean-plate fringe seam error=${seam.error.toFixed(2)} blend=${registered.compose.seamBlendApplied}`);
+  expect(seam.error).toBeLessThan(1.5);
+}, 20_000);
+
+it('carries the composition evidence in the forwarded drift record and refuses hallucinated plates', () => {
+  const { source, truth, permission, protectedPixels } = scene();
+  const plan = prepareCleanPlate(source, permission, { protectedPixels })!;
+  const registered = registerCleanPlate(source, plan, shiftedReturn(truth, plan, 0));
+  expect(registered.drift.compose).toMatchObject({ outsideWrites: 0, hallucinationFlagged: 0 });
+  // Isolated high-contrast specks inside the plate are detail the source never had. They must survive the carrier ->
+  // reference resample as an island of at least MIN_ISLAND_PIXELS edge pixels; 3x3 carrier specks never did.
+  const SPECK = 6;
+  const clean = shiftedReturn(truth, plan, 0);
+  const guide = prepareGeminiFullFrame(plan.guide, createGeminiFrameMapping(plan.reference.width, plan.reference.height, clean.width, clean.height)!);
+  const specked = { ...clean, data: clean.data.slice() };
+  for (let y = 0; y < clean.height; y += 14) for (let x = 0; x < clean.width; x += 14) {
+    const o = (y * clean.width + x) * 4;
+    if (!guide[o + 3]) continue;
+    for (let d = 0; d < SPECK; d++) for (let e = 0; e < SPECK; e++) specked.data.set([0, 0, 0], o + (d * clean.width + e) * 4);
+  }
+  expect(() => registerCleanPlate(source, plan, specked)).toThrow(CleanPlateHallucinationError);
+}, 30_000);
+});
+
+describe('generatedCleanPlate.hardMask', () => {
+  /** A grey panel with fine grain and a red mark; `paint` adds whatever the case needs before the plate is planned. */
+  function photo(width: number, height: number, mark: { x: number; y: number; width: number; height: number },
+    paint?: (set: (x: number, y: number, rgba: readonly number[]) => void) => void) {
+    const source: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+    const clean: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+    const permission = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const tone = 168 + ((x * 7 + y * 13) % 5);
+      source.data.set([tone, tone, tone, 255], (y * width + x) * 4);
+    }
+    paint?.((x, y, rgba) => source.data.set(rgba, (y * width + x) * 4));
+    clean.data.set(source.data);
+    for (let y = mark.y; y < mark.y + mark.height; y++) for (let x = mark.x; x < mark.x + mark.width; x++) {
+      source.data.set([214, 32, 44, 255], (y * width + x) * 4);
+      permission[y * width + x] = 255;
+    }
+    return { source, clean, permission };
+  }
+  const decode = (base64: string) => PNG.sync.read(Buffer.from(base64, 'base64'));
+  const mark = { x: 380, y: 300, width: 140, height: 44 };
+
+  describe('clean plate on the Nano Banana 3 hard mask', () => {
+    it('sends one native crop of at least 512 px with a tagged mask, no output cap, no aspect ratio and no reference', () => {
+      const { source, permission } = photo(900, 700, mark);
+      const plan = prepareCleanPlate(source, permission)!;
+      const envelope = prepareCleanPlate(source, permission, { route: 'envelope' })!;
+      expect(plan).toMatchObject({ route: 'hard-mask', payload: { model: CLEAN_PLATE_HARD_MASK_MODEL, hardMask: true, imageSize: '1K' } });
+      expect(plan.payload.samePhotoReference).toBeUndefined();
+      expect(plan.envelopeReason).toBeUndefined();
+      const { roi } = plan;
+      expect(Math.min(roi.width, roi.height)).toBeGreaterThanOrEqual(512);
+      expect(roi.width * roi.height).toBeLessThanOrEqual(1024 * 1024);
+      expect(roi.width * roi.height).toBeLessThan(source.width * source.height);
+      // The crop holds the envelope's own crop: the mark with its margin.
+      expect(roi.x).toBeLessThanOrEqual(envelope.roi.x);
+      expect(roi.y).toBeLessThanOrEqual(envelope.roi.y);
+      expect(roi.x + roi.width).toBeGreaterThanOrEqual(envelope.roi.x + envelope.roi.width);
+      expect(roi.y + roi.height).toBeGreaterThanOrEqual(envelope.roi.y + envelope.roi.height);
+      // What leaves the device: exactly that crop's pixels and a black and white mask on the same grid.
+      const base = decode(plan.payload.sourcePngBase64), sentMask = decode(plan.payload.maskPngBase64);
+      expect([base.width, base.height, sentMask.width, sentMask.height]).toEqual([roi.width, roi.height, roi.width, roi.height]);
+      for (const [x, y] of [[0, 0], [roi.width - 1, roi.height - 1], [200, 310], [17, 400]] as const) {
+        const sent = (y * roi.width + x) * 4, at = ((y + roi.y) * source.width + x + roi.x) * 4;
+        expect([...base.data.subarray(sent, sent + 4)]).toEqual([...source.data.subarray(at, at + 4)]);
+      }
+      const white = (x: number, y: number) => sentMask.data[((y - roi.y) * roi.width + x - roi.x) * 4];
+      expect(white(mark.x + 10, mark.y + 10)).toBe(255);
+      expect(white(mark.x - 8, mark.y - 8)).toBe(255); // the boundary margin
+      expect(white(mark.x - 60, mark.y - 60)).toBe(0);
+      expect(sentMask.data.every((value, i) => i % 4 === 3 ? value === 255 : value === 0 || value === 255)).toBe(true);
+
+      const body = JSON.parse(buildGeminiInteractionsRequestBody(plan.payload)) as {
+        model: string; input: { type: string; mime_type?: string; annotations?: { reference_type: string }[] }[];
+        generation_config: Record<string, unknown>; response_format: Record<string, unknown> };
+      expect(body.model).toBe('gemini-nano-banana-3');
+      expect(body.generation_config).toEqual({ thinking_level: 'minimal', tool_choice: 'none' });
+      expect(body.response_format).toEqual({ type: 'image', mime_type: 'image/png', image_size: '1K', background: 'opaque' });
+      const images = body.input.filter(part => part.type === 'image');
+      expect(images.map(part => part.annotations?.[0]?.reference_type)).toEqual(['base_image', 'mask']);
+      expect(images.every(part => part.mime_type === 'image/png')).toBe(true);
+      const batch = buildBatchGenerateContentRequest(plan.payload);
+      expect(batch.contents[0]!.parts.flatMap(part => 'inlineData' in part ? [part.imageMetadata?.referenceType] : [])).toEqual(['BASE_IMAGE', 'MASK']);
+      expect(batch.generationConfig).toEqual({ responseModalities: ['IMAGE'], imageConfig: { imageSize: '1K', background: 'OPAQUE' },
+        thinkingConfig: { thinkingLevel: 'minimal' } });
+    });
+
+    it('holds the Nano Banana 3 regional bound for the crop it sends, inside the $0.15 regional hold', () => {
+      for (const [width, height, box] of [[900, 700, mark], [1600, 1400, { x: 300, y: 300, width: 600, height: 560 }]] as const) {
+        const { source, permission } = photo(width, height, box);
+        const plan = prepareCleanPlate(source, permission)!;
+        expect(plan.route).toBe('hard-mask');
+        const { carrierWidth, carrierHeight, prompt } = plan.payload;
+        expect(plan.quote).toBe(geminiRegionalLowCostBound('gemini-nano-banana-3', carrierWidth, carrierHeight,
+          geminiRegionalPromptBytes(carrierWidth, carrierHeight, prompt, []), 'minimal', 0));
+        expect(plan.quote).toBeGreaterThan(33_600);
+        expect(plan.quote).toBeLessThanOrEqual(150_000);
+      }
+    });
+
+    it('writes a native reply only inside the mark and refuses a reply that is not the crop it asked for', () => {
+      const { source, clean, permission } = photo(900, 700, mark);
+      const plan = prepareCleanPlate(source, permission)!;
+      const { roi } = plan;
+      const reply: Raster = { width: roi.width, height: roi.height, data: new Uint8Array(roi.width * roi.height * 4) };
+      // The provider returns the clean crop, slightly brighter everywhere: only the mark may take its pixels.
+      for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
+        const at = ((y + roi.y) * source.width + x + roi.x) * 4, to = (y * roi.width + x) * 4;
+        reply.data.set([clean.data[at]! + 1, clean.data[at + 1]! + 1, clean.data[at + 2]! + 1, 255], to);
+      }
+      const { draft } = registerCleanPlate(source, plan, reply);
+      expect(outsideWrites(source, draft, permission)).toBe(0);
+      const inside = ((mark.y + 20) * source.width + mark.x + 60) * 4;
+      expect(Math.abs(draft.data[inside]! - clean.data[inside]!)).toBeLessThanOrEqual(6);
+      expect(Math.abs(draft.data[inside + 1]! - clean.data[inside + 1]!)).toBeLessThanOrEqual(6);
+      const resized: Raster = { width: roi.width + 64, height: roi.height, data: new Uint8Array((roi.width + 64) * roi.height * 4).fill(255) };
+      expect(() => registerCleanPlate(source, plan, resized)).toThrow('incompatible clean-plate geometry');
+    });
+  });
+});
+
+describe('generatedCleanPlateSpend', () => {
+  const id = 'v2-catalogue-mask-0534';
+  const quote = 136_779;
+  const payload: SingleCallPayload = { provider: 'gemini', model: 'offline', prompt: 'remove mark', sourcePngBase64: '',
+    maskPngBase64: '', carrierWidth: 1024, carrierHeight: 1024, ratio: '1:1', imageSize: '1K', quality: 'low' };
+  const empty: SingleCallReply = { ok: false, errorClass: 'invalid-envelope', costStatus: 'actual', chargedMicros: 32_547 };
+  const success: SingleCallReply = { ok: true, costStatus: 'actual', chargedMicros: 51_357 };
+  const dirs: string[] = [];
+  afterEach(async () => { for (const path of dirs.splice(0)) await rm(path, { recursive: true, force: true }); });
+  async function path() {
+    await mkdir('.tmp', { recursive: true });
+    const dir = await mkdtemp(join(process.cwd(), '.tmp', 'empty-ledger-')); dirs.push(dir);
+    return join(dir, 'spend.jsonl');
+  }
+
+  it.each([200_000, 169_326])('admits exactly one verified retry within cap %i and replays both receipts', async cap => {
+    const file = await path(); const ledger = await openCleanPlateLedger(file, cap);
+    const send = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce(success);
+    try {
+      await ledger.generate(id, quote, payload, send);
+      expect(await ledger.generate(id, quote, payload, send, { attempt: 2 })).not.toBeNull();
+      expect(await ledger.generate(id, quote, payload, send, { attempt: 2 })).toBeNull();
+      expect(await ledger.generate(id, quote, payload, send)).toBeNull();
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(ledger.snapshot()).toEqual({ capMicros: cap, settledMicros: 83_904, openReservedMicros: 0, attempted: 2, stopped: false });
+    } finally { await ledger.close(); }
+    const entries = (await readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    expect(entries.map(e => [e.event, e.attempt])).toEqual([['reserved', undefined], ['settled', undefined], ['reserved', 2], ['settled', 2]]);
+    const replay = await openCleanPlateLedger(file, cap);
+    expect(replay.snapshot().settledMicros).toBe(83_904); await replay.close();
+  });
+
+  it.each([
+    ['upper-bound', { ...empty, costStatus: 'upper-bound' }],
+    ['no charge', { ...empty, costStatus: 'no-charge-reported', chargedMicros: 0 }],
+    ['zero actual', { ...empty, chargedMicros: 0 }],
+    ['non-empty actual', success], ['safety', { ...empty, finishReason: 'IMAGE_SAFETY' }],
+    ['fatal', { ...empty, fatalBillingOrAuth: true }], ['overage', { ...empty, chargedMicros: quote + 1 }],
+  ] satisfies [string, SingleCallReply][])('denies retry after %s', async (_name, reply) => {
+    const ledger = await openCleanPlateLedger(await path(), 500_000); const send = vi.fn(async () => reply);
+    try {
+      await ledger.generate(id, quote, payload, send);
+      expect(await ledger.generate(id, quote, payload, send, { attempt: 2 })).toBeNull();
+      expect(send).toHaveBeenCalledOnce();
+    } finally { await ledger.close(); }
+  });
+
+  it('denies a retry one micro below the full reservation boundary', async () => {
+    const ledger = await openCleanPlateLedger(await path(), 169_325); const send = vi.fn(async () => empty);
+    try {
+      await ledger.generate(id, quote, payload, send);
+      expect(await ledger.generate(id, quote, payload, send, { attempt: 2 })).toBeNull();
+      expect(send).toHaveBeenCalledOnce();
+    } finally { await ledger.close(); }
+  });
+
+  it.each(['double', 'upper-bound', 'zero', 'non-empty', 'absent', 'attempt-3', 'mismatch', 'cap'])('rejects forged replay sequence: %s', async kind => {
+    const file = await path(); const cap = kind === 'cap' ? 169_325 : 500_000;
+    const base = { id, spendCapMicros: cap, timestamp: 'offline' };
+    const reserve = { ...base, event: 'reserved', micros: quote };
+    const settle = { ...base, event: 'settled', micros: kind === 'zero' ? 0 : 32_547,
+      status: kind === 'upper-bound' ? 'upper-bound' : 'actual',
+      ...(kind === 'non-empty' ? {} : { verifiedEmptyReply: true }) };
+    const retry = { ...reserve, attempt: kind === 'attempt-3' ? 3 : 2 };
+    const entries: Record<string, unknown>[] = kind === 'absent' ? [retry] : [reserve, settle, retry];
+    if (kind === 'double') entries.push({ ...settle, attempt: 2 }, retry);
+    if (kind === 'mismatch') entries.push({ ...settle, attempt: 1 });
+    await writeFile(file, entries.map(e => JSON.stringify(e)).join('\n') + '\n');
+    await expect(openCleanPlateLedger(file, cap)).rejects.toThrow(/Invalid clean-plate/);
+  });
+
+  it('replays old ledgers without granting a new retry', async () => {
+    const file = await path();
+    const rows = [{ event: 'reserved', micros: quote }, { event: 'settled', micros: 32_547, status: 'actual' }];
+    await writeFile(file, rows.map(e => JSON.stringify({ ...e, id, spendCapMicros: 500_000, timestamp: 'old' })).join('\n') + '\n');
+    const ledger = await openCleanPlateLedger(file, 500_000);
+    try {
+      expect(ledger.snapshot()).toMatchObject({ attempted: 1, settledMicros: 32_547, stopped: false });
+      expect(await ledger.generate(id, quote, payload, vi.fn(), { attempt: 2 })).toBeNull();
+    } finally { await ledger.close(); }
+  });
 });

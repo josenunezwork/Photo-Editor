@@ -157,9 +157,7 @@ function writeBlindReviewPack(
  * The whole gate, as a function of its arguments and its IO.
  *
  * Returns an exit code rather than calling `process.exit`, so the failure path is
- * testable. `design-eval.test.ts` drives this directly with a deliberately
- * better-than-reality baseline and asserts a non-zero return — a gate whose
- * failure path has never been executed is a gate nobody has checked can fail.
+ * testable.
  */
 export async function runDesignEvalCliV1(
   options: DesignEvalOptionsV1,

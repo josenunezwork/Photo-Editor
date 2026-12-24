@@ -10,6 +10,7 @@ import {
   type LevelsChannelState,
   type LevelsMap,
 } from '@/model/AdjustmentNode';
+import { adjustmentAreaKey } from '@/model/AdjustmentArea';
 import { createId } from '@/model/Layer';
 import { isRecord } from '@/lib/guards';
 
@@ -95,6 +96,12 @@ export const SELECTIVE_COLOR_CHANNEL_BOUND_PARAM = 'channelBound';
  * hidden RGB under alpha 0 out of cut-out edges; absent is the older whole-pixel rule, kept so stored edits do not change.
  */
 export const SMOOTH_RGB_SHIFT_PARAM = 'smoothShift';
+
+/**
+ * Hidden versioned setting of Film Grain: `1` draws grain with no repeat; absent is the older hash, whose pattern
+ * repeats every few pixels and shows as a lattice, kept so stored grain does not change.
+ */
+export const EVEN_GRAIN_PARAM = 'evenGrain';
 
 export interface OpDefinition {
   type: AdjustmentOpType;
@@ -331,15 +338,15 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Gaussian Blur',
     category: 'Blur',
     params: [
-      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
-      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, suffix: ' px', defaultValue: 1.5 },
+      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, suffix: ' px', defaultValue: 1.5 },
     ],
   },
   'unsharp-mask': {
     label: 'Unsharp Mask',
     category: 'Sharpen',
     params: [
-      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 3 },
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, suffix: ' px', defaultValue: 3 },
       { name: 'scale', label: 'Amount', kind: 'slider', min: 0, max: 10, step: 0.05, defaultValue: 0.5 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
@@ -348,7 +355,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Sharpen',
     category: 'Sharpen',
     params: [
-      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, defaultValue: 0.75 },
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, suffix: ' px', defaultValue: 0.75 },
       { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
@@ -393,10 +400,10 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Pixelize',
     category: 'Pixel',
     params: [
-      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
-      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
-      { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
-      { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
+      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, suffix: ' px', defaultValue: 16 },
+      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, suffix: ' px', defaultValue: 16 },
+      { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, suffix: ' px', defaultValue: 0 },
+      { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, suffix: ' px', defaultValue: 0 },
       { name: 'ratioX', label: 'Ratio X', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
       { name: 'ratioY', label: 'Ratio Y', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
     ],
@@ -456,8 +463,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Box Blur',
     category: 'Blur',
     params: [
-      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
-      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, suffix: ' px', defaultValue: 4 },
+      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
   'motion-blur': {
@@ -497,8 +504,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'midpoint', label: 'Midpoint', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'roundness', label: 'Roundness', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
-      { name: 'centerX', label: 'Centre X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'centerY', label: 'Centre Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'radiusX', label: 'Horizontal radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
       { name: 'radiusY', label: 'Vertical radius', kind: 'slider', min: 0.001, max: 2, step: 0.01, defaultValue: 1 },
     ],
@@ -523,7 +530,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Glow',
     category: 'Stylize',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 8 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, suffix: ' px', defaultValue: 8 },
       { name: 'strength', label: 'Strength', kind: 'slider', min: 0, max: 2, step: 0.01, defaultValue: 0.7 },
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
@@ -722,6 +729,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
       { name: 'size', label: 'Size', kind: 'slider', min: 0.5, max: 5, step: 0.1, defaultValue: 1 },
       { name: 'monochrome', label: 'Monochrome', kind: 'checkbox', defaultValue: true },
     ],
+    versionedParams: { [EVEN_GRAIN_PARAM]: 1 },
   },
   'kaleidoscope': {
     label: 'Kaleidoscope',
@@ -735,14 +743,14 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Oil Paint',
     category: 'Stylize',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, defaultValue: 4 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, suffix: ' px', defaultValue: 4 },
     ],
   },
   'tilt-shift': {
     label: 'Tilt-Shift',
     category: 'Blur',
     params: [
-      { name: 'blur', label: 'Blur', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 14 },
+      { name: 'blur', label: 'Blur', kind: 'slider', min: 0, max: 40, step: 0.5, suffix: ' px', defaultValue: 14 },
       { name: 'center', label: 'Focus center', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
       { name: 'width', label: 'Focus width', kind: 'slider', min: 0.02, max: 1, step: 0.01, defaultValue: 0.22 },
       {
@@ -771,7 +779,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'High Pass',
     category: 'Sharpen',
     params: [
-      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 10 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, suffix: ' px', defaultValue: 10 },
     ],
   },
   'comic': {
@@ -834,8 +842,8 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     category: 'Stylize',
     params: [
       { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
-      { name: 'blockSize', label: 'Block Size', kind: 'slider', min: 2, max: 80, step: 1, defaultValue: 24 },
-      { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 8 },
+      { name: 'blockSize', label: 'Block Size', kind: 'slider', min: 2, max: 80, step: 1, suffix: ' px', defaultValue: 24 },
+      { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, suffix: ' px', defaultValue: 8 },
     ],
     versionedParams: { [SMOOTH_RGB_SHIFT_PARAM]: 1 },
   },
@@ -849,6 +857,14 @@ const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((defini
 
 export function hasOp(type: string): type is AdjustmentOpType {
   return opMap.has(type as AdjustmentOpType);
+}
+
+/**
+ * The name people read for an effect. `label` stays as registered: command ids are made from it and the Ask policy
+ * matches a goal against it, so a clearer name on screen must not change either.
+ */
+export function opDisplayLabel(type: AdjustmentOpType): string {
+  return type === 'scanlines' ? 'CRT Scanlines' : getOpDefinition(type).label;
 }
 
 export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
@@ -943,6 +959,11 @@ export function usesChannelBoundSelectiveColor(params: Readonly<Record<string, u
 /** True when a Glitch or Scanlines node uses smooth, coverage-aware RGB shifts (`SMOOTH_RGB_SHIFT_PARAM`). */
 export function usesSmoothRgbShift(type: string, params: Readonly<Record<string, unknown>>): boolean {
   return opSelectsVersionedRule(type, params, SMOOTH_RGB_SHIFT_PARAM);
+}
+
+/** True when a Film Grain node draws grain with no repeat (`EVEN_GRAIN_PARAM`). */
+export function usesEvenGrain(params: Readonly<Record<string, unknown>>): boolean {
+  return opSelectsVersionedRule('film-grain', params, EVEN_GRAIN_PARAM);
 }
 
 /** True when a Lens Flare node reads Position Y from the top (`LENS_FLARE_TOP_Y_PARAM`). */
@@ -1083,7 +1104,7 @@ export function effectsHash(effects: AdjustmentNode[]): string {
     enabled: effect.enabled,
     opacity: effect.opacity ?? 1,
     params: effect.params,
-    // Only a marked node adds the key, so every existing hash is unchanged.
-    ...(effect.selection === 'ignore' ? { selection: effect.selection } : {}),
+    // Only a node with its own area adds the key, so every other hash is unchanged.
+    ...(effect.area ? { area: adjustmentAreaKey(effect.area) } : {}),
   })));
 }

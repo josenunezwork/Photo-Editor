@@ -16,10 +16,15 @@
  * Standalone toasts, so each is a complete sentence ending in a period.
  */
 export const MENU_BAR_SELECTION_COPY = {
+  /** Reasons on disabled rows, so no period. */
+  nothingSelected: 'Nothing is selected',
+  noSavedSelection: 'Save a selection first',
   alphaEmpty: 'This layer has no opaque pixels to select.',
   alphaUnavailable: 'Alpha to Selection is unavailable for this layer.',
   maskEmpty: 'This layer mask is fully black — there is nothing to select.',
   maskUnavailable: 'Mask to Selection is unavailable for this layer.',
+  /** A disabled row's reason, not a toast. */
+  nothingToReselect: 'Reselect brings back the last selection you let go of',
   luminosityEmpty: 'This layer has no light pixels to select.',
   luminosityUnavailable: 'Luminosity selection is unavailable for this layer.',
 } as const;

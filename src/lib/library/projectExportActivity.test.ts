@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { fakeLocks } from '@/test/fakeLocks';
+
 import {
   PROJECT_EXPORT_ACTIVITY_KEY,
   PROJECT_EXPORT_ACTIVITY_LIMIT,
+  PROJECT_EXPORTS_IN_FLIGHT_KEY,
+  beginProjectExportInFlight,
   parseProjectExportReceipt,
   projectExportReceiptStatus,
   readProjectExportActivity,
@@ -18,7 +22,7 @@ const receipt = (overrides: Partial<ProjectExportReceipt> = {}): ProjectExportRe
 });
 
 beforeEach(() => localStorage.clear());
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); Reflect.deleteProperty(navigator, 'locks'); });
 
 it('accepts only the scalar schema: no path, name, handle, error or provider field', () => {
   expect(parseProjectExportReceipt(receipt())).toEqual(receipt());
@@ -86,4 +90,89 @@ it('never throws when storage refuses reads or writes', () => {
   vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw new DOMException('denied', 'SecurityError'); });
   expect(readProjectExportActivity()).toEqual([]);
   expect(() => recordProjectExportReceipt(receipt({ id: 'r-2' }))).not.toThrow();
+});
+
+const start = (id = 'run-1') => ({ id, projectId: 'library-project-1', projectCreatedAt: 10, delivery: 'folder' as const, total: 5 });
+const inFlight = () => (JSON.parse(localStorage.getItem(PROJECT_EXPORTS_IN_FLIGHT_KEY) ?? '{"exports":[]}') as { exports: ProjectExportReceipt[] }).exports;
+const settle = async () => { for (let turn = 0; turn < 6; turn += 1) await Promise.resolve(); };
+
+it('keeps a running export as the receipt it would leave, and takes it away when the export ends', async () => {
+  fakeLocks();
+  const running = beginProjectExportInFlight(start());
+  await settle();
+  expect(inFlight()).toEqual([expect.objectContaining({ id: 'run-1', total: 5, requested: 0, failed: 0, unrequested: 5, outcome: 'interrupted' })]);
+  running.update({ requested: 2, failed: 1 });
+  expect(inFlight()).toEqual([expect.objectContaining({ requested: 2, failed: 1, unrequested: 2 })]);
+  expect(readProjectExportActivity()).toEqual([]);
+  running.end();
+  running.update({ requested: 3, failed: 1 });
+  expect(inFlight()).toEqual([]);
+  await settle();
+  const unsubscribe = subscribeProjectExportActivity(vi.fn());
+  await settle();
+  unsubscribe();
+  expect(readProjectExportActivity()).toEqual([]);
+});
+
+it('files an export whose tab ended, once, and leaves one still running in another tab alone', async () => {
+  const locks = fakeLocks();
+  const old = receipt({ id: 'r-old', at: 5 });
+  localStorage.setItem(PROJECT_EXPORT_ACTIVITY_KEY, JSON.stringify({ version: 1, receipts: [old] }));
+  const left = { ...start('run-other'), requested: 3, failed: 0, unrequested: 2, at: 50, outcome: 'interrupted' as const };
+  localStorage.setItem(PROJECT_EXPORTS_IN_FLIGHT_KEY, JSON.stringify({ version: 1, exports: [left] }));
+  const otherTab = locks.hold('gimpshop-project-export:run-other');
+  const listener = vi.fn();
+  const first = subscribeProjectExportActivity(listener);
+  const second = subscribeProjectExportActivity(vi.fn());
+  await settle();
+  expect(readProjectExportActivity()).toEqual([old]);
+  otherTab();
+  await settle();
+  expect(readProjectExportActivity()).toEqual([left, old]);
+  expect(projectExportReceiptStatus(readProjectExportActivity()[0]!)).toBe('interrupted');
+  expect(inFlight()).toEqual([]);
+  expect(listener).toHaveBeenCalledTimes(1);
+  first();
+  second();
+});
+
+it('never stores more running exports than receipts, and stores none where a dead tab cannot be told from a live one', async () => {
+  beginProjectExportInFlight(start());
+  await settle();
+  expect(inFlight()).toEqual([]);
+  fakeLocks();
+  const running = Array.from({ length: PROJECT_EXPORT_ACTIVITY_LIMIT + 3 }, (_, index) => beginProjectExportInFlight(start(`run-${index}`)));
+  await settle();
+  expect(inFlight()).toHaveLength(PROJECT_EXPORT_ACTIVITY_LIMIT);
+  for (const entry of running) entry.end();
+  expect(inFlight()).toEqual([]);
+});
+
+it('leaves lists a newer version of the app stored exactly as they are', async () => {
+  fakeLocks();
+  const newer = JSON.stringify({ version: 2, receipts: [receipt()], exports: [receipt()] });
+  localStorage.setItem(PROJECT_EXPORT_ACTIVITY_KEY, newer);
+  localStorage.setItem(PROJECT_EXPORTS_IN_FLIGHT_KEY, newer);
+  const running = beginProjectExportInFlight(start());
+  await settle();
+  running.end();
+  expect(recordProjectExportReceipt(receipt({ id: 'r-9' }))).toBe(false);
+  expect(localStorage.getItem(PROJECT_EXPORT_ACTIVITY_KEY)).toBe(newer);
+  expect(localStorage.getItem(PROJECT_EXPORTS_IN_FLIGHT_KEY)).toBe(newer);
+});
+
+it('gives other tabs time to see that an export ended before its lock comes free', async () => {
+  vi.useFakeTimers();
+  try {
+    fakeLocks();
+    const running = beginProjectExportInFlight(start());
+    await settle();
+    const otherTab = vi.fn();
+    void navigator.locks.request('gimpshop-project-export:run-1', otherTab);
+    running.end();
+    await settle();
+    expect(otherTab).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(otherTab).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
 });

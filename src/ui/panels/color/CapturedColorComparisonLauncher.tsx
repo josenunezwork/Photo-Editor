@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 
-import { Contrast } from 'lucide-react';
+import { ColorPair } from '@/ui/icons/glyphs/correct';
+import { Contrast } from '@/ui/icons/moreIcons';
 
 import { Dialog } from '@/ui/primitives/Dialog';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { useEditorStore } from '@/state/editorStore';
 
 import { CAPTURED_COLOR_COMPARISON_LAUNCHER_COPY as COPY } from './capturedColorComparisonLauncherCopy';
@@ -73,8 +75,9 @@ export function CapturedColorComparisonLauncher() {
   };
 
   return <>
-    <button className="btn btn-quiet focus-ring mo-press min-h-7 w-full rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-      onClick={open} type="button">{COPY.launch}</button>
+    <TooltipIconButton label={COPY.launch} onClick={open} side="bottom" size="sm" tooltip={COPY.title}>
+      <ColorPair aria-hidden="true" className="h-4 w-4" />
+    </TooltipIconButton>
     <Dialog description={COPY.description} icon={Contrast} onOpenChange={(isOpen) => { if (!isOpen) close(); }}
       open={isOpen} surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" title={COPY.title}>
       {load.phase === 'ready' ? <load.Surface /> : <p aria-atomic="true" aria-live="polite" className="mt-3 text-[12px] leading-5 text-secondary">

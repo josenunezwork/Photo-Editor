@@ -1,6 +1,6 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
-import { SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 
 import { paintStrokeCopy } from './paintStrokeCopy';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
@@ -12,7 +12,10 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
  * Written as a literal because Tailwind scans source text.
  */
 export const GHOST_OPTION_BUTTON_CLASS =
-  'focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-pressed:bg-accent-surface aria-pressed:text-primary';
+  'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
+
+/** Inside More, a control that prints its own name sets it in the row's caption column (w-20 and its gap), under the other captions. */
+export const MORE_OWN_LABEL_CLASS = '[[data-options-more-content]_&]:-ml-[92px] [[data-options-more-content]_&]:w-[84px] [[data-options-more-content]_&]:pl-0 [[data-options-more-content]_&]:text-left';
 
 /** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
 function altModifierWord(platform?: string): 'Option' | 'Alt' {
@@ -30,6 +33,11 @@ export const toolOptionsBarCopy = {
   maskHide: 'Hide',
   maskReveal: 'Reveal',
   maskPaintTooltip: (choice: 'Hide' | 'Reveal', black: boolean) => choice + ': paint ' + (black ? 'black' : 'white') + ' (' + SHORTCUTS.swapColors + ' swaps)',
+  quickMaskPaint: 'Quick Mask paint',
+  quickMaskSelect: 'Select',
+  quickMaskRemove: 'Remove',
+  quickMaskPaintTooltip: (choice: 'Select' | 'Remove', black: boolean) => (choice === 'Select' ? 'Add to the selection' : 'Take away from the selection')
+    + ': paint ' + (black ? 'black' : 'white') + ' (' + SHORTCUTS.swapColors + ' swaps)',
   symmetrySegments: 'Segments',
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   /** The More button's name; it starts with the visible word (WCAG 2.5.3). */
@@ -44,14 +52,18 @@ export const toolOptionsBarCopy = {
     { value: 'off', label: 'Off' },
   ],
   /**
-   * More rows whose control prints its own name (a SliderField, a CompactNumber, or the Reverse and Dither
-   * buttons): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
+   * More rows whose control prints its own name (a SliderField, a CompactNumber or an on/off switch): the left caption stays as an empty column so the controls stay aligned (the row keeps its aria-label).
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
-    'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
+    'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
-    'gradient-reverse', 'gradient-dither',
+    'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align',
   ]),
+  /** What each new shape or path color is, and which tool-rail swatch it shares. */
+  vectorColors: {
+    fill: { label: 'Fill color', tooltip: 'Fill for new shapes and paths, shared with the foreground color' },
+    stroke: { label: 'Stroke color', tooltip: 'Stroke for new shapes and paths, shared with the background color' },
+  },
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
     'paint-guide': 'Summary',
@@ -60,17 +72,22 @@ export const toolOptionsBarCopy = {
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',
     'paint-symmetry': 'Symmetry',
+    'paint-tip-angle': 'Angle',
+    'paint-source-alignment': 'Source',
+    'paint-sample-source': 'Sample',
+    'paint-retouch-layer': 'Retouch',
     'paint-blend-mode': 'Mode',
     'paint-flow': 'Flow',
     'paint-opacity': 'Opacity',
     'paint-hardness': 'Hardness',
     'text-guide': 'Summary',
-    'text-placeholder': 'Placeholder text',
+    'text-placeholder': 'Placeholder',
     'text-tracking': 'Letter spacing',
     'text-line-height': 'Line height',
     'text-style-preset': 'Style',
     'text-alignment': 'Alignment',
     'text-emphasis': 'Bold, italic',
+    'text-weight': 'Weight',
     'text-font': 'Font',
     'text-color': 'Color',
     'selection-guide': 'Summary',
@@ -82,9 +99,11 @@ export const toolOptionsBarCopy = {
     'wand-connectivity': 'Touching by',
     'wand-contiguous': 'Area',
     'wand-criterion': 'Select by',
+    'quick-select-sample-source': 'Sample',
     'selection-feather': 'Feather',
+    'selection-subject': 'Select',
     'magnetic-edge-source': 'Sample',
-    'marquee-size': 'Size',
+    'marquee-exact': 'By numbers',
     'bucket-guide': 'Summary',
     'bucket-edge': 'Edge',
     'bucket-sample-source': 'Sample',
@@ -95,27 +114,44 @@ export const toolOptionsBarCopy = {
     'gradient-reverse': 'Reverse',
     'gradient-blend-space': 'Space',
     'vector-guide': 'Summary',
-    'vector-colors': 'Colors',
     'picker-guide': 'Summary',
     'picker-sample-size': 'Sample size',
+    'move-align': 'Align to',
+    'move-distribute': 'Distribute',
   } satisfies Record<ToolOptionsGroupId, string>,
   quickMaskPaintState: 'Quick Mask · Selection mask',
-  quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
+  quickMaskPausedState: 'Quick Mask · Paused · ' + shortcutGlyphLabel(SHORTCUTS.quickMask),
   exitQuickMask: 'Exit Quick Mask',
   gradientReverseLabel: 'Reverse',
   gradientReverseAria: 'Reverse gradient',
-  gradientReverseTooltip: 'Swap the gradient start and end colors for the next drag',
+  gradientAddStopHere: 'Click to add a color stop',
+  gradientReverseTooltip: 'Swap the start and end colors',
   gradientDitherLabel: 'Dither',
   gradientDitherTooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
-  cropAspectRatio: 'Crop aspect ratio',
-  cropStartCaption: 'Start from',
-  cropStartCanvas: 'Whole photo',
-  cropStartCanvasAria: 'Start from whole photo',
-  cropStartSelection: 'Selection',
+  moveAutoSelect: {
+    caption: 'Auto-select',
+    label: 'Move auto-select',
+    turnOn: 'A drag moves the selected layer, wherever it starts',
+    turnOff: 'A drag picks up what is under the pointer',
+    targets: [
+      { value: 'layer', label: 'Layer', tooltip: 'Pick up the layer under the pointer' },
+      { value: 'group', label: 'Group', tooltip: 'Pick up the whole group under the pointer' },
+    ],
+  },
+  marqueeSizeCaption: 'Size',
+  marqueeSizeLabel: 'Marquee size or ratio',
+  marqueeFixedSize: 'Fixed size',
+  gradientShapes: [
+    { value: 'linear', label: 'Linear' },
+    { value: 'radial', label: 'Radial' },
+    { value: 'conical', label: 'Conical' },
+    { value: 'reflected', label: 'Reflected' },
+  ],
+  cropStartCanvasAria: 'Reset the crop frame',
   cropStartSelectionAria: 'Start from selection',
-  cropStartCanvasHint: 'Start a crop preview from the whole photo, or return to the existing preview',
-  cropStartSelectionHint: 'Start a crop preview from the current selection’s rectangular bounds; selection stays unchanged until Apply',
-  cropSelectionUnavailableHint: 'Make a selection to start from its rectangular bounds',
+  cropStartCanvasHint: 'Back to the whole photo, or as much as the ratio allows, and straight',
+  cropStartSelectionHint: 'Frame the box around the selection; the selection itself stays unchanged until Apply',
+  cropSelectionUnavailableHint: 'Make a selection to frame the box around it',
   cropEntryUnavailableHint: 'Return to an available canvas to start a crop preview',
 
   /**
@@ -132,17 +168,20 @@ export const toolOptionsBarCopy = {
 
   /** The arming toggle: its label is the name the refusals quote. */
   cloneSourceArm: 'Set source',
-  cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
-  healSourceArmTooltip: 'Set the healing source with the next canvas press',
+  cloneSourceArmTooltip: 'The next canvas press sets the source',
+  healSourceArmTooltip: 'The next canvas press sets the source',
   cloneSourceNeeded: 'No source yet',
   healSourceNeeded: 'No source yet',
   /** The Healing hint that used to be the status line; it names the platform's own key. */
   healSourceHint: (platform?: string) => `${altModifierWord(platform)}+click to set source`,
-  cloneSourcePicking: 'Click the photo to sample',
+  cloneSourcePicking: 'Click to set the source',
   cloneSourceReady: 'Source set',
   healSourceReady: 'Source set',
   cloneSourceInvalid: 'Choose a new source',
   cloneTargetNeeded: 'Choose an unlocked pixel layer',
+  retouchLayerName: 'Retouch',
+  retouchLayerAction: 'New layer',
+  retouchLayerTooltip: 'Retouch on a new empty layer, so the photo stays untouched',
   cloneMaskTarget: 'Select the layer’s pixels to clone',
 
 
@@ -185,14 +224,17 @@ export const toolOptionsBarCopy = {
     { value: 'twirl', label: 'Twirl', tooltip: `Turn pixels counterclockwise; hold ${altModifierWord(platform)} to turn clockwise` },
   ],
   /** Holds the Hardness slot while an image tip is chosen. */
-  tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
-  pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',
+  tipEdgePill: { label: 'From the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
+  pickerGuide: `Color Picker: click fills the selected swatch; ${altModifierWord()} fills the opposite swatch, using the selected source and sample area.`,
 
 
   healModeLabel: 'Healing mode',
+  healEdge: { label: 'Always firm', tooltip: 'Spot Healing keeps a firm edge; switch to Sampled to set Hardness' },
   healAutomaticLabel: 'Spot Healing',
+  healAutomaticTooltip: 'Finds matching texture around the spot by itself',
   healSampledLabel: 'Sampled',
-  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+  healSampledTooltip: 'Copies texture from a source you set',
+  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to set a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 
   /**
    * Inline tooltips follow one rule: a single phrase in plain words, no final period, no engine names.
@@ -202,8 +244,9 @@ export const toolOptionsBarCopy = {
   smudgeRateTooltip: 'How far each stroke drags color',
   liquifySizeTooltip: 'Diameter of the liquify brush, in pixels',
   liquifyStrengthTooltip: 'How strongly each pass warps the pixels',
+  quickSelectSizeTooltip: 'Diameter of the selection brush, in pixels',
   /** Stands where the color swatches would be, so the refusal is on screen before the drag. */
-  shapeNeedsPaint: 'Turn on Fill or Stroke to draw',
+  shapeNeedsPaint: 'Needs Fill or Stroke',
   shapeCornerRadiusTooltip: 'Corner radius in pixels, up to half the shape’s shorter side',
   vectorStrokeWidthTooltip: 'Stroke width in pixels, centered on the path',
   brushTipsHeading: 'Brush tips',
@@ -213,5 +256,5 @@ export const toolOptionsBarCopy = {
   geometrySizeCaption: 'Size',
   altModifier: altModifierWord,
   directSelectGuide: (platform?: string) =>
-    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,
+    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and ${shortcutGlyphLabel('Shift+Arrows', platform)} nudge by 10 px. Select a shape or path layer to begin.`,
 } as const;

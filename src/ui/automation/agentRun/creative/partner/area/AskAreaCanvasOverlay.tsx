@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
@@ -33,6 +34,7 @@ import {
   pickObjectAtPoint,
   prefetchAskAreaSelector,
   provideAskAreaQuickPickPhoto,
+  refinePickedObject,
   warmAskAreaQuickPick,
   rasterizeRoughBrushStroke,
   askAreaWarningMark,
@@ -47,6 +49,7 @@ import {
   completeAskAreaGroundingPoint,
   completeAskAreaMarkedGesture,
   getAskAreaRawState,
+  refineAskMarkedArea,
   refuseAskAreaPointConfirm,
   resolveActiveAskArea,
   resolveAskAreaMode,
@@ -60,13 +63,16 @@ import {
 } from './askAreaState';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { useAskAreaPanPassThrough } from './useAskAreaPanPassThrough';
+import { cancelAskAreaRefinement, startAskAreaRefinement } from './askAreaMarkRefinement';
 import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from './askAreaHideCover';
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
+import { noteAskAreaClickPick, readAskAreaFinderQuestion, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
+  isAskAreaModelObject,
   noteAskAreaBrushStroke,
   resolveAskAreaBrushObject,
   useAskAreaBrushUse,
@@ -539,6 +545,7 @@ export function AskAreaCanvasOverlay({
   const [erasing, setErasing] = useState(false);
   /** Where a Point pick in flight was clicked: light travels round the mark there until the object's outline arrives. */
   const [findingAt, setFindingAt] = useState<AskAreaPoint | null>(null);
+  const finderAsking = useAskAreaFinderQuestion() === 'ask';
   /** The quick pick's answer for the pick in flight, shown dashed until the object finder's mask replaces it. */
   const [quickPick, setQuickPick] = useState<{ readonly pick: AbortController; readonly mask: Float32Array } | null>(null);
   /** Faint quick-pick outline shown after resting the pointer 120 ms on the photo in live mode. */
@@ -568,6 +575,8 @@ export function AskAreaCanvasOverlay({
     height: number;
   } | null>(null);
   const pickAbortRef = useRef<AbortController | null>(null);
+  /** The photo revision the running Point pick was clicked on, and whether Point was armed for it. */
+  const pickForRef = useRef<{ readonly documentId: string; readonly revision: number; readonly armed: boolean } | null>(null);
   /** The box arrow keys move while the marking surface has keyboard focus; null until the first arrow key. */
   const [keyboardRect, setKeyboardRect] = useState<AskAreaKeyboardRect | null>(null);
 
@@ -592,6 +601,16 @@ export function AskAreaCanvasOverlay({
       setAskAreaToolMode('idle');
     }
   }, [active, area.toolMode, suppressed]);
+
+  // A click whose photo changed, or whose Point was turned off, can no longer mark anything. It must not keep the
+  // download question open: Download there would fetch the model for a mark that never comes.
+  const pickDocumentId = openDocument?.id ?? null;
+  const pickRevision = openDocument?.revision ?? -1;
+  useEffect(() => {
+    const pick = pickForRef.current;
+    if (!pick || !pickAbortRef.current || readAskAreaFinderQuestion() !== 'ask') return;
+    if (pick.documentId !== pickDocumentId || pick.revision !== pickRevision || (pick.armed && area.toolMode === 'idle')) pickAbortRef.current.abort();
+  }, [area.toolMode, pickDocumentId, pickRevision]);
 
   // The Brush ring's screen radius; `[` and `]` resize it while Brush is on (askAreaBrushSize.ts).
   const brushScreenRadiusPx = useAskAreaBrushScreenRadius(area.toolMode === 'brush', area.pendingRequest !== null);
@@ -650,7 +669,8 @@ export function AskAreaCanvasOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [area.finding, area.hasArea, liveMode]);
 
-  // Entering Point or Brush starts the object finder on its way (chunk and model, once per session; askAreaSegmentation.ts)
+  // Entering Point or Brush starts the object finder on its way (once per session, and with no download unless the person
+  // has said yes to it; askAreaSegmentation.ts)
   // and, once it is on this device, encodes the photo ahead of the first mark. Hover in live mode never prefetches it.
   const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
     && typeof navigator !== 'undefined' && 'gpu' in navigator
@@ -781,12 +801,20 @@ export function AskAreaCanvasOverlay({
     if (!brushMark || !previewsObject) return undefined;
     const abort = new AbortController();
     setResolvingMark(brushMark);
-    void resolveAskAreaBrushObject(brushMark, abort.signal).then((object) => {
+    const show = (object: Float32Array | null) => {
       if (abort.signal.aborted) return;
       setResolvingMark(null);
       if (object) setResolvedObject({ mark: brushMark, object });
-    });
-    return () => abort.abort();
+    };
+    // Shown as soon as it is found; its outline settles a moment later, once it was read again up close.
+    void resolveAskAreaBrushObject(brushMark, abort.signal, show).then(show);
+    return () => {
+      abort.abort();
+      // A stroke that is gone (cleared, or its photo closed) must not leave the download question behind it. A stroke
+      // that is only covered keeps it: a request may be waiting on the same answer.
+      const doc = useEditorStore.getState().document;
+      if (!doc || resolveActiveAskArea(doc).featheredMask !== brushMark) cancelAskAreaBrushObjectResolution();
+    };
   }, [brushMark, previewsObject]);
   const findingObject = brushMark !== null && previewsObject && resolvingMark === brushMark;
   const objectMask = brushMark && previewsObject && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
@@ -964,7 +992,7 @@ export function AskAreaCanvasOverlay({
         if (combined) applyMark(binding, combined);
         else clearAskMarkedArea(liveDoc);
       }
-      composerRef?.current?.focus({ preventScroll: true });
+      focusUnlessTyping(composerRef?.current);
     };
     if (!sampleMergedPixels) {
       withoutPixels();
@@ -973,24 +1001,59 @@ export function AskAreaCanvasOverlay({
     // A newer click replaces any pick still in flight, and any Brush stroke's object still being found.
     pickAbortRef.current?.abort();
     cancelAskAreaBrushObjectResolution();
+    cancelAskAreaRefinement();
     const abort = new AbortController();
     pickAbortRef.current = abort;
+    pickForRef.current = { documentId: binding.documentId, revision: binding.revision, armed: startedInToolMode !== 'idle' };
     setFindingAt(pt);
     setQuickPick(null);
     setAskAreaFinding(true);
     setAskAreaPickWarning(null);
+    // A Send held for this click takes over from the request the click was answering: the mark then lands as a plain
+    // mark, because landing for that request would send its words by itself.
+    let detached = false;
+    const usable = () => {
+      const live = getAskAreaRawState();
+      return !abort.signal.aborted && (detached || !(startedInToolMode !== 'idle' && live.toolMode === 'idle') && live.pendingRequest === pendingConfirm);
+    };
+    const pickEnded = noteAskAreaClickPick({
+      lands: () => {
+        const doc = useEditorStore.getState().document;
+        return usable() && doc?.id === binding.documentId && (boxFallback !== null || doc.revision === binding.revision);
+      },
+      held: () => {
+        if (pendingConfirm === null || detached) return;
+        detached = true;
+        pickForRef.current = { documentId: binding.documentId, revision: binding.revision, armed: false };
+        cancelAskAreaPendingRequest();
+        setAskAreaFinding(true);
+      },
+      cancel: () => {
+        abort.abort();
+        if (pickAbortRef.current === abort) {
+          pickAbortRef.current = null;
+          setFindingAt(null);
+          setQuickPick(null);
+          setAskAreaFinding(false);
+        }
+        clearAskMarkedArea(useEditorStore.getState().document);
+      },
+    });
+    abort.signal.addEventListener('abort', pickEnded, { once: true });
     let refused = false;
     let noPixels = false;
     let warning = null as AskAreaPickWarning | null;
+    const sampleKey = askAreaPickSampleKey(binding);
+    const sampleAt = (edge: number) => {
+      const doc = useEditorStore.getState().document;
+      return doc?.id === binding.documentId && doc.revision === binding.revision ? sampleMergedPixels(edge) : null;
+    };
     void pickObjectAtPoint({
       // Read only when the worker does not already hold this revision's pixels.
       sample: () => sampleMergedPixels(ASK_AREA_PICK_SAMPLE_EDGE),
       // Read only for a zoom window, and only while the photo is still the revision this click was made on.
-      sampleAt: (edge) => {
-        const doc = useEditorStore.getState().document;
-        return doc?.id === binding.documentId && doc.revision === binding.revision ? sampleMergedPixels(edge) : null;
-      },
-      sampleKey: askAreaPickSampleKey(binding),
+      sampleAt,
+      sampleKey,
       onNoSample: () => { noPixels = true; },
       docWidth: openDocument.width,
       docHeight: openDocument.height,
@@ -1008,8 +1071,9 @@ export function AskAreaCanvasOverlay({
       ...(excludePeople ? { excludePeople } : {}),
     })
       .then((mask) => {
-        const live = getAskAreaRawState();
-        if (abort.signal.aborted || (startedInToolMode !== 'idle' && live.toolMode === 'idle') || live.pendingRequest !== pendingConfirm) return;
+        // Before the area is read below: a held Send had set it aside.
+        pickEnded();
+        if (!usable()) return;
         if (noPixels) {
           withoutPixels();
           return;
@@ -1025,6 +1089,13 @@ export function AskAreaCanvasOverlay({
           const combined = combineAskAreaMasks(existing, mask, combine);
           if (combined) {
             noteAskAreaPointPick(combined);
+            // The outline is read again up close behind the mark, which is on the photo already. A backdrop keeps its
+            // first outline: it is the photo's own edges.
+            if (warning === null && isAskAreaModelObject(mask)) startAskAreaRefinement(combined, async (signal) => {
+              const refined = await refinePickedObject({ mask, sampleKey, sampleAt, docWidth: binding.width, docHeight: binding.height, mode: 'click', points: [pt], signal });
+              const better = refined && !signal.aborted ? combineAskAreaMasks(existing, refined, combine) : null;
+              if (better) refineAskMarkedArea(binding, combined, noteAskAreaPointPick(better));
+            });
             setTrace({ mask: combined, from: pt });
             applyMark(binding, combined);
             // The finder refused the click as background and the quick pick marked it anyway: say so before Send. A
@@ -1046,9 +1117,11 @@ export function AskAreaCanvasOverlay({
         } else {
           setAskAreaToolMode('idle');
         }
-        composerRef?.current?.focus({ preventScroll: true });
+        // The finder can take seconds, and a double-click that opens text for editing starts it too.
+        focusUnlessTyping(composerRef?.current);
       })
       .finally(() => {
+        pickEnded();
         if (pickAbortRef.current === abort) {
           pickAbortRef.current = null;
           setFindingAt(null);
@@ -1381,7 +1454,14 @@ export function AskAreaCanvasOverlay({
           onFallbackRefused: () => undefined,
           selector: { mode: 'stroke', points: stroke.points },
         });
-      }, stroke.points);
+      }, stroke.points, (object, signal) => refinePickedObject({
+        mask: object, mode: 'stroke', points: stroke.points, docWidth: stroke.width, docHeight: stroke.height, signal,
+        sampleKey: askAreaPickSampleKey({ documentId: stroke.docId, revision: stroke.revision }),
+        sampleAt: (edge) => {
+          const doc = useEditorStore.getState().document;
+          return doc?.id === stroke.docId && doc.revision === stroke.revision ? sampleMergedPixels(edge) : null;
+        },
+      }));
     }
     const liveDoc = useEditorStore.getState().document;
     if (liveDoc && liveDoc.id === stroke.docId && liveDoc.revision === stroke.revision) {
@@ -1554,9 +1634,10 @@ export function AskAreaCanvasOverlay({
               </g>
             ) : null}
           </svg>
-          <EnergyEdge view={FINDING_ENERGY} on="area" shape="round" style={{ inset: 'auto', borderRadius: '9999px',
+          {/* While the download question waits, nothing is being found: the ring stays, the light does not run. */}
+          {finderAsking ? null : <EnergyEdge view={FINDING_ENERGY} on="area" shape="round" style={{ inset: 'auto', borderRadius: '9999px',
             left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
-            width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
+            width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} />}</>
         ) : null}
         {interactive && area.toolMode === 'point' && cursorDoc && !passesToCanvas ? (
           <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom}

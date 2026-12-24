@@ -1,7 +1,9 @@
+import { countText } from '@/lib/shell/copyFormat';
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { cancelProjectCreationRequest, requestProjectCreation } from '@/ui/projects/projectCreationRequest';
 import { ProjectsLoading } from './ProjectsLoading';
 import {
+  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -20,8 +22,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { AskMark } from '@/ui/primitives/AskMark';
-import { pickFolderAsProject } from './pickFolderAsProject';
 import { canImportFolderAsProject, publishHubFileMenuCommands } from './hubFileMenuCommands';
+import { FindFieldKeyCap, focusFindField, isFindFieldKey } from '@/ui/projects/findField';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
@@ -29,25 +31,30 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { askSetKeepFocusOwed } from '@/ui/projects/askSetKeepFocus';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
 import { ContinueStrip } from './ContinueStrip';
-import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
+import { OpenDocumentsButton } from '@/ui/layout/OpenDocumentsButton';
 import { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
-import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { useStartRecentProjects } from './startRecentProjects';
+import { focusHubCards } from './hubCardKeys';
+import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
+import { SAMPLE_PHOTO } from './samplePhoto';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
 import { HubOpeningPhoto } from './HubOpeningPhoto';
 import { useHubOpeningPhoto } from './hubOpeningPhotoStore';
-import { noteLibraryHydrated } from './hubFirstRun';
+import { deviceNeverHadLibrary, noteLibraryHydrated } from './hubFirstRun';
 import { HubProjectsCountContext } from './hubProjectsCountContext';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -61,9 +68,23 @@ import {
   projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
-import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
+import { hubActivitySeatRef } from './hubActivitySeat';
+import { BUTTON_ASK_ENTRY, BUTTON_FILL, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { Spot } from '@/ui/primitives/Spot';
+
+type FolderPicker = typeof import('./pickFolderAsProject');
+/** Fetched as the hub opens. Once here it is called directly, so the browser's folder picker opens within the click. */
+let folderPicker: FolderPicker | null = null;
+const StartProjectRow = retryableSurface(async () => ({ default: (await import('./StartProjectRow')).StartProjectRow }), 'Recent projects', 'inline');
+/** Holds the row's own height while its code loads, so nothing under it moves. */
+const START_PROJECT_ROW_SEAT = <div aria-hidden="true">
+  <div className="mb-3 h-4" />
+  <div className={START_CARD_GRID}><div><div className="aspect-[4/3] rounded-floating bg-panel" /><div className="h-[52px]" /></div></div>
+</div>;
+const loadFolderPicker = async (): Promise<FolderPicker> => (folderPicker ??= await import('./pickFolderAsProject'));
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -115,8 +136,8 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
-  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject'>,
-    Omit<RecentsSectionProps, 'onOpenFilePicker'> {
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject' | 'recent'>,
+    Omit<RecentsSectionProps, 'onOpenFilePicker' | 'onOpenProjects'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -249,9 +270,14 @@ export function ProjectHub(props: ProjectHubProps) {
   const projectCount = projects.length;
   // Arms the one first-run hint on a device that starts with no projects at all.
   useEffect(() => { if (hydrated && hydrationStatus !== 'error') noteLibraryHydrated(allProjects.length); }, [allProjects.length, hydrated, hydrationStatus]);
+  useEffect(() => { void loadFolderPicker().catch(() => undefined); }, []);
   const hubSection = useLibraryStore((state) => state.hubSection);
-  useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
+  useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
+  // Before the library has been read, a new device is shown the page it will land on, not Projects for a moment first.
+  const [newDevice] = useState(deviceNeverHadLibrary);
+  const shownSection: HubSection = newDevice && hubAdaptiveLandingPending && !hydrated && hydrationStatus !== 'error' && hubProjectId === null
+    ? 'start' : hubSection;
   const { selectHubProject, setHubSearchHit, setHubSection } =
     useLibraryStore.getState();
   const setHubOpen = useEditorStore.getState().setHubOpen;
@@ -260,7 +286,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const openProjectName = hubSection === 'projects' ? projects.find(project => project.id === hubProjectId)?.name : undefined;
   const inProjectDetail = openProjectName !== undefined;
   const [reportedProjectsCount, setReportedProjectsCount] = useState<string | null | undefined>(undefined);
-  const showProjectsHeaderTitle = hubSection === 'projects' && !inProjectDetail;
+  const showProjectsHeaderTitle = shownSection === 'projects' && !inProjectDetail;
   const fallbackProjectsCount = !hubAdaptiveLandingPending
     && !(hydrationStatus === 'loading' && !hydrated)
     && hydrationStatus !== 'error'
@@ -287,8 +313,8 @@ export function ProjectHub(props: ProjectHubProps) {
   }, [continueTabs, hubProjectId, inProjectDetail, liveDocumentId, projectLinkEpoch, props.activeTabId, tabSessions]);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
-  // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
-  // opSearch/filterOpCategories idiom). `activeIndex` is the roving
+  // corpus on every keystroke (searchLibrary builds no index — the AdjustPanel
+  // adjustmentSearch/filterOpCategories idiom). `activeIndex` is the roving
   // selection over the *display-ordered* flat result list (projects then
   // documents), surfaced via aria-activedescendant.
   const [query, setQuery] = useState('');
@@ -664,6 +690,22 @@ export function ProjectHub(props: ProjectHubProps) {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [searchActive]);
 
+  // `/` goes to the page's own search field (a project's photos, a long Archived list), else to the Hub's.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // With nothing focused, Down or Right goes straight to the pictures on Start and Recents.
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowRight') && !event.defaultPrevented && document.activeElement === document.body
+        && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && focusHubCards(hubRootRef.current)) {
+        event.preventDefault();
+        return;
+      }
+      if (!isFindFieldKey(event)) return;
+      if (focusFindField(hubRootRef.current, searchInputRef.current)) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Escape dismisses project controls before navigating up from the current Hub view.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -700,6 +742,10 @@ export function ProjectHub(props: ProjectHubProps) {
 
   // Keep editor-to-Hub entry focus while preserving connected Hub and external controls.
   useEffect(() => {
+    // A page that has just loaded has no focus to hand over, and taking it would ring the rail before any key.
+    if (navigator.userActivation?.hasBeenActive === false) return;
+    // Keeping a set opens and closes the hub once per photo; the drafts bar takes the focus back, not the rail.
+    if (askSetKeepFocusOwed()) return;
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.
@@ -747,7 +793,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const importFolderAsProject = () => {
     if (!actions) return;
-    void pickFolderAsProject({
+    const pick = ({ pickFolderAsProject }: FolderPicker) => void pickFolderAsProject({
       showToast: actions.showToast,
       openFileList: actions.openFileList,
       beforeRequest: () => {
@@ -755,9 +801,27 @@ export function ProjectHub(props: ProjectHubProps) {
         navigate('projects');
       },
     });
+    if (folderPicker) pick(folderPicker);
+    else void loadFolderPicker().then(pick, () => { actions.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'); });
   };
 
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
+
+  // Trying the sample photo leaves someone new: Start keeps offering the sample project until a file of their own is recent.
+  const ownRecents = useMemo(() => props.recentPreview.filter((entry) => entry.name !== SAMPLE_PHOTO.fileName), [props.recentPreview]);
+  // The link goes with the page it is on, so focus moves to the rail item for the page that replaces it.
+  const showAllRecents = () => {
+    navigate('recents');
+    // An export still running may ask first; the link then stays, and so does focus.
+    if (useLibraryStore.getState().hubSection === 'recents') desktopRailRefs.current.get('recents')?.focus({ preventScroll: true });
+  };
+
+  const ownProjects = useStartRecentProjects();
+  const showAllProjects = () => {
+    selectHubProject(null);
+    navigate('projects');
+    if (useLibraryStore.getState().hubSection === 'projects') desktopRailRefs.current.get('projects')?.focus({ preventScroll: true });
+  };
 
   // File's hub rows call these exact handlers through the latest render's closures.
   const hubFileMenuHandlers = useRef({ startNewProject, importFolderAsProject });
@@ -773,7 +837,7 @@ export function ProjectHub(props: ProjectHubProps) {
     event: ReactKeyboardEvent<HTMLElement>,
     refs: typeof mobileRailRefs,
   ) => {
-    const next = nextHubSection(hubSection, event.key);
+    const next = nextHubSection(shownSection, event.key);
     if (!next) {
       return;
     }
@@ -788,18 +852,16 @@ export function ProjectHub(props: ProjectHubProps) {
   ) =>
     HUB_SECTION_METAS.map((meta, index) => {
       const Icon = sectionIcons[index]!;
-      const active = meta.section === hubSection;
+      const active = meta.section === shownSection;
       return (
         <button
           aria-current={active ? 'page' : undefined}
           aria-label={compact ? meta.label : undefined}
           className={clsx(
             compact
-              ? 'focus-ring inline-flex h-6 min-w-7 shrink-0 items-center justify-center gap-1 rounded-[6px] px-2.5 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11'
+              ? BUTTON_SEGMENT + ' shrink-0'
               : 'focus-ring flex min-h-7 items-center gap-2.5 rounded px-3 py-1 text-left text-[13px] transition-colors duration-150 ease-pro',
-            active
-              ? 'bg-accent-surface font-medium text-primary'
-              : 'text-secondary hover:bg-hover hover:text-primary',
+            !compact && (active ? 'bg-accent-surface font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary'),
           )}
           data-hub-nav={compact ? undefined : meta.section}
           data-hub-section-focus={meta.section}
@@ -836,15 +898,17 @@ export function ProjectHub(props: ProjectHubProps) {
   };
 
   const activeMeta =
-    HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
+    HUB_SECTION_METAS.find((meta) => meta.section === shownSection) ??
     HUB_SECTION_METAS[0];
-  const askEntryClass = clsx('btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11', mobileSearchOpen && 'max-sm:hidden');
+  const askEntryClass = clsx(BUTTON_ASK_ENTRY, '[@media(pointer:coarse)]:h-11', mobileSearchOpen && 'max-sm:hidden');
   const groupEngineSending = useGroupEngineSending();
   // A brand-new library (no project, no recent, no open photo) already shows "Drop product photos
-  // here"; a header Ask saying "drop or choose a photo there" would be a second front door, so it
+  // here"; a header Ask asking for a photo there would be a second front door, so it
   // waits for the first photo. A live legacy run (its refusal) or a sending group run (its reopen)
   // keeps the button, because hiding it would strand that run.
-  const showHeaderAsk = searchVisible || hasLiveDocument || props.continueTabs.length > 0
+  // The editor keeps an empty tab when nothing is open; it is not an open photo.
+  const hasOpenDocument = props.continueTabs.some(tab => tab.kind === 'document');
+  const showHeaderAsk = searchVisible || hasLiveDocument || hasOpenDocument
     || legacyRunActive || groupEngineSending;
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
@@ -878,7 +942,7 @@ export function ProjectHub(props: ProjectHubProps) {
     <section
       aria-label="Project Hub"
       aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
-      className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
+      className="cq-inline absolute inset-0 z-page flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
@@ -886,8 +950,8 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
-      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
-        <p role="status" className="rounded-floating bg-elevated px-4 py-3 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]">{START_SECTION_COPY.openingPhoto}</p>
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+        <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
         {/* Ask leads the bar so its left edge and height match the section nav below it (nav: p-2, min-h-7);
@@ -964,7 +1028,7 @@ export function ProjectHub(props: ProjectHubProps) {
             aria-expanded={mobileSearchOpen}
             aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
             className={clsx(
-              'control-field focus-ring inline-flex h-10 w-10 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary sm:hidden',
+              'btn btn-quiet focus-ring mo-press inline-flex h-10 w-10 items-center justify-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover sm:hidden',
               mobileSearchOpen && 'hidden',
             )}
             onClick={() => {
@@ -990,8 +1054,9 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-controls={HUB_SEARCH_LIST_ID}
               aria-expanded={searchActive}
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
+              aria-keyshortcuts={inProjectDetail ? undefined : '/'}
               autoComplete="off"
-              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
+              className={FIELD_CLASS.panel + ' w-[168px] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:pr-12'}
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
@@ -1032,7 +1097,7 @@ export function ProjectHub(props: ProjectHubProps) {
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
-            ) : null}
+            ) : inProjectDetail ? null : <FindFieldKeyCap className="[body:has([data-projects-find])_&]:hidden" />}
 
             {searchActive ? (
               /* The positioned surface is a plain wrapper so the overflow row can
@@ -1042,7 +1107,7 @@ export function ProjectHub(props: ProjectHubProps) {
                  space that `aria-activedescendant` and `activeIndex` share.
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
-              <div className="absolute right-0 top-full z-40 mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
+              <div className="absolute right-0 top-full z-cover mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating border border-hairline bg-elevated text-primary shadow-floating">
                 {/* The chips earn their row only when they can reach something hidden:
                     more matches than shown, or a narrowed kind to step back from.
                     Empty kinds drop out (the active one stays) so one line holds them. */}
@@ -1058,8 +1123,8 @@ export function ProjectHub(props: ProjectHubProps) {
                     <button
                       aria-pressed={searchKind === kind}
                       className={clsx(
-                        'focus-ring h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
-                        searchKind === kind ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+                        'btn btn-ghost focus-ring mo-press h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro',
+                        searchKind === kind ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
                       )}
                       data-hub-search-kind={kind}
                       key={kind}
@@ -1074,7 +1139,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       }}
                       type="button"
                     >
-                      {label} <span className="numeric text-secondary">{total}</span>
+                      {label} <span className="numeric text-secondary">{countText(total)}</span>
                     </button>
                   ))}
                 </div>
@@ -1088,8 +1153,9 @@ export function ProjectHub(props: ProjectHubProps) {
                   role="listbox"
                 >
                   {!orderedResults.length ? (
-                    <div className="p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
-                      {emptySentence}
+                    <div className="flex flex-col items-center gap-3 p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
+                      <Spot name="searchMiss" size={72} />
+                      <p>{emptySentence}</p>
                     </div>
                   ) : (
                     <>
@@ -1185,8 +1251,8 @@ export function ProjectHub(props: ProjectHubProps) {
 
         {/* Finding an open document sits beside the search it complements, not in a row of its own. */}
         <div className={clsx('flex shrink-0 items-center', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
-          <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
-            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
+          <OpenDocumentsButton activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
+            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} showTrigger={hasOpenDocument || recoverable} tabs={continueTabs} />
         </div>
 
       </header>
@@ -1195,7 +1261,7 @@ export function ProjectHub(props: ProjectHubProps) {
         askProjectId === null ? 'sm:hidden' : 'project-detail-compact-nav')}>
         <div
           aria-label="Project Hub sections"
-          className="inline-flex gap-0.5 overflow-hidden rounded bg-control-fill p-0.5"
+          className={SEGMENT_TRACK}
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
           role="navigation"
         >
@@ -1209,35 +1275,43 @@ export function ProjectHub(props: ProjectHubProps) {
           <nav
             aria-label="Project Hub sections"
             className="flex flex-col gap-1 p-2"
-            onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight' && shownSection !== 'projects' && focusHubCards(hubRootRef.current)) event.preventDefault();
+              else handleRailKeyDown(event, desktopRailRefs);
+            }}
           >
             {renderRailItems(false, desktopRailRefs)}
           </nav>
           {/* Outside the nav on purpose: the rail's arrow keys rove its sections only; this is one more Tab stop after them. */}
+          <div className="mt-auto flex min-w-0 flex-col">
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className={clsx('btn focus-ring mo-press mx-2 mb-2 mt-auto flex min-h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded border px-3 text-left text-[12px] font-medium transition-colors duration-150 ease-pro', BUTTON_FILL.ghost)}
+            <button className={clsx('btn focus-ring mo-press mx-2 mb-2 flex min-h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded border px-3 text-left text-[12px] font-medium transition-colors duration-150 ease-pro', BUTTON_FILL.ghost)}
               onClick={props.onReviewRecovery} type="button">
               <History aria-hidden="true" className="h-4 w-4 shrink-0" />
               {RECOVERY_RAIL_LABEL}
             </button>
           ) : null}
+          <div data-hub-activity-seat="true" ref={hubActivitySeatRef} />
+          </div>
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
-          <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
-          <ProjectCleanupNotice />
+          {/* Keyed: going to another project page or back is the person's move, and its strip is there at once. */}
+          <ContinueStrip key={inProjectDetail ? hubProjectId : null} activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
+          <ProjectCleanupNotice className="mx-4 mt-2" />
 
-          {hubSection === 'projects' ? (
+          {shownSection === 'projects' ? (
             <HubProjectsCountContext.Provider value={setReportedProjectsCount}>
               <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section={hubSection}>
                 {hubAdaptiveLandingPending && hydrationStatus !== 'error' ? <ProjectsLoading /> : projectsSlot}
               </div>
             </HubProjectsCountContext.Provider>
-          ) : hubSection === 'recents' ? (
+          ) : shownSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="recents">
               <RecentsSection
                 onOpenFilePicker={props.onOpenFilePicker}
+                onOpenProjects={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}
@@ -1260,6 +1334,10 @@ export function ProjectHub(props: ProjectHubProps) {
                 openMeta={props.openMeta}
                 pasteMeta={props.pasteMeta}
                 quickCanvasRequest={props.quickCanvasRequest}
+                recent={ownRecents.length > 0 || ownProjects.length > 0 ? <>
+                  {ownRecents.length > 0 ? <StartRecentRow count={ownProjects.length > 0 ? 4 : 8} entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} /> : null}
+                  {ownProjects.length > 0 ? <Suspense fallback={START_PROJECT_ROW_SEAT}><StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /></Suspense> : null}
+                </> : undefined}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
               />

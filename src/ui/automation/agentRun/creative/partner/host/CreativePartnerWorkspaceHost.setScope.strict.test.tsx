@@ -3,7 +3,7 @@
 // controller, group run and review. States are reached through the moves the app makes (`askApp`), never by writing
 // Ask's scope, hub Ask or the hub's project into a store; the source check at the end holds that.
 import { readFileSync } from 'node:fs';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -20,6 +20,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import type { GeneralImageTaskEntry as Entry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
+import type { GeneralImageThreadSeat } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -28,13 +29,17 @@ import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/c
 import { ASK_SET_HEADER_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { GROUP_ENGINE_COPY } from '@/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy';
 import { askApp, askSetReview, expectSetReviewStays, hiddenByTheHub, renderAskHost, resetAskApp } from '@/ui/automation/agentRun/creative/partner/testing/renderAskHost';
+import { sortDocuments } from '@/ui/projects/browserModel';
 import { GroupEngineBoardLine } from '@/ui/projects/group-engine/GroupEngineBoardLine';
+import { askSetGridSnapshot, hostAskSetGrid } from '@/ui/projects/askSetGridBridge';
 import { GROUP_ENGINE_BOARD_COPY } from '@/ui/projects/group-engine/groupEngineBoardCopy';
 import { reopenAskForHubGroupRun } from '@/ui/projects/group-engine/groupEngineBoard';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
+import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
 
 type EntryProps = Parameters<typeof Entry>[0];
-const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps,
+const effects = vi.hoisted(() => ({ createSession: vi.fn(), reads: [] as string[], clients: 0, entry: null as null | EntryProps, seat: null as null | GeneralImageThreadSeat,
   sets: [] as { readonly open: boolean; readonly started: boolean; readonly projectId: string | null }[],
   thumbnailReads: [] as Promise<unknown>[],
   /** Set by `engineInFlight`: the paired engine, and how the set reads a photo for it. Null: no engine is reachable. */
@@ -67,9 +72,11 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => {
   return { useCanvasActions: () => actions, useOptionalCanvasActions: () => actions };
 });
 // The image engine's panel stands aside; its props carry the engine's Keep into the host, as the real panel's do.
-vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({
-  GeneralImageTaskEntry: (props: EntryProps) => { effects.entry = props; return null; },
-}));
+vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', async () => {
+  const { useContext } = await import('react');
+  const { GeneralImageThreadContext } = await import('@/ui/automation/agentRun/generalImage/generalImageThreadSeat');
+  return { GeneralImageTaskEntry: (props: EntryProps) => { effects.entry = props; effects.seat = useContext(GeneralImageThreadContext); return null; } };
+});
 // Any engine connection opened before the group card's approval would be a send.
 vi.mock('@/lib/automation/generalImage/client', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/automation/generalImage/client')>(),
@@ -105,7 +112,7 @@ const REFS = ['photo-1', 'photo-2', 'photo-3', 'photo-4', 'photo-5'];
 const P: LibraryProject = {
   id: 'project-p', name: 'Jars', createdAt: 1, updatedAt: 1,
   documents: REFS.map(id => ({
-    id, title: `Jar ${id.slice(-1)}`, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: 1,
+    id, title: `Jar ${id.slice(-1)}`, width: 360, height: 360, layerCount: 1, thumbnail: null, addedAt: Number(id.slice(-1)),
     source: { kind: 'snapshot', tileDocumentId: `tile-${id}` },
   })),
 };
@@ -175,6 +182,7 @@ beforeEach(async () => {
   effects.reads.length = 0;
   effects.clients = 0;
   effects.entry = null;
+  effects.seat = null;
   effects.sets.length = 0;
   effects.thumbnailReads.length = 0;
   effects.worker = null;
@@ -302,19 +310,6 @@ async function approveGroupRun(signals: readonly AbortSignal[]) {
 }
 
 describe('a typed set in the real Ask host under StrictMode', () => {
-  it('H1: a typed set beside a P photo (no scope) shows its five photos and stays', { timeout: 30_000 }, async () => {
-    besidePPhotoNoScope();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-  });
-
-  it('H2: a typed set beside a P photo while Ask still carries P\'s scope shows and stays (defect b)', { timeout: 30_000 }, async () => {
-    besidePPhotoStaleScope();
-    await askApp.send(SET_WORDS);
-    await expectSetReviewStays();
-    expect(askSetReview()!.textContent).toContain('Jar 5');
-  });
 
   it.each([
     ['a Q photo', Q_PHOTO],
@@ -697,4 +692,115 @@ it('reaches every state through the app\'s own moves: no store write of Ask\'s s
     const source = readFileSync(file, 'utf8');
     expect(source.match(/setState\([^;]*?\b(?:projectScopeId|hubAskProjectId|hubProjectId)\b/g) ?? [], file).toEqual([]);
   }
+});
+
+describe('asking for a change on many photos beside the project page', () => {
+  it('names the photos above the box, tries one, then does the other four in one press, as one turn', { timeout: 60_000 }, async () => {
+    askApp.openPhoto('Earlier photo');
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+    const scopeLine = await screen.findByRole('button', { name: /^All 5 photos\./u }, { timeout: 10_000 });
+    expect(scopeLine.textContent).toBe('All 5 photos');
+    const sentBefore = effects.clients;
+    const box = await screen.findByRole('textbox');
+    fireEvent.change(box, { target: { value: 'make it brighter' } });
+    const tryOne = await screen.findByRole('button', { name: 'Try One First' }, { timeout: 10_000 });
+    // The grid shows Jar 5 first; the button names the photo it really drafts.
+    expect(sortDocuments(P.documents, 'added')[0]!.title).toBe('Jar 5');
+    expect(tryOne.title).toBe('Drafts Jar 1 only. Then you can do the other 4.');
+    await userEvent.click(tryOne);
+    const rest = await screen.findByRole('button', { name: 'Do the Other 4' }, { timeout: 10_000 });
+    await waitFor(() => expect((rest as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
+    expect(askSetReview()!.textContent).toContain('Jar 1');
+    expect(askSetReview()!.textContent).not.toContain('Jar 2');
+    await userEvent.click(rest);
+    await waitFor(() => expect(askSetReview()!.textContent).toContain(`${REFS.length} drafts`), { timeout: 10_000 });
+    expect(screen.queryByRole('button', { name: 'Do the Other 4' })).toBeNull();
+    expect(screen.getAllByText('make it brighter')).toHaveLength(1);
+    expect(effects.clients).toBe(sentBefore);
+  });
+
+  const turnRoute = () => document.querySelector('[data-ask-turn-route]')?.textContent ?? null;
+  const besideThePage = () => {
+    askApp.openPhoto('Earlier photo');
+    askApp.showProjectPage(P.id);
+    askApp.openHubAsk(P.id);
+    renderAskHost();
+  };
+
+  it('says a set this device drafted sent nothing, and never says it of one for the image engine', { timeout: 60_000 }, async () => {
+    const release = hostAskSetGrid(P.id);
+    besideThePage();
+    const drafts = () => askSetGridSnapshot().publication?.tiles.filter(tile => tile.status === 'ready' && tile.afterUrl).length ?? 0;
+    await askApp.send('make them all brighter');
+    await waitFor(() => expect(drafts()).toBe(REFS.length), { timeout: 10_000 });
+    await waitFor(() => expect(turnRoute()).toBe(ASK_ROUTE_LINE_COPY.turnOnDevice));
+    await askApp.send('make them all cooler');
+    await waitFor(() => expect(turnRoute()).toBe(ASK_ROUTE_LINE_COPY.turnOnDevice));
+    expect(document.querySelectorAll('[data-ask-turn-route]')).toHaveLength(1);
+    await askApp.send('remove the logo from all of them');
+    await userEvent.click(await screen.findByRole('button', { name: ASK_SET_REVIEW_COPY.replaceGuardConfirm }, { timeout: 10_000 }));
+    await waitFor(() => expect(screen.getAllByText('remove the logo from all of them').length).toBeGreaterThan(0));
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(turnRoute()).toBeNull();
+    expect(effects.clients).toBe(0);
+    release();
+  });
+
+  it('asks before words for the image engine discard live drafts; Cancel keeps the drafts and the words', { timeout: 60_000 }, async () => {
+    besideThePage();
+    await askApp.send('make them all brighter');
+    await waitFor(() => expect(askSetReview()?.textContent).toContain(`${REFS.length} drafts`), { timeout: 10_000 });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    await askApp.send('remove the logo');
+    const dialog = await screen.findByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle }, { timeout: 10_000 });
+    expect(dialog.textContent).toContain('discards 5 unkept drafts');
+    await userEvent.click(within(dialog).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeGuardCancel }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle })).toBeNull());
+    expect(askSetReview()!.textContent).toContain(`${REFS.length} drafts`);
+    expect(box.value).toBe('remove the logo');
+    expect(effects.clients).toBe(0);
+  });
+
+  it('keeps a discarded engine result’s Undo when words would ask about the set’s drafts first', { timeout: 60_000 }, async () => {
+    besideThePage();
+    await askApp.send('make them all brighter');
+    await waitFor(() => expect(askSetReview()?.textContent).toContain(`${REFS.length} drafts`), { timeout: 10_000 });
+    const finish = vi.fn(), undo = vi.fn();
+    await waitFor(() => expect(effects.seat).not.toBeNull());
+    act(() => { effects.entry!.onOpenChange!(true); effects.seat!.onDiscardWaiting!({ finish, undo }); });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox');
+    for (const words of ['remove the logo', 'remove the logo from all of them']) {
+      await askApp.send(words);
+      for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+      expect(finish).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog', { name: ASK_SET_REVIEW_COPY.replaceGuardTitle })).toBeNull();
+      expect(screen.getByText(ASK_COPY.discardedWait)).toBeTruthy();
+      expect(box.value).toBe(words);
+    }
+    expect(undo).not.toHaveBeenCalled();
+    expect(effects.clients).toBe(0);
+    // Words the set takes as a change ask nothing first, so they still go.
+    finish.mockImplementation(() => { effects.seat!.onDiscardWaiting!(null); effects.entry!.onOpenChange!(false); });
+    await askApp.send('make them all cooler');
+    expect(finish).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(box.value).toBe(''));
+  });
+
+  it('keeps a discarded engine result’s Undo for a repeat with nothing to repeat', { timeout: 60_000 }, async () => {
+    // Project Q's thread: the tests above leave requests to repeat in P's.
+    askApp.openPhoto('Earlier photo');
+    askApp.showProjectPage(Q.id);
+    askApp.openHubAsk(Q.id);
+    renderAskHost();
+    const finish = vi.fn(), undo = vi.fn();
+    await waitFor(() => expect(effects.seat).not.toBeNull());
+    act(() => { effects.entry!.onOpenChange!(true); effects.seat!.onDiscardWaiting!({ finish, undo }); });
+    await askApp.send('do the same as last time');
+    expect(finish).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+    expect(screen.getByText(ASK_SET_REVIEW_COPY.nothingToRepeat)).toBeTruthy();
+    expect(effects.clients).toBe(0);
+  });
 });

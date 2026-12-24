@@ -1,10 +1,11 @@
 import { useId } from 'react';
-import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink } from 'lucide-react';
+import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink2 } from 'lucide-react';
 
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import type { ClippingPhase } from '@/ui/panels/useLayerClippingWorkflow';
 import { LAYER_CLIPPING_REVIEW_COPY as COPY } from './layerClippingReviewCopy';
 import { relationshipsEqual, type ClippingChoice, type ClippingRelationship, type ClippingReview, type ClippingRow } from './layerClippingReviewModel';
@@ -57,7 +58,7 @@ function ClippingRowArticle({ row, rows, changed }: { readonly row: ClippingRow;
 
 const CLIP_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
   { value: 'clip', label: COPY.clip, hint: COPY.clipHint, icon: Link2 },
-  { value: 'release', label: COPY.release, hint: COPY.releaseHint, icon: Unlink },
+  { value: 'release', label: COPY.release, hint: COPY.releaseHint, icon: Unlink2 },
 ];
 const SCOPE_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
   { value: 'backdrop', label: COPY.backdrop, hint: COPY.backdropHint, icon: Layers },

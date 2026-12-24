@@ -23,12 +23,12 @@ import {
   type AskProjectRestStateInput,
   type AskProjectRestStep,
 } from './askProjectRestState';
-import { ASK_PROJECT_REST_COPY as REST_COPY, ASK_SET_START_COPY as COPY } from './askSetCopy';
-import { askSetGridHosted, askSetGridSnapshot, subscribeAskSetGrid } from './askSetGridResults';
+import { ASK_PROJECT_REST_COPY as REST_COPY } from './askSetCopy';
+// From the bridge, not askSetGridResults: that file is in the photo-set bundle, and the image panel loads this one.
+import { askSetGridHosted, askSetGridSnapshot, subscribeAskSetGrid } from '@/ui/projects/askSetGridBridge';
 import { askHeldPhotoAnswer, askHeldPhotoReason, type AskHeldPhotoAnswer } from './askStartingPointsCopy';
 import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 
-const STRIP_LIMIT = 8;
 /**
  * The look's before/after wipe lives with the project screens' methods chunk; loaded on demand so Ask's own chunk never
  * statically imports that chunk (the cycle and closure the bundle guard forbids). The photo placeholder holds its seat.
@@ -36,7 +36,7 @@ const STRIP_LIMIT = 8;
 const LookPreview = lazy(() => import('@/ui/projects/catalogue-flow/CatalogueLookProposal').then(module => ({ default: module.LookPreview })));
 
 const LOOK_CHANGE_BUTTON_CLASS =
-  'btn btn-quiet focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
+  'btn btn-quiet focus-ring ask-focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
 
 /** The look proposal currently on the page, with optional 48 px Before/After wipe pixels. */
 export interface AskProjectLookOnPageView extends AskProjectLookOnPage {
@@ -82,7 +82,7 @@ export interface AskSetStartingPointsProps {
   readonly selectedCount?: number;
   /**
    * The thread already has a request: only the standing line and the band's next steps stay, as one compact row
-   * above the thread. The look row, its changes, the hints and the selection strip belong to the empty thread.
+   * above the thread. The look row, its changes, the hints belong to the empty thread.
    */
   readonly pinned?: boolean;
 }
@@ -160,8 +160,8 @@ function runRestStep(step: AskProjectRestStep, actions?: AskProjectRestActions):
 /**
  * Project Ask's rest state before any request: one status sentence and at most three next steps derived from the
  * band's own stage. In the no-look stage it shows the look on the page as one row (48 px Before/After wipe thumbnail,
- * plain summary, and the same primary button) with three or four look changes beneath it. The thumbnail strip shows
- * only when a grid selection narrows the scope, and whole-project steps are withheld then.
+ * plain summary, and the same primary button) with three or four look changes beneath it. Whole-project steps are
+ * withheld while a grid selection narrows the scope.
  */
 export function AskSetStartingPoints({
   label,
@@ -216,8 +216,8 @@ export function AskSetStartingPoints({
   }), [effectiveBand, runCounts, lookOnPage, selectedCount, heldGroup]);
 
   const photos = targets.filter(photo => hasLibraryThumbnail(photo.thumbnail));
-  const strip = rest.showThumbnailStrip ? photos.slice(0, STRIP_LIMIT) : [];
-  const hidden = rest.showThumbnailStrip ? photos.length - strip.length : 0;
+  // Which photos are selected is the scope line's to say (AskSetScopeLine); a held group's sentence says more than that.
+  const sentence = rest.scope.kind === 'project' || heldGroup ? rest.sentence : null;
   const cleanUp = imageRouteAvailable && held?.starterId === ASK_CLEAN_UP_TEXT_STARTER.id ? ASK_CLEAN_UP_TEXT_STARTER : null;
   const lookRowSteps = rest.lookRow && !pinned ? rest.steps.filter(step => step.kind !== 'apply-look') : rest.steps;
   // Export arrives in Keep N's seat when a Keep ends: held under the pointer that pressed Keep, as the band's is.
@@ -263,15 +263,6 @@ export function AskSetStartingPoints({
   }
 
   return <div data-ask-set-start="true" data-ask-project-rest-stage={rest.group} className="grid gap-2 pt-2">
-    {strip.length > 0 ? <ul aria-label={COPY.photos} data-ask-set-strip="true" className="flex min-w-0 gap-1 overflow-hidden">
-      {strip.map(photo => <li key={photo.id} className="h-11 w-11 shrink-0 overflow-hidden rounded bg-inset">
-        <LibraryThumbnailImage value={photo.thumbnail} fallback={null} alt={photo.title} decoding="async" className="h-full w-full object-cover" />
-      </li>)}
-      {hidden > 0 ? <li aria-label={COPY.morePhotosLabel(hidden)} className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded bg-panel-raised px-1 text-[11px] text-secondary">
-        <span aria-hidden="true">{COPY.morePhotos(hidden)}</span>
-      </li> : null}
-    </ul> : null}
-
     {label ? <p data-ask-project-set-hint="true" className="text-[12px] leading-4 text-secondary">{label}</p> : null}
 
     {arrival && projectId ? <AskProjectArrival projectId={projectId} arrival={arrival} onLeave={onLeave} /> : null}
@@ -281,7 +272,7 @@ export function AskSetStartingPoints({
     </div> : null}
     {sendable && cleanUp ? <div data-ask-clean-up-text="true" className="flex flex-wrap gap-1">{renderChip(cleanUp)}</div> : null}
 
-    {rest.sentence && !pageOnScreen ? <p data-ask-project-rest-status="true" className="text-[12px] leading-4 text-primary">{rest.sentence}</p> : null}
+    {sentence && !pageOnScreen ? <p data-ask-project-rest-status="true" className="text-[12px] leading-4 text-primary">{sentence}</p> : null}
 
     {rest.lookRow && !pageOnScreen ? <div role="group" aria-label={REST_COPY.lookRowLabel} data-ask-project-look-row="true"
       className="flex min-w-0 items-center gap-3 rounded bg-panel-raised p-2.5">
@@ -313,10 +304,14 @@ export function AskSetStartingPoints({
     {lookRowSteps.length > 0 && !pageOnScreen ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
       onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
-
-    {/* The next step in an empty column: the shop starters, sent as the box would send their words. */}
-    {sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
-      {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
-    </div> : null}
   </div>;
+}
+
+/** The shop starters for an empty column, just above the box; each is sent as the box would send its words. */
+export function AskSetStarters({ sendable, renderChip }: Readonly<Pick<AskSetStartingPointsProps, 'sendable' | 'renderChip'>>) {
+  const { projectId, targets } = useAskSetPhotos();
+  const { answer: held } = useHeldPhotoContext(projectId, targets);
+  return sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5 px-3 pb-1.5 pt-2">
+    {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
+  </div> : null;
 }

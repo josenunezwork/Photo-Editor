@@ -1,3 +1,4 @@
+import type { ConfiguredBatchExportInput } from './batchExportDelivery';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
@@ -37,6 +38,7 @@ import {
   checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
+  unreadableBatchExportPresets,
   removeBatchExportPreset,
   readRememberedSeveralPresetIds,
   resolveRememberedSeveralPresets,
@@ -65,23 +67,27 @@ import {
 import type { BatchExportPlanEntry } from '@/lib/library/batchExport';
 import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import type { ProjectMethodFixKind } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { NO_PHOTO_DECISIONS, photoStanding } from '@/lib/library/deliverables/photoStanding';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { Download } from 'lucide-react';
+import { ChevronRight, Download } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { Select } from '@/ui/primitives/Select';
-import { localValueGesture } from '@/ui/primitives/energyEdge';
-import { FillBar } from '@/ui/panels/properties/custom/FillBar';
+import { Slider } from '@/ui/primitives/Slider';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
+import { CATALOGUE_BAND_COPY } from '@/ui/projects/catalogue-flow/catalogueBandCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
+import { exportSplit, leftOutPhotoIds } from '@/ui/projects/projectExportPlan';
 import { projectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectPhotoLookStatus } from '@/ui/projects/useProjectPhotoLookStates';
@@ -98,6 +104,7 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
+import { exportLeftOutText } from './export-record/exportRecordCopy';
 import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -113,13 +120,14 @@ import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyle
 // ── 1. Classes and Preview Strip ─────────────────────────────────────────────────────────────────
 
 // dialog-language.md: filled fields (no border, no black well), 11 px section labels, tinted notes.
-const FIELD_CLASS =
-  'focus-ring min-h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.dialog;
 /** Radix items cannot carry an empty value, so a prompt row has its own; choosing it does nothing. */
 const INSERT_PROMPT = '__insert__';
 /** A value no stored preset id can equal: the row is chosen by this, never by a stored id. */
 const presetNoneValue = (ids: readonly string[]) => { let value = '__none__'; while (ids.includes(value)) value += '_'; return value; };
 const SELECT_CLASS = 'h-8 w-full text-[13px] [@media(pointer:coarse)]:min-h-11';
+/** Beside a text field, so the same height as one. */
+const INSERT_SELECT_CLASS = 'h-8 shrink-0 [@media(pointer:coarse)]:min-h-11';
 const GROUP_CLASS = 'grid gap-2';
 const GROUP_LABEL_CLASS = DIALOG_SECTION_LABEL_CLASS;
 const FIELD_LABEL_CLASS = 'text-[12px] font-medium text-secondary';
@@ -262,6 +270,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
 }) {
   const id = useId();
   const [presets, setPresets] = useState<BatchExportPreset[]>(() => readBatchExportPresets());
+  const [unreadablePresets] = useState(() => unreadableBatchExportPresets());
   const [canSave] = useState(() => batchExportPresetsCanSave());
   const [chosenId, setChosenId] = useState('');
   const [naming, setNaming] = useState(false);
@@ -274,6 +283,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
   const confirmingDelete = chosen !== null && confirmingId === chosen.id;
   const selectRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
+  const saveLinkRef = useRef<HTMLButtonElement>(null);
   // Keeping the preset brings the Delete button back; focus returns to it once it is mounted.
   const refocusDelete = useRef(false);
   useLayoutEffect(() => {
@@ -293,7 +303,10 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
     commit(added.presets);
     setChosenId(added.preset.id);
     setNaming(false); setName(''); setProblem(null); setStatus(null); setConfirmingId(null);
+    // The name field goes; the picker now shows the preset it made.
+    selectRef.current?.focus();
   };
+  const cancelNaming = () => { setNaming(false); setProblem(null); (saveLinkRef.current ?? selectRef.current)?.focus(); };
   const cancelDelete = () => { setConfirmingId(null); refocusDelete.current = true; };
   const confirmDelete = () => {
     if (!chosen) return;
@@ -307,7 +320,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
     <div className="grid gap-1.5" data-batch-export-presets="true">
       {/* Choosing and saving share the first row; what acts on the chosen preset sits under the picker, so Delete is never beside Save. */}
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
-        <span className={META_CLASS}>{COPY.presets.label}</span>
+        <span className={FIELD_LABEL_CLASS}>{COPY.presets.label}</span>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
           <Select
             className="min-w-36 max-w-56"
@@ -326,11 +339,12 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
           />
           {showSaveLink && canSave ? (
             <button className={`${GHOST} ml-auto`} data-batch-export-save-preset="true" disabled={disabled}
-              onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} type="button">
+              onClick={() => { setNaming(true); setProblem(null); setStatus(null); }} ref={saveLinkRef} type="button">
               {COPY.presets.save}
             </button>
           ) : null}
         </div>
+        {unreadablePresets > 0 ? <p className={`${META_CLASS} col-span-2`} role="status">{COPY.presets.unreadable(unreadablePresets)}</p> : null}
         {chosen && ((canSave && changed) || !confirmingDelete) ? <div className="col-start-2 flex items-center gap-2" data-batch-export-preset-actions="true">
           {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
           {canSave && changed ? (
@@ -393,12 +407,12 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
             onChange={(event) => { setName(event.target.value); setProblem(null); }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') { event.preventDefault(); trySave(); }
-              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setNaming(false); setProblem(null); }
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelNaming(); }
             }}
             value={name}
           />
           <button className={SECONDARY} onClick={trySave} type="button">{COPY.presets.nameSave}</button>
-          <button className={GHOST} onClick={() => { setNaming(false); setProblem(null); }} type="button">{COPY.presets.nameCancel}</button>
+          <button className={GHOST} onClick={cancelNaming} type="button">{COPY.presets.nameCancel}</button>
           {problem ? <p className={META_CLASS} id={`${id}-problem`} role="alert">{problem}</p> : null}
         </div>
       ) : null}
@@ -460,6 +474,20 @@ function suggestedScopeBeforeRejects(
     ? finished.id : first.id;
 }
 
+/**
+ * The scope the sheet opens on: the suggestion, or when that holds no photos the first narrower scope that does.
+ * Every photo is the last resort, and the caller says so in words beside the menu.
+ */
+function openingScope(
+  scopeOptions: readonly BatchExportScopeOption[] | undefined,
+  suggested: BatchExportScopeId,
+): BatchExportScopeId {
+  if (!scopeOptions || scopeOptions.find(option => option.id === suggested)?.documents.length) return suggested;
+  const filled = scopeOptions.filter(option => option.documents.length > 0);
+  const narrower = filled.find(option => option.id !== 'all' && option.id !== 'except-rejects');
+  return (narrower ?? filled.find(option => option.id === 'except-rejects') ?? filled[0])?.id ?? suggested;
+}
+
 export interface ConfirmedBatchExportReview {
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
@@ -472,11 +500,17 @@ export interface ConfirmedBatchExportReview {
   readonly look?: string;
   /** Two or more ticked presets: the export runs once per preset, each into its own folder. */
   readonly presetRuns?: readonly PresetExportRun[];
+  /** What the sheet said stays behind ("4 left out: still need you"), repeated on the export's receipt. */
+  readonly leftOut?: string;
+  /** A destinations export's own record of its parts; it tells the outcome itself, so no summary message is shown. */
+  readonly parts?: Pick<ConfiguredBatchExportInput, 'onPartDelivered' | 'onPartsSettled'>;
 }
 
 export interface BatchExportReviewRequest {
   readonly documents: readonly LibraryDocumentRef[];
   readonly namingUniverse?: readonly LibraryDocumentRef[];
+  /** Project photos whose file is on another device: never exportable or named, only counted as left out. */
+  readonly elsewhere?: readonly LibraryDocumentRef[];
   readonly scope: string;
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   readonly lookStatus?: ProjectPhotoLookStatus;
@@ -515,6 +549,7 @@ export function ProjectBatchExportReviewDialog({
   projectId,
   documents,
   namingUniverse,
+  elsewhere,
   scope,
   lookStates,
   lookStatus: suppliedLookStatus,
@@ -547,7 +582,13 @@ export function ProjectBatchExportReviewDialog({
   const finishedPhotos = scopeOptions?.find(option => option.id === 'edited-kept')?.documents;
   const checkingLookStatus = finishedPhotos !== undefined && lookStatus !== 'ready';
   const noFinishedPhotos = finishedPhotos?.length === 0 && reviewPending;
-  const defaultScopeId = suggestedScope(scopeOptions, reviewPending, lookStatus);
+  const suggestedScopeId = suggestedScope(scopeOptions, reviewPending, lookStatus);
+  // Once the suggestion has held photos in this opening it stays put: were its last photo to stop being kept while the
+  // sheet is open, moving on would put every photo behind a button the person is about to press.
+  const [suggestionFilled, setSuggestionFilled] = useState(false);
+  const suggestionHasPhotos = lookStatus === 'ready' && Boolean(scopeOptions?.find(option => option.id === suggestedScopeId)?.documents.length);
+  useEffect(() => { setSuggestionFilled(filled => open && (filled || suggestionHasPhotos)); }, [open, suggestionHasPhotos]);
+  const defaultScopeId = lookStatus === 'ready' && !suggestionFilled ? openingScope(scopeOptions, suggestedScopeId) : suggestedScopeId;
   const scopeId = keptOnly ? 'kept' : chosenScopeId ?? defaultScopeId;
   const keptScope = useMemo<BatchExportScopeOption>(() => {
     const shown = scopeOptions?.find(option => option.id === 'shown');
@@ -618,6 +659,8 @@ export function ProjectBatchExportReviewDialog({
   const fallbackWhere: WhereKind = (severalActive || usesFolderTemplate) && defaultWhere === 'downloads' ? 'zip' : defaultWhere;
   const where: WhereKind = whereChoice === 'downloads' && (!individual || severalActive || usesFolderTemplate) || whereChoice === 'folder' && !canPickFolder
     ? fallbackWhere : whereChoice ?? fallbackWhere;
+  // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
+  const settledIds = useMemo(() => fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds, [fixKinds, fixedPhotoIds]);
   const appearance = useMemo(() => {
     let kept = 0;
     let needsCheck = 0;
@@ -628,14 +671,13 @@ export function ProjectBatchExportReviewDialog({
       if (unsavedPhotoIds?.has(photo.id)) unsavedPhotos.push(photo);
       const state = lookStates.get(photo.id);
       if (state === 'kept') kept += 1;
-      // A photo the person fixed by hand is settled: the status band does not count it either.
-      if (state === 'needs-check' && !fixedPhotoIds?.has(photo.id)) needsCheck += 1;
+      if (state === 'needs-check' && !settledIds?.has(photo.id)) needsCheck += 1;
       const original = projectExportOriginalSource(photo);
       if (!original) withoutOriginal += 1;
       else if (photo.source.kind === 'snapshot') distinctOriginal = true;
     }
     return { kept, needsCheck, withoutOriginal, distinctOriginal, unsavedPhotos };
-  }, [activeDocuments, fixedPhotoIds, lookStates, unsavedPhotoIds]);
+  }, [activeDocuments, lookStates, settledIds, unsavedPhotoIds]);
   const canChooseSource = !lookName && activeScope?.id !== 'kept' && appearance.distinctOriginal;
   const usesSavedAppearance = !canChooseSource || draft.sourceChoice === 'edited';
   const showDimensions = draft.longEdgePreset === 'full' && usesSavedAppearance;
@@ -661,13 +703,15 @@ export function ProjectBatchExportReviewDialog({
     const project = namingUniverse ?? scopeOptions?.find(option => option.id === 'all')?.documents ?? documents;
     const listed = new Set(project.map(photo => photo.id));
     const strays = activeDocuments.filter(photo => !listed.has(photo.id));
-    // Every valid fix settles its photo, as on the status band, whichever of the two fix inputs the caller passed.
-    const settled = fixKinds?.size ? new Set([...(fixedPhotoIds ?? []), ...fixKinds.keys()]) : fixedPhotoIds;
+    // An export of only what changed leaves the rest because the last export has it.
+    const changedOnly = activeScope?.id === 'changed' ? new Set(scopeDocuments.map(photo => photo.id)) : null;
     return exportGap({
-      universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settled,
+      elsewhere, ...(changedOnly ? { unchangedIds: new Set(project.filter(photo => !changedOnly.has(photo.id)).map(photo => photo.id)) } : {}),
+      universe: strays.length ? [...project, ...strays] : project, included: activeDocuments, lookStates, fixedPhotoIds: settledIds,
+      ...(fixKinds?.size ? { leftOutIds: leftOutPhotoIds(fixKinds) } : {}),
       lookStatusReady: lookStatus === 'ready',
     });
-  }, [activeDocuments, documents, fixKinds, fixedPhotoIds, lookStates, lookStatus, namingUniverse, scopeOptions]);
+  }, [activeDocuments, activeScope?.id, documents, elsewhere, fixKinds, lookStates, lookStatus, namingUniverse, scopeDocuments, scopeOptions, settledIds]);
   // Nothing is said until the look states are known. "Not finished" is left unsaid where it would be false: a Look
   // export's photos were settled where it was asked for (kept, or decided in Review, and its caller refuses a
   // narrowed list), and linked originals go out without any look.
@@ -691,9 +735,18 @@ export function ProjectBatchExportReviewDialog({
       setLeftOutChoice({ scopeId: activeScope?.id, ids: new Set([...(leftOutIds ?? []), ...ids]) });
     }
   };
+  // With a scope menu the line under it says the whole export; otherwise the count is already beside the scope's name.
+  const summaryCount = scopeOptions?.length && lookStatus === 'ready' ? count : 0;
+  // Said only when an original the person chose goes out: those are not results, and nothing else on the sheet says so.
+  const split = useMemo(() => {
+    const decisions = { lookStates, fixKinds: fixKinds ?? NO_PHOTO_DECISIONS.fixKinds };
+    return usesSavedAppearance && activeDocuments.some(photo => photoStanding(photo.id, decisions) === 'original')
+      ? CATALOGUE_BAND_COPY.exportSplit(exportSplit(activeDocuments, decisions)) : null;
+  }, [activeDocuments, fixKinds, lookStates, usesSavedAppearance]);
   const scopeNotice = checkingLookStatus ? COPY.lookStatus[lookStatus]
     : noFinishedPhotos && count === 0 ? COPY.noFinishedPhotos
-      : appearance.kept + appearance.needsCheck > 0 ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
+      // "38 photos with a kept look" beside "38 photos" would only repeat the count.
+      : appearance.kept + appearance.needsCheck > 0 && !(summaryCount > 0 && (appearance.kept === count || (split && appearance.needsCheck === 0))) ? COPY.scopeAppearance(appearance.kept, appearance.needsCheck) : '';
   const savedLine = usesSavedAppearance ? COPY.savedAppearanceHelp
     : appearance.withoutOriginal > 0 ? COPY.originalFallback(appearance.withoutOriginal) : '';
   const showScopeNotice = checkingLookStatus || (noFinishedPhotos && count === 0);
@@ -893,6 +946,7 @@ export function ProjectBatchExportReviewDialog({
   const supportsQuality = batchExportFormatSupportsQuality(draft.format);
   const square = draft.longEdgePreset === 'square';
   const [sizeNotice, setSizeNotice] = useState<HeldClampNotice | null>(null);
+  const [qualityNotice, setQualityNotice] = useState<HeldClampNotice | null>(null);
   const sizeFieldName = (square ? COPY.squareEdgeLabel : COPY.customLongEdgeLabel).split(' (')[0]!;
   // A long edge can be longer than the largest square, and the export clamps it: show the number it will use.
   const shownSizePx = clampBatchExportLongEdgePx(draft.customLongEdgePx, square);
@@ -901,6 +955,7 @@ export function ProjectBatchExportReviewDialog({
   const lossyWebp = draft.format === 'webp' && !losslessWebp;
   const offerExactWhite = draft.format === 'jpeg' && draft.background !== 'black'
     || lossyWebp && draft.background === 'white';
+  const setQuality = (next: number) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) }));
   const qualityValue = losslessWebp ? EXPORT_CODEC_COPY.losslessQuality : COPY.qualityValue(draft.quality);
   const usesPrefix = batchExportUsesPrefix(draft.namingPattern);
   const templateField = useRef<HTMLInputElement>(null);
@@ -963,12 +1018,14 @@ export function ProjectBatchExportReviewDialog({
       writeRememberedSeveralPresetIds(projectId, presetRuns ? presetRuns.map(run => run.presetId) : []);
     }
     const settings: BatchExportSettings = canChooseSource ? exportSettings : { ...exportSettings, sourceChoice: 'edited' };
+    const leftOut = resume ? null : exportLeftOutText(drawnGap.notInExport);
     onConfirm({
       settings, destination, documents: activeDocuments, scope: activeLabel, names: previewNames,
       ...(auditContext ? { auditContext } : {}),
       ...(activeScope?.id === 'kept' ? { keptOnly: true } : {}),
       ...(altTextLook ? { look: altTextLook } : {}),
       ...(presetRuns ? { presetRuns } : {}),
+      ...(leftOut ? { leftOut } : {}),
     });
   };
 
@@ -1042,15 +1099,18 @@ export function ProjectBatchExportReviewDialog({
     if (where === 'folder') void pickFolder();
     else submit({ kind: where }, captureAuditContext());
   };
+  const openedElsewhere = !keptOnly && chosenScopeId === null && defaultScopeId !== suggestedScopeId && count > 0
+    ? COPY.scopeOpenedElsewhere(suggestedScopeId, count, activeScope?.id === 'all' && !leftOutIds?.size) : null;
   const scopeSelectOptions = useMemo(() => {
     const options = [...(scopeOptions ?? [])];
     if (keptScope.documents.length > 0 || scopeId === 'kept') options.push(keptScope);
     return options.map(option => ({
       value: option.id,
-      label: COPY.scopeOption(scopeLabel(option), option.documents.length),
+      label: option.documents.length > 0 ? COPY.scopeOption(scopeLabel(option), option.documents.length)
+        : COPY.scopeOptionEmpty(scopeLabel(option), option.id, lookStatus),
       disabled: option.documents.length === 0,
     }));
-  }, [keptScope, scopeId, scopeOptions]);
+  }, [keptScope, lookStatus, scopeId, scopeOptions]);
 
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format],
@@ -1091,7 +1151,7 @@ export function ProjectBatchExportReviewDialog({
     <>
     <div className={GROUP_CLASS} data-batch-export-where="true">
       <div className="grid gap-1">
-        <span className="text-[11px] font-medium text-secondary">{COPY.whereLabel}</span>
+        <span className={FIELD_LABEL_CLASS}>{COPY.whereLabel}</span>
         <Select
           className={SELECT_CLASS}
           disabled={picking}
@@ -1110,6 +1170,22 @@ export function ProjectBatchExportReviewDialog({
   // Always the count and the place, unfinished photos or not: the callout above says those go out as they are.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
+  if (scopeOptions?.length && scopeOptions.every(option => option.documents.length === 0)) {
+    return (
+      <Dialog
+        description={COPY.nothingToExport(fixKinds ? leftOutPhotoIds(fixKinds).size : 0, elsewhere?.length ?? 0)}
+        footer={<button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onCancel} type="button">{COPY.close}</button>}
+        icon={Download}
+        onOpenChange={(shown) => { if (!shown) onCancel(); }}
+        open={open}
+        showCloseButton={false}
+        title={COPY.projectTitle}
+        tone="tool"
+      >
+        {null}
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
@@ -1150,7 +1226,7 @@ export function ProjectBatchExportReviewDialog({
       icon={Download}
       subtitle={savedLine || undefined}
       surfaceWidthClass="w-[min(640px,calc(100vw-2rem))]"
-      title={scopeOptions?.length ? COPY.projectTitle : lookName ? COPY.lookTitle : COPY.title}
+      title={lookOnlyMode ? COPY.lookTitle : scope === PROJECT_BATCH_EXPORT_COPY.photoScopes.selected && !scopeOptions?.length ? COPY.title : COPY.projectTitle}
       tone="tool"
     >
       <div className="mt-1 grid gap-4 text-[12px] text-primary">
@@ -1165,24 +1241,26 @@ export function ProjectBatchExportReviewDialog({
           <div className="grid gap-1" data-batch-export-scope="true">
             <Select
               className={SELECT_CLASS}
+              describedBy={openedElsewhere ? `${formId}-scope-opened` : undefined}
               label={COPY.scopeLabel}
               onChange={(value) => { setLeftOutChoice(null); setScopeId(value as BatchExportScopeId); }}
               options={scopeSelectOptions}
               value={activeScope.id}
             />
+            {openedElsewhere ? <p className="text-[12px] leading-4 text-primary" id={`${formId}-scope-opened`}>{openedElsewhere}</p> : null}
           </div>
         ) : (
           <p className="font-medium text-primary" data-batch-export-scope="true">
             {PROJECT_BATCH_EXPORT_COPY.photoScopeCount(activeLabel, count)}
           </p>
         )}
-        <div className={showScopeNotice ? CALLOUT_CLASS : '-mt-1'}>
+        <div className={showScopeNotice ? CALLOUT_CLASS : scopeNotice ? '-mt-1' : '-mt-2'}>
           <p aria-live="polite" className={showScopeNotice ? 'min-w-0 grow basis-60' : 'grid gap-0.5'}
             data-batch-export-appearance="true">
             {showScopeNotice ? <span>{scopeNotice}</span> : scopeNotice ? <span className="block text-[13px] leading-5 text-primary">{scopeNotice}</span> : null}
           </p>
         </div>
-        <ExportGapLines gap={shownGap} onLeaveOut={leaveOut} />
+        <ExportGapLines count={summaryCount} gap={shownGap} onLeaveOut={leaveOut} split={split} />
         {fixedExtras.length ? (
           <Checkbox
               aria-describedby={`${formId}-fixed-help`}
@@ -1283,12 +1361,12 @@ export function ProjectBatchExportReviewDialog({
           <button
             aria-controls={`${formId}-edit-preset-body`}
             aria-expanded={editPresetOpen}
-            className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+            className="focus-ring flex min-h-6 w-full items-center gap-2 rounded text-left"
             data-batch-export-edit-preset-toggle="true"
             onClick={() => setEditPresetOpen(shown => !shown)}
             type="button"
           >
-            <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${editPresetOpen ? 'rotate-90' : ''}`}>▸</span>
+            <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${editPresetOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
             <span className={GROUP_LABEL_CLASS}>{COPY.presets.several.editSettings}</span>
           </button>
         ) : null}
@@ -1357,21 +1435,39 @@ export function ProjectBatchExportReviewDialog({
         ) : null}
 
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
-          {supportsQuality ? <div className="grid gap-1">
-            {losslessWebp ? <span className="numeric text-right text-[12px] font-medium tabular-nums text-primary">{qualityValue}</span> : null}
-            <FillBar
-              createGesture={localValueGesture(
-                () => draft.quality,
-                (next) => setDraft((current) => ({ ...current, quality: clampBatchExportQuality(next) })),
+          {supportsQuality ? <div className="grid gap-1" data-batch-export-quality="true">
+            <div className="flex h-[1.35em] items-center justify-between gap-2 text-[12px]">
+              <span className={FIELD_LABEL_CLASS}>{COPY.qualityLabel}</span>
+              {losslessWebp ? <span className="font-medium text-primary">{qualityValue}</span> : (
+                <DraftNumberInput
+                  aria-label={`${COPY.qualityLabel} value`}
+                  flush
+                  label=""
+                  max={MAX_BATCH_EXPORT_QUALITY}
+                  min={MIN_BATCH_EXPORT_QUALITY}
+                  onClamp={(typed, committed) => setQualityNotice(heldClampNotice(COPY.qualityLabel, typed, committed, '%'))}
+                  onCommit={next => { setQualityNotice(null); setQuality(next); }}
+                  step={1}
+                  unit="%"
+                  value={draft.quality}
+                  variant="inline"
+                />
               )}
-              defaultValue={DEFAULT_BATCH_EXPORT_SETTINGS.quality}
-              label={COPY.qualityLabel}
-              max={MAX_BATCH_EXPORT_QUALITY}
-              min={MIN_BATCH_EXPORT_QUALITY}
-              step={1}
-              suffix="%"
-              value={draft.quality}
-            />
+            </div>
+            {/* As tall as the Select beside it, so the track runs through the middle of that row. */}
+            <div className="flex h-8 items-center">
+              <Slider
+                label={COPY.qualityLabel}
+                max={MAX_BATCH_EXPORT_QUALITY}
+                min={MIN_BATCH_EXPORT_QUALITY}
+                onChange={setQuality}
+                onThumbDoubleClick={() => setQuality(DEFAULT_BATCH_EXPORT_SETTINGS.quality)}
+                step={1}
+                value={draft.quality}
+                valueText={qualityValue}
+              />
+            </div>
+            <ClampNotice text={heldClampText(qualityNotice, { [COPY.qualityLabel]: draft.quality })} />
           </div> : null}
           <div className="grid gap-1">
             <span className={FIELD_LABEL_CLASS}>{COPY.backgroundLabel}</span>
@@ -1441,7 +1537,7 @@ export function ProjectBatchExportReviewDialog({
           {previewExample && !usesTemplate ? (
             <div className="grid gap-1">
               <span className={FIELD_LABEL_CLASS}>{COPY.previewLabel}</span>
-              <p className="flex min-h-8 min-w-0 items-center break-words rounded bg-control-fill px-2.5 text-[13px] font-medium text-primary" data-batch-export-preview="true">
+              <p className="flex min-h-8 min-w-0 items-center break-words text-[13px] font-medium text-primary" data-batch-export-preview="true">
                 {COPY.previewMore(previewExample.fileName, Math.max(0, activeDocuments.length - 1))}
               </p>
             </div>
@@ -1481,7 +1577,7 @@ export function ProjectBatchExportReviewDialog({
                 value={draft.nameTemplate ?? ''}
               />
               <Select
-                className="shrink-0"
+                className={INSERT_SELECT_CLASS}
                 label={COPY.template.insertLabel}
                 onChange={(next) => {
                   const token = NAME_TEMPLATE_TOKENS.find(item => item === next);
@@ -1504,7 +1600,7 @@ export function ProjectBatchExportReviewDialog({
             {templateProblem === null && previewNames.length > 0 ? (
               <div className="grid gap-0.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-template-names="true">
                 <span className={META_CLASS}>{COPY.template.firstNames}</span>
-                <ul aria-live="polite" className="grid gap-0.5" role="list">
+                <ul className="grid gap-0.5" role="list">
                   {previewNames.slice(0, 3).map(entry => (
                     <li className="break-words font-medium text-primary" key={entry.id}>{entry.fileName}</li>
                   ))}
@@ -1534,12 +1630,12 @@ export function ProjectBatchExportReviewDialog({
         <button
           aria-controls={`${formId}-also-body`}
           aria-expanded={alsoWriteOpen}
-          className="focus-ring flex w-full items-baseline gap-2 rounded text-left"
+          className="focus-ring flex min-h-6 w-full items-center gap-2 rounded text-left"
           id={`${formId}-group-also`}
           onClick={() => setAlsoWriteOpen(open => !open)}
           type="button"
         >
-          <span aria-hidden="true" className={`text-[11px] text-secondary transition-transform ${alsoWriteOpen ? 'rotate-90' : ''}`}>▸</span>
+          <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-secondary transition-transform duration-150 ease-pro ${alsoWriteOpen ? 'rotate-90' : ''}`} strokeWidth={2} />
           <span className={GROUP_LABEL_CLASS}>{COPY.groups.moreOptions}</span>
           <span className={META_CLASS} data-batch-export-also-write-summary="true">
             {COPY.moreOptionsSummary(
@@ -1611,7 +1707,7 @@ export function ProjectBatchExportReviewDialog({
                 value={draft.altTextTemplate ?? ''}
               />
               <Select
-                className="shrink-0"
+                className={INSERT_SELECT_CLASS}
                 label={ALT_COPY.insertLabel}
                 onChange={(next) => {
                   const token = altTextTokens.find(item => item === next);
@@ -1632,7 +1728,7 @@ export function ProjectBatchExportReviewDialog({
             {altTextPreview.length > 0 ? (
               <div className="grid gap-0.5 rounded-floating bg-control-fill px-3 py-2" data-batch-export-alt-text-preview="true">
                 <span className={META_CLASS}>{ALT_COPY.firstRows}</span>
-                <ul aria-live="polite" className="grid gap-0.5" role="list">
+                <ul className="grid gap-0.5" role="list">
                   {altTextPreview.map(row => (
                     <li className="break-words font-medium text-primary" key={row.id}>{row.text}</li>
                   ))}

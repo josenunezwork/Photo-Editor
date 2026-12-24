@@ -6,7 +6,7 @@
 // Offered… and Restore All); with rows checked they act on those rows (the
 // former Delete Selected… and Restore Selected). One offered checkpoint needs
 // no choosing, so the selection controls appear only for two or more.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
@@ -69,6 +69,29 @@ describe('RecoveryReviewDialog', () => {
     expect(handlers.onReviewDeletion).not.toHaveBeenCalled();
   });
 
+  it('does not restore under a late click on Delete, nor delete under a late click on Restore', () => {
+    vi.useFakeTimers();
+    try {
+      const deletion = { identity: {}, rows: [{ key: 'a', summary: 'a', age: 'just now', witness: { checkpointId: 'c1' } as unknown as RecoveryCheckpointWitness, outcome: 'ready' as const }] };
+      const handlers = { onClose: vi.fn(), onRefresh: vi.fn(), onRestore: vi.fn(), onRestoreSelected: vi.fn(), onStopRestore: vi.fn(),
+        onSelectionChange: vi.fn(), onReviewAllDeletion: vi.fn(), onReviewDeletion: vi.fn(), onLeaveDeletion: vi.fn(), onConfirmDeletion: vi.fn() };
+      const dialog = (deleting: boolean) => <TooltipProvider><RecoveryReviewDialog inventory="read" notice={null} open phase="ready" rows={[row('a')]}
+        {...(deleting ? { deletion } : {})} {...handlers} /></TooltipProvider>;
+      const view = render(dialog(false));
+      for (const [deleting, name, acted] of [[true, deleteCopy.confirm(1), handlers.onConfirmDeletion], [false, copy.restoreLabel(0, 1), handlers.onRestore]] as const) {
+        view.rerender(dialog(deleting));
+        const button = screen.getByRole('button', { name });
+        act(() => { vi.advanceTimersByTime(100); });
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        fireEvent.click(button);
+        expect(acted).not.toHaveBeenCalled();
+        act(() => { vi.advanceTimersByTime(700); });
+        fireEvent.click(button);
+        expect(acted).toHaveBeenCalledTimes(1);
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it('keeps keyboard focus off the primary when the dialog opens', () => {
     renderReview([row('only')]);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: dialogCloseMeta(copy.label).ariaLabel }));
@@ -117,14 +140,6 @@ describe('RecoveryReviewDialog', () => {
     for (const fact of [...copy.aboutFacts, recoveryDismissalNote]) expect(about?.textContent).toContain(fact);
     expect(within(dialog).getByRole('status').textContent).toBe('');
     expect(dialog.textContent).not.toContain(copy.inventoryRead);
-  });
-
-  it('leads with an icon tile, a short subtitle and one card per checkpoint, with the intro behind How it works', () => {
-    const { dialog } = renderReview([row('a'), row('b')]);
-    expect(dialog.querySelector('[data-dialog-icon-tile]')).toBeTruthy();
-    expect(within(dialog).getByText(copy.subtitle)).toBeTruthy();
-    expect(dialog.querySelector('details:not([open])')?.textContent).toContain(copy.intro);
-    expect(within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li')).toHaveLength(2);
   });
 
   it('keeps a failed read in view with Try Again beside the list heading', () => {

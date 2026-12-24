@@ -3,6 +3,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import * as Popover from '@radix-ui/react-popover';
 import { Check, X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -19,10 +20,12 @@ import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { plannerDisplayName } from './generalImageDisplayNames';
 import { engineEstimate } from './generalImageEstimate';
 import { ENGINE_CHECK_MIN_MS, ENGINE_DOOR_COPY as COPY } from './engineDoorCopy';
+import { engineRestartNote } from './engineProblemCopy';
 import { engineDoorView, type EngineDoorAction } from './engineDoorView';
 import { usesAppEngineSetup } from './generalImageSetupCopy';
 import { returnEngineDoorFocus } from './engineDoorFocus';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
+import { BUSY_OVERLAY, BUSY_UNDER, BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 
 // The desktop Accounts dialog loads only when a person opens it from the door on the desktop app; the web never loads it.
 const DesktopAccountsDialog = lazy(() => import('@/ui/dialogs/accounts/DesktopAccountsDialog'));
@@ -58,6 +61,8 @@ export interface EngineDoorBodyProps {
   readonly recheckOnFocus?: boolean;
   /** The popover door: a Terminal command shows only when the person asks for it, or when copying it fails. */
   readonly commandOnAsk?: boolean;
+  /** The view already has its one filled button, so this door's action is drawn as a plain one. */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -66,7 +71,8 @@ export interface EngineDoorBodyProps {
  * with the person's click, the pairing Connect, Reconnect, the Accounts dialog, the clipboard); nothing here pairs,
  * signs in or spends on its own. Discovery after a copied command only finds the engine; pairing stays behind Connect.
  */
-export function EngineDoorBody({ phase: phaseOverride, working = false, onConnected, onDone, onDismiss, methodStatus, onUseOnDevice, reconnect, onStart, address, addressLabel = COPY.address, addressOpen = false, statusRef, recheckOnFocus = true, commandOnAsk = false }: EngineDoorBodyProps) {
+export function EngineDoorBody({ phase: phaseOverride, working = false, onConnected, onDone, onDismiss, methodStatus, onUseOnDevice, reconnect, onStart, address, addressLabel = COPY.address, addressOpen = false, statusRef, recheckOnFocus = true, commandOnAsk = false, quiet = false }: EngineDoorBodyProps) {
+  const filled = quiet ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
   const stored = useSyncExternalStore(generalImageConnection.subscribe, generalImageConnection.get);
   const state = phaseOverride === undefined || phaseOverride === stored.phase ? stored : { ...stored, phase: phaseOverride, worker: phaseOverride === 'connected' ? stored.worker : null };
   const desktopEngine = useDesktopEngine();
@@ -90,6 +96,8 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     surface: desktop ? 'desktop' : 'browser',
     supervised: desktopEngine !== null,
     startCommand: ENGINE_CONNECTION_COPY.command,
+    restartCommand: ENGINE_CONNECTION_COPY.restartCommand(state.worker?.engineProblem),
+    restartNote: engineRestartNote(state.worker?.engineProblem),
     checkCommand: ENGINE_CONNECTION_COPY.doctorCommand,
     hostMismatch: phase === 'proof-required' || phase === 'origin-refused' ? engineHostMismatch() : null,
     providerSentence: phase === 'provider-limited' || phase === 'working' || phase === 'connected'
@@ -220,23 +228,27 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
 
   const action = view.action;
   const confirming = confirmRestart && action.kind === 'restart-engine';
+  // The question takes the button's own place, so the second click of a double click must not answer it.
+  const seatHeld = useHeldAfterSwap(confirming ? 'confirm-restart' : 'ask');
+  const confirmHeld = confirming && seatHeld !== false;
   const primary = arrived ? null
     : action.kind === 'copy-command'
-      ? <EngineCopyCommand primary command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied}
+      ? <EngineCopyCommand primary={!quiet} command={action.command.copy} display={action.command.display} label={action.label} onOutcome={copied}
         hideCommand={commandOnAsk && !commandAsked}>{commandOnAsk && !commandAsked
           ? <button type="button" data-engine-show-command="true" className={ASK_CONTROL_CLASS} onClick={() => setCommandAsked(true)}>{COPY.action.showCommand}</button>
           : null}</EngineCopyCommand>
       : action.kind === 'open-page'
-        ? <a className={`${ASK_PRIMARY_CLASS} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
+        ? <a className={`${filled} w-fit`} href={action.href} data-engine-host-mismatch="true">{action.label}</a>
         : action.kind === 'done' && !onDone ? null
-          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} w-fit`} data-engine-door-action={action.kind}
-            aria-disabled={action.busy || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
-            onClick={event => run(action, event)}>{action.busy ? <BusyMark size={14} /> : null}{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</button>;
+          : <button type="button" className={`${view.on && action.kind === 'done' ? ASK_CONTROL_CLASS : filled} relative w-fit`} data-engine-door-action={action.kind}
+            data-swap-held={confirmHeld && !action.busy ? 'true' : undefined} aria-disabled={action.busy || confirmHeld || (action.kind === 'reconnect' && reconnect?.disabled) || undefined}
+            onClick={event => { if (!confirmHeld) run(action, event); }}>{action.busy ? <span aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
+            <span className={action.busy ? BUSY_UNDER : undefined}>{confirming ? DESKTOP_ENGINE_COPY.restartConfirm : action.label}</span></button>;
   const setupLines = desktopEngine && !view.on ? desktopSetupLines(desktopEngine) : null;
   const pairingAddress = view.on ? generalImageSessionAddress() : null;
-  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+  const dismissButton = onDismiss ? <Tooltip content={ENGINE_CONNECTION_COPY.dismissAriaLabel} side="top"><button type="button" className={BUTTON_ICON}
     aria-label={ENGINE_CONNECTION_COPY.dismissAriaLabel} onClick={onDismiss}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></Tooltip> : null;
-  const quiet = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
+  const linkClass = 'focus-ring w-fit rounded text-[12px] text-secondary underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary hover:underline';
 
   return <div data-engine-door={view.state} data-engine-connection={view.state} className="grid min-w-0 gap-2 text-[11px] leading-4 text-secondary">
     <div className="flex min-w-0 items-center justify-between gap-2">
@@ -264,11 +276,11 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     {view.on ? <div className="grid gap-1" data-engine-door-links="true">
       {pairingAddress ? <GeneralImageWorkerCaps pairingAddress={pairingAddress} /> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {accounts ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{COPY.accounts}</button> : null}
-        <button type="button" className={`${quiet} ml-auto`} onClick={() => void generalImageConnection.disconnect()}>{COPY.disconnect}</button>
+        {accounts ? <button type="button" className={linkClass} onClick={() => setAccountsOpen(true)}>{COPY.accounts}</button> : null}
+        <button type="button" className={`${linkClass} ml-auto`} onClick={() => void generalImageConnection.disconnect()}>{COPY.disconnect}</button>
       </div>
     </div> : setupLines && accounts && action.kind !== 'open-accounts'
-      ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
+      ? <button type="button" className={linkClass} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
     {!view.on ? <p className="border-t border-border pt-2" data-engine-door-device="true">{COPY.withoutEngine}</p> : null}
     {accountsOpen ? <Suspense fallback={<AccountsDialogWait onClose={() => setAccountsOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
@@ -318,7 +330,7 @@ export function EngineDoor({ open, anchor = null, onClose, ...body }: EngineDoor
     <Popover.Anchor virtualRef={virtualRef} />
     <Popover.Portal>
       <Popover.Content data-automation-workspace-host="true" data-engine-door-popover="true" aria-label={COPY.title} align="end" sideOffset={6} collisionPadding={12}
-        className="z-50 grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-border bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
+        className="z-dialog grid max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating"
         onOpenAutoFocus={event => { event.preventDefault(); statusRef.current?.focus(); }}
         onCloseAutoFocus={event => returnEngineDoorFocus(event, anchor)}>
         <EngineDoorBody {...body} commandOnAsk statusRef={statusRef} onDone={onClose} />

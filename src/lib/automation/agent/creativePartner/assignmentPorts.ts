@@ -159,6 +159,8 @@ export interface CreativeAssignmentRestorableStepV1<Snapshot = CreativeAssignmen
   readonly after: Snapshot;
   readonly percent: number;
   readonly text: string;
+  /** The request only took changes back, so it is no look to turn down. */
+  readonly takesBack?: boolean;
 }
 
 export interface CreativeAssignmentRestorableKeepV1 {
@@ -181,6 +183,11 @@ export interface CreativeAssignmentControllerV1 {
     installContext?(event: Extract<CreativeAssignmentHostEventV1, { type: 'context-installed' }>): CreativeAssignmentContextInstallationResultV1;
     /** Repositions an unkept whole-photo crop draft on the canvas without recording a chat message. */
     repositionCrop?(crop: Extract<CreativeAssignmentOperationValueV1, { kind: 'crop' }>): boolean;
+    /**
+     * The graph these words would leave the open draft with, read on this device. It draws, sends, records and changes
+     * nothing. Null while Ask is busy, without an open draft, or when the words would not be read on the device.
+     */
+    previewLocalWords?(text: string): CreativeAssignmentGraphV1 | null;
     /** Whether these words ("undo that", "go back") refer to the newest Keep rather than to a draft step. */
     refersToKeep?(text: string): boolean;
     /** Immutable graph and draft steps captured by an unedited-baseline Keep so a tab switch can retain them with its Undo receipt. */

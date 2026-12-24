@@ -1,24 +1,19 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
-import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import { Calendar, Moon, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { CalendarClock } from '@/ui/icons/moreIcons';
 import {
-  ensureRunScheduler,
   parseLocalDateTime,
   readRunSchedule,
+  unreadableScheduledRuns,
   RUN_SCHEDULE_STORAGE_KEY,
   subscribeRunSchedule,
-  type RunScheduler,
   type ScheduledRun,
-  type ScheduledRunStartResult,
   type ScheduledRunState,
 } from '@/lib/automation/project/schedule/runSchedule';
-import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
-import { useLibraryStore } from '@/state/libraryStore';
 import { Checkbox, IconButton, Select } from '@/ui/primitives';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -28,151 +23,40 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SUBTITLE_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChoiceCards,
-  DialogDetails,
-  DialogEmptyState,
-  DialogIconTile,
-  type DialogChoice,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { bindUnattendedRun, scheduleIdentity, unattendedStart, type UnattendedRefusal } from './away/unattended';
+import { projectKey, realScheduler, refusals, storage } from './scheduledRunStart';
+import { scheduleIdentity } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
 // the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
-// the person's tick for this project's schedule and takes only photos without the look. The scheduler outlives this
-// page, so it keeps its timer when the person goes elsewhere in the app. Nothing renders without the shell's background
-// section.
+// the person's tick for this project's schedule and takes only photos without the look. The app shell starts the
+// scheduler (`ScheduledRunsSeat`), so a run starts on any screen. Nothing renders without the shell's background section.
 
 export type SchedulePreset = 'tonight' | 'tomorrow' | 'custom';
+
+const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('./away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
 
 const PRESET_BUFFER_MS = 5 * 60_000;
 const SUBMIT_REASON_CLASS =
   'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const ROW_CARD_CLASS = 'flex flex-col divide-y divide-hairline rounded-floating bg-control-fill py-0.5';
 
-const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
-const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
-
-type Submit = ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod'];
-/** The newest coordinator's submit, so the scheduler (made once) never calls a stale one. */
-let latestSubmit = null as Submit | null;
-/** Why a schedule entry did not start, for its row. In memory only: after a relaunch the row says what the state says. */
-const refusals = new Map<string, UnattendedRefusal>();
-const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
-
-/**
- * A run nobody started never starts the look model's download: a look that needs it runs only once it is here. A
- * check that fails (its code did not load) reads as not ready, so nothing starts and the photos keep waiting.
- */
-async function lookModelReady(definition: GeneralImageMethodDefinition): Promise<boolean> {
-  try {
-    const { lookNeedsObjectModel, objectModelOnDevice } = await import('./away/objectModelAsk');
-    return !(await lookNeedsObjectModel(definition)) || await objectModelOnDevice();
-  } catch {
-    return false;
-  }
-}
-
-/** Photos of the project with no result for this look version, or null when that cannot be read (nothing starts). */
-async function photosWithoutLook(project: LibraryProject, methodId: string, contentDigest: string): Promise<ReadonlySet<string> | null> {
-  try {
-    const [{ readProjectMethodCoverage }, { automationJobsDatabase }] = await Promise.all([
-      import('@/lib/automation/project/jobs/projectMethodCoverage'),
-      import('@/lib/automation/project/jobs/database'),
-    ]);
-    const coverage = await readProjectMethodCoverage(project, [{ methodId, contentDigest }], automationJobsDatabase);
-    return new Set(coverage.get(methodId)?.newPhotoIds ?? []);
-  } catch {
-    return null;
-  }
-}
-
-/** The existing Look run entry on the project's photos without the look, after the unattended gate; loaded on first use. */
-export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
-  const submit = latestSubmit;
-  if (!submit) return 'failed';
-  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
-    import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
-    import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
-    import('@/lib/library/projectPhotoPrepStore'),
-    import('@/lib/platform/fsAccess'),
-  ]);
-  const project = currentProject(entry.projectId);
-  const saved = await readSavedProjectMethods(entry.projectId);
-  const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
-  if (!project || !latest || latest.stale) return 'failed';
-  const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
-  if (!newIds) return 'failed';
-  const gate = await unattendedStart({
-    project: projectKey(project), startedBy: 'schedule', identity: await scheduleIdentity(projectKey(project)),
-    targets: project.documents.map(ref => ref.id), newTargets: newIds, modelOnDevice: await lookModelReady(latest.version.definition),
-  });
-  if (!gate.ok) { refusals.set(entry.id, gate.why); return 'failed'; }
-  refusals.delete(entry.id);
-  const ids = gate.targets;
-  // Device only: a schedule approves nothing, so a Look that would need a paid or cloud step is not started.
-  const outcome = await startProjectMethodRun(entry.projectId, ids.length, async (progress, signal) => {
-    const { submission, unreadable } = await projectMethodRunSubmission(project, latest.version, latest.proof, ids, readSource, progress, {
-      browserOnly: true,
-      reviewDrafts: true,
-      ...(latest.markLearningDocumentIds?.length ? { markLearningDocumentIds: latest.markLearningDocumentIds } : {}),
-      ...(latest.provedWithLearnedMarks ? { provedWithLearnedMarks: true } : {}),
-    }, signal, readValidPhotoPreps, ensureReadPermission);
-    signal.throwIfAborted();
-    const result = await submit(submission);
-    if (result.status === 'conflict') throw new Error('conflict');
-    return { jobId: result.job.id, unreadable };
-  });
-  if (outcome?.state === 'submitted') {
-    await bindUnattendedRun({
-      project: projectKey(project), jobId: outcome.jobId, lookMethodId: entry.methodId, lookContentDigest: latest.version.contentDigest,
-      limits: gate.limits, targetCount: ids.length,
-    });
-  }
-  return outcome === null ? 'busy' : outcome.state === 'submitted' ? 'started' : 'failed';
-}
-
 /** The row's line for an entry that did not start because of the gate; null otherwise. */
 function refusalLine(entry: ScheduledRun, look: string): string | null {
   if (entry.state !== 'not-started') return null;
   const why = refusals.get(entry.id);
-  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look) : null;
-}
-
-function realScheduler(): RunScheduler | null {
-  const host = getPlatformHost();
-  const background = host.background;
-  if (!background) return null;
-  // Told once per entry when it starts, does not start or is missed, and only while the person is away.
-  const showNotice = createScheduledRunNotifier(scheduledRunNoticeEnvironment(host));
-  return ensureRunScheduler({
-    storage: storage(),
-    now: () => Date.now(),
-    setTimer: (callback, ms) => setTimeout(callback, ms),
-    clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
-    start: startScheduledRun,
-    onOutcome: (entry, state) => { showNotice(entry, state); },
-    async hold() {
-      const reply = await background.hold({});
-      if (!reply.ok) return null;
-      const { id } = reply.value;
-      let released = false;
-      return () => { if (!released) { released = true; void background.release({ id }); } };
-    },
-    onWake: (listener) => {
-      const onVisible = () => { if (document.visibilityState === 'visible') listener(); };
-      window.addEventListener('focus', listener);
-      document.addEventListener('visibilitychange', onVisible);
-      return () => { window.removeEventListener('focus', listener); document.removeEventListener('visibilitychange', onVisible); };
-    },
-  });
+  return why === 'not-turned-on' ? UNATTENDED_COPY.scheduleNotTurnedOn(look) : why === 'nothing-new' ? UNATTENDED_COPY.scheduleNothingNew(look)
+    : why === 'model-not-on-device' ? UNATTENDED_COPY.scheduleNeedsModel(look) : null;
 }
 
 const useSchedule = (projectId: string): readonly ScheduledRun[] => {
@@ -181,6 +65,8 @@ const useSchedule = (projectId: string): readonly ScheduledRun[] => {
   return raw === '' ? EMPTY : readRunSchedule({ getItem: () => raw, setItem: () => undefined }).filter(entry => entry.projectId === projectId);
 };
 const EMPTY: readonly ScheduledRun[] = [];
+const useUnreadableRuns = (projectId: string): number => unreadableScheduledRuns(
+  useSyncExternalStore(subscribeRunSchedule, () => storage()?.getItem(RUN_SCHEDULE_STORAGE_KEY) ?? '', () => ''), projectId);
 
 /** Computes a strictly-future wall-clock instant for the quick schedule choices. */
 export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>, now: number): {
@@ -202,11 +88,6 @@ export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>,
   }
   const nextEvening = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 22, 0, 0, 0);
   return { at: nextEvening.getTime(), isNextDay: true };
-}
-
-/** Whether this build can schedule a run: the dialog and its ⋯ item exist only where the host runs in the background. */
-export function scheduleRunAvailable(): boolean {
-  return Boolean(getPlatformHost().background);
 }
 
 /** Renders nothing unless the desktop shell can keep the Mac awake for a run (it is not offered in a browser). */
@@ -242,10 +123,9 @@ function findEnabledLooksLauncher(): HTMLButtonElement | null {
 }
 
 function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryProject; readonly opener: ProjectMenuOpener | undefined }) {
-  const coordinator = useAutomationJobCoordinator();
-  latestSubmit = coordinator.submitProjectMethod;
   const login = getPlatformHost().login;
   const entries = useSchedule(project.id);
+  const unreadableRuns = useUnreadableRuns(project.id);
   const [open, setOpen] = useState(false);
   const menuOpener = useProjectMenuOpener(opener, setOpen);
   const [looks, setLooks] = useState<readonly { value: string; label: string }[] | null>(null);
@@ -277,9 +157,6 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     return () => { live.current = false; };
   }, []);
 
-  // The scheduler starts with the first project page the app shows, so a time missed while closed is judged then.
-  useEffect(() => { realScheduler(); }, []);
-
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -296,7 +173,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
         if (cancelled) return;
         if (!list) { setReadError(true); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
-        setReadError(false);
+        setReadError(!options.length && Boolean(list.unreadableMethodIds));
         setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
@@ -406,6 +283,9 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   const upcoming = entries.filter(entry => entry.state === 'waiting' || entry.state === 'starting');
   const earlier = entries.filter(entry => !upcoming.includes(entry)).sort((a, b) => b.at - a.at);
 
+  // One question for the model however many runs stopped for it: under the newest.
+  const modelAskEntry = earlier.find(entry => entry.state === 'not-started' && refusals.get(entry.id) === 'model-not-on-device')?.id;
+
   const viewInActivity = () => {
     setOpen(false);
     // The same request as Project Activity… in ⋯; focus comes back to the project's options from there.
@@ -427,6 +307,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             </span>
           </div>
           {refusal ? <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusal}</p> : null}
+          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk quiet /></Suspense> : null}
         </div>
         {entry.state === 'waiting' ? (
           <button
@@ -459,6 +340,9 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     </section>
   ) : null;
 
+  const unreadableNotice = unreadableRuns > 0
+    ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadableRuns(unreadableRuns)}</p> : null;
+
   // Open on its own only when the latest run did not go, so the reason is not hidden behind a click.
   const earlierSection = earlier[0] ? (
     <DialogDetails defaultOpen={earlier[0].state !== 'started'} summary={COPY.earlierRuns(earlier.length)}>
@@ -480,13 +364,14 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-dialog flex max-h-[min(680px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();
           }}
           ref={popoverContentRef}
           sideOffset={6}
+          collisionPadding={8}
           tabIndex={-1}
         >
           <div className={DIALOG_HEADER_RICH_CLASS}>
@@ -517,22 +402,24 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             ) : !canSchedule ? (
               <>
                 {scheduledSection}
+                {unreadableNotice}
                 {readError ? (
                   <div role="alert">
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                   </div>
                 ) : (
-                  <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                  <DialogEmptyState spot="looks" message={COPY.noLooks} />
                 )}
                 {earlierSection}
               </>
             ) : (
               <>
                 {scheduledSection}
+                {unreadableNotice}
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
-                    className="h-8 w-full px-2.5 text-[13px]"
+                    className="h-8 w-full text-[13px]"
                     label={COPY.look}
                     onChange={(next) => { setMethodId(next); setMessage(null); }}
                     options={[...looks]}
@@ -554,7 +441,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <input
                       aria-describedby={at === null && blocked === COPY.timeInvalid ? reasonId : undefined}
                       aria-invalid={at === null ? true : undefined}
-                      className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
+                      className={TEXT_FIELD_CLASS.dialog + ' tabular-nums [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100'}
                       onChange={(event) => {
                         setWhen(event.currentTarget.value);
                         setMessage(null);

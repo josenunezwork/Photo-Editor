@@ -2,6 +2,10 @@ import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoC
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
+import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
+import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
+import { SUBJECT_PHRASE_V1 } from '@/lib/automation/agent/creativePartner/regions/subjectPhrase';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -44,6 +48,8 @@ function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatist
  * needing an answer or another workflow), which is the one case a request may leave the device (MAGIC1 addition A).
  */
 export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null {
+  // A look that leaves a part out needs that part's mask, so no whole-photo graph stands for it.
+  if (readCreativeAssignmentCompoundStepsV1(text, sourceOf(photo)).exclusion) return null;
   const result = interpretOnDevice(text, photo, photoStatistics);
   if (!result || result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
   return result.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')
@@ -77,9 +83,11 @@ export function createAskOnDeviceGraphCacheV1() {
 
 /** True when Ask should read the request before offering an engine handoff. */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
+  if (readNamedObjectRequestV1(text) !== null) return true;
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
-  const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
+  // The part left out is a question for Ask, never a reason to send the photo: only the edits are read here.
+  const result = interpretOnDevice(compound.exclusion || compound.unboundProtection ? compound.steps.join(', ') : text, photo, photoStatistics, earlierKeep);
   const clauses = result?.code === 'interpreted' ? result.brief.clauses : [];
   const canDraft = (clause: (typeof clauses)[number]) =>
     clause.support === 'executable'
@@ -92,6 +100,36 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
   return clauses.some(clause => isAskEditStep(clause.wording) && canDraft(clause)) || compound.steps.some(step =>
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
+}
+
+/** Words about the subject or its background: when they need an area, one click on the object gives it. */
+export const askNeedsObjectClickV1 = (words: string): boolean => readSubjectCorrectionV1(words) !== null || readNamedObjectRequestV1(words) !== null
+  || readSubjectBackgroundRequest(words, 'local')?.some(request => request.target === 'subject' || request.target === 'background') === true;
+
+const OBJECT_REFERENCE = new RegExp(`^${SUBJECT_PHRASE_V1}$`, 'u');
+/** Words for the whole photo's look, not for a thing in it. */
+const PHOTO_QUALITY = /\b(?:colou?rs?|tones?|light|lights|lighting|highlights?|midtones?|darks|exposure|contrast|mood|look|style|details?|whites?|blacks?|room|space|view)\b/u;
+
+/**
+ * True when the change is one the device makes ("make the … blue", "sharpen the …") and only the object is one it
+ * does not know by name or may not find. Ask keeps its question and puts the engine's button beside it. This never routes a request: the words
+ * leave only by the person's press, through the engine's usual hand-off.
+ */
+export function askNamesUnreadObjectV1(text: string): boolean {
+  if (text.length > 200) return false;
+  const words = stripConversationalEdgesV1(text);
+  if (readSubjectBackgroundRequest(words, 'local') !== null) return false;
+  const tokens = words.split(' ');
+  const start = tokens.findIndex(token => /^(?:the|this|that|these|those|my|our|your)$/u.test(token));
+  if (start < 0) return false;
+  return [1, 2, 3].some(length => {
+    const object = tokens.slice(start, start + 1 + length);
+    if (object.length <= length) return false;
+    const name = object.join(' ');
+    return OBJECT_REFERENCE.test(name) && !PHOTO_QUALITY.test(name)
+      && readSubjectBackgroundRequest([...tokens.slice(0, start), 'the product', ...tokens.slice(start + 1 + length)].join(' '), 'local')
+        ?.some(request => request.target === 'subject') === true;
+  });
 }
 
 /** Schedules `run` for idle time and returns its canceller, so a cancel always undoes the very mechanism that scheduled it. */

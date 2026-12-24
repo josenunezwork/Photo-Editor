@@ -1,8 +1,9 @@
 import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { needsConnection } from '@/lib/segmentation/modelStart';
+import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type {
-  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
+  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptUnavailableReason,
 } from './promptSegmentationProtocol';
 
 export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
@@ -25,7 +26,8 @@ function isDocumentHidden(): boolean {
 
 /**
  * Page side of Ask's on-device object selector. The worker starts on the first call, never at import, and the model
- * download starts only from `prepare`, `encode` or `select`. Every call resolves to a typed outcome and never throws:
+ * download starts only from `prepare`, `encode` or `select`, and only with the person's yes on record (read here for each
+ * request; the worker refuses without it). Every call resolves to a typed outcome and never throws:
  * `ok: false` means "use the classical pick". Aborting a call cancels that request only; the worker keeps its models
  * until idle retirement (`PROMPT_SEGMENTATION_IDLE_MS` visible, `PROMPT_SEGMENTATION_HIDDEN_IDLE_MS` hidden, or `pagehide`).
  */
@@ -152,9 +154,9 @@ export class PromptSegmentationClient {
     return reply.kind === 'cached' && reply.cached;
   }
 
-  /** Downloads (first use only) and compiles the models. */
+  /** Compiles the models, downloading them on first use when the person has said yes. */
   async prepare(options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void } = {}): Promise<PromptOutcome<void>> {
-    const reply = await this.request(id => ({ kind: 'prepare', id, wasmUrl: this.wasmUrl() }), options);
+    const reply = await this.request(id => ({ kind: 'prepare', id, wasmUrl: this.wasmUrl(), ...downloadChoice() }), options);
     return reply.kind === 'ready' ? { ok: true, value: undefined } : failure(reply);
   }
 
@@ -164,7 +166,7 @@ export class PromptSegmentationClient {
    */
   async encode(options: { sampleKey: string; frame: PromptFrame; transfer?: boolean; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<{ encodeMs: number; reused: boolean }>> {
     const { sampleKey, frame } = options;
-    const reply = await this.request(id => ({ kind: 'encode', id, wasmUrl: this.wasmUrl(), sampleKey, frame }), {
+    const reply = await this.request(id => ({ kind: 'encode', id, wasmUrl: this.wasmUrl(), sampleKey, frame, ...downloadChoice() }), {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.onProgress ? { onProgress: options.onProgress } : {}),
       ...(options.transfer ? { transfer: [frame.rgba.buffer as ArrayBuffer] } : {}),
@@ -182,6 +184,16 @@ export class PromptSegmentationClient {
     const { sampleKey, points, mode, output } = options;
     const reply = await this.request(id => ({ kind: 'decode', id, sampleKey, points, mode, output: { width: output.width, height: output.height }, ...(options.source ? { source: true } : {}) }), options);
     return reply.kind === 'mask' ? { ok: true, value: reply.mask } : failure(reply);
+  }
+
+  /**
+   * The outline of a mark already found on the resident photo, read again up close (about a second for a large
+   * object). It never encodes the photo first: one that is no longer resident answers `not-encoded` and the mark stays.
+   */
+  async refine(options: { sampleKey: string; mask: { width: number; height: number; alpha: Uint8Array }; points: readonly PromptPoint[]; signal?: AbortSignal; source?: PromptSourceRead }): Promise<PromptOutcome<PromptRefinedMask>> {
+    const { sampleKey, mask, points } = options;
+    const reply = await this.request(id => ({ kind: 'refine', id, sampleKey, mask, points, ...(options.source ? { source: true } : {}) }), options);
+    return reply.kind === 'refined' ? { ok: true, value: reply.mask } : failure(reply);
   }
 
   /**
@@ -216,6 +228,8 @@ export class PromptSegmentationClient {
     for (const [id, call] of calls) call.settle({ id, kind: 'unavailable', reason: 'cancelled' });
   }
 }
+
+const downloadChoice = () => (promptObjectModelAllowed() ? { download: true as const } : {});
 
 /** True when `view` is its buffer's every byte, so moving the buffer moves nothing the view does not cover. */
 function ownsWholeBuffer(view: Uint8Array): boolean {

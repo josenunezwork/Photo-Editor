@@ -559,7 +559,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     }
   });
 
-  it('person-drawn 100% mask in THIS turn passes through capture, controller (maskOrigin: person), and Keep with no whole-photo click', async () => {
+  it('person-drawn 100% mask in THIS turn passes through capture, controller (maskOrigin: person), and Keep, asked once before the whole photo leaves', async () => {
     const base = makePhoto();
     const { port } = createHost(base);
     const signal = new AbortController().signal;
@@ -616,6 +616,10 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       maxImageCostMicros: 500,
       maxModelCostMicros: 5_000_000,
     });
+    // A mark over the whole photo is still a mark: nothing leaves before the click. No whole-photo scope grant is involved.
+    expect(imageEdit).not.toHaveBeenCalled();
+    expect(ctrl.getSnapshot().question?.text).toBe(PIXEL_LOCK_COPY.wholePhotoHoldHeadline);
+    await ctrl.answer(PIXEL_LOCK_COPY.wholePhotoHoldOption);
     expect(imageEdit).toHaveBeenCalledTimes(1);
     expect(imageEdit.mock.calls[0]![0]).toMatchObject({ maskOrigin: 'person' });
     expect(authorizeWholePhoto).not.toHaveBeenCalled();

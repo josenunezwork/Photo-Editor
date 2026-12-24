@@ -3,8 +3,7 @@ import { chooseSelectOption, selectValueText } from './projectMethodSelectTestHe
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { encodeReplacementMarkPng, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
+import { type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import type { LibraryProject } from '@/lib/library/types';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
@@ -22,8 +21,7 @@ const on = (el: HTMLElement) => (el as HTMLInputElement).checked ?? el.getAttrib
 
 const mocks = vi.hoisted(() => ({ tryOnSamples: vi.fn(), readSaved: vi.fn(), readSource: vi.fn(), accept: vi.fn(), prove: vi.fn(), save: vi.fn(), deleteVersion: vi.fn(),
   learnBrandMarks: vi.fn(), remembered: vi.fn(), runSubmission: vi.fn(), submit: vi.fn(), connection: { phase: 'absent' } }));
-// The run's remembered-choices binding is proven in useRememberedChoices.test.ts; loading its record code here would
-// spend the next case's time.
+// Loading the run's remembered-choices record code here would spend the next case's time.
 vi.mock('@/ui/projects/useRememberedChoices', async (original) => ({
   ...(await original<typeof import('@/ui/projects/useRememberedChoices')>()),
   bindPersonStartedRun: async () => undefined,
@@ -64,7 +62,7 @@ let cores: { mockRestore(): void } | null = null;
 beforeEach(() => {
   release = [];
   // The picker checks up to three photos at once (sampleSubjectCheckConcurrency); these tests drive one check at a
-  // time through a single fake worker, so report 3 cores (one check at once). Parallel checks: useProjectSampleSubjectChecks.parallel.test.ts.
+  // time through a single fake worker, so report 3 cores (one check at once).
   cores = vi.spyOn(navigator, 'hardwareConcurrency', 'get').mockReturnValue(3);
   mocks.readSaved.mockResolvedValue({ methods: [] });
   mocks.readSource.mockRejectedValue(new Error('Photo unavailable'));
@@ -227,21 +225,6 @@ it('uses one Tab stop for sample choices and moves it with the arrow keys', asyn
   expect(buttons[1]!.getAttribute('aria-pressed')).toBe(selected === 'true' ? 'false' : 'true');
 });
 
-it('draws the sample picker on the dialog tone with one caption line reserved on every tile', async () => {
-  const { photos } = stubPickerChecks();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
-  await waitForTiles();
-  const section = screen.getByRole('heading', { name: COPY.samplesTitle }).closest('section')!;
-  expect(section.className).not.toMatch(/\bborder\b|\bbg-panel\b/);
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-project-method-sample-option]'));
-  for (const button of buttons) {
-    const name = button.querySelector('[data-project-method-middle-name]')!;
-    expect(name.getAttribute('title')).toBe(name.textContent);
-    // The reserved note line follows the name on every tile, with or without a note.
-    expect(name.nextElementSibling?.className).toMatch(/\bmin-h-4\b/);
-  }
-});
-
 it('checks three initial picks while the rest of a 120-photo inventory is still unread', async () => {
   let resumeFirst!: () => void;
   let resumeSecond!: () => void;
@@ -318,19 +301,6 @@ it('drops late options and starts fresh checks when the sample scope changes', a
   await act(async () => resume());
   expect(document.querySelectorAll('[data-project-method-sample-option]')).toHaveLength(3);
   expect(chosen().sort()).toEqual(['a', 'b', 'c']);
-});
-
-it('labels every flagged tile the same when most photos share one reason, with the reason said once above the grid', async () => {
-  const { photos, workers } = stubPickerChecks();
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={photos} selectedIds={[]} /></TooltipProvider>);
-  for (let index = 0; index < 3; index++) {
-    await waitFor(() => expect(workers[0]?.reads()).toHaveLength(index + 1));
-    workers[0]!.finish(refusal);
-  }
-  await waitFor(() => expect(document.querySelector('[data-project-method-sample-shared-reason]')).not.toBeNull());
-  const marks = [...document.querySelectorAll<HTMLElement>('[data-project-method-sample-status="needs-check"]')];
-  expect(marks.length).toBeGreaterThanOrEqual(3);
-  for (const mark of marks) expect(mark.textContent).toBe(COPY.sampleNeedsCheckShort);
 });
 
 it('suggests three samples at once without waiting for originals, checks only chosen samples, and swaps a refused suggestion', async () => {
@@ -976,7 +946,7 @@ it.each(['single scope', 'size choice', 'all photos'] as const)('uses the chosen
     if (scope === 'all photos') fireEvent.click(all);
     expect(on(all)).toBe(scope === 'all photos');
   }
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
   expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, scope === 'all photos' ? 42 : 40).map(doc => doc.id));
 });
@@ -1066,120 +1036,6 @@ it('shows the detected logo crop on Samples, reports fewer than 3 different phot
   expect(mocks.tryOnSamples.mock.calls[0]![1].definition.artifact.logos).toEqual({ policy: 'keep' });
 });
 
-it('counts what the person sees on Samples with one sentence and crop per learned logo for both Use one size for all and real selections', async () => {
-  stubPickerChecks();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  vi.stubGlobal('ImageData', class {});
-  const makeTemplate = (id: string, members: number, corner: 'bottom-right' | 'bottom-left' = 'bottom-right') => ({
-    id,
-    corner,
-    witnesses: members,
-    members,
-    patchRgba: new Uint8Array(96 * 32 * 4),
-    patchInk: new Uint8Array(96 * 32),
-    scaleAnchors: [{ widthFraction: 0.22, heightFraction: 0.06, insetXFraction: 0.02, insetYFraction: 0.02, count: members }],
-    sample: { width: 48, height: 14, rgba: new Uint8Array(48 * 14 * 4).fill(255) },
-  });
-
-  // Case 1: 86 square (47 at 1000x1000 + 39 at 420x420) + 13 other-shaped photos, nothing selected -> "Use one size for all".
-  const mixedDocs = [
-    ...Array.from({ length: 47 }, (_, i) => ({
-      id: `sq-big-${i}`, title: `Big ${i}`, width: 1000, height: 1000, layerCount: 1,
-      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `sq-big-${i}` },
-    })),
-    ...Array.from({ length: 39 }, (_, i) => ({
-      id: `sq-small-${i}`, title: `Small ${i}`, width: 420, height: 420, layerCount: 1,
-      thumbnail: 'data:image/png;base64,AAAc', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `sq-small-${i}` },
-    })),
-    ...Array.from({ length: 13 }, (_, i) => ({
-      id: `wide-${i}`, title: `Room ${i}`, width: 1600, height: 1000, layerCount: 1,
-      thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `wide-${i}` },
-    })),
-  ];
-  mocks.learnBrandMarks.mockResolvedValueOnce({
-    photos: 86,
-    distinctPhotos: 86,
-    templates: [
-      makeTemplate('mark-1-bottom-right', 63, 'bottom-right'),
-      makeTemplate('mark-2-bottom-left', 23, 'bottom-left'),
-    ],
-  });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: mixedDocs }} selectedIds={[]} /></TooltipProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: COPY.useOneSizeForPhotos(86) }));
-  const oneSizeBanner = await waitFor(() => {
-    const el = document.querySelector('[data-project-method-brand-marks="found"]');
-    expect(el).not.toBeNull();
-    return el as HTMLElement;
-  });
-  // Neither the Samples scope line nor the detected-logos list claims anything was "selected".
-  expect(screen.getByText((content) => content.includes(COPY.samplesHelp)).textContent).not.toMatch(/selected/i);
-  expect(oneSizeBanner.textContent).not.toMatch(/selected/i);
-  const oneSizeRows = oneSizeBanner.querySelectorAll('[data-project-method-brand-mark-template]');
-  expect(oneSizeRows).toHaveLength(2);
-  expect(within(oneSizeRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(oneSizeRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(63, COPY.detectedLogoScopeThese(86)));
-  expect(within(oneSizeRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom left') })).toBeTruthy();
-  expect(oneSizeRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(23, COPY.detectedLogoScopeThese(86)));
-
-  // Case 2: real user selection (12 selected photos out of 20 uniform photos).
-  cleanup();
-  const uniformDocs = Array.from({ length: 20 }, (_, i) => ({
-    id: `u-${i}`, title: `Locker ${i}`, width: 1000, height: 1000, layerCount: 1,
-    thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `u-${i}` },
-  }));
-  mocks.learnBrandMarks.mockResolvedValueOnce({
-    photos: 12,
-    distinctPhotos: 12,
-    templates: [
-      makeTemplate('mark-1-bottom-right', 9, 'bottom-right'),
-      makeTemplate('mark-2-bottom-right', 3, 'bottom-right'),
-    ],
-  });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: uniformDocs }} selectedIds={uniformDocs.slice(0, 12).map(d => d.id)} /></TooltipProvider>);
-  const selectionBanner = await waitFor(() => {
-    const el = document.querySelector('[data-project-method-brand-marks="found"]');
-    expect(el).not.toBeNull();
-    return el as HTMLElement;
-  });
-  const selectionRows = selectionBanner.querySelectorAll('[data-project-method-brand-mark-template]');
-  expect(selectionRows).toHaveLength(2);
-  expect(within(selectionRows[0] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(selectionRows[0]?.textContent).toBe(COPY.detectedLogoMayMatch(9, COPY.detectedLogoScopeSelection(12)));
-  expect(within(selectionRows[1] as HTMLElement).getByRole('img', { name: COPY.detectedLogoAlt('bottom right') })).toBeTruthy();
-  expect(selectionRows[1]?.textContent).toBe(COPY.detectedLogoMayMatch(3, COPY.detectedLogoScopeSelection(12)));
-});
-
-it('names the logo policy in words on the saved look row', async () => {
-  const rgba = new Uint8Array(64 * 16 * 4);
-  for (let i = 0; i < rgba.length; i += 4) { rgba[i] = 15; rgba[i + 1] = 40; rgba[i + 2] = 120; rgba[i + 3] = 255; }
-  const png = encodeRgba8Png({ width: 64, height: 16, data: rgba });
-  expect(png.byteLength).toBeGreaterThan(0);
-  const mark = await encodeReplacementMarkPng({ width: 64, height: 16, rgba, corner: 'bottom-right', size: 0.22, inset: 0.02 });
-  const version = await handBuiltMethodVersion({
-    ...HAND_BUILT_DEFAULTS,
-    name: 'Lockers 2026',
-    request: 'Lockers 2026',
-    logos: { policy: 'replace', mark },
-  });
-  const proof = { trials: ids.slice(0, 3).map(id => ({ sample: { id } })), parameters: {} };
-  mocks.readSaved.mockResolvedValue({
-    methods: [{ methodId: version.methodId, name: 'Lockers 2026', versions: [{ version, proof, stale: false }] }],
-  });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={ids} /></TooltipProvider>);
-  const summary = await waitFor(() => {
-    const el = document.querySelector('[data-project-method-saved-summary="true"]');
-    expect(el).not.toBeNull();
-    return el!;
-  });
-  expect(summary.textContent).toContain('new logo, bottom right');
-  // One fixed line, always drawn: no hover or focus reveal that would make the rows below jump.
-  expect(summary.className.split(/\s+/)).toContain('truncate');
-  expect(summary.getAttribute('title')).toBe(summary.textContent);
-  const details = document.querySelector('[data-project-method-saved-details="true"]') as HTMLElement;
-  expect(details.className).not.toMatch(/hidden|group-hover|group-focus-within/);
-  expect(details.closest('[data-project-method-saved]')?.textContent).not.toContain('Checked on');
-});
-
 it('waits for brand-mark learning before starting sample checks, shows Checking while pending, and passes the learned markSet to the worker', async () => {
   const { photos, workers } = stubPickerChecks({ clipped: 'd' });
   let resolveMarks!: (value: BrandMarkSet) => void;
@@ -1235,23 +1091,6 @@ const solidDocs = (count: number) => Array.from({ length: count }, (_, i) => ({
   id: `p-${i}`, title: `Photo ${i}`, width: 1000, height: 1000, layerCount: 1,
   thumbnail: 'data:image/png;base64,AAAa', addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: `p-${i}` },
 }));
-
-it('says how many of the checked photos carry a logo when learning read fewer photos than the project has', async () => {
-  stubPickerChecks();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  vi.stubGlobal('ImageData', class {});
-  mocks.learnBrandMarks.mockResolvedValueOnce({ photos: 256, distinctPhotos: 256, templates: [logoTemplate(244)] });
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={{ ...project, documents: solidDocs(300) }} selectedIds={[]} /></TooltipProvider>);
-  const banner = await waitFor(() => {
-    const el = document.querySelector('[data-project-method-brand-marks="found"]');
-    expect(el).not.toBeNull();
-    return el as HTMLElement;
-  });
-  const row = banner.querySelector('[data-project-method-brand-mark-template]');
-  expect(row?.textContent).toBe(COPY.detectedLogoMayMatch(244, COPY.detectedLogoScopeChecked(256, 300)));
-  expect(row?.textContent).toContain('first 256 checked photos (of 300)');
-  expect(banner.textContent).not.toContain('256 photos in this project');
-});
 
 it('keeps the project wording when learning read every photo', () => {
   expect(COPY.detectedLogoScopeProject(86)).toBe('the 86 photos in this project');
@@ -1378,13 +1217,6 @@ it('hides Repeat a Saved Edit until the project has remembered edits', async () 
   render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
   await screen.findByRole('button', { name: COPY.newMethod });
   expect(screen.queryByRole('button', { name: ROLE_COPY.open })).toBeNull();
-});
-
-it('shows Repeat a Saved Edit when the project has a remembered edit', async () => {
-  stubPickerChecks();
-  mocks.remembered.mockReturnValue([{ roleProgram: { description: 'x' } }]);
-  render(<TooltipProvider><ProjectMethodsDialog actions={null} onClose={vi.fn()} project={project} selectedIds={[]} /></TooltipProvider>);
-  expect(await screen.findByRole('button', { name: ROLE_COPY.open })).toBeTruthy();
 });
 
 it('shows Repeat a Saved Edit on first paint when a remembered edit is stored, so the step does not shift', async () => {

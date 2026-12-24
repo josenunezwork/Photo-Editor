@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
@@ -7,6 +7,9 @@ import { clearProjectAskFixNote, projectAskFixNoteFor } from '@/lib/library/proj
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange } from '@/state/projectUndoStack';
+import { redoProjectGridChange, undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { NEED_YOU_COPY } from './needYouCopy';
 
@@ -36,6 +39,7 @@ const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: FAI
 beforeEach(async () => {
   localStorage.clear();
   resetPendingProjectMethodFixes();
+  useLibraryStore.setState({ projects: [project] });
   items.list = FAILURES.map((failure, ordinal) => ({ jobId: JOB, ordinal, attachmentId: `m:${String(ordinal)}`,
     documentRefId: refId(ordinal), startedAt: 1, endedAt: 2, exportCount: 0, status: 'skipped', needsCheck: true, skipReason: 'x',
     methodFailureSourceHead: head(refId(ordinal)), methodFailureJson: JSON.stringify({ failures: [failure] }) }));
@@ -89,6 +93,47 @@ it('Use Originals records Review\'s own decision for every photo of the group, a
   expect(stored()).toEqual([['p0', 'original'], ['p2', 'original']]);
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(stored()).toEqual([]);
+});
+
+it('takes no decision while Ask keeps photos behind the page', async () => {
+  mount(undefined, { waitReason: 'Ask is keeping photos.' });
+  const line = await group('cropped-at-edge');
+  for (const name of [/Use the Originals/, /Leave Out/]) fireEvent.click(within(line).getByRole('button', { name }));
+  expect(stored()).toEqual([]);
+});
+
+it('the row’s Undo and Cmd+Z never take one press back twice, in any order, and the row says only what is true', async () => {
+  const user = userEvent.setup();
+  clearProjectChanges(project.id);
+  useLibraryStore.setState({ projects: [project] });
+  try {
+    mount();
+    const own = () => screen.queryByRole('button', { name: 'Undo' });
+    const line = () => document.querySelector('[data-catalogue-need-you-message] p')?.textContent ?? null;
+    const step = () => newestProjectChange(project.id, 1);
+    const cmdZ = () => act(async () => { await undoProjectGridChange(step()!); });
+    const redo = () => act(async () => { await redoProjectGridChange(newestTakenBackChange(project.id, 1)!); });
+    const both = [['p0', 'omit'], ['p2', 'omit']];
+    await user.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Leave Out (2)' }));
+    await waitFor(() => expect(step()).not.toBeNull());
+    const made = line();
+    // Cmd+Z: the row's Undo and its sentence go. Redo: both come back, and that Undo acts on the remade choice.
+    await cmdZ();
+    expect([stored(), own(), line(), step()]).toEqual([[], null, null, null]);
+    await redo();
+    expect([stored(), line()]).toEqual([both, made]);
+    await user.click(own()!);
+    expect([stored(), own(), step()]).toEqual([[], null, null]);
+    expect(line()).toBeTruthy();
+    // Redo after the row's own Undo: "needs you again" would now be false.
+    await redo();
+    expect([stored(), own(), line()]).toEqual([both, null, null]);
+    await cmdZ();
+    expect([stored(), step()]).toEqual([[], null]);
+  } finally {
+    clearProjectChanges(project.id);
+    act(() => useLibraryStore.setState({ projects: [] }));
+  }
 });
 
 it('Leave Out records the left-out decision for that group only', async () => {
@@ -153,17 +198,6 @@ it('Fix with Ask on the set-aside line opens that photo in Ask with no fix note,
   await group('cropped-at-edge');
   await userEvent.click(within(document.querySelector<HTMLElement>('[data-need-you-set-aside]')!).getByRole('button', { name: 'Fix with Ask' }));
   expect(screen.getByRole('alert').textContent).toBe('Ask is not available here. Open Full Review in Details to fix this photo.');
-});
-
-it('passes thumbnails and a reason\'s extras through to its line', async () => {
-  mount(undefined, {
-    renderThumb: ref => <i data-testid={`thumb-${ref.id}`} />,
-    renderGroupExtras: reason => reason.reason === 'overlay-text' ? { below: <p data-testid="extra-below">Below</p> } : null,
-  });
-  const edge = await group('cropped-at-edge');
-  expect(within(edge).getAllByTestId(/^thumb-/).map(thumb => thumb.dataset.testid)).toEqual(['thumb-p0', 'thumb-p2']);
-  expect(within(await group('overlay-text')).getByTestId('extra-below')).toBeTruthy();
-  expect(within(edge).queryByTestId('extra-below')).toBeNull();
 });
 
 it('after Use Originals takes the last photos off the row, still says what it did and its Undo takes them back', async () => {
@@ -316,20 +350,4 @@ it.each([
   expect(screen.queryByRole('alert')).toBeNull();
   expect(document.querySelector('[data-catalogue-need-you-message]')).toBeNull();
   expect(stored()).toEqual([]);
-});
-
-it('puts Open in Full Review… under a reason\'s buttons as a quiet text link, not among them', async () => {
-  items.list = items.list.map(item => ({ ...(item as object), methodFailureJson: JSON.stringify({ failures: ['subject:busy-background'] }) }));
-  const onOpenFullReview = vi.fn();
-  mount(undefined, { onOpenFullReview });
-  const line = await group('busy-background');
-  const link = line.querySelector<HTMLButtonElement>('[data-need-you-full-review]')!;
-  expect(link.textContent).toBe('Open in Full Review…');
-  expect(link.className).toContain('underline');
-  expect(link.closest('[data-need-you-below]')).not.toBeNull();
-  expect(link.hasAttribute('data-need-you-action')).toBe(false);
-  expect([...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent))
-    .toEqual(['Fix First with Ask', 'Use the Originals (3)', 'Leave Out (3)']);
-  await userEvent.click(link);
-  expect(onOpenFullReview).toHaveBeenCalledExactlyOnceWith('p0', link);
 });

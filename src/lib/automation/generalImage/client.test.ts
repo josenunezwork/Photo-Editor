@@ -12,10 +12,11 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from './glassContentsIntent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
+import { GENERAL_IMAGE_ENGINE_PROBLEM_HEADER } from './engineProblem';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GeneralImageLayerSourceTransportError } from './layerSourceProtocol';
-import { GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
+import { GENERAL_IMAGE_MARKED_PHOTO_FEATURE, GENERAL_IMAGE_MARKED_PHOTO_HEADER, GENERAL_IMAGE_PASTE_ZONE_FEATURE, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageServiceRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
 const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
@@ -225,6 +226,19 @@ describe('paired image worker transport', () => {
     expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).pasteZone)
       .toBe(revision === GENERAL_IMAGE_PASTE_ZONE_FEATURE ? true : undefined);
   });
+  it.each([GENERAL_IMAGE_MARKED_PHOTO_FEATURE, 'unknown-revision', null])('negotiates the marked photo share only for the supported status header %s', async revision => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const status = {
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+      model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+      localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+      modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+    };
+    const headers = revision === null ? undefined : { [GENERAL_IMAGE_MARKED_PHOTO_HEADER]: revision };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), { headers })));
+    expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).markedPhoto)
+      .toBe(revision === GENERAL_IMAGE_MARKED_PHOTO_FEATURE ? true : undefined);
+  });
   it.each([GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE, 'unknown-revision', null])(
     'negotiates repair feasibility only for the supported worker header %s', async revision => {
       vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
@@ -251,8 +265,10 @@ describe('paired image worker transport', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-turn-refused', reason: 'invalid-json', receipt }), { status: 422 })));
     const client = createGeneralImageWorkerClient(uri);
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-json', receipt });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-repair-limit-reached' }), { status: 409 })));
-    await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'model-repair-limit-reached', receipt: null });
+    for (const code of ['model-repair-limit-reached', 'model-allowance-unconfirmed']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code }), { status: 409 })));
+      await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toMatchObject({ reason: code, receipt: null });
+    }
   });
   it('reads a closed refusal cause and refuses an unknown cause or key as an unrecognised body', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
@@ -269,6 +285,16 @@ describe('paired image worker transport', () => {
       expect(error).not.toBeInstanceOf(GeneralImageModelTurnError);
       expect(error).toMatchObject({ message: 'The local image worker refused the request (422 model-turn-refused).' });
     }
+  });
+  it('says why a new task was not admitted, in the closed form only, so its hold can be released', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const client = createGeneralImageWorkerClient(uri);
+    const refuse = (header: string) => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'model-provider-unavailable' }), { status: 503, headers: { [GENERAL_IMAGE_ENGINE_PROBLEM_HEADER]: header } })));
+      return expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects;
+    };
+    await refuse('sandbox-recovering;checked').toMatchObject({ reason: 'model-provider-unavailable', receipt: null, problem: { kind: 'sandbox-recovering', checked: true } });
+    await refuse('sandbox-recovering;text').toMatchObject({ reason: 'model-provider-unavailable', problem: null });
   });
   it('quarantines malformed receipts instead of treating them as unknown spend', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
@@ -392,6 +418,39 @@ describe('paired image worker transport', () => {
     })));
     await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, new AbortController().signal))
       .rejects.toMatchObject({ reason: 'invalid-proposal', receipt });
+  });
+  it('asks the engine to refuse a repeat only for an automatic second try, and reads the refusal as not sent', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const accepts: (string | null)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      accepts.push(new Headers(init?.headers).get('Accept'));
+      return Response.json({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'repeated-request' }, { status: 422 });
+    }));
+    const client = createGeneralImageWorkerClient(uri);
+    const request = { taskId: 'task', source: { width: 1, height: 1 } } as unknown as GeneralImageServiceRequest;
+    const partial = () => undefined;
+    for (const [listener, options] of [
+      [partial, undefined],
+      [partial, { refuseRepeat: true as const }],
+      [undefined, { refuseRepeat: true as const }],
+      [undefined, { run: '0-1' }],
+      [partial, { refuseRepeat: true as const, run: '0-1' }],
+      [undefined, { refuseRepeat: true as const, run: '0-1' }],
+    ] as const) {
+      await expect(client.imageEdit(request, new AbortController().signal, listener, undefined, options)).rejects.toMatchObject({ dispatch: 'notSent', reason: 'repeated-request' });
+    }
+    expect(accepts).toEqual([
+      'application/x-ndjson, application/json',
+      'application/x-ndjson, application/json; repeats=refused',
+      // Without a listener the reply stays plain: the mark and run id must not turn on streaming at the provider.
+      'application/json; repeats=refused, application/json',
+      'application/json; run=0-1, application/json',
+      'application/x-ndjson, application/json; repeats=refused; run=0-1',
+      'application/json; repeats=refused; run=0-1, application/json',
+    ]);
+    await expect(client.imageEdit(request, new AbortController().signal, undefined, undefined, { run: 'bad;run' }))
+      .rejects.toMatchObject({ dispatch: 'notSent', reason: 'invalid-request' });
+    expect(accepts).toHaveLength(6);
   });
   it('enforces the response byte limit on planner calls', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);

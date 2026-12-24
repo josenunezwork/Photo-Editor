@@ -1,9 +1,10 @@
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
+import { toggleTwoUp } from '@/state/twoUpStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
 import type { BlendMode } from '@/model/types';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
@@ -12,15 +13,18 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
+import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { redoCanvasDraft, undoCanvasDraft } from './canvasDraftUndo';
+import { HUB_KEEP_WAIT, hubKeepRunning } from './agentWorkspaceLayout';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -39,7 +43,7 @@ import {
 // chord's accessible spelling in `shortcutAria.ts` and the focus and scope rules in
 // `shortcutBoundaries.ts`; their public names are re-exported here. The shortcuts sheet
 // (`shortcutHelp.ts`) is not: it loads only when opened, and an edge from here makes it start-up code.
-// Readers that parse this file as text: src/model/toolRegistry.contract.test.ts.
+// Readers that parse this file as text: none.
 export {
   SHORTCUTS,
   TOOL_SHORTCUTS,
@@ -107,6 +111,8 @@ interface KeymapDialogs {
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
+  const draftTookHoldRef = useRef(false);
+
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
   useEffect(() => () => {
@@ -118,7 +124,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
     const opacityChord = { current: null as OpacityDigitChord | null, repeat: false };
     const onKeyDown = (event: KeyboardEvent) => {
       // Any key other than a bare digit ends a pending two-digit layer opacity.
-      if (!/^[0-9]$/.test(event.key) || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      if (!/^[0-9]$/.test(event.key) || (event.shiftKey && !shiftTypesDigit(event)) || event.metaKey || event.ctrlKey || event.altKey) {
         opacityChord.current = null;
       }
 
@@ -133,7 +139,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Editable controls own their text-editing chords. The palette stays global
       // everywhere else without stealing Cmd/Ctrl+K from inputs or rich editors.
+      // The open photo behind the page is the one Ask is saving: commands on it wait.
+      const refusedDuringKeep = () => {
+        if (!useEditorStore.getState().hubOpen || !hubKeepRunning()) return false;
+        event.preventDefault();
+        actions?.showToast?.(HUB_KEEP_WAIT, 'info');
+        return true;
+      };
       if (isCommandPaletteShortcut(event)) {
+        if (refusedDuringKeep()) return;
         dialogs.toggleCommandPalette();
         event.preventDefault();
         return;
@@ -148,6 +162,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       if (store.hubOpen && !editorKeymapAllowedInHub(event, actions?.canSaveCurrentDocumentInHub?.())) {
         return;
       }
+      if ((event.metaKey || event.ctrlKey) && ['n', 'o', 's'].includes(event.key.toLowerCase()) && refusedDuringKeep()) return;
 
       if (
         effectSoloOwnsEscape(event.key, store.effectSoloTarget)
@@ -201,7 +216,11 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        if (admitEdit()) store[historyShortcut]('press');
+        // Undo takes back the newest thing done, a draft step or a document edit, and Redo returns it. A hold that began on a draft
+        // stops there; only a new press reaches the document's own history.
+        if (!event.repeat) draftTookHoldRef.current = false;
+        if (historyShortcut === 'undo' ? undoCanvasDraft() : redoCanvasDraft()) draftTookHoldRef.current = true;
+        else if (!draftTookHoldRef.current && admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }
@@ -314,6 +333,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
             return;
           }
 
+          if (key === 'd') {
+            if (admitEdit()) store.reselect();
+            event.preventDefault();
+            return;
+          }
+
           if (key === 'i') {
             if (admitEdit()) store.invertSelection();
             event.preventDefault();
@@ -347,7 +372,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (event.key === '+') {
-            stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+            glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'in'));
             event.preventDefault();
             return;
           }
@@ -457,7 +482,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         // Filter ▸ Repeat. With a document open the chord never reaches the browser's Find bar.
         if (key === 'f') {
           if (hasDocument) {
-            if (admitEdit()) repeatLastFilter(actions?.showToast);
+            if (admitEdit()) repeatLastFilter(actions);
             event.preventDefault();
           }
           return;
@@ -550,25 +575,25 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (event.key === '0') {
-          actions?.fitToWindow();
+          if (actions) glideViewportChange(useEditorStore.getState, actions.fitToWindow);
           event.preventDefault();
           return;
         }
 
         if (event.key === '1') {
-          actions?.actualSize();
+          if (actions) glideViewportChange(useEditorStore.getState, actions.actualSize);
           event.preventDefault();
           return;
         }
 
         if (event.key === '+' || event.key === '=') {
-          stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+          glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'in'));
           event.preventDefault();
           return;
         }
 
         if (event.key === '-') {
-          stepViewportZoomAtCenter(useEditorStore.getState, 'out');
+          glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'out'));
           event.preventDefault();
           return;
         }
@@ -615,6 +640,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // Shift+Y sits beside Y (Before and After): two documents rather than two states of one. Zen shows no pane.
+      if (key === 'y') {
+        if (!event.repeat && !store.zenMode) toggleTwoUp();
+        event.preventDefault();
+        return;
+      }
+
       if (event.code === 'Backslash' && !event.shiftKey) {
         if (event.repeat) {
           return;
@@ -637,7 +669,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       // Bare digit keys set the active paint/fill tool's opacity when one is active,
       // or the active layer's opacity otherwise (1–9 → 10–90%, 0 → 100%; two quick digits → 0–99%).
-      if (/^[0-9]$/.test(event.key) && !event.shiftKey) {
+      if (/^[0-9]$/.test(event.key) && (!event.shiftKey || shiftTypesDigit(event))) {
         opacityChord.repeat = event.repeat;
         if (applyOpacityKey(store, Number(event.key), admitEdit, opacityChord)) {
           event.preventDefault();
@@ -665,6 +697,15 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           store.updateToolOptions(patch);
         }
 
+        event.preventDefault();
+        return;
+      }
+
+      // Shift+0–9 sets the paint tool's Flow, as the bare digits set its opacity. Shift changes the
+      // character, so this reads the physical digit. Keys that print "?", "+" or a bracket were claimed above; one
+      // that prints "/" (German and Spanish Shift+7) stays the Ask key, so it is left alone.
+      const flowDigit = event.shiftKey && !event.altKey && event.key !== '/' ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
+      if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit))) {
         event.preventDefault();
         return;
       }
@@ -843,6 +884,8 @@ export function clampBrushSize(value: number, tool?: ToolId, automatic = false):
 }
 
 export function brushSizeStep(size: number): number {
+  if (size >= 500) return 50;
+  if (size >= 200) return 20;
   if (size >= 96) return 10;
   if (size >= 32) return 5;
   return 1;
@@ -965,6 +1008,21 @@ export function applyOpacityKey(
   return true;
 }
 
+/** On a French keyboard the number row types digits only with Shift, so there Shift+1 is the plain digit 1. */
+function shiftTypesDigit(event: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>): boolean {
+  return event.shiftKey && event.code === `Digit${event.key}`;
+}
+
+/** Apply a Shift+0–9 key to the paint tools that have a Flow slider: 1–9 are 10–90%, 0 is 100%. */
+export function applyFlowKey(
+  store: Pick<ReturnType<typeof useEditorStore.getState>, 'activeTool' | 'updateToolOptions'>,
+  digit: number,
+): boolean {
+  if (!toolHasFamily(store.activeTool, 'paint-dab') || store.activeTool === 'smudge' || store.activeTool === 'heal') return false;
+  store.updateToolOptions({ brushFlow: digit === 0 ? 100 : digit * 10 });
+  return true;
+}
+
 /** Shift+Plus (`+`, or the Equal key) is `1`, Shift+Minus (`_`, or the Minus key) is `-1`; anything else `null`. */
 export function blendModeKeyDirection(
   event: Pick<KeyboardEvent, 'altKey' | 'code' | 'ctrlKey' | 'key' | 'metaKey' | 'shiftKey'>,
@@ -1037,7 +1095,7 @@ export function brushKeyAdjustment(
  */
 export function brushKeyPatch(
   activeTool: ToolId,
-  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize'>,
+  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>,
   adjustment: BrushKeyAdjustment,
 ): Partial<ToolOptionsState> | null {
   // The ring is the registry's `brush-cursor` family; a tool without one has no brush to resize.
@@ -1046,15 +1104,12 @@ export function brushKeyPatch(
   }
   const { direction } = adjustment;
   if (adjustment.kind === 'hardness') {
-    // Only where the options bar shows a hardness slider: Liquify has none, Pencil's
-    // edge is locked hard, and a brush/eraser tip brings its own edge.
-    const noHardness = activeTool === 'liquify' || activeTool === 'pencil'
-      || (activeTool === 'brush' && options.brushTipId !== null) || (activeTool === 'eraser' && options.eraserTipId !== null);
-    return noHardness ? null : brushHardnessKeyPatch(activeTool, options, direction);
+    return brushHasHardness(activeTool, options) ? brushHardnessKeyPatch(activeTool, options, direction) : null;
   }
-  if (activeTool === 'liquify') {
-    const next = Math.round(options.liquifySize + direction * brushSizeStep(options.liquifySize));
-    return { liquifySize: Math.min(LIQUIFY_SIZE_MAX, Math.max(LIQUIFY_SIZE_MIN, next)) };
+  const own = ownBrushSize(activeTool);
+  if (own) {
+    const next = Math.round(options[own.option] + direction * brushSizeStep(options[own.option]));
+    return { [own.option]: Math.min(own.max, Math.max(own.min, next)) };
   }
   const size = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   return { brushSize: clampBrushSize(size + direction * brushSizeStep(size), activeTool, options.healAutomatic === true) };

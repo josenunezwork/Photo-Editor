@@ -18,7 +18,7 @@ vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
 } }));
 const keep = vi.hoisted(() => ({ again: null as unknown }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ onComplete, onClose }: GeneralImageTaskHostProps) => <><button type="button" onClick={onClose}>close task</button><button type="button" onClick={() => {
+  GeneralImageTaskHost: ({ onComplete, onClose }: GeneralImageTaskHostProps) => <><button type="button" onClick={() => onClose()}>close task</button><button type="button" onClick={() => {
     const history = useEditorStore.getState().history;
     const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
     useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -32,6 +32,8 @@ const history = () => useEditorStore.getState().history;
 const layers = () => useEditorStore.getState().document!.layers.length;
 const keepAgainButton = () => screen.queryByRole('button', { name: COPY.keepAgain });
 const undoButton = () => screen.getByRole('button', { name: RESULT_COPY.undo });
+/** Undo and Keep Again swap in one place; each is held for a moment after the swap, so a deliberate press waits. */
+const settled = (button: () => HTMLElement | null) => waitFor(() => expect(button()?.getAttribute('aria-disabled')).toBeNull(), { timeout: 5_000 });
 
 function handle(publish = async (): Promise<GeneralImagePublication> => {
   useEditorStore.getState().addLayer({ name: 'Engine result' });
@@ -64,9 +66,15 @@ describe('Keep Again beside an undone engine result', () => {
     expect(keepAgainButton()).toBeNull();
     const withResult = layers();
     for (let round = 1; round <= 2; round += 1) {
+      await settled(undoButton);
       fireEvent.click(undoButton());
       expect(layers()).toBe(withResult - 1);
       expect(screen.getByRole('status').textContent).toContain(COPY.keptUndone);
+      // The second click of a double click on Undo does not keep the result again.
+      fireEvent.click(keepAgainButton()!);
+      expect(again.publish).toHaveBeenCalledTimes(round - 1);
+      expect(layers()).toBe(withResult - 1);
+      await settled(keepAgainButton);
       fireEvent.click(keepAgainButton()!);
       await waitFor(() => expect(undoButton()).toBeTruthy());
       expect(again.publish).toHaveBeenCalledTimes(round);
@@ -110,6 +118,7 @@ describe('Keep Again beside an undone engine result', () => {
       made.answer();
       act(() => { useEditorStore.getState().addLayer({ name: 'Other edit' }); });
     }
+    await settled(keepAgainButton);
     fireEvent.click(keepAgainButton()!);
     expect(await screen.findByText(COPY.keepAgainUnconfirmed)).toBeTruthy();
     expect(screen.queryByText(COPY.keptUndone, { exact: false })).toBeNull();
@@ -128,6 +137,7 @@ describe('Keep Again beside an undone engine result', () => {
   it('says why nothing was kept, and is not offered on another photo or after an unconfirmed Keep', async () => {
     const { lose } = await kept(async () => ({ status: 'stale' }));
     fireEvent.click(undoButton());
+    await settled(keepAgainButton);
     fireEvent.click(keepAgainButton()!);
     expect(await screen.findByText(COPY.keepAgainChanged)).toBeTruthy();
     expect(keepAgainButton()).toBeTruthy();

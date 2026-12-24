@@ -23,10 +23,11 @@
  *   forbids user data, so only codes and counts are recorded here.
  */
 
-import { countNoun } from '@/lib/shell/copyFormat';
+import { formatBytes } from '@/lib/document/documentStats';
+import { shortenName } from '@/lib/shell/copyFormat';
 
 import { recordDiagnostic } from './errorLog';
-import { STORAGE_FULL_OPERATION, storageFullMessage } from './storageFullCopy';
+import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION } from './storageFullCopy';
 import type { TiledRecoverySaveStatus } from './sessionRecovery';
 
 /**
@@ -63,14 +64,14 @@ export interface AutosaveTabProtectionEntry {
   readonly requiredBytes?: number;
 }
 
-const PROTECTED_SNAPSHOT: AutosaveProtectionSnapshot = Object.freeze({ code: 'protected', tabCount: 0 });
+export const PROTECTED_SNAPSHOT: AutosaveProtectionSnapshot = Object.freeze({ code: 'protected', tabCount: 0 });
 const EMPTY_UNPROTECTED_TABS: readonly AutosaveTabProtectionEntry[] = Object.freeze([]);
 
 const codeByTab = new Map<string, AutosaveProtectionCode>();
 const documentNameByTab = new Map<string, string>();
 const requiredBytesByTab = new Map<string, number>();
 const listeners = new Set<() => void>();
-let snapshot: AutosaveProtectionSnapshot = PROTECTED_SNAPSHOT;
+export let snapshot: AutosaveProtectionSnapshot = PROTECTED_SNAPSHOT;
 let unprotectedTabsSnapshot: readonly AutosaveTabProtectionEntry[] = EMPTY_UNPROTECTED_TABS;
 
 function computeSnapshot(): AutosaveProtectionSnapshot {
@@ -237,11 +238,6 @@ export function resetAutosaveProtection(): void {
   listeners.forEach((listener) => listener());
 }
 
-/** Stable snapshot, safe as a `useSyncExternalStore` getter. */
-export function autosaveProtectionSnapshot(): AutosaveProtectionSnapshot {
-  return snapshot;
-}
-
 /** Per-tab unprotected entries in memory only, safe as a `useSyncExternalStore` getter. */
 export function autosaveUnprotectedTabsSnapshot(): readonly AutosaveTabProtectionEntry[] {
   return unprotectedTabsSnapshot;
@@ -263,52 +259,6 @@ export interface AutosaveProtectionMeta {
 /** Action label offered on the one-time error toast when crash recovery cannot continue. */
 export const AUTOSAVE_SAVE_PROJECT_ACTION_LABEL = 'Save Project File';
 
-/**
- * Status-bar copy for an unprotected session, or `null` while everything is
- * healthy. Every string names the consequence ("unsaved work may not survive a
- * crash") and the one action that helps, because the condition is otherwise
- * indistinguishable from a working session.
- */
-export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): AutosaveProtectionMeta | null {
-  if (state.code === 'protected') {
-    return null;
-  }
-
-  const scope = state.tabCount === 1 ? '1 tab' : state.tabCount.toString() + ' tabs';
-
-  if (state.code === 'unavailable') {
-    return {
-      ariaLabel: 'Crash recovery is unavailable in this browser — save the project to keep your work',
-      label: 'Not protected',
-      tooltip: 'This browser is blocking storage, often because the window is private, so no crash-recovery copy can be saved — save the project to keep your work',
-    };
-  }
-
-  if (state.code === 'quota') {
-    return {
-      ariaLabel: 'Crash recovery is out of storage in ' + scope + ' — free space or save the project to keep your work',
-      label: 'Storage full',
-      tooltip: 'This browser is out of storage, so the crash-recovery copy could not be saved — check the storage meter, export projects you need to keep, then free space and edit again to retry',
-    };
-  }
-
-  if (state.code === 'limit') {
-    const limitScope = countNoun(state.tabCount, 'tab');
-
-    return {
-      ariaLabel: 'Crash recovery reached a limit in ' + limitScope + ' — in each affected tab, save the project to keep your work',
-      label: 'Recovery limit',
-      tooltip: 'The document is too large for a crash-recovery copy in ' + limitScope + ' — in each affected tab, save the project to keep your work',
-    };
-  }
-
-  return {
-    ariaLabel: 'Crash recovery failed in ' + scope + ' — save the project to keep your work',
-    label: 'Autosave failed',
-    tooltip: 'The crash-recovery copy could not be saved, so unsaved work may not survive a crash — save the project to keep your work',
-  };
-}
-
 /** Plain per-document notification copy paired with the Save Project action. */
 export function autosaveDocumentProtectionMessage(
   code: UnprotectedAutosaveCode,
@@ -317,7 +267,11 @@ export function autosaveDocumentProtectionMessage(
 ): string {
   const name = documentName?.trim() || 'Untitled';
   if (code === 'quota') {
-    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file, or delete old copies in File → Review Recovery Copies…';
+    // Not `storageFullMessage`: the editor notice shows four lines and hides the rest, so the name is bounded too.
+    const needs = requiredBytes !== undefined && Number.isFinite(requiredBytes) && requiredBytes > 0
+      ? ` (needs ${formatBytes(requiredBytes)})` : '';
+    return `${STORAGE_FULL_LEAD}, so ${STORAGE_FULL_OPERATION.recovery} for “${shortenName(name)}”${needs}. `
+      + 'Delete old copies, remove photos in Projects, or save the project file.';
   }
   if (code === 'unavailable') {
     return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;

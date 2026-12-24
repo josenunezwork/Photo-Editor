@@ -6,7 +6,8 @@ import type { OriginalReferenceCall } from './originalReferenceBinding';
 import type { GeneralImageProviderRefusal } from '@/lib/automation/generalImage/imageProviderRefusal';
 
 export interface GeneralImageImageService {
-  status(signal: AbortSignal): Promise<NonNullable<GeneralImageWorkerStatus['imageService']>>;
+  /** With the service a running task was approved for, says that one while it can still take the task. */
+  status(signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<NonNullable<GeneralImageWorkerStatus['imageService']>>;
   imageEditMany?(request: GeneralImageServiceRequest, count: 3, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<readonly GeneralImageServiceResult[]>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;
   originalReferenceCapability?():GeneralImageOriginalReferenceCapability;
@@ -23,11 +24,11 @@ export function createGeneralImageMixedBackend(options: Readonly<{
 }>): GeneralImageWorkerBackend {
   return {
     ...(options.providerRefusal ? { orderedImageProviders: true } : {}),
-    async status(signal) {
+    async status(signal, approvedService) {
       const status = await options.planner.status(signal);
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       let imageService: GeneralImageWorkerStatus['imageService'] = null;
-      try { imageService = await options.imageService.status(signal); }
+      try { imageService = await (approvedService ? options.imageService.status(signal, approvedService) : options.imageService.status(signal)); }
       catch (error) { if (signal.aborted) throw error; }
       if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       const {originalReference:_plannerReference,...plannerStatus}=status;
@@ -42,6 +43,7 @@ export function createGeneralImageMixedBackend(options: Readonly<{
     ...(options.imageService.imageEditWithOriginalReference?{imageEditWithOriginalReference:(request,signal,reference)=>options.imageService.imageEditWithOriginalReference!(request,signal,reference)} satisfies Pick<GeneralImageWorkerBackend,'imageEditWithOriginalReference'>:{}),
     ...(options.imageService.imageEditMany ? { imageEditMany: (request, count, signal, onPartial) => onPartial ? options.imageService.imageEditMany!(request, count, signal, onPartial) : options.imageService.imageEditMany!(request, count, signal) } satisfies Pick<GeneralImageWorkerBackend, 'imageEditMany'> : {}),
     imageEdit: (request, signal, onPartial) => onPartial ? options.imageService.imageEdit(request, signal, onPartial) : options.imageService.imageEdit(request, signal),
+    ...(options.planner.warmup ? { warmup: () => options.planner.warmup!() } satisfies Pick<GeneralImageWorkerBackend, 'warmup'> : {}),
     ...(options.planner.close ? { close: () => options.planner.close!() } satisfies Pick<GeneralImageWorkerBackend, 'close'> : {}),
   };
 }

@@ -4,9 +4,9 @@ import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { availableProjectName, reserveProjectName } from '@/lib/library/projectNames';
 import { DIRECTORY_SCAN_MAX_DEPTH, DIRECTORY_SCAN_MAX_FILES, PROJECT_DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
-import type { IngestSource } from '@/lib/library/bulkIngest';
 import type { LibraryProjectFolderSource } from '@/lib/library/types';
 import { findProjectContainingPhotos, findProjectLinkingFolder, type FolderMatch } from './hubFolderMatch';
+import { dropProjectBaseName } from '@/ui/hub/hubDropPreviews';
 
 /**
  * Several photos dropped on the open Project Hub become one new project instead of one editor tab each.
@@ -60,17 +60,6 @@ export function dropProjectName(input: Readonly<{
   return availableProjectName(dropProjectBaseName(input), new Set(input.existingNames));
 }
 
-function dropProjectBaseName(input: Pick<Parameters<typeof dropProjectName>[0], 'folderName' | 'now' | 'locale'>): string {
-  const folder = input.folderName?.trim() ?? '';
-  return folder || new Intl.DateTimeFormat(input.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(input.now);
-}
-
-/**
- * Stands in for the project id while a drop's photos are read: the project is saved only once they are,
- * so the import writes into a list in memory and never into a stored project.
- */
-export const DROP_STAGING_PROJECT_ID = 'hub-drop-staging';
-
 /**
  * Chooses the new project's name as {@link dropProjectName} does and holds it until `release`, which the
  * caller runs once the project is saved (the Library then lists the name) or the drop ends without one.
@@ -108,23 +97,6 @@ export interface DropProjectRequest {
    * this runs with that project instead. Anything uncertain still creates the project.
    */
   readonly onAlreadyInProject?: (match: FolderMatch) => void;
-}
-
-/**
- * What the import reads for each dropped photo: a granted folder's file by grant and path, a browser
- * file with its handle when it has one, otherwise the file alone (its pixels are then copied).
- */
-export function dropIngestSources(drop: Pick<DropProjectRequest, 'files' | 'handles' | 'folderSource' | 'paths' | 'sizes'>): IngestSource[] {
-  const grant = drop.folderSource && drop.paths ? { grantId: drop.folderSource.grantId, paths: drop.paths, sizes: drop.sizes } : null;
-  return drop.files.map((file, index) => {
-    const path = grant?.paths[index];
-    if (grant && path !== undefined) {
-      const size = grant.sizes?.[index];
-      return { file, folder: { grantId: grant.grantId, path, ...(size !== undefined ? { size } : {}) } };
-    }
-    const handle = drop.handles[index];
-    return handle ? { file, handle } : { file };
-  });
 }
 
 /** Saved with the new project: the desktop folder grant it was imported from, when there is one. */
@@ -220,20 +192,6 @@ export function subscribeDropProjectRequest(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** Extensions every desktop browser draws in an `<img>`; other photos (HEIC, TIFF, raw) wait as a grey tile. */
-const BROWSER_PREVIEW_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp'];
-
-export function canPreviewDroppedPhoto(file: Pick<File, 'name'>): boolean {
-  const lower = file.name.toLowerCase();
-  return BROWSER_PREVIEW_EXTENSIONS.some((extension) => lower.endsWith(extension));
-}
-
-/**
- * Tiles the landing draws: about two screens of the project grid. A folder drop can carry thousands of
- * photos, and each drawn tile decodes its whole file while the import is decoding the same files.
- */
-export const DROP_PREVIEW_LIMIT = 48;
-
 /**
  * The dropped files themselves, shown on the landing's tiles while their import runs. One object URL
  * per file the browser can draw among the first `limit`, by its position in the drop; `null` for the
@@ -253,31 +211,5 @@ export interface DropPreviews {
   claim(fileName: string): number;
 }
 
-type ObjectUrlApi = Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
+export type ObjectUrlApi = Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>;
 
-export function createDropPreviews(
-  files: readonly File[],
-  urlApi: ObjectUrlApi | null = typeof URL.createObjectURL === 'function' ? URL : null,
-  limit = DROP_PREVIEW_LIMIT,
-): DropPreviews {
-  const urls = files.map((file, index) => {
-    if (!urlApi || index >= limit || !canPreviewDroppedPhoto(file)) return null;
-    try { return urlApi.createObjectURL(file); } catch { return null; }
-  });
-  const live = new Set(urls.flatMap((url, index) => (url === null ? [] : [index])));
-  const claimed = new Set<number>();
-  const release = (index: number) => {
-    if (!live.delete(index)) return;
-    urlApi?.revokeObjectURL(urls[index]!);
-  };
-  return {
-    urls,
-    release,
-    releaseAll: () => { for (const index of [...live]) release(index); },
-    claim: (fileName) => {
-      const index = files.findIndex((file, position) => file.name === fileName && !claimed.has(position));
-      if (index >= 0) claimed.add(index);
-      return index;
-    },
-  };
-}

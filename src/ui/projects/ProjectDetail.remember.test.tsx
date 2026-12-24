@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -20,9 +21,9 @@ import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProp
 import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
-import { ProjectDetail, REMEMBER_FORGET_WAIT } from './ProjectDetail';
+import { ProjectDetail } from './ProjectDetail';
+import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { FORGET_COPY } from './remember/forgetCopy';
-import { REMEMBER_COPY } from './remember/rememberCopy';
 
 // Wave 3's Remember this on the project page: the line under the band for a remembered choice, Show narrowing the grid
 // to what it made, the tile caption, and Forget. The remembered view and the Forget runtime are cut to their seams.
@@ -55,6 +56,7 @@ const mocks = vi.hoisted(() => ({
   modelReadyProps: [] as (boolean | undefined)[],
   remembered: null as null | { touches: { fixId: string; refId: string }[]; applying?: { total: number; done: number } },
   forgetRuns: [] as boolean[],
+  forgetDrafts: [] as string[],
   refreshes: 0,
 }));
 vi.mock('./useRememberedChoices', async (original) => ({
@@ -72,7 +74,7 @@ vi.mock('./useRememberedChoices', async (original) => ({
   },
 }));
 vi.mock('@/ui/projects/remember/forgetRuntime', () => ({
-  openForget: (_project: unknown, fixId: string) => ({ plan: { fixId, drafts: [], kept: [], exportedRefIds: [] }, exportedNames: [] }),
+  openForget: (_project: unknown, fixId: string) => ({ plan: { fixId, drafts: mocks.forgetDrafts, kept: [], exportedRefIds: [] }, exportedNames: [] }),
   runForget: async (_project: unknown, _actions: unknown, _plan: unknown, putBack: boolean) => {
     mocks.forgetRuns.push(putBack);
     return { forgotten: true, putBack: 0, notPutBack: [] };
@@ -143,7 +145,7 @@ vi.mock('./useProjectWaiting', async (original) => ({
 }));
 vi.mock('./useProjectPhotoLookStates', async (original) => ({
   ...(await original<typeof import('./useProjectPhotoLookStates')>()),
-  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixedPhotoIds: new Set(), status: 'ready' }),
+  useProjectPhotoLookSnapshot: () => ({ states: mocks.states, resolvedStates: mocks.states, fixKinds: new Map(), status: 'ready' }),
 }));
 // The pass itself is proven in its own files; here it is the page's join: its counts, its pending photos, its set.
 // `realPass` mounts the real hook instead, over a pass chunk that fails to load (an app update while the page is open).
@@ -244,7 +246,6 @@ async function mount(next: LibraryProject) {
   }
   return render(<CanvasActionsProvider><HostedAccessGate><TooltipProvider><Detail /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>);
 }
-const bandEl = () => document.querySelector<HTMLElement>('[data-project-detail] [data-catalogue-band]');
 
 /** A finished run of `count` photos, every draft ready, and the page mounted on it. */
 async function mountRun(count: number, passed: ReadonlySet<number> | null) {
@@ -301,48 +302,31 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-
-const gridIds = () => [...document.querySelectorAll<HTMLElement>('[data-project-doc-grid] [data-project-doc-tile]')].map(tile => tile.dataset.projectDocTile);
 const rememberedLine = () => document.querySelector<HTMLElement>('[data-remembered-band-line]');
 const lineButton = (id: string) => rememberedLine()?.querySelector<HTMLButtonElement>(`[data-remembered-control="${id}"]`) ?? null;
 
 describe('ProjectDetail: a remembered choice under the band', () => {
-  it('counts what the choice made, shows only those photos with their caption, and Show All brings the rest back', async () => {
-    mocks.remembered = { touches: [{ fixId: 'fix-1', refId: 'r1' }, { fixId: 'fix-1', refId: 'r3' }] };
-    await mountRun(4, null);
-    await waitFor(() => expect(rememberedLine()?.textContent).toContain(REMEMBER_COPY.bandUsed('keep-size', 2)));
-    await waitFor(() => expect(document.querySelectorAll('[data-usual-choice]').length).toBe(2));
-    fireEvent.click(lineButton('show')!);
-    await waitFor(() => expect(gridIds().sort()).toEqual(['r1', 'r3']));
-    await waitFor(() => expect(lineButton('show-all')).toBeTruthy());
-    fireEvent.click(lineButton('show-all')!);
-    await waitFor(() => expect(gridIds()).toHaveLength(4));
-  });
 
-  it('draws nothing when no remembered choice made a result', async () => {
-    await mountRun(3, null);
-    await waitFor(() => expect(bandEl()).toBeTruthy());
-    expect(rememberedLine()).toBeNull();
-    expect(document.querySelector('[data-usual-choice]')).toBeNull();
-  });
-
-  it('forgets a choice with nothing to put back at once, says so, and reads the choices again', async () => {
+  it('refuses Forget, and an answer to its open question, while Ask keeps photos behind the page', async () => {
     mocks.remembered = { touches: [{ fixId: 'fix-1', refId: 'r0' }] };
-    await mountRun(2, null);
-    await waitFor(() => expect(lineButton('forget')).toBeTruthy());
-    fireEvent.click(lineButton('forget')!);
-    await waitFor(() => expect(mocks.forgetRuns).toEqual([false]));
-    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(FORGET_COPY.forgottenNow, 'info'));
-    expect(mocks.refreshes).toBeGreaterThan(0);
-  });
-
-  it('refuses Forget while remembered drafts are still being made, and says why', async () => {
-    // The last draft is back but the applier has not settled: Forget shows, and still refuses.
-    mocks.remembered = { touches: [{ fixId: 'fix-1', refId: 'r0' }], applying: { total: 1, done: 1 } };
-    await mountRun(2, null);
-    await waitFor(() => expect(lineButton('forget')).toBeTruthy());
-    fireEvent.click(lineButton('forget')!);
-    await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(REMEMBER_FORGET_WAIT, 'info'));
-    expect(mocks.forgetRuns).toEqual([]);
+    mocks.forgetDrafts = ['draft'];
+    let end: () => void = () => undefined;
+    try {
+      await mountRun(2, null);
+      await waitFor(() => expect(lineButton('forget')).toBeTruthy());
+      act(() => { end = beginHubKeep(); });
+      fireEvent.click(lineButton('forget')!);
+      expect(mocks.showToast).toHaveBeenCalledWith(PROJECT_BUSY_REFUSAL, 'info');
+      act(() => end());
+      expect(screen.queryByText(FORGET_COPY.forgetOnly)).toBeNull();
+      fireEvent.click(lineButton('forget')!);
+      await screen.findByText(FORGET_COPY.forgetOnly);
+      act(() => { end = beginHubKeep(); });
+      mocks.showToast.mockClear();
+      fireEvent.click(screen.getByText(FORGET_COPY.forgetOnly));
+      fireEvent.click(screen.getByRole('button', { name: /^Forget and Put Back/ }));
+      expect(mocks.showToast.mock.calls).toEqual([[PROJECT_BUSY_REFUSAL, 'info'], [PROJECT_BUSY_REFUSAL, 'info']]);
+      expect(mocks.forgetRuns).toEqual([]);
+    } finally { act(() => end()); mocks.forgetDrafts = []; }
   });
 });

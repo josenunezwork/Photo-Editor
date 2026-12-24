@@ -5,6 +5,7 @@ import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
+import { wholePhotoCallFitsServiceCeiling, wholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { countMaskAssetAreas } from '@/lib/automation/generalImage/regionOverlay';
 import type { GeneralImageRegionReference } from '@/lib/automation/generalImage/regionTypes';
@@ -13,17 +14,20 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { imageServiceDisplayName, isPaidApiPlanner, plannerDisplayName } from './generalImageDisplayNames';
 import type { GeneralImageProjectReferencePhoto } from './generalImageProjectReferences';
-import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipients, type GeneralImageSendExtraData } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
+import { generalImageScrollport, scrollTaskToStart } from './generalImageScrollport';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { engineProblemSentence } from './engineProblemCopy';
 import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -31,7 +35,7 @@ const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** Ask's quiet control: 28 px on a fine pointer, 44 px under a coarse one, with Ask's focus hue. */
 const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring`;
 /** One segment of the Point/Brush control: 28 px tall on a fine pointer, 44 px under a coarse one. */
-const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-6 min-w-12 items-center justify-center rounded-[6px] px-3 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11';
+const SEGMENT_CLASS = `${BUTTON_SEGMENT} ask-focus-ring min-w-12`;
 /** "logo" or "logos" as its own word or file-name part (my_logo.png, logo-v2), never inside another word (catalogo). */
 const LOGO_WORD = /(?:^|[^a-z])logos?(?![a-z])/iu;
 /** The Send button while the engine connects or the send is starting: flat and plainly disabled, not a dimmed orange. */
@@ -234,6 +238,8 @@ export interface GeneralImageSendCardReference {
 
 export interface GeneralImageSendCardProps {
   readonly goal: string;
+  /** Ask opened this card by itself after answering that it cannot do the request on this device: the card says why. */
+  readonly deviceCannot?: boolean;
   /** The paired engine, or null while it is being checked. */
   readonly worker: GeneralImageWorkerStatus | null;
   /** An on-device picture of the open photo; it goes nowhere. Null while none can be drawn. */
@@ -248,6 +254,8 @@ export interface GeneralImageSendCardProps {
   readonly requiredImageHoldMicros?: number;
   /** Regional edits send a focus crop around the marked area first; whole-photo sends remain behind an explicit per-turn click (ADR 0163). */
   readonly regionalCropScope?: boolean;
+  /** What each Send button would send beyond the fixed sentence (`extraDataOf`). */
+  readonly extraData?: GeneralImageSendExtraData;
   /** True when the current image limit came from a remembered tab setup and sits below the required hold. */
   readonly rememberedAllowance?: boolean;
   /** Remaining image-service allowance shown once next to Send ("· $2.00 left"); defaults to `maxImageCostMicros` when positive. */
@@ -261,6 +269,10 @@ export interface GeneralImageSendCardProps {
   /** Display-only translucent overlay aligned to `photoUrl` showing the marked area directly on the card thumbnail. */
   readonly areaOverlayUrl?: string | null;
   readonly hasMarkedArea?: boolean;
+  /** Why a follow-up to a kept edit stopped at this card, and what the request is limited to (`markNote` in the copy). */
+  readonly markNote?: string | null;
+  /** The area is one the engine found, not a mark the person made. */
+  readonly engineArea?: boolean;
   readonly areaToolMode?: 'idle' | 'point' | 'brush';
   readonly areaFinding?: boolean;
   readonly onAdjustArea?: (mode: 'point' | 'brush') => void;
@@ -283,6 +295,8 @@ export interface GeneralImageSendCardProps {
   readonly sending: boolean;
   /** Why the request cannot start yet, other than the photo the send button captures; null when it can. */
   readonly blockedReason: string | null;
+  /** Said beside the Send buttons after a press that sent nothing, because the card had not named everything. */
+  readonly stopNotice?: string | null;
   readonly onSend: (sharePreviews: boolean) => void;
   readonly onMoreOptions: () => void;
 }
@@ -295,7 +309,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, markNote = null, engineArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, stopNotice = null, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -331,6 +345,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
   const resolvedRegionSummary = regionData?.summary ?? regionSummary;
   const thumbnailMarked = hasMarkedArea || Boolean(areaOverlayUrl) || Boolean(resolvedRegionSummary);
   const cropFirst = Boolean(regionalCropScope ?? (hasMarkedArea || Boolean(regionData)));
+  const wholePhoto = service ? wholePhotoRoute(service, engineArea) : 'asks-first';
+  const extra = [...(extraData?.withPreview ?? []), ...(extraData?.wordsOnly ?? [])];
   const recipients = describeGeneralImageSendRecipients({
     plannerLabel,
     plannerPaidLimit,
@@ -338,6 +354,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     serviceLabel,
     approvedReferenceNames,
     cropFirst,
+    ...(service ? { wholePhoto, imageProvider: service.provider } : {}),
+    ...(extraData ? { extraData } : {}),
   });
   const showReferenceSection = Boolean(onAddReferenceFile || onAddProjectReference || references.length > 0);
   const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
@@ -366,6 +384,46 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         ? ASK_AREA_COPY.brushHint
         : null;
   const footerRef = useRef<HTMLElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  /** Native scrolling can leave a row inside the scrollport but under the sticky recipient and Send controls. */
+  function keepAboveFooter(target: Element | null | undefined) {
+    const footer = footerRef.current, body = footer?.closest<HTMLElement>('[data-general-image-body]');
+    if (!target || !footer || !body) return;
+    const scrollport = generalImageScrollport(body);
+    const visibleBottom = Math.min(footer.getBoundingClientRect().top, scrollport.getBoundingClientRect().bottom);
+    const overlap = target.getBoundingClientRect().bottom + 4 - visibleBottom;
+    if (overlap > 0) scrollport.scrollTop += overlap;
+  }
+  // The footer grows with what it has to say; in a short window that must not hide the price.
+  useLayoutEffect(() => {
+    keepAboveFooter(cardRef.current?.querySelector('[data-general-image-paid-hold="send-card"]'));
+  }, [recipients.plannerSentence, recipients.imageServiceSentence, stopNotice]);
+  // Sending greys the pressed button and then takes the card away, and the browser would drop keyboard focus to the page:
+  // the card holds it while it sends, and the turn it stood in after that.
+  const send = (sharePreview: boolean) => {
+    if (cardRef.current?.contains(document.activeElement)) cardRef.current.focus({ preventScroll: true });
+    onSend(sharePreview);
+  };
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    // Looked up as it leaves: the panel is moved to its turn after the card is first built.
+    return () => { if (card && document.activeElement === card) card.closest<HTMLElement>('[data-ask-now-turn]')?.focus({ preventScroll: true }); };
+  }, []);
+  // In a short window the sticky footer covers most of the card: open on its first lines, where the cost and limit are.
+  // The card is built before its place in the thread is laid out, so this waits until it is on screen; it looks again
+  // when the connection answers, because the image service's lines are what make the card tall.
+  const hasService = Boolean(service);
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card || typeof IntersectionObserver === 'undefined') return undefined;
+    const shown = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      shown.disconnect();
+      scrollTaskToStart(card);
+    });
+    shown.observe(card);
+    return () => shown.disconnect();
+  }, [hasService]);
   const connecting = !connected && !modelMissing && !problemBlocks;
   const flatSend = connecting || sending;
   const referenceNoun = LOGO_WORD.test(goal) || references.some(ref => LOGO_WORD.test(ref.name)) ? 'logo' : 'reference';
@@ -381,16 +439,16 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     addReferenceRef.current?.focus();
   }, [referencePickerOpen]);
   const areaPreview = regionOverlayUrl
-    ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded-[8px] object-contain" />
+    ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded object-contain" />
     : (thumbnailMarked || cropFirst) && photoUrl && areaOverlayUrl
-      ? <div data-general-image-send-area-preview="true" className="relative mx-auto max-h-36 w-fit max-w-full overflow-hidden rounded-[8px]">
+      ? <div data-general-image-send-area-preview="true" className="relative mx-auto max-h-36 w-fit max-w-full overflow-hidden rounded">
         <img src={photoUrl} alt={COPY.areaPreviewAlt} className="block max-h-36 w-auto max-w-full object-contain" />
         <img src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
       </div>
       : null;
-  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} className="inline-flex shrink-0 gap-0.5 rounded bg-control-fill p-0.5">
+  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} className={SEGMENT_TRACK}>
     {(['point', 'brush'] as const).map(mode => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
-      className={`${SEGMENT_CLASS} ${areaToolMode === mode ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+      className={SEGMENT_CLASS}
       disabled={sending || areaFinding} onClick={() => onAdjustArea(mode)}>{mode === 'point' ? ASK_AREA_COPY.pointToolShort : ASK_AREA_COPY.brushToolShort}</button>)}
   </div> : null;
   const addReferenceButton = onAddReferenceFile || onAddProjectReference ? (
@@ -426,7 +484,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             {areaTools}
           </div>
         </div>
-        {markEmpty && !areaToolHint ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
+        {markEmpty && !areaToolHint && markNote === null ? <p className="text-[11px] leading-4 text-secondary">{COPY.markAreaHint}</p> : null}
         {areaPreview}
         {hasMarkedArea && onClearArea ? <button type="button" data-general-image-send-area-clear="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={onClearArea}>{COPY.removeArea}</button> : null}
         {areaToolHint ? <p role="status" data-general-image-send-area-hint="true" className="text-[11px] leading-4 text-secondary">{areaToolHint}</p> : null}
@@ -463,7 +521,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                   key={photo.id}
                   type="button"
                   data-general-image-send-project-photo={photo.id}
-                  className="btn btn-ghost focus-ring ask-focus-ring flex min-h-9 min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-ghost focus-ring ask-focus-ring mo-press flex min-h-9 min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                   disabled={sending || !canAddMoreReferences}
                   onClick={() => {
                     setReferencePickerOpen(false);
@@ -471,8 +529,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                   }}
                 >
                   {photo.thumbnailUrl
-                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-7 w-9 shrink-0 rounded-[4px] object-contain" />
-                    : <span aria-hidden="true" className="h-7 w-9 shrink-0 rounded-[4px] border border-dashed border-border" />}
+                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-7 w-9 shrink-0 rounded-sm object-contain" />
+                    : <span aria-hidden="true" className="h-7 w-9 shrink-0 rounded-sm border border-dashed border-border" />}
                   <span className="min-w-0 flex-1 truncate">{photo.title}</span>
                   <span className="shrink-0 text-[11px] tabular-nums text-secondary">{dimensionText(photo.width, photo.height)}</span>
                 </button>
@@ -541,21 +599,17 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               onChange={event => onRememberReferencesForProjectChange(event.target.checked)}
             />
           ) : null}
+          {canRememberReferencesForProject && rememberReferencesForProject ? <p className="pl-6 text-[11px] leading-4 text-secondary"
+            data-general-image-send-remember-note="true">{COPY.useForThisProjectNote}</p> : null}
         </div> : null}
       </div> : null;
   // The card's body scrolls inside the panel while the footer stays sticky flush with the scrollport bottom
   // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath). Focus
   // moves to the section itself when the card opens, so it draws no ring; its 12 px border encloses the footer too.
-  return <section tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
-    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => {
-      const scrollport = event.currentTarget.closest<HTMLElement>('[data-general-image-body]');
-      const footer = footerRef.current;
-      if (!scrollport || !footer) return;
-      // Native focus scrolling can leave a row inside the scrollport but under the sticky recipient and Send controls.
-      const visibleBottom = Math.min(footer.getBoundingClientRect().top, scrollport.getBoundingClientRect().bottom);
-      const overlap = event.target.getBoundingClientRect().bottom + 4 - visibleBottom;
-      if (overlap > 0) scrollport.scrollTop += overlap;
-    }}>
+  return <section ref={cardRef} tabIndex={-1} aria-label={COPY.region} aria-describedby={markNote ? `${id}-mark-note` : undefined} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
+    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => keepAboveFooter(event.target)}>
+      {deviceCannot ? <p data-general-image-send-device-cannot="true" className="py-2 text-[11px] leading-4 text-secondary">{COPY.deviceCannot}</p> : null}
+      {markNote ? <p id={`${id}-mark-note`} data-general-image-send-mark-note="true" className="py-2 text-[11px] leading-4 text-secondary">{markNote}</p> : null}
       <div className="flex min-w-0 items-center gap-2.5 py-3">
         <div
           data-general-image-send-photo-container="true"
@@ -592,7 +646,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               ref={limitInputRef}
               id={`${id}-image-cost`}
               aria-invalid={allowanceTooLow || undefined}
-              className="control-field focus-ring ask-focus-ring h-7 w-[5.5rem] rounded bg-control-fill px-2 text-right text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
+              className={FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' ask-focus-ring w-[5.5rem]'}
               type="text"
               inputMode="decimal"
               value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}
@@ -637,7 +691,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">
             {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
             {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{
-              cropFirst && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros < minSingleImageHoldMicros
+              cropFirst && wholePhoto === 'asks-first' && wholePhotoCallFitsServiceCeiling(service) && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros <= minSingleImageHoldMicros
                 ? COPY.sharedImageServiceRegionalDetail(rawServiceName, generalImageMoney(effectiveRequiredHoldMicros), generalImageMoney(minSingleImageHoldMicros))
                 : COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))
             }</p> : null}
@@ -645,6 +699,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
             {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
             <p>{COPY.noSharing}</p>
             <p>{COPY.modelSharing}</p>
+            {extra.includes('looks') ? <p>{COPY.savedLooksSharing}</p> : null}
+            {extra.includes('earlier-edits') ? <p>{COPY.earlierEditsSharing}</p> : null}
             {routing ? <p className="break-words">{routing}</p> : null}
             <p>{COPY.previewsMeaning}</p>
             <p>{imageServiceActive ? COPY.imageServiceOn : COPY.imageServiceOff}</p>
@@ -664,8 +720,10 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <div data-general-image-send-recipient="true" className="grid min-w-0 grid-cols-1 gap-1.5 text-[12px] leading-4">
           {worker.workerId === REPLAY_ENGINE_WORKER_ID ? <p data-general-image-send-stand-in="true" className="break-words font-semibold text-primary">{COPY.standIn}</p> : null}
           <div data-general-image-send-recipient-row="planner" className="grid min-w-0 gap-0.5">
-            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.plannerRecipientLabel}</span>{recipients.plannerName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.plannerName}</span> : null}</p>
-            <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} className="min-h-8 break-words text-secondary">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</p>
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.plannerRecipientLabel}</span>{recipients.plannerName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.plannerName}</span> : null}{recipients.plannerCost ? <span data-general-image-send-planner-cost="true" className="text-[11px] text-secondary">{recipients.plannerCost}</span> : null}</p>
+            {/* The other button's sentence is laid out unseen in the same cell, so the row and the Send buttons never move. */}
+            <p data-general-image-send-planner-recipient={wordsOnlyChoice ? 'words-only' : 'with-preview'} data-other-choice={wordsOnlyChoice ? recipients.plannerSentence : recipients.plannerWordsOnlySentence}
+              className="grid min-w-0 break-words text-secondary after:invisible after:min-w-0 after:[grid-area:1/1] after:content-[attr(data-other-choice)]"><span className="min-w-0 [grid-area:1/1]">{wordsOnlyChoice ? recipients.plannerWordsOnlySentence : recipients.plannerSentence}</span></p>
           </div>
           {recipients.imageServiceSentence ? <div data-general-image-send-recipient-row="image-service" className="grid min-w-0 gap-0.5">
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"><span className="font-semibold text-primary">{COPY.imageServiceRecipientLabel}</span>{recipients.imageServiceName ? <span data-general-image-send-recipient-name="true" className="min-w-0 break-words text-[11px] text-secondary">{recipients.imageServiceName}</span> : null}</p>
@@ -687,15 +745,16 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </p> : null}
       {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
       {/* Said once, beside the greyed Send buttons, so the reason and its fix are never scrolled out under the footer. */}
-      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded-[8px] bg-warn-surface p-2 text-[11px] leading-4 text-primary">
+      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded bg-warn-surface p-2 text-[11px] leading-4 text-primary">
         <p>{rememberedAllowance
           ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
           : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
         {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
       </div> : null}
+      {stopNotice ? <p role="status" data-general-image-send-stopped="true" className="break-words text-[12px] leading-4 text-primary">{stopNotice}</p> : null}
       {/* Marked so the thread's Latest pill never sits between Send with Photo and the words-only choice. */}
       <div data-ask-pill-avoid="true" className="grid gap-1">
-        <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => onSend(true)}>
+        <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => send(true)}>
           {flatSend ? <>
             <span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={SPIN_WORKING} ask={true} /></span>
             <span>{sending ? COPY.sending : COPY.connecting}</span>
@@ -706,13 +765,13 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <button
           type="button"
           data-general-image-send-without-preview="true"
-          className="btn btn-ghost focus-ring ask-focus-ring justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
+          className="btn btn-ghost focus-ring ask-focus-ring mo-press justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
           disabled={disabled}
           onPointerEnter={() => setWordsOnlyChoice(true)}
           onPointerLeave={() => setWordsOnlyChoice(false)}
           onFocus={() => setWordsOnlyChoice(true)}
           onBlur={() => setWordsOnlyChoice(false)}
-          onClick={() => onSend(false)}
+          onClick={() => send(false)}
         >
           {COPY.sendWithoutPhoto}
         </button>

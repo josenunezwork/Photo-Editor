@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { refineSubjectCutout } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { edgeRefinementGrid, edgeRefinementMask, edgeRefinementSeed, refinementMask } from '@/lib/selection/refinementMask';
+import { refinementMask } from '@/lib/selection/refinementMask';
+import { edgeRefinementGrid, edgeRefinementMask, edgeRefinementSeed } from '@/lib/selection/edgeRefinementMask';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import { ensureSelectionBlockSummary } from '@/model/selectionBlockSummary';
 

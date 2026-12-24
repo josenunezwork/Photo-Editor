@@ -13,10 +13,13 @@ export const PROJECT_LINKED_COPY = {
   saveProjectFile: 'Save Project File',
   viewProject: 'View Project',
   savedToProjects: (name: string) => `Saved “${name}” to Projects.`,
+  savedIn8Bit: 'Projects keep 8 bits per channel, so this 16-bit photo was saved there in 8. Save Project As… keeps 16.',
   firstSaveFailed: 'Could not confirm the save. Your edits are still open. Check Projects before trying again.',
   firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',
+  pictureRefused: 'The photo could not be drawn with all its edits, usually because graphics memory is full. Nothing was saved to Projects, and your edits are still open. Close other documents and try again, or save the photo as a file from the File menu.',
   saveCopy: 'Save a Copy as File…',
+  saveProjectAs: 'Save Project As…',
   saveTo: (name: string) => `Save to ${name}`,
   finishEditing: 'Finish the current editing action before saving to the project.',
   saveBusy: 'Another project save is in progress. Try again when it finishes.',
@@ -25,6 +28,7 @@ export const PROJECT_LINKED_COPY = {
   renderedMeaning: 'A rendered version keeps the appearance in one layer. The original file stays available.',
   saveMeaning: 'Save a version of this photo. Existing versions and the original file stay available.',
   saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab. Try again.',
+  unreadableProject: 'This edit was not saved. The project holds something this version of GIMPshop can’t read, and saving could lose it. Your edit is still open in this tab. To keep it, use File > Save a Copy as File… before you reload the page to update GIMPshop.',
   stalePhoto: 'This photo changed in another tab.',
   stalePhotoLocal: 'This photo changed in the project since you opened it.',
   conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
@@ -50,11 +54,20 @@ export function isProjectPhotoConflictMessage(message: string | null): boolean {
   return message === PROJECT_LINKED_COPY.stalePhoto || message === PROJECT_LINKED_COPY.stalePhotoLocal;
 }
 
+/** Matched by name, so that this copy never loads the Library database. */
+export function isUnreadableProjectRefusal(error: unknown): boolean {
+  return error instanceof Error && error.name === 'ProjectFromNewerVersionError';
+}
+
 export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_LINKED_COPY.failed): string {
   if (error instanceof StorageFullError) return error.message;
+  if (isUnreadableProjectRefusal(error)) return PROJECT_LINKED_COPY.unreadableProject;
+  // Matched by name, so that this copy never loads the engine.
+  if (error instanceof Error && error.name === 'AdjustmentAreaRefusedError') return PROJECT_LINKED_COPY.pictureRefused;
   if (error instanceof Error && [
     PROJECT_LINKED_COPY.changed,
     PROJECT_LINKED_COPY.firstSaveChanged,
+    PROJECT_LINKED_COPY.pictureRefused,
     PROJECT_LINKED_COPY.full,
     PROJECT_LINKED_COPY.saveBusy,
     PROJECT_LINKED_COPY.finishEditing,

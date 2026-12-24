@@ -1,21 +1,24 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { MoreHorizontal, Plus } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { clsx } from 'clsx';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_SCALE_LIMITS, exportScaleForSide, exportSideRange, type ExportSizeLimits } from '@/lib/export/exportSizeLimits';
 import {
   exportScaleLabel, exportTargetDimensions,
   MAX_EXPORT_QUEUE_ITEMS, nextFreeExportScale, suggestedExportSuffix,
-} from '@/lib/export/workspace';
+} from '@/lib/export/exportSizePresets';
 import {
   Checkbox, DraftNumberInput, Dropdown, IconButton, NumberInput, Tooltip, TooltipIconButton,
   type DropdownItem,
 } from '@/ui/primitives';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import type { ExportQueueAction, ExportQueueDraft, ExportQueueRow } from './exportWorkspaceModel';
 import { EXPORT_FLOW_COPY } from './exportFlowCopy';
 import { ExportOptionsDisclosure } from './ExportOptionsDisclosure';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { EXPORT_WORKSPACE_COPY as COPY, exportActionLabel, exportQueueEditLabel, exportQueueIncludeLabel, exportQueueRemoveLabel, exportQueueSuffixLabel, exportScaleOverLimit, exportUnavailableDimensionLabel } from './exportWorkspaceCopy';
 
 const FOCUS_SURFACE_SELECTOR = '[data-gimpshop-focus-layer="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -279,7 +282,6 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         </div>
       </div> : null}
       {showDimensions ? <ClampNotice text={sizeNoticeText ?? limitNote} /> : null}
-      {showDimensions ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FLOW_COPY.resampler}</p> : null}
       {showDimensions && !dimensionsAvailable ? <p className="text-[11px] leading-4 text-secondary" id="export-dimensions-unavailable">{source.unavailableReason}</p> : null}
       {simple ? null : <>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -292,7 +294,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               <button
                 aria-description={refusal}
                 aria-disabled={refusal ? 'true' : undefined}
-                className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[12px] font-medium tabular-nums text-secondary transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] aria-disabled:cursor-default aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100 [@media(pointer:coarse)]:h-9"
+                className={`${BUTTON_CHIP} tabular-nums`}
                 key={scale}
                 onClick={() => { if (!refusal) onEdit({ type: 'add', scale }); }}
                 title={refusal}
@@ -357,7 +359,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
                     aria-describedby={descriptionId}
                     aria-invalid={Boolean(row.error)}
                     aria-label={exportQueueSuffixLabel(index)}
-                    className="focus-ring h-7 min-w-0 w-full rounded border-0 bg-elevated px-2 font-mono text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)] [@media(pointer:coarse)]:h-9"
+                    className={TEXT_FIELD_CLASS.panel + ' font-mono'}
                     disabled={deepColor}
                     maxLength={32}
                     onChange={(event) => onEdit({ type: 'suffix', id: row.id, suffix: event.currentTarget.value })}

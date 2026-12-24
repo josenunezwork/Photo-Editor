@@ -24,19 +24,15 @@ const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
 const TEST_RELEVANT_CHANGE = /\.(?:[cm]?[jt]sx?|json|css|scss|html|glsl|vert|frag|wgsl|py|sh|wasm|onnx|txt|csv|svg)$/;
 const EXPLICIT_EXT = /\.(?:[cm]?[jt]sx?|json|css|scss|html|glsl|vert|frag|wgsl|py|sh|wasm|onnx|tflite|txt|csv|svg)$/;
-const VITEST_TEST_FILE = /^(?:src\/.*\.test\.tsx?|(?:scripts|tests\/unit)\/.*\.test\.ts)$/;
+/** Heavy tests (`*.heavy.test.*`) run only through `npm run test:heavy`. */
+const VITEST_TEST_FILE = /^(?!.*\.heavy\.test\.)(?:src\/.*\.test\.tsx?|(?:scripts|tests\/unit)\/.*\.test\.ts)$/;
 const EXTENSIONS = [
   '.ts', '.tsx', '.mts', '.mjs', '.js', '.jsx', '.json',
   '/index.ts', '/index.tsx', '/index.mts', '/index.mjs', '/index.js',
 ];
 const FALLBACK_BASE_REFS = ['origin/main', 'main'];
 
-const PHOTO_WALKING_BASENAMES = new Set([
-  'projectMethodShare.test.ts',
-  'methodLocalCapabilityParity.test.ts',
-  'methodLocalRunner.test.ts',
-  'capability-author.test.ts',
-]);
+const PHOTO_WALKING_BASENAMES = new Set(['capability-author.test.ts']);
 const PHOTO_CATALOGUE_BASENAME = /^methodLocalMarginText\.catalogue-[^/]+\.test\.ts$/;
 
 /** Normalize path separators to POSIX `/` and strip leading `./`. @param {string} value */

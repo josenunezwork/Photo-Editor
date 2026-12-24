@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
+import { eslintPlugin as edges } from './scripts/gate/edges/edges.mjs';
 
 /**
  * The lint tier (IMP56 Stage A).
@@ -115,7 +116,7 @@ export default tseslint.config(
       '.tmp/**',
       // Lane evidence directories that `.gitignore` keeps local: their scratch scripts can stay on
       // disk after a lane ends. Keep this list in step with the lane-evidence block in `.gitignore`;
-      // any other .artifacts/ file is still linted (scripts/eslint-artifacts.lint.test.ts).
+      // any other .artifacts/ file is still linted.
       '.artifacts/bootcut2/**',
       '.artifacts/bootcut3/**',
       '.artifacts/bootweight/**',
@@ -133,6 +134,14 @@ export default tseslint.config(
 
   js.configs.recommended,
   ...tseslint.configs.recommended,
+
+  // Package order, network doors and giant files. A landing lints only its changed files, so this is where a new
+  // violation stops before merge; `npm run edges:check` holds the whole tree to the same records.
+  {
+    files: ['{src,scripts,desktop}/**/*.{ts,tsx,js,mjs}', 'vite.config.ts'],
+    plugins: { edges },
+    rules: { 'edges/structure': 'error' },
+  },
 
   {
     files: ['**/*.{ts,tsx,js,mjs}'],
@@ -413,7 +422,7 @@ export default tseslint.config(
   // documents for `no-restricted-imports` — so configuring `no-restricted-syntax` here with only the
   // layering selectors would silently un-guard the record vocabulary across all of `src/lib`,
   // `src/engine`, `src/model` and `src/tools`. Both halves are shared constants precisely so this
-  // composition cannot drift; `eslintLayering.lint.test.ts` proves both still fire from here.
+  // composition cannot drift.
   {
     files: LOWER_LAYER_FILES,
     // Both exemptions of the block above are repeated for the same replace-not-merge reason: the

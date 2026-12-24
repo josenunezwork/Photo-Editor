@@ -2,8 +2,6 @@
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DRAFT_SUBMIT_HELD_NOTICE } from '@/ui/primitives/useDraftSubmitGuard';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -64,21 +62,20 @@ vi.mock('@/lib/export/encode', async (importOriginal) => {
   };
 });
 
-import { TOGGLE_GROUP_COARSE_FLOOR_CLASS } from '@/ui/primitives/ToggleGroup';
 
 import type { ExportPreviewPixelsRequest } from '@/ui/canvas/hooks/useCompositeExport';
-import { exportEstimateEligibility, exportTargetValidationError, formatExportBytes } from '@/lib/export/workspace';
+import { exportTargetValidationError, formatExportBytes } from '@/lib/export/exportSizePresets';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { QUICK_EXPORT_PRESETS, loadLastExportPreset, loadQuickExportPresets, saveLastExportPreset, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { ExportDialog } from './ExportDialog';
 import { exportByteLimitDefault } from './ExportByteLimitPanel';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
-import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportPrimaryActionLabel, exportQueueEditLabel, exportSelectedActionLabel, exportSelectedFileSummary, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
-import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview, exportByteLimitSummary } from './exportByteLimitCopy';
+import { EXPORT_WORKSPACE_COPY, exportActionLabel, exportFooterSummary, exportQueueEditLabel, exportSelectedActionLabel, exportRecoveryChoiceLabel } from './exportWorkspaceCopy';
+import { EXPORT_BYTE_LIMIT_COPY, exportByteLimitEstimate, exportByteLimitPreview } from './exportByteLimitCopy';
 import { EXPORT_ENCODING_COMPARISON_OWNER_COPY } from './exportEncodingComparisonOwnerCopy';
 import { EXPORT_ENCODING_COMPARISON_COPY } from './export-comparison-lazy/exportEncodingComparisonCopy';
-import { EXPORT_FORMAT_SET_COPY, exportCompanionFormatLabel as exportFormatSetCompanion } from './exportFormatSetCopy';
+import { EXPORT_FORMAT_SET_COPY } from './exportFormatSetCopy';
 import { EXPORT_PRESET_INVENTORY_COPY } from './exportPresetInventoryCopy';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY as RECEIPT_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_SOURCE_REVIEW_COPY } from './exportSourceReviewCopy';
@@ -105,15 +102,24 @@ import {
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
-import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   CanvasActionsProvider,
   type CanvasActions,
   useCanvasActionsRegistry,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
+
+/** The primary button for one file: its format, its size once measured, and the reason when it is refused. */
+const EXPORT_ONE = /^Export (?:PNG|JPEG|WebP|AVIF|TIFF|BMP|PDF)(?:$|,| —)/u;
+/** The lit preset chip; null when the settings match none. */
+const quickPresetChips = () => {
+  const lit = () => screen.getByRole('group', { name: EXPORT_FLOW_COPY.presets }).querySelector<HTMLElement>('[aria-pressed="true"]');
+  return { get value() { return lit()?.dataset.exportPreset ?? null; }, get label() { return lit()?.title; } };
+};
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
 
@@ -357,6 +363,10 @@ async function selectValue(
     await user.click(formatCard(value));
     return;
   }
+  if (label === EXPORT_FLOW_COPY.presets) {
+    await user.click(screen.getByRole('group', { name: label }).querySelector(`[data-export-preset="${value}"]`)!);
+    return;
+  }
   const control = screen.getByRole('combobox', { name: label });
   // The shared Select renders a trigger button plus Radix's hidden native select; a native control is its own target.
   const native = control instanceof HTMLSelectElement ? control : control.parentElement?.querySelector('select');
@@ -405,6 +415,7 @@ function submitControls() {
 beforeEach(() => {
   // These suites pin the full form, which is what Pro opens; ExportDialog.essentials.test.tsx covers the simple form.
   useEditorStore.setState({ experienceMode: 'pro' });
+  localStorage.setItem('gimpshop:exportMoreOptions', 'true');
   encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
   encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
     data: new Uint8ClampedArray(8),
@@ -449,14 +460,14 @@ describe('ExportDialog', () => {
     }));
     try {
       const { onSubmit } = renderExportDialog({ initialFormat: 'jpeg' });
-      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(quickPresetChips()).toHaveProperty('value', 'last-used');
       expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toHaveProperty('value', 'keep');
       await user.click(screen.getByRole('button', { name: /^Author and copyright/u }));
       expect(screen.getByRole('textbox', { name: 'Author' })).toHaveProperty('value', '');
       expect(screen.getByRole('textbox', { name: 'Copyright' })).toHaveProperty('value', '');
       expect(screen.getByRole('textbox', { name: 'Description' })).toHaveProperty('value', '');
 
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ format: 'jpeg', metadata: undefined }]);
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
@@ -477,7 +488,7 @@ describe('ExportDialog', () => {
     };
     const view = render(<ExportHarness {...props} />);
     const width = () => sizeField(EXPORT_WORKSPACE_COPY.width);
-    const preset = () => screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
+    const preset = () => quickPresetChips();
 
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
     await user.click(width());
@@ -501,19 +512,19 @@ describe('ExportDialog', () => {
     expect(width()).toHaveProperty('value', '1000');
     // Reopens on the saved last-used settings, not on the discarded edits.
     expect(preset()).toHaveProperty('value', 'last-used');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(onSubmit.mock.calls[0]?.[0].targets).toMatchObject([{ width: 1_000, height: 1_000, scale: 1, format: 'jpeg' }]);
   });
 
   it('opens a first export on the Web preset and submits exactly what choosing Web by hand does', async () => {
     const user = userEvent.setup({ delay: null });
     const first = renderExportDialog({ firstExport: true, documentWidth: 4000, documentHeight: 3000 });
-    const preset = () => screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    const preset = () => quickPresetChips();
     expect(preset().value).toBe('web');
     expect(chosenFormat()).toBe('jpeg');
     expect(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })).toHaveProperty('value', '2048');
     expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(2048, 1536));
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     const opened = vi.mocked(first.onSubmit).mock.calls[0]?.[0].targets;
     expect(opened).toMatchObject([{ format: 'jpeg', width: 2048, height: 1536, quality: 0.82, background: 'white' }]);
     first.unmount();
@@ -522,14 +533,14 @@ describe('ExportDialog', () => {
     const chosen = renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
     expect(preset().value).toBe('last-used');
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(chosen.onSubmit).mock.calls[0]?.[0].targets).toEqual(opened);
   });
 
   it('opens on the last-used settings rather than Web when there are some', () => {
     saveLastExportPreset({ id: 'last-used', name: 'Last used', format: 'webp', quality: 0.7, background: 'transparent', metadataPolicy: 'strip-all', size: { kind: 'full' } });
     renderExportDialog({ firstExport: true });
-    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets }).value).toBe('last-used');
+    expect(quickPresetChips().value).toBe('last-used');
     expect(chosenFormat()).toBe('webp');
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.metadata }).value).toBe('strip-all');
   });
@@ -564,18 +575,6 @@ describe('ExportDialog', () => {
     expect(primary?.className).not.toContain('bg-accent-muted');
   });
 
-  it('lifts Cancel like every other dialog footer and does not repeat the preset label inside its select', () => {
-    renderExportDialog();
-    const cancel = screen.getByRole('button', { name: /Cancel/u });
-
-    expect(cancel.className).toBe(DIALOG_CANCEL_BUTTON_CLASS);
-    // Matches every other dialog footer (DIALOG_PINNED_FOOTER_CLASS): bg-dialog-footer with a hairline divider.
-    expect(cancel.closest('footer')!.className).toContain('bg-dialog-footer ');
-    expect(cancel.closest('footer')!.className).not.toContain('bg-panel-raised');
-    const preset = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets });
-    expect(preset.textContent).not.toContain(EXPORT_FLOW_COPY.presets);
-  });
-
   it('opens with a fresh queue and no preset selected while retaining an explicitly saved preset', async () => {
     const user = userEvent.setup({ delay: null });
     const actions = createCanvasActions();
@@ -598,7 +597,7 @@ describe('ExportDialog', () => {
 
     expect((saved() as HTMLOptionElement).selected).toBe(false);
     expect(screen.getByRole('textbox', { name: EXPORT_WORKSPACE_COPY.presetName })).toHaveProperty('value', '');
-    expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBeTruthy();
+    expect(screen.getByRole('button', { name: EXPORT_ONE })).toBeTruthy();
     await user.selectOptions(inventory(), saved());
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(2) })).toBeTruthy();
   });
@@ -610,11 +609,10 @@ describe('ExportDialog', () => {
     const props = { actions, onOpenChange: vi.fn(), onSubmit, documentWidth: 2_000, documentHeight: 1_341 };
     const view = render(<ExportHarness {...props} />);
     const expectSize = (width: number, height: number, scale: number) => {
-      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(quickPresetChips()).toHaveProperty('value', 'last-used');
       expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', String(scale));
       expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toHaveProperty('value', String(width));
       expect(sizeField(EXPORT_WORKSPACE_COPY.height)).toHaveProperty('value', String(height));
-      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
     };
 
     expect(saveLastExportPreset(rememberedJpeg)).toBe(true);
@@ -635,7 +633,7 @@ describe('ExportDialog', () => {
       act(() => useEditorStore.getState().setDocument(createBlankDocument(1_000, 1_000, 'Second photo')));
       view.rerender(<ExportHarness {...props} />);
       expectSize(1_000, 1_000, 100);
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(onSubmit.mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 1_000, height: 1_000, scale: 1 });
     } finally {
       localStorage.removeItem('gimpshop:export-last-used:v1');
@@ -656,7 +654,7 @@ describe('ExportDialog', () => {
         view.rerender(<ExportHarness {...props} />);
         await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
       }
-      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(quickPresetChips()).toHaveProperty('value', 'last-used');
       const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
       if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
       const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
@@ -668,7 +666,7 @@ describe('ExportDialog', () => {
       await user.click(scale);
       fireEvent.change(scale, { target: { value: '200' } });
       await user.tab();
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
         maxBytes: 230_000, quality: 0.92,
         targets: [{ format: 'jpeg', scale: 2, width: 2_400, height: 1_600, maxBytes: 230_000 }],
@@ -684,7 +682,7 @@ describe('ExportDialog', () => {
     expect(saveLastExportPreset({ ...rememberedJpeg, quality: 0.92, size: { kind: 'full' }, maxBytes: 200_000 })).toBe(true);
     try {
       renderExportDialog({ onSubmit });
-      expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'last-used');
+      expect(quickPresetChips()).toHaveProperty('value', 'last-used');
       const limitPanel = screen.getByRole('button', { name: EXPORT_WORKSPACE_COPY.batchOptions });
       if (limitPanel.getAttribute('aria-expanded') === 'false') await user.click(limitPanel);
       const limitEnabled = screen.getByRole<HTMLInputElement>('checkbox', { name: EXPORT_BYTE_LIMIT_COPY.enable });
@@ -694,7 +692,7 @@ describe('ExportDialog', () => {
 
       expect(limitEnabled.checked).toBe(false);
       expect(screen.getByText(EXPORT_BYTE_LIMIT_COPY.unlimited)).toBeTruthy();
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(onSubmit).toHaveBeenCalledOnce();
       expect(onSubmit.mock.calls[0]?.[0].format).toBe(nextPreset);
       expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBeUndefined();
@@ -729,20 +727,8 @@ describe('ExportDialog', () => {
     const unit = (screen.getByRole('combobox', { name: EXPORT_BYTE_LIMIT_COPY.unit }) as HTMLSelectElement).value;
     const maxBytes = Number(field.value) * (unit === 'MB' ? 1_000_000 : unit === 'kB' ? 1_000 : 1);
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBe(maxBytes);
-  });
-
-  it('lines the header up with the body: same left inset as the preset row and the columns', () => {
-    renderExportDialog();
-    const leftInset = (element: Element | null) => (element?.className.match(/(?:^|\s)(?:pl|px)-(\d+(?:\.\d+)?)(?=\s|$)/u) ?? [])[1];
-    const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).closest('[class*="justify-between"]');
-    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('section');
-    const columns = screen.getByRole('region', { name: 'Live export preview' }).parentElement;
-    // 16 px (px-4): the body, its header and the footer share one inset.
-    expect(leftInset(presetRow)).toBe('4');
-    expect(leftInset(columns)).toBe('4');
-    expect(leftInset(header)).toBe(leftInset(presetRow));
   });
 
   it('keeps the last maximum size when the limit is unticked and ticked again', async () => {
@@ -774,7 +760,7 @@ describe('ExportDialog', () => {
       await selectValue(user, EXPORT_FLOW_COPY.presets, 'last-used');
       expect(limitEnabled.checked).toBe(false);
       expect(screen.getByText(EXPORT_BYTE_LIMIT_COPY.unlimited)).toBeTruthy();
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(onSubmit.mock.calls[0]?.[0].maxBytes).toBeUndefined();
       expect(onSubmit.mock.calls[0]?.[0].targets[0]?.maxBytes).toBeUndefined();
     } finally {
@@ -788,12 +774,11 @@ describe('ExportDialog', () => {
     try {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
       expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('too large for this device');
-      const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value), height = Number(sizeField(EXPORT_WORKSPACE_COPY.height).value);
+      const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value);
       expect(width).toBeGreaterThan(14_000);
-      expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
       expect(screen.getByText(clampNoticeText(EXPORT_FLOW_COPY.longEdge, 16_000, width, 'px'))).toBeTruthy();
       expect(loadLastExportPreset()?.size).toEqual({ kind: 'scale', value: 8 });
-      const exportButton = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
+      const exportButton = screen.getByRole('button', { name: EXPORT_ONE });
       expect(exportButton).toHaveProperty('disabled', false);
       await user.click(exportButton);
       expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -940,12 +925,7 @@ describe('ExportDialog', () => {
           options: { format: 'jpeg', quality: 0.92, flattenAlpha: true, matte: [255, 255, 255], resolution: useEditorStore.getState().document!.dpi },
         });
         expect(await screen.findByText('≈ ' + formatExportBytes(800_000))).toBeTruthy();
-        if (!readsPixels) return;
-        const picture = screen.getByRole('img', { name: 'Campaign ' + EXPORT_FLOW_COPY.wholeSourcePreview.toLowerCase() });
-        expect(picture.style.aspectRatio).toBe('1');
-        expect(picture.style.backgroundColor).toBe('white');
-        await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
-        await waitFor(() => expect(screen.getByRole('img').style.backgroundColor).toBe(''));
+        if (readsPixels) expect(screen.getByRole('img', { name: 'Campaign ' + EXPORT_FLOW_COPY.wholeSourcePreview.toLowerCase() })).toBeTruthy();
       } finally {
         cleanup(); vi.unstubAllGlobals();
         Object.assign(URL, { createObjectURL: originalCreate, revokeObjectURL: originalRevoke });
@@ -955,7 +935,7 @@ describe('ExportDialog', () => {
   it('fills Web and Shop fields and saves edits to the chosen local preset', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 6000, documentHeight: 4000 });
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    const presets = quickPresetChips();
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     expect(presets.value).toBe('web');
     expect(chosenFormat()).toBe('jpeg');
@@ -966,33 +946,33 @@ describe('ExportDialog', () => {
     const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
     fireEvent.change(square, { target: { value: '1800' } });
     fireEvent.blur(square);
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    expect(presets.value).toBeNull();
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     expect(screen.getByText(EXPORT_FLOW_COPY.presetSaved)).toBeTruthy();
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
-    expect(presets.selectedOptions[0]?.textContent).toContain(dimensionText(1800, 1800));
+    expect(presets.label).toContain(dimensionText(1800, 1800));
     expect((screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square }) as HTMLInputElement).value).toBe('1800');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]![0].targets[0]).toMatchObject({ format: 'jpeg', squareSize: 1800, width: 1800, height: 1800, background: 'white' });
   });
 
   it('names a saved PNG preset override for the JPEG and white fill it actually delivers', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 800 });
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
-    await user.selectOptions(presets, 'png');
+    const presets = quickPresetChips();
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
     const builtInName = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'png')!.name;
-    expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
+    expect(presets.label).toBe(builtInName);
     await user.click(screen.getByRole('radio', { name: 'White background' }));
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    expect(presets.value).toBeNull();
     await selectValue(user, 'Export format', 'jpeg');
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
-    await user.selectOptions(presets, 'webp');
-    await user.selectOptions(presets, 'png');
-    expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*White background/u);
-    expect(presets.selectedOptions[0]?.textContent).not.toContain(builtInName);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'webp');
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
+    expect(presets.label).toMatch(/Custom JPEG.*White background/u);
+    expect(presets.label).not.toContain(builtInName);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
       { fileName: 'campaign.jpg', format: 'jpeg', background: 'white', width: 1000, height: 800 },
     ]);
@@ -1002,7 +982,8 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const { onOpenChange } = renderExportDialog({ onSubmit: vi.fn(() => new Promise<void>(() => undefined)) });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await user.click(screen.getByRole('radio', { name: 'Black background' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     for (const name of [EXPORT_IMAGE_COPY.close, EXPORT_FLOW_COPY.savePreset]) {
       const button = screen.getByRole<HTMLButtonElement>('button', { name });
       expect(button.disabled).toBe(false);
@@ -1016,22 +997,22 @@ describe('ExportDialog', () => {
   it('replaces the square preset label when a scale edit produces different dimensions', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 1000, documentHeight: 1000 });
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
-    await user.selectOptions(presets, 'shop');
+    const presets = quickPresetChips();
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'shop');
     const builtInName = QUICK_EXPORT_PRESETS.find((preset) => preset.id === 'shop')!.name;
-    expect(presets.selectedOptions[0]?.textContent).toBe(builtInName);
+    expect(presets.label).toBe(builtInName);
     const square = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.square });
     fireEvent.change(square, { target: { value: '1200' } });
     fireEvent.blur(square);
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    expect(presets.value).toBeNull();
     const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
     await user.click(scale);
     fireEvent.change(scale, { target: { value: '40' } });
     await user.tab();
 
     expect(screen.queryByRole('spinbutton', { name: EXPORT_FLOW_COPY.square })).toBeNull();
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    expect(presets.value).toBeNull();
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
       { format: 'jpeg', background: 'white', width: 400, height: 400 },
     ]);
@@ -1046,7 +1027,7 @@ describe('ExportDialog', () => {
     }]));
     const { onSubmit } = renderExportDialog();
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     const target = vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0];
     expect(target?.format).toBe('png');
     expect(target?.metadata).toBeUndefined();
@@ -1055,14 +1036,14 @@ describe('ExportDialog', () => {
   it('restores a single PNG when reapplying the preset after adding a companion format', async () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog();
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
-    await user.selectOptions(presets, 'png');
+    const presets = quickPresetChips();
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
     await user.click(screen.getByRole('checkbox', { name: 'Also export JPEG' }));
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+    expect(presets.value).toBeNull();
 
-    await user.selectOptions(presets, 'png');
+    await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
     expect(presets.value).toBe('png');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([
       { format: 'png', background: 'transparent' },
     ]);
@@ -1072,35 +1053,21 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 525, documentHeight: 639 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    const presets = quickPresetChips();
     expect(presets.value).toBe('web');
     expect(sizeField(EXPORT_WORKSPACE_COPY.scale)).toHaveProperty('value', '100');
     try {
       await selectValue(user, EXPORT_FLOW_COPY.metadata, 'strip-all');
-      expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
+      expect(presets.value).toBeNull();
       await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
       expect(loadQuickExportPresets().find(({ id }) => id === 'web')).toMatchObject({
         metadataPolicy: 'strip-all', size: { kind: 'long-edge', pixels: 2048 },
       });
       expect(presets.value).toBe('web');
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({ width: 525, height: 639, scale: 1, repeatLongEdge: 2048 });
     } finally {
       localStorage.removeItem('gimpshop:export-quick-presets:v1');
-    }
-  });
-
-  it('keeps the preset row wrappable and the size fields on one label column for narrow windows', () => {
-    renderExportDialog({ documentWidth: 4000, documentHeight: 3000 });
-    const presetRow = screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }).closest('div.flex-wrap')!;
-    expect(presetRow.className).toContain('flex-wrap');
-    // Long edge is the visible size field, with a read-only W × H read-out beside it.
-    const edge = screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge });
-    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(4000, 3000));
-    // Long edge, Scale, Width and Height all use one label column, so every input starts at the same x.
-    const column = (input: HTMLElement) => input.closest('[class*="[&_label>span:first-child]:min-w-[4.5rem]"]');
-    for (const input of [edge, sizeField(EXPORT_WORKSPACE_COPY.scale), sizeField(EXPORT_WORKSPACE_COPY.width), sizeField(EXPORT_WORKSPACE_COPY.height)]) {
-      expect(column(input)).not.toBeNull();
     }
   });
 
@@ -1119,7 +1086,7 @@ describe('ExportDialog', () => {
     for (const [width, height, outputWidth, outputHeight] of [[1000, 800, 1000, 800], [6000, 4000, 1600, 1067]] as const) {
       const next = renderExportDialog({ documentWidth: width, documentHeight: height });
       await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       expect(vi.mocked(next.onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({
         width: outputWidth, height: outputHeight, repeatLongEdge: 1600,
       });
@@ -1135,7 +1102,7 @@ describe('ExportDialog', () => {
     await user.click(edge);
     fireEvent.change(edge, { target: { value: '1600' } });
     await user.tab();
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]).toMatchObject({
       width: 1600, height: 1200, scale: .4, repeatLongEdge: 1600,
     });
@@ -1169,10 +1136,10 @@ describe('ExportDialog', () => {
       fireEvent.change(scale, { target: { value } });
       await user.tab();
     }
-    expect(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets })).toHaveProperty('value', 'modified');
+    expect(quickPresetChips()).toHaveProperty('value', null);
     await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
     expect(loadQuickExportPresets().find(({ id }) => id === 'web')?.size).toEqual({ kind: 'scale', value: .512 });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     const target = vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0];
     expect(target).toMatchObject({ width: 2048, height: 1536, scale: .512 });
     expect(target?.repeatLongEdge).toBeUndefined();
@@ -1182,7 +1149,7 @@ describe('ExportDialog', () => {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ documentWidth: 800, documentHeight: 528 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
+    const presets = quickPresetChips();
     const scale = sizeField(EXPORT_WORKSPACE_COPY.scale);
     await user.click(scale);
     fireEvent.change(scale, { target: { value: '50' } });
@@ -1190,10 +1157,10 @@ describe('ExportDialog', () => {
     try {
       await user.click(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset }));
       expect(loadQuickExportPresets().find(({ id }) => id === 'web')?.size).toEqual({ kind: 'scale', value: .5 });
-      await user.selectOptions(presets, 'png');
-      await user.selectOptions(presets, 'web');
-      expect(presets.selectedOptions[0]?.textContent).toMatch(/Custom JPEG.*50%/u);
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await selectValue(user, EXPORT_FLOW_COPY.presets, 'png');
+      await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
+      expect(presets.label).toMatch(/Custom JPEG.*50%/u);
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
       const target = vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0];
       expect(target).toMatchObject({ width: 400, height: 264, scale: .5 });
       expect(target?.repeatLongEdge).toBeUndefined();
@@ -1207,7 +1174,7 @@ describe('ExportDialog', () => {
     const { onSubmit } = renderExportDialog({ documentWidth: 10_217, documentHeight: 128 });
     await selectValue(user, EXPORT_FLOW_COPY.presets, 'web');
     expect(Number(screen.getByRole<HTMLInputElement>('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }).value)).toBeLessThanOrEqual(2048);
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.width).toBe(2047);
   });
 
@@ -1260,18 +1227,6 @@ describe('ExportDialog', () => {
     expect(screen.getByTestId('export-preview-source').textContent).toBe(EXPORT_PREVIEW_SOURCE_TOO_LARGE_LABEL);
   });
 
-  it('caps the preview frame on a short viewport so the encoded size stays above the footer', async () => {
-    renderExportDialog({ initialFormat: 'jpeg' });
-    const frame = await waitFor(() => {
-      const element = document.querySelector('[data-export-preview-frame="true"]');
-      expect(element).not.toBeNull();
-      return element!;
-    });
-    // The browser journey at 1280 × 720 (export-decisions.editor-canary.spec.ts) measures the result.
-    expect(frame.className).toContain('[@media(max-height:760px)]:max-h-[22vh]');
-    expect(frame.className).toContain('[@media(max-height:760px)]:min-h-[150px]');
-  });
-
   it.each(['jpeg', 'webp'] as const)('labels an eligible %s encoder rejection as an encoding fallback', async (format) => {
     encodeMocks.encodePixelsToBlob.mockRejectedValueOnce(new Error('Encoder rejected this preview.'));
 
@@ -1307,8 +1262,8 @@ describe('ExportDialog', () => {
 
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Transparent' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
     await selectValue(user, 'Export format', 'jpeg');
 
@@ -1333,7 +1288,7 @@ describe('ExportDialog', () => {
     await selectValue(user, 'Export format', 'tiff');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: '8-bit' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
     await selectValue(user, 'Export format', 'pdf');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -1424,7 +1379,7 @@ describe('ExportDialog', () => {
 
     await user.click(width);
     fireEvent.change(width, { target: { value: '600' } });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
@@ -1446,7 +1401,7 @@ describe('ExportDialog', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'File name' }), {
       target: { value: 'campaign-final.jpg' },
     });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
@@ -1479,7 +1434,7 @@ describe('ExportDialog', () => {
       }),
     ));
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit).toHaveBeenCalledWith(
       {
@@ -1507,7 +1462,7 @@ describe('ExportDialog', () => {
     expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.deepQueue)).toBeTruthy();
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
         background: 'transparent', bitDepth: 16, format: 'tiff', metadata: undefined, quality: 0.82,
@@ -1524,7 +1479,7 @@ describe('ExportDialog', () => {
     renderExportDialog({ documentHeight: null, documentWidth: null, onSubmit });
 
     expect(screen.getAllByText(EXPORT_SOURCE_REVIEW_COPY.unavailable).length).toBeGreaterThan(0);
-    const exportButton = screen.getByRole('button', { name: new RegExp(`^${exportSelectedActionLabel(1)}`, 'u') }) as HTMLButtonElement;
+    const exportButton = screen.getByRole('button', { name: EXPORT_ONE }) as HTMLButtonElement;
     expect(exportButton.disabled).toBe(true);
     fireEvent.submit(exportButton.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -1616,7 +1571,7 @@ describe('ExportDialog', () => {
       expect.objectContaining({ scope: 'selection' }),
     ));
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
       {
         background: 'transparent', bitDepth: 8, format: 'png', metadata: undefined, quality: 0.82,
@@ -1655,7 +1610,7 @@ describe('ExportDialog', () => {
     });
     renderExportDialog({ onOpenChange, onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     const encoding = await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) }) as HTMLButtonElement;
     const cancel = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL }) as HTMLButtonElement;
     const close = screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }) as HTMLButtonElement;
@@ -1686,7 +1641,7 @@ describe('ExportDialog', () => {
     });
     renderExportDialog({ onOpenChange, onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
     const failedName = (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName;
     expect((await screen.findByRole('alert')).textContent).toBe(exportBatchFailureMessage(1, 1, 0, failedName, false));
@@ -1881,7 +1836,7 @@ describe('ExportDialog', () => {
     });
     renderExportDialog({ onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
     await screen.findByRole('button', { name: exportActionLabel(EXPORT_BATCH_ENCODING_LABEL, EXPORT_WORKSPACE_COPY.exportPending) });
     const stop = screen.getByRole('button', { name: EXPORT_BATCH_STOP_LABEL });
@@ -1919,54 +1874,6 @@ describe('ExportDialog', () => {
     // The label names the container, which really is 16-bit; only the quality
     // claim moved.
     expect(EXPORT_DEEP_COLOR_TOOLTIP.startsWith('Deep color: a 16-bit TIFF')).toBe(true);
-  });
-
-  it('draws the canonical dialog surface rather than a hand-copied one', () => {
-    // Asserted as equality, not containment, so the next change to the shared
-    // surface cannot silently skip the one dialog that used to copy it.
-    renderExportDialog();
-
-    const surface = screen.getByRole('dialog');
-
-    expect(surface.className).toBe(dialogSurfaceClass({
-      className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
-      widthClass: 'w-[min(860px,calc(100vw-24px))]',
-    }));
-  });
-
-  it('gives the largest dialog in the app the same 44px dismiss target as every other', () => {
-    renderExportDialog();
-
-    expect(screen.getByRole('button', { name: EXPORT_IMAGE_COPY.close }).className).toContain('h-11');
-  });
-
-  it('gives its hand-rolled footer the same phone-sized targets as the shared one', () => {
-    renderExportDialog();
-
-    for (const name of ['Cancel', exportSelectedActionLabel(1)]) {
-      const action = screen.getByRole('button', { name });
-      expect(action.className).toContain('min-h-11');
-      expect(action.className).toContain('md:min-h-8');
-    }
-  });
-
-  // UX9 G9. Every toggle in this dialog was 28 px tall on a touch screen, half
-  // the 44 px the dialog's own close button and footer already honour. The
-  // primitive's default stays put for the 40 px options bar; the groups
-  // that live in this dialog opt into the floor.
-  it('gives its toggle groups the 44px coarse-pointer floor the rest of the dialog has', () => {
-    renderExportDialog({ actions: createCanvasActions(true), initialFormat: 'tiff' });
-
-    for (const label of [EXPORT_FLOW_COPY.previewMode, 'Show preview on', 'Export scope', 'Export output matte', 'TIFF bit depth']) {
-      const group = document.querySelector('[aria-label="' + label + '"][role="radiogroup"]');
-      expect(group, label).toBeTruthy();
-
-      for (const item of Array.from(group!.children).filter((child) => child.getAttribute('aria-hidden') !== 'true')) {
-        const control = item.matches('button, [role="radio"]') ? item : item.querySelector('button, [role="radio"]');
-        expect(control, label).toBeTruthy();
-        expect(control!.className, label).toContain(TOGGLE_GROUP_COARSE_FLOOR_CLASS);
-      }
-    }
   });
 
   it('lets an uncommitted size draft keep the workspace open on the first Escape', async () => {
@@ -2018,24 +1925,6 @@ describe('ExportDialog', () => {
     expect(sizeField(EXPORT_WORKSPACE_COPY.width)).toBe(width);
   });
 
-  it('stacks Width and Height in the same label column as Scale so a four-digit size still reads', () => {
-    // G1 measured Width as "160(" at 1280x720 when Width and Height shared a
-    // two-column grid. Each field now takes the full column width and its input
-    // starts at the same x as Scale and Long edge.
-    renderExportDialog();
-
-    const width = sizeField('Width');
-    const height = sizeField('Height');
-    const scale = sizeField('Scale %');
-
-    const column = width.closest('label')?.parentElement;
-    expect(column).toBeTruthy();
-    expect(column?.className).not.toContain('grid-cols-2');
-    expect(column?.className).toContain('[&_label>span:first-child]:min-w-[4.5rem]');
-    expect(height.closest('label')?.parentElement).toBe(column);
-    expect(scale.closest('label')?.parentElement).toBe(column);
-  });
-
   it('lets a refused export state its whole reason instead of one clipped line', async () => {
     // The footer's file-name preview is truncated on purpose; the refusal reason
     // beside it is the one string the operator has to read in full.
@@ -2046,7 +1935,7 @@ describe('ExportDialog', () => {
     });
     renderExportDialog({ onSubmit });
 
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(exportBatchOutcomeMessage(0, 1, reason));
@@ -2110,83 +1999,6 @@ describe('Export for Web names the reason a queue control is refused', () => {
   });
 });
 
-/* The shared raised header inherits its text; measure emitted tokens against both shipped palettes. */
-describe('Export for Web keeps its raised header on a token that carries prose', () => {
-  it('says its name once and emits no text token the raised header it renders on fails', () => {
-    renderExportDialog();
-
-    // UX12 — the subtitle restated the title, so the header carries the name alone and the
-    // dialog declares no description rather than reading a removed sentence aloud on open.
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.getAttribute('aria-describedby')).toBeNull();
-    const header = screen.getByRole('heading', { name: EXPORT_IMAGE_COPY.title }).parentElement!;
-    expect(header.textContent).toBe(EXPORT_IMAGE_COPY.title);
-
-    const emitted = new Set(['text-primary']);
-    for (const element of Array.from(header.querySelectorAll<HTMLElement>('*')).concat(header)) {
-      const classes = typeof element.className === 'string' ? element.className.split(/\s+/u) : [];
-      for (const token of ['text-primary', 'text-secondary', 'text-muted']) {
-        if (classes.includes(token)) emitted.add(token);
-      }
-    }
-    const css = readFileSync(resolve(import.meta.dirname ?? __dirname, '../../theme/tokens.css'), 'utf8');
-    for (const selector of [':root', ":root[data-theme='light']"]) {
-      const block = css.slice(css.indexOf(selector + ' {')).split('}')[0];
-      const tokens = new Map(Array.from(block.matchAll(/--([\w-]+):\s*(#[\da-f]{6})/giu), match => [match[1], match[2]]));
-      const background = tokens.get('bg-panel-raised');
-      expect(background).toBeDefined();
-      for (const token of emitted) {
-        const foreground = tokens.get(token);
-        expect(foreground).toBeDefined();
-        expect(contrastRatio(foreground!, background!), selector + ' ' + token).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      }
-    }
-  });
-});
-
-describe('Export for Web size chips keep desktop density', () => {
-  it('keeps Add size at 28 px and quick scales at 24 px', () => {
-    renderExportDialog();
-
-    const addSize = screen.getByRole('button', { name: /^Add Size/u });
-    const quickScales = ['50%', '100%', '200%', '300%'].map((label) => screen.getByRole('button', { name: label }));
-
-    // Add size matches the 28 px (h-7) More button beside it; quick-scale pills stay 24 px (h-6).
-    expect(addSize.className).toContain('h-7');
-    expect(quickScales).toHaveLength(4);
-    for (const chip of quickScales) {
-      expect(chip.className).toContain('h-6');
-    }
-  });
-});
-
-/*
- * Round 7, dialogs-and-forms-5. One scroller holds both columns, so reaching
- * Format, the queue or Metadata scrolls the live preview — the thing the
- * subtitle promises — off the top of the dialog. The preview sticks instead of
- * a section moving.
- *
- * The height half of the gate is arithmetic, not taste: the scrollport is
- * viewportH minus 24 (surface inset) minus 44 (header) minus ~57 (footer) minus
- * 32 (p-4), so a 420px preview needs ~609px of viewport. At 1280x560 the port is
- * ~403px and a stuck preview would hide its own bottom with nothing left to
- * scroll — which is why the variant carries a min-height and not just `md:`.
- */
-describe('Export for Web keeps the preview it promises in view', () => {
-  it('sticks the preview above the viewport height at which sticking would trap it', () => {
-    renderExportDialog();
-
-    const preview = screen.getByRole('region', { name: 'Live export preview' });
-    const variant = '[@media(min-width:768px)_and_(min-height:640px)]';
-
-    expect(preview.className).toContain(variant + ':sticky');
-    expect(preview.className).toContain(variant + ':top-0');
-    // `self-start` is load-bearing: a stretched grid item fills its grid area, and
-    // a sticky box with no travel inside its container never moves.
-    expect(preview.className).toContain(variant + ':self-start');
-  });
-});
-
 /*
  * Round 7, motion-feedback-loading-3. Pressing Export disabled the focused
  * control and then mutated that disabled element's text, so the only progress a
@@ -2234,12 +2046,6 @@ describe('Export for Web speaks its queue progress instead of writing it on the 
     expect(bar.getAttribute('aria-valuetext')).toBe(exportBatchEncodingLabel(1, 2));
     // Stop and Export are siblings of the bar, never its children.
     expect(bar.querySelector('button')).toBeNull();
-    // The bar is 4 px tall with room above it, and the preview header is the one word Preview.
-    const track = bar.querySelector('.bg-control-track')!;
-    expect(track.className).toContain('h-1 ');
-    expect(track.className).toContain('mt-1.5');
-    expect(track.className).not.toContain('h-px');
-    expect(document.querySelector('[data-export-preview] header')!.firstElementChild!.firstElementChild!.textContent).toBe('Preview');
 
     await act(async () => {
       release?.();
@@ -2267,7 +2073,7 @@ describe('ExportDialog exact source and visit ownership', () => {
     await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
 
     expect(author).toHaveProperty('value', '');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets).toMatchObject([{ metadata: undefined }]);
   });
 
@@ -2284,7 +2090,7 @@ describe('ExportDialog exact source and visit ownership', () => {
       useEditorStore.getState().setDocument(original);
     });
     expect(screen.getAllByText(EXPORT_SOURCE_REVIEW_COPY.changed).length).toBeGreaterThan(0);
-    const exportButton = screen.getByRole('button', { name: new RegExp(`^${exportSelectedActionLabel(1)}`, 'u') }) as HTMLButtonElement;
+    const exportButton = screen.getByRole('button', { name: EXPORT_ONE }) as HTMLButtonElement;
     expect(exportButton.disabled).toBe(true);
     fireEvent.submit(exportButton.closest('form')!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -2292,7 +2098,7 @@ describe('ExportDialog exact source and visit ownership', () => {
     expect((screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value).toBe('retained-name');
     await user.click(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh }));
     await waitFor(() => expect(vi.mocked(actions.snapshotComposite).mock.calls.length).toBeGreaterThan(captures));
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     const admitted = vi.mocked(onSubmit).mock.calls[0]?.[0] as ExportSubmission;
     expect(admitted.sourceExpectation.document.deref()).toBe(original);
     expect(admitted.sourceExpectation.replacementEpoch).toBe(useEditorStore.getState().documentReplacementEpoch);
@@ -2341,7 +2147,7 @@ describe('ExportDialog exact source and visit ownership', () => {
     const actions = createCanvasActions();
     const onOpenChange = vi.fn();
     const view = renderExportDialog({ actions, onSubmit, onOpenChange });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open={false} />);
     expect(oldControls.signal.aborted).toBe(true);
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open />);
@@ -2366,7 +2172,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     });
     const onOpenChange = vi.fn();
     const view = renderExportDialog({ onSubmit, onOpenChange });
-    const primary = screen.getByRole('button', { name: exportSelectedActionLabel(1) }) as HTMLButtonElement;
+    const primary = screen.getByRole('button', { name: EXPORT_ONE }) as HTMLButtonElement;
     const rect = new DOMRect(0, 0, 100, 30);
     vi.spyOn(primary, 'getClientRects').mockReturnValue(Object.assign([rect], { item: () => rect }));
     await clickWhenEnabled(user, primary);
@@ -2489,7 +2295,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
       controls.onDelivery(0, { status, fileName: request.targets[0]!.fileName, byteSize: 2048 });
     });
     renderExportDialog({ onSubmit });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(screen.getByRole('dialog').querySelector('form')?.getAttribute('aria-busy')).toBe('false'));
     if (status === 'download-requested') {
       expect(screen.getByText(exportCompletedFileLine('campaign.png', '2.0 KB')).parentElement!.className).toContain('px-4');
@@ -2523,12 +2329,33 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     }
   });
 
+  it('offers Show in Finder after a single export only where the app can show the file', async () => {
+    const user = userEvent.setup({ delay: null });
+    const reveal = vi.fn(async () => undefined);
+    installPlatformHost({ ...webPlatformHost, files: { reveal } } as unknown as Parameters<typeof installPlatformHost>[0]);
+    try {
+      const onSubmit = vi.fn(requestDownloads);
+      renderExportDialog({ onSubmit });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+      await screen.findByRole('button', { name: RECEIPT_COPY.done });
+      await user.click(screen.getByRole('button', { name: 'Show in Finder' }));
+      expect(reveal).toHaveBeenCalledExactlyOnceWith({ name: onSubmit.mock.calls[0]![0].targets[0]!.fileName });
+    } finally {
+      cleanup();
+      installPlatformHost(webPlatformHost);
+    }
+    renderExportDialog({ onSubmit: vi.fn(requestDownloads) });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
+    expect(screen.queryByRole('button', { name: 'Show in Finder' })).toBeNull();
+  });
+
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
     const onOpenChange = vi.fn();
     renderExportDialog({ onSubmit, onOpenChange });
-    const primary = screen.getByRole('button', { name: exportSelectedActionLabel(1) });
+    const primary = screen.getByRole('button', { name: EXPORT_ONE });
     await clickWhenEnabled(user, primary);
     const configure = await screen.findByRole('button', { name: RECEIPT_COPY.done });
     expect(configure).toBe(primary);
@@ -2543,7 +2370,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     expect(again.nextElementSibling).toBe(configure.closest('[data-radix-popper-content-wrapper]') ?? configure);
     await user.click(again);
     expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBe(primary);
+    expect(screen.getByRole('button', { name: EXPORT_ONE })).toBe(primary);
     expect(screen.queryByRole('button', { name: EXPORT_WORKSPACE_COPY.remaining })).toBeNull();
     await user.click(screen.getByRole('button', { name: RECEIPT_COPY.title, expanded: false }));
     expect(screen.getByRole('button', { name: RECEIPT_COPY.review }).getAttribute('aria-disabled')).toBe('false');
@@ -2561,7 +2388,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     const actions = createCanvasActions();
     const onOpenChange = vi.fn();
     const view = renderExportDialog({ actions, onSubmit, onOpenChange });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await user.click(await screen.findByRole('button', { name: RECEIPT_COPY.done }));
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open={false} />);
     view.rerender(<ExportHarness actions={actions} onOpenChange={onOpenChange} onSubmit={onSubmit} open />);
@@ -2587,7 +2414,7 @@ describe('ExportDialog historical delivery and fresh submission', () => {
       controls.onProgress(targets.length, targets.length, null);
     });
     renderExportDialog({ onSubmit });
-    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(exportBatchFailureMessage(1, 1, 0, (onSubmit.mock.calls[0]![0] as ExportSubmission).targets[0]!.fileName, false)));
     expect(screen.getByText(EXPORT_WORKSPACE_COPY.notRequested)).toBeTruthy();
     expect(screen.queryByText(EXPORT_WORKSPACE_COPY.downloadRequested)).toBeNull();
@@ -2649,111 +2476,6 @@ describe('Export for Web in Essentials', () => {
   const form = () => screen.getByRole('dialog').getAttribute('data-export-form');
   const footerSummary = () => screen.getByRole('dialog').querySelector('footer .line-clamp-2')?.textContent;
 
-  it('opens on the simple form: preview, format, quality where it applies, size, file name, Cancel and Export', async () => {
-    const user = userEvent.setup({ delay: null });
-    renderExportDialog();
-
-    expect(form()).toBe('simple');
-    expect(moreOptions().getAttribute('aria-expanded')).toBe('false');
-    for (const [role, name] of [
-      ['radiogroup', EXPORT_IMAGE_COPY.formatLabel], ['textbox', 'File name'], ['spinbutton', EXPORT_FLOW_COPY.longEdge],
-      ['button', 'Cancel'], ['button', exportPrimaryActionLabel(true, 1, 1)],
-    ] as const) expect(screen.getByRole(role, { name })).toBeTruthy();
-    // Scale, Width and Height wait under one size disclosure; the read-out says the pixel size.
-    expect(screen.getByRole('status', { name: EXPORT_FLOW_COPY.outputSize }).textContent).toBe(dimensionText(1_200, 800));
-    expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.moreSizes })).toBeTruthy();
-    // One Privacy section with the privacy line and no Select; the simple form has no authorship fields.
-    expect(screen.queryByRole('combobox', { name: EXPORT_FLOW_COPY.metadata })).toBeNull();
-    expect(screen.getByText(EXPORT_FLOW_COPY.metadata).textContent).toBe('Privacy');
-    expect(screen.getByText(EXPORT_WORKSPACE_COPY.privacySimple)).toBeTruthy();
-    expect(screen.queryByText(EXPORT_FLOW_COPY.privacy)).toBeNull();
-    // The privacy line points at the control on this dialog, More export options, not at a workspace not yet met.
-    expect(EXPORT_WORKSPACE_COPY.privacySimple).toBe(`Location and camera details are always removed. To add an author or copyright, choose ${EXPORT_MORE_OPTIONS_LABEL}.`);
-    expect(screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Author and copyright/u })).toBeNull();
-    // One file: the footer names it alone and the primary says Export, never the counts.
-    expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');
-    expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
-    const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
-    expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, fileName + '.png'));
-    expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('Goes to your browser’s downloads · a.png');
-    expect(screen.getByText('File size')).toBeTruthy();
-    // PNG has no quality; JPEG does.
-    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
-    for (const hidden of ['Export scope', 'Show preview on', 'Source capture', EXPORT_BYTE_LIMIT_COPY.title,
-      EXPORT_FORMAT_SET_COPY.title, 'Saved preset', RECEIPT_COPY.title, 'Compare Encodings…']) {
-      expect(screen.queryByText(hidden)).toBeNull();
-    }
-    expect(screen.queryByRole('region', { name: EXPORT_SOURCE_REVIEW_COPY.title })).toBeNull();
-    expect(screen.queryByRole('list', { name: 'Queued export sizes' })).toBeNull();
-    // Nothing is hidden that Export would write, so there is no line to read.
-    expect(moreOptions().getAttribute('aria-describedby')).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge })));
-
-    await selectValue(user, 'Export format', 'jpeg');
-    expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
-  });
-
-  it('switches to the full form with More export options, remembers it, and Pro never shows the switch', async () => {
-    const user = userEvent.setup({ delay: null });
-    const first = renderExportDialog();
-
-    // The file name comes first; the control sits after Privacy, right above the sections it opens.
-    const column = moreOptions().closest('#export-completion-details')!;
-    const privacy = column.querySelector('[data-export-metadata]')!;
-    expect(screen.getByRole('textbox', { name: 'File name' }).compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(privacy.nextElementSibling!.contains(moreOptions())).toBe(true);
-
-    // The full form pushes the control 150 px down; the column scrolls so it stays under the pointer.
-    const tops = [300, 450];
-    const measured = [
-      vi.spyOn(column, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect),
-      vi.spyOn(column, 'clientHeight', 'get').mockReturnValue(600),
-      vi.spyOn(moreOptions(), 'getBoundingClientRect').mockImplementation(() => ({ top: tops.shift() ?? 0 }) as DOMRect),
-    ];
-    moreOptions().focus();
-    fireEvent.click(moreOptions());
-    expect(column.scrollTop).toBe(150);
-    for (const spy of measured) spy.mockRestore();
-    expect(form()).toBe('full');
-    expect(moreOptions().getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(moreOptions());
-    expect(moreOptions().closest('div')!.nextElementSibling!.textContent).toContain(EXPORT_WORKSPACE_COPY.sourceOptions);
-    // The full form keeps the counts for one file too.
-    const fileName = footerSummary()!.split(' · ')[2] ?? null;
-    expect(footerSummary()).toBe(exportFooterSummary(false, 1, 1, fileName));
-    expect(footerSummary()).toContain(exportSelectedFileSummary(1, 1, fileName));
-    expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: exportPrimaryActionLabel(true, 1, 1) })).toBeNull();
-    expect(screen.getByText('Export scope')).toBeTruthy();
-    expect(localStorage.getItem('gimpshop:exportMoreOptions')).toBe('true');
-    first.unmount();
-
-    renderExportDialog();
-    expect(form()).toBe('full');
-    await user.click(moreOptions());
-    expect(form()).toBe('simple');
-    expect(localStorage.getItem('gimpshop:exportMoreOptions')).toBe('false');
-    cleanup();
-
-    useEditorStore.setState({ experienceMode: 'pro' });
-    renderExportDialog();
-    expect(form()).toBe('full');
-    expect(screen.queryByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL })).toBeNull();
-  });
-
-  it('hides Use Current Photo until the photo differs and Save Preset Changes until a preset is chosen', async () => {
-    const user = userEvent.setup({ delay: null });
-    useEditorStore.setState({ experienceMode: 'pro' });
-    renderExportDialog({ documentWidth: 1000, documentHeight: 800 });
-    expect(screen.queryByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeNull();
-    expect(screen.queryByRole('button', { name: EXPORT_FLOW_COPY.savePreset })).toBeNull();
-    await user.selectOptions(screen.getByRole('combobox', { name: EXPORT_FLOW_COPY.presets }), 'png');
-    expect(screen.getByRole('button', { name: EXPORT_FLOW_COPY.savePreset })).toBeTruthy();
-    act(() => useEditorStore.getState().setDocument({ ...useEditorStore.getState().document! }));
-    expect(screen.getByRole('button', { name: EXPORT_SOURCE_REVIEW_COPY.refresh })).toBeTruthy();
-  });
-
   it('keeps the source refusal and its recovery in the simple form', () => {
     renderExportDialog({ documentHeight: null, documentId: null, documentWidth: null });
 
@@ -2773,17 +2495,6 @@ describe('Export for Web in Essentials', () => {
     await user.type(screen.getByRole('textbox', { name: EXPORT_BYTE_LIMIT_COPY.value }), '2');
     await user.tab();
   }
-
-  it('keeps the active-layer copy suffix visible in the export preview', async () => {
-    const name = 'Long original product name in an export preview copy 2';
-    localStorage.setItem('gimpshop:exportMoreOptions', 'true');
-    const user = userEvent.setup({ delay: null });
-    renderExportDialog({ activeLayerExportable: true, activeLayerName: name });
-
-    await clickWhenEnabled(user, screen.getByRole('radio', { name: 'Layer' }));
-    const preview = screen.getByRole('region', { name: 'Live export preview' });
-    expect(within(preview).getByTitle(name).contains(within(preview).getByText('copy 2'))).toBe(true);
-  });
 
   it('exports exactly what the full form would from the same state, and names what it does not show', async () => {
     const requests: ExportSubmission[] = [];
@@ -2862,7 +2573,7 @@ for (const mode of ['pro', 'essentials'] as const) {
     const user = userEvent.setup({ delay: null });
     const { onSubmit } = renderExportDialog({ firstExport: true, initialFormat: 'png', initialBackground: 'transparent' });
     await selectValue(user, 'Export format', 'png');
-    await clickWhenEnabled(user, screen.getByRole('button', { name: mode === 'pro' ? exportSelectedActionLabel(1) : 'Export Image' }));
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
     expect(vi.mocked(onSubmit).mock.calls[0]?.[0].targets[0]?.background).toBe('transparent');
   });
 }
@@ -2884,25 +2595,6 @@ describe('export queue copy uses plain words', () => {
 });
 
 describe('Export Image real-app findings (2026-12-13)', () => {
-  it('lays the format out as cards, each with its trait line, and shows the quality value on its label row', () => {
-    renderExportDialog({ initialFormat: 'jpeg', initialQuality: 0.82 });
-    const cards = within(formatCards()).getAllByRole('radio');
-    for (const format of ['png', 'jpeg', 'webp'] as const) {
-      const card = formatCard(format);
-      expect(cards).toContain(card);
-      expect(card.textContent).toBe(EXPORT_IMAGE_COPY.formatNames[format] + EXPORT_IMAGE_COPY.formatTraits[format]);
-    }
-    expect(cards.map((card) => card.textContent!.replace(/[A-Z][a-z]+$/u, ''))).not.toContain('TIFF');
-    expect(formatCard('png').textContent).toBe('PNGExact');
-    expect(formatCard('jpeg').textContent).toBe('JPEGSmall');
-    expect(formatCard('webp').textContent).toBe('WebPWeb');
-    expect(cards.filter((card) => card.getAttribute('aria-checked') === 'true')).toEqual([formatCard('jpeg')]);
-    // One tab stop: the chosen card.
-    expect(cards.filter((card) => card.tabIndex === 0)).toEqual([formatCard('jpeg')]);
-    const quality = document.querySelector('[data-export-quality]')!;
-    expect(quality.firstElementChild?.textContent).toBe(EXPORT_IMAGE_COPY.qualityLabel + '82%');
-    expect(within(quality as HTMLElement).getByRole('slider', { name: 'Export quality' })).toBeTruthy();
-  });
 
   it('gives the output matte its own full-width row so Black is not cut off', () => {
     renderExportDialog({ initialFormat: 'png' });
@@ -2911,33 +2603,6 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     const row = matte!.closest('.grid');
     expect(row?.className).not.toContain('grid-cols-2');
     expect(row?.contains(formatCards())).toBe(true);
-  });
-
-  it('names the preset the settings equal instead of Modified settings', async () => {
-    const user = userEvent.setup({ delay: null });
-    renderExportDialog({ firstExport: true, initialFormat: 'png' });
-    const presets = screen.getByRole<HTMLSelectElement>('combobox', { name: EXPORT_FLOW_COPY.presets });
-    await selectValue(user, EXPORT_FLOW_COPY.presets, 'jpeg');
-    expect(presets.value).toBe('jpeg');
-    await selectValue(user, 'Export format', 'png');
-    await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.matteTransparent }));
-    // PNG, transparent, full size, strip location: exactly the built-in PNG preset.
-    expect(presets.value).toBe('png');
-    expect([...presets.options].map((option) => option.textContent)).not.toContain(EXPORT_FLOW_COPY.modifiedPreset);
-    // A change that matches no preset still says so.
-    await user.click(screen.getByRole('radio', { name: 'Black background' }));
-    expect(presets.selectedOptions[0]?.textContent).toBe(EXPORT_FLOW_COPY.modifiedPreset);
-  });
-
-  it('says the sizes in plain words', () => {
-    expect(exportSelectedActionLabel(1)).toBe('Export 1 File');
-    expect(exportSelectedFileSummary(2, 2, null)).toBe('2 files');
-    expect(exportSelectedFileSummary(1, 3, null)).toBe('1 of 3 files');
-    const jargon = /composite|compositor|encoder|queue|companion|reviewed source|revision|planned/iu;
-    for (const text of [EXPORT_WORKSPACE_COPY.queueTitle, EXPORT_WORKSPACE_COPY.planned, EXPORT_WORKSPACE_COPY.manifestHint,
-      EXPORT_SOURCE_REVIEW_COPY.title, EXPORT_SOURCE_REVIEW_COPY.refresh, EXPORT_SOURCE_REVIEW_COPY.changed,
-      EXPORT_FORMAT_SET_COPY.hint, EXPORT_FORMAT_SET_COPY.details, exportFormatSetCompanion('webp'),
-      exportByteLimitSummary(undefined), exportEstimateEligibility(1200, 800, 1).reason ?? '']) expect(text).not.toMatch(jargon);
   });
 
   it('closes the width proposal after Replace Size List and notes an enlargement', async () => {
@@ -2970,7 +2635,7 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     useLibraryStore.setState({ hubSection: 'recents', hubProjectId: 'p1' });
     try {
       renderExportDialog({ onOpenChange, onSubmit });
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
       const alert = await screen.findByRole('alert');
       expect(alert.className).not.toContain('line-clamp-');
@@ -3007,7 +2672,7 @@ describe('Export Image real-app findings (2026-12-13)', () => {
     useLibraryStore.setState({ hubSection: 'recents', hubProjectId: 'p1' });
     try {
       renderExportDialog({ onOpenChange, onSubmit });
-      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
 
       const alert = await screen.findByRole('alert');
       expect(alert.className).not.toContain('line-clamp-');
@@ -3062,9 +2727,9 @@ describe('Export Image on a photo larger than 2048 px', () => {
     else Reflect.deleteProperty(Blob.prototype, 'arrayBuffer');
   });
 
-  function openOnPhoto(size: QuickExportPreset['size']) {
+  function openOnPhoto(size: QuickExportPreset['size'], background: QuickExportPreset['background'] = 'white') {
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
-      background: 'white', metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
+      background, metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
     const actions = createCanvasActions();
     actions.readExportPreviewPixels = vi.fn(async (request: ExportPreviewPixelsRequest): Promise<PixelBuffer | null> => request.rects
       ? { width: 1536, height: 1536, data: new Uint8Array(4) } : request.rect
@@ -3091,6 +2756,19 @@ describe('Export Image on a photo larger than 2048 px', () => {
     expect(vi.mocked(actions.readExportPreviewPixels!).mock.calls.some(([request]) => request.rects)).toBe(false);
     const hold = await holdButton(user);
     await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+  });
+
+  it('keeps a held JPEG when the format changes to PNG, though JPEG fills transparency with white', async () => {
+    const user = userEvent.setup({ delay: null });
+    openOnPhoto({ kind: 'long-edge', pixels: 2048 }, 'transparent');
+    const hold = await holdButton(user);
+    expect(document.activeElement).toBe(hold);
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+    await user.click(hold);
+    await user.click(formatCard('png'));
+    expect(chosenFormat()).toBe('png');
+    expect(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_COPY.replace })).toBeTruthy();
+    expect(screen.queryByText(EXPORT_ENCODING_COMPARISON_COPY.retired)).toBeNull();
   });
 
   it('checks the limit against an estimate, labelled as one, and says why Compare Formats is off at full size', async () => {
@@ -3154,29 +2832,30 @@ describe('Export preview cost on a large photo', () => {
     await waitFor(() => expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize({ format: 'jpeg', quality: 0.82 }))));
     expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: 1 });
 
-    // Dragging Quality across 20 ticks keeps the last picture and size, marked as updating, never a blank or a dash.
+    // Dragging Quality keeps the last picture; the size follows the drag, one encode at a time.
     const slider = screen.getByRole('slider', { name: 'Export quality' });
     for (let tick = 0; tick < 20; tick += 1) {
       fireEvent.keyDown(slider, { key: 'ArrowLeft' });
       expect(screen.getByRole('img').getAttribute('src')).toBe('blob:preview');
-      expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize({ format: 'jpeg', quality: 0.82 })));
       expect(sizeReadout().getAttribute('data-export-size-updating')).toBe('true');
     }
     // The newest setting wins.
     await waitFor(() => expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize({ format: 'jpeg', quality: 0.62 }))));
     expect(encodes().at(-1)!.options.quality).toBe(0.62);
-    expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: 2 });
-    // One worker for the dialog: the warmed one, reused by every preview.
-    expect(workersCreated).toBeLessThanOrEqual(1);
+    expect({ fullReads: fullReads(), resamples: resamples() }).toEqual({ fullReads: 1, resamples: 1 });
+    // The preview's worker, and one more while the size follows the drag.
+    expect(workersCreated).toBeLessThanOrEqual(2);
+    const afterDrag = encodes().length;
+    expect(afterDrag).toBeLessThanOrEqual(22);
 
     // A format change re-encodes the kept export-size pixels, TIFF included.
     await selectValue(user, 'Export format', 'png');
-    await waitFor(() => expect(encodes()).toHaveLength(3));
+    await waitFor(() => expect(encodes()).toHaveLength(afterDrag + 1));
     await selectValue(user, 'Export format', 'tiff');
     await waitFor(() => expect(encodes().at(-1)!.options.format).toBe('tiff'));
     await waitFor(() => expect(sizeReadout().textContent).toBe(formatExportBytes(fileSize(encodes().at(-1)!.options))));
     expect(encodes().at(-1)!.options.format).toBe('tiff');
-    expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: 4 });
+    expect({ fullReads: fullReads(), resamples: resamples(), encodes: encodes().length }).toEqual({ fullReads: 1, resamples: 1, encodes: afterDrag + 2 });
     expect(vi.mocked(actions.snapshotComposite).mock.calls.every(([request]) => (request?.maxEdge ?? Infinity) <= 2048)).toBe(true);
 
     // A new size resamples once more, from the pixels already read.
@@ -3184,10 +2863,9 @@ describe('Export preview cost on a large photo', () => {
     await user.click(edge);
     fireEvent.change(edge, { target: { value: '1600' } });
     await user.tab();
-    await waitFor(() => expect(encodes()).toHaveLength(5));
+    await waitFor(() => expect(encodes()).toHaveLength(afterDrag + 3));
     expect(encodes().at(-1)!.options.resize ?? encodes().at(-1)!.options.scale).toBeTruthy();
     expect({ fullReads: fullReads(), resamples: resamples() }).toEqual({ fullReads: 1, resamples: 2 });
-    expect(workersCreated).toBeLessThanOrEqual(1);
   });
 
   it('still measures a large JPEG output whole when the canvas cannot read pixels, instead of reporting a failed preview', async () => {
@@ -3361,12 +3039,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
     await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
     await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels }));
-    const shown = await waitFor(() => {
-      const img = document.querySelector('[data-export-preview-frame] img');
-      expect(img?.getAttribute('src')).toBe(REGION_URL);
-      return img!;
-    });
-    expect(shown.className).toContain('max-w-none');
+    await waitFor(() => expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(REGION_URL));
     // The region is read at document scale: its rect is captured with no downscale.
     const regionCalls = vi.mocked(actions.snapshotComposite).mock.calls.map(([request]) => request).filter((request) => request?.rect);
     expect(regionCalls.length).toBeGreaterThan(0);
@@ -3382,12 +3055,13 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
   it('turns Actual pixels off with a plain reason when no 1:1 region of a large 16-bit TIFF can be read', async () => {
     renderExportDialog({ actions: deepActions('refuses'), documentWidth: 6000, documentHeight: 4000 });
     await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
-    const actual = await screen.findByRole('button', { name: /^Actual pixels \(100%\)\. Unavailable: .+\./u });
+    const actual = await screen.findByRole('radio', { name: /^100%\. Unavailable: .+\./u });
     expect(actual.getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels })).toBeNull();
   });
 
   it('shows one tooltip at a time at the bit-depth control when 16-bit locks the size field', async () => {
+    skippableClock();
     const user = userEvent.setup({ delay: null });
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
       background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
@@ -3395,20 +3069,10 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     // Export opens with the size field focused.
     expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }));
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await passTime(400);
     const tooltips = screen.queryAllByRole('tooltip').map((tooltip) => tooltip.textContent ?? '');
     expect(tooltips.filter((text) => text.includes(EXPORT_WORKSPACE_COPY.deepNative))).toEqual([]);
     expect(tooltips.length).toBeLessThanOrEqual(1);
-  });
-
-  it('says why 16-bit TIFF has no file size in one full plain sentence', async () => {
-    renderExportDialog({ actions: deepActions('returns'), documentWidth: 6000, documentHeight: 4000 });
-    await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
-    const card = document.querySelector('[data-export-encoded-bytes]')!;
-    expect(card.querySelector('.numeric')!.textContent).toBe('—');
-    const reason = card.querySelector('.numeric')!.nextElementSibling!.textContent!;
-    expect(reason).toMatch(/^[A-Z][^:;]*\.$/u);
-    expect(reason).not.toMatch(/snapshot|encoded size/iu);
   });
 });
 

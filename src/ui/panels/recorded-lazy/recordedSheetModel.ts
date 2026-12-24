@@ -75,7 +75,7 @@ export const RECORDED_SHEET_COPY = Object.freeze({
   discardQuestion: 'Discard these recorded steps? They have not been saved.',
   discard: 'Discard',
   keepEditing: 'Keep Editing',
-  savedWhere: 'Run it from a project’s ' + arrowText('⋯ menu', 'Run Automation…') + '.',
+  savedWhere: 'Run it from a project’s ' + arrowText('⋯ menu', 'Run Automation…'),
   cancelShort: 'Cancel',
   stoppedShort: { 'nothing-recorded': 'Nothing recorded', 'document-changed': 'Recording stopped', 'history-rewound': 'Recording stopped' },
   lockedWhileSending: 'Locked while sending, so what is shown stays what is leaving.',
@@ -127,6 +127,7 @@ const HELD_WHY_COPY: Readonly<Record<string, string>> = Object.freeze({
   'protect-box': 'the area it protects is measured on the photo before it is framed, straightened or resized',
   'too-many': 'there are too many steps of this kind to repeat',
   'second-reframe': 'only one framing step can repeat',
+  'editor-only': 'this effect works only in the editor, not on a set of photos',
   invalid: 'the steps together can’t be repeated',
   marked: 'it was recorded in a way that can’t repeat',
 });

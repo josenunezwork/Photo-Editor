@@ -10,16 +10,18 @@ export function shouldMountNotificationCenter(
 
 export const MAX_LIVE_NOTIFICATIONS = 2;
 
-/** Errors lead, so one is never pushed out by a success; then notices with a button; then the newest. */
+/**
+ * The newest error leads, then notices with a button, then the newest. Errors stand until dismissed, so they hold one
+ * place at most while anything else waits: two of them would hide every Undo.
+ */
 export function liveNotificationSlice(active: readonly EditorNotification[]): {
   hidden: number;
   shown: readonly EditorNotification[];
 } {
-  const rank = (item: EditorNotification) => (item.tone === 'error' ? 2 : 0) + (item.action ? 1 : 0);
+  const rank = (item: EditorNotification) => item.tone === 'error' ? 2 : item.action ? 1 : 0;
   const ordered = [...active].sort((a, b) => rank(b) - rank(a)
     || b.createdAt - a.createdAt || b.id - a.id);
-  return {
-    hidden: Math.max(0, ordered.length - MAX_LIVE_NOTIFICATIONS),
-    shown: ordered.slice(0, MAX_LIVE_NOTIFICATIONS),
-  };
+  const other = ordered.find((item) => item.tone !== 'error');
+  const shown = ordered[0]?.tone === 'error' && other ? [ordered[0], other] : ordered.slice(0, MAX_LIVE_NOTIFICATIONS);
+  return { hidden: ordered.length - shown.length, shown };
 }

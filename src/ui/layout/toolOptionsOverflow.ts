@@ -22,9 +22,13 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'paint-source-guide',
     'paint-smoothing',
     'paint-spacing',
+    'paint-tip-angle',
     'paint-symmetry',
+    'paint-retouch-layer',
     'paint-blend-mode',
     'paint-flow',
+    'paint-sample-source',
+    'paint-source-alignment',
     'paint-opacity',
     'paint-hardness',
   ],
@@ -35,11 +39,12 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-line-height',
     'text-style-preset',
     'text-alignment',
+    'text-weight',
     'text-emphasis',
     'text-font',
     'text-color',
   ],
-  /** Marquee, Lasso, Magnetic Lasso and Magic Wand. */
+  /** Marquee, Lasso, Magnetic Lasso, Magic Wand and Quick Selection. */
   selection: [
     'selection-guide',
     'wand-guide',
@@ -50,9 +55,11 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'wand-connectivity',
     'wand-contiguous',
     'wand-criterion',
+    'quick-select-sample-source',
     'selection-feather',
     'magnetic-edge-source',
-    'marquee-size',
+    'selection-subject',
+    'marquee-exact',
   ],
   /** Bucket Fill and Gradient. */
   fill: [
@@ -67,8 +74,9 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'gradient-blend-space',
   ],
   /** Shape and Pen. */
-  vector: ['vector-guide', 'vector-colors'],
+  vector: ['vector-guide'],
   picker: ['picker-guide', 'picker-sample-size'],
+  move: ['move-distribute', 'move-align'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ToolOptionsGroupId =

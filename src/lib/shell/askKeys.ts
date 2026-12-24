@@ -80,13 +80,6 @@ export function askKeyEndsBefore(key: string): boolean {
   return key === 'h' || key === 'H';
 }
 
-/**
- * Point and Brush chords. Cmd/Ctrl+Shift+P is the Project Hub, so Point takes O ("Object", the nearest free
- * letter); Cmd/Ctrl+Shift+B is free in the editor. Both are matched on the physical key too, so a layout that
- * changes the produced character under Shift still works.
- */
-export const ASK_AREA_TOOL_CHORDS = { point: 'Cmd+Shift+O', brush: 'Cmd+Shift+B' } as const;
-
 /** Which area tool a keydown toggles, or `null`. Needs Cmd or Ctrl with Shift, and no Alt or composition. */
 export function askAreaToolChord(event: AskKeyEvent & { readonly shiftKey: boolean; readonly code?: string }): 'point' | 'brush' | null {
   if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return null;
@@ -182,19 +175,6 @@ export function askComposerEnterWouldKeep(state: AskComposerEnterState): boolean
   if (state.text.length > 0 || state.draftArrivedAt === null || state.checking || state.before) return false;
   return state.now - state.draftArrivedAt >= ASK_ENTER_KEEP_GUARD_MS;
 }
-
-/** The one list of Ask's keys, one row per key: the shortcuts sheet, Ask's Keys list and the controls' tooltips read it. */
-export const ASK_SHORTCUT_HINTS = [
-  { action: 'Open Ask', shortcut: 'Cmd+/' },
-  { action: 'Go to the request box', shortcut: '/' },
-  { action: 'Send the request', shortcut: 'Cmd+Enter' },
-  { action: 'Keep the draft or result', shortcut: 'K · Enter in the empty request box' },
-  { action: 'Discard the draft or result; with none, leave the request box', shortcut: 'Esc' },
-  { action: 'Hold to see Before', shortcut: 'H' },
-  { action: 'Next or previous look, option or set photo', shortcut: '] [' },
-  { action: 'Show or hide outlines under the pointer', shortcut: ASK_AREA_TOOL_CHORDS.point },
-  { action: 'Turn Brush on or off', shortcut: ASK_AREA_TOOL_CHORDS.brush },
-] as const satisfies ReadonlyArray<{ action: string; shortcut: string }>;
 
 /** `aria-keyshortcuts` values for the controls the keys press. */
 export const ASK_ARIA_KEYS = { keep: 'K', discard: 'Escape', before: 'H' } as const;

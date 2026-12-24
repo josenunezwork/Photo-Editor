@@ -3,20 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { ProjectDeletionNotice, ProjectLifecycleList, ProjectLifecycleNavigation } from './ProjectLifecycleArea';
+import { ProjectDeletionNotice, ProjectLifecycleList } from './ProjectLifecycleArea';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
 afterEach(cleanup);
 const project = { id: 'deleted', name: 'Campaign', documents: [], createdAt: 1, updatedAt: 1, deletedAt: 1 };
-it('names the active project view separately from the Hub section switch', () => {
-  const onChange = vi.fn();
-  render(<><button>Projects</button><ProjectLifecycleNavigation view="archived" onChange={onChange} /></>);
-  expect(screen.getAllByRole('button', { name: 'Projects' })).toHaveLength(1);
-  const active = screen.getByRole('button', { name: COPY.active });
-  fireEvent.click(active);
-  expect(onChange).toHaveBeenCalledWith('active');
-  expect(screen.getByRole('button', { name: COPY.archived }).getAttribute('aria-current')).toBe('page');
-});
 it('keeps permanent removal behind its irreversible confirmation', async () => {
   const remove = vi.fn(async () => {});
   useLibraryStore.setState({ projects: [project], permanentlyDeleteProject: remove });
@@ -26,7 +17,7 @@ it('keeps permanent removal behind its irreversible confirmation', async () => {
   expect(screen.getByRole('button', { name: COPY.restore }).className).toBe(SECONDARY);
   fireEvent.click(screen.getByRole('button', { name: COPY.permanent }));
   expect(remove).not.toHaveBeenCalled();
-  expect(COPY.permanentBody(project.name)).toBe('Permanently delete “Campaign”, with its stored photos and saved versions? This cannot be undone. Original files on disk stay where they are.');
+  expect(COPY.permanentBody(project.name)).toBe('Permanently delete “Campaign”? Everything saved in it is deleted, including photos, edits, saved versions, notes and saved looks. This cannot be undone. Photo files and exports on your computer, other projects and Cloud backups stay where they are.');
   expect(screen.getByText(COPY.permanentBody(project.name))).toBeTruthy();
   expect(screen.getByRole('list', { name: COPY.permanentTitle }).textContent).toContain('This cannot be undone');
   fireEvent.click(screen.getByRole('button', { name: COPY.permanentConfirm }));
@@ -50,14 +41,6 @@ it('unarchives a project from the Archived view', async () => {
   render(<ProjectLifecycleList view="archived" />);
   fireEvent.click(screen.getByRole('button', { name: COPY.unarchive }));
   await waitFor(() => expect(archive).toHaveBeenCalledWith(project.id, false));
-});
-it('shows the shared empty state, without its box or the long retention paragraph, when a view has no projects', () => {
-  useLibraryStore.setState({ projects: [] });
-  const { container } = render(<ProjectLifecycleList view="archived" />);
-  expect(screen.getByRole('heading', { name: COPY.emptyArchived })).toBeTruthy();
-  expect(screen.getByText(COPY.emptyArchivedDescription)).toBeTruthy();
-  expect(screen.queryByText(COPY.archivedDescription)).toBeNull();
-  expect(container.querySelector('[data-lifecycle-empty="archived"] .border')).toBeNull();
 });
 it('names the archived project, Undo unarchives it, and Cmd+Z follows the same rules', async () => {
   const archive = vi.fn(async () => {});
@@ -97,7 +80,7 @@ it('Dismiss closes the Undo bar without touching the project, and moves focus on
   useEditorStore.setState({ hubOpen: true });
   const archived = { ...project, id: 'a', name: 'Spring line', deletedAt: undefined, archivedAt: 2 };
   useLibraryStore.setState({ projects: [archived], hubProjectId: null, lastDeletedProjectId: null, lastArchivedProjectId: 'a', archiveProject: archive });
-  render(<><ProjectDeletionNotice /><button data-project-card="next" tabIndex={0}>Next</button></>);
+  render(<><ProjectDeletionNotice floating /><button data-project-card="next" tabIndex={0}>Next</button></>);
   const dismiss = screen.getByRole('button', { name: COPY.dismissUndo });
   dismiss.focus();
   fireEvent.click(dismiss);

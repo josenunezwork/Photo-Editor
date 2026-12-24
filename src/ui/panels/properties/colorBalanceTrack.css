@@ -1,7 +1,0 @@
-.color-balance-track [data-slider-track] {
-  background-image: var(--balance-gradient);
-}
-
-.color-balance-track [data-slider-range] {
-  background: transparent;
-}

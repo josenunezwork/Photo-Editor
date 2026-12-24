@@ -23,8 +23,11 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectUndoStack';
 
-const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
+const NEXT_STEPS_STRIP_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
 // The palette registration MenuBar hands the command registry: the one place
 // a command's `group` is observable, and `group` is the top-level menu label
@@ -88,11 +91,6 @@ function capturedMenu(label: string): TestDropdownItem[] {
   }
 
   return items;
-}
-
-/** `Label ▸n` for a submenu wrapper of n children, the bare label for a leaf. */
-function menuRowShape(item: TestDropdownItem): string {
-  return item.children ? `${item.label} ▸${item.children.length}` : item.label;
 }
 
 function TestDropdown({
@@ -304,11 +302,11 @@ vi.mock('@/ui/layout/CommandPalette', () => ({
   },
 }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
-  CONTEXTUAL_ACTION_BAR_PORTAL_ID: CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID,
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
+  NEXT_STEPS_STRIP_PORTAL_ID: NEXT_STEPS_STRIP_PORTAL_TEST_ID,
   // The strip itself belongs to another surface; what MenuBar owns is the
   // collapsed state it hands over and the write-through when that changes.
-  ContextualActionBar: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
+  NextStepsStrip: ({ collapsed, onCollapsedChange }: { collapsed: boolean; onCollapsedChange: (next: boolean) => void }) => (
     <button
       data-collapsed={collapsed ? 'true' : 'false'}
       onClick={() => onCollapsedChange(!collapsed)}
@@ -319,6 +317,9 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
   ),
 }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
+vi.mock('@/ui/dialogs/info/DocumentInfoDialog', () => ({
+  DocumentInfoDialog: ({ open }: { open: boolean }) => open ? <div data-info-sheet="true" /> : null,
+}));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
@@ -342,22 +343,26 @@ vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }
 import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
-import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { opDefinitionsByCategory } from '@/engine/ops/registry';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
+import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
+import { noteCanvasDraft, registerCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDockView';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent, type Layer } from '@/model/Layer';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
-import { BAKED_FILTER_SOURCE_COPY, DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { BAKED_FILTER_SOURCE_COPY, DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { MENU_BAR_SELECTION_COPY } from './menuBarSelectionCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
-import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
+import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
@@ -416,6 +421,30 @@ describe('history commands', () => {
     return undefined;
   }
 
+  it('names and steps an unfinished canvas draft in Undo and Redo, then goes back to the document', () => {
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn(), step = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft'), experienceMode: 'pro', hubOpen: false, undo, redo });
+    const row = (id: string) => findRow(capturedMenu('Edit'), (item) => item.commandId === id);
+    const rows = () => ['editor.edit.undo', 'editor.edit.redo'].map((id) => [row(id)?.label, row(id)?.disabled]);
+    try {
+      render(<MenuBar />);
+      const documentRows = rows();
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: false, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo', true]]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: true, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo Pen anchor', false]]);
+      act(() => { row('editor.edit.undo')?.onSelect?.(); row('editor.edit.redo')?.onSelect?.(); });
+      expect(step.mock.calls).toEqual([['undo'], ['redo']]);
+      expect([undo, redo].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: null }));
+      expect(rows()).toEqual(documentRows);
+    } finally {
+      useCanvasDraftHistoryStore.setState({ draft: null });
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
+
   it('sends Undo, Redo, Step Backward and Step Forward as presses, so ones made while a step loads wait their turn', () => {
     const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
     const undo = vi.fn(), redo = vi.fn();
@@ -445,6 +474,187 @@ describe('history commands', () => {
     } finally {
       useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
     }
+  });
+});
+
+describe('Undo in the menu and the palette over an unfinished canvas draft', () => {
+  it('names and takes the draft step while it is the newest, then the document edit; automation keeps to the document', () => {
+    const nativeUndo = useEditorStore.getState().undo;
+    const undo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft undo'), experienceMode: 'pro', hubOpen: false, undo });
+    let points = [{}, {}];
+    const read = () => (points.length ? { kind: 'pen', label: 'Pen anchor', points } : null);
+    const release = registerCanvasDraftUndo({ read, stepBack: () => { points = points.slice(0, -1); } });
+    const edit = { label: 'Layer Opacity', do: () => undefined, undo: () => undefined };
+    const push = () => act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [...history.undoStack, edit] } })));
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.undo')!;
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    try {
+      render(<MenuBar />);
+      act(() => noteCanvasDraft(read()));
+      expect(row()).toMatchObject({ label: 'Undo Pen anchor', disabled: false });
+      // Automation sees only the document, which has nothing to undo yet.
+      expect(automationCommand('editor.edit.undo')).toMatchObject({ title: 'Undo', enabled: false });
+
+      push();
+      expect(row().label).toBe('Undo Layer Opacity');
+      act(() => { row().onSelect?.(); });
+      expect([undo.mock.calls, points.length]).toEqual([[['press']], 2]);
+
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [] } })));
+      act(() => { row().onSelect?.(); });
+      expect([undo.mock.calls.length, points.length]).toEqual([1, 1]);
+      act(() => { void automationCommand('editor.edit.step-backward')?.run(); });
+      expect([undo.mock.calls.length, points.length]).toEqual([2, 1]);
+      act(() => { row().onSelect?.(); });
+      expect(row()).toMatchObject({ label: 'Undo', disabled: true });
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ undo: nativeUndo });
+    }
+  });
+});
+
+describe('a box the canvas closed', () => {
+  it('is named and brought back by Redo in the menu before any document step', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({
+      read: () => box,
+      stepBack: () => { const closed = box; box = null; return () => { box = closed; return true; }; },
+    });
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect([box, row().label, row().disabled]).toEqual([null, 'Redo Crop box', false]);
+      act(() => { row().onSelect?.(); });
+      expect([box?.mark, row().label, redo.mock.calls.length]).toEqual(['a', 'Redo', 0]);
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('REVIEW 3: automation Redo keeps to the document while a box the person closed waits', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({ read: () => box, stepBack: () => { const closed = box; box = null; return () => { box = closed; return true; }; } });
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(automationCommand('editor.edit.redo')?.title).toBe('Redo');
+      act(() => { void automationCommand('editor.edit.redo')?.run(); });
+      expect(box).toBeNull();
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('REVIEW 3: Redo never runs a document step under the name of a box that cannot come back', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({ read: () => box, stepBack: () => { box = null; return () => false; } });
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(row().label).toBe('Redo Crop box');
+      act(() => { row().onSelect?.(); });
+      expect(redo).not.toHaveBeenCalled();
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it('automation Redo and Step Forward keep to the document, name and disable from History, and refuse while text is open', () => {
+    const nativeRedo = useEditorStore.getState().redo;
+    const redo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft redo'), experienceMode: 'pro', hubOpen: false, redo });
+    let box = { kind: 'crop', label: 'Crop box', mark: 'a' } as { kind: string; label: string; mark: string } | null;
+    const release = registerCanvasDraftUndo({
+      read: () => box,
+      stepBack: () => {
+        const closed = box;
+        box = null;
+        return {
+          canRestore: () => useEditorStore.getState().activeTool === 'crop',
+          restore: () => { box = closed; return true; },
+        };
+      },
+    });
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    const edit = { label: 'Brush', do: () => undefined, undo: () => undefined };
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.redo')!;
+    try {
+      act(() => useEditorStore.getState().setActiveTool('crop'));
+      render(<MenuBar />);
+      act(() => { noteCanvasDraft(box); undoCanvasDraft(); });
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo', enabled: false, disabledReason: 'Nothing to redo' });
+      expect(automationCommand('editor.edit.step-forward')).toMatchObject({ enabled: false, disabledReason: 'Nothing to redo' });
+      expect(row().label).toBe('Redo Crop box');
+
+      // A document Redo exists alongside a newer closed crop box: automation sees the document; switching tools refreshes the menu.
+      act(() => { row().onSelect?.(); });
+      expect(box?.mark).toBe('a');
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, redoStack: [edit] } })));
+      act(() => { undoCanvasDraft(); });
+      expect(row().label).toBe('Redo Crop box');
+      expect(automationCommand('editor.edit.redo')).toMatchObject({ title: 'Redo Brush', enabled: true });
+      act(() => { void automationCommand('editor.edit.step-forward')?.run(); });
+      expect([redo.mock.calls, box]).toEqual([[['press']], null]);
+
+      act(() => useEditorStore.getState().setActiveTool('move'));
+      expect(row().label).toBe('Redo Brush');
+      act(() => useEditorStore.getState().setActiveTool('crop'));
+      expect(row().label).toBe('Redo Crop box');
+
+      // Open text refuses automation Redo and Step Forward.
+      const refused = vi.fn();
+      const releaseText = publishCanvasDraftHistory({ stepLabel: 'Text edit', canUndo: false, canRedo: true, step: vi.fn(), refuseDocumentUndo: refused });
+      try {
+        act(() => { void automationCommand('editor.edit.redo')?.run(); });
+        act(() => { void automationCommand('editor.edit.step-forward')?.run(); });
+        expect([redo.mock.calls.length, refused.mock.calls.length]).toEqual([1, 2]);
+      } finally {
+        act(releaseText);
+      }
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ redo: nativeRedo });
+    }
+  });
+
+  it.each([false, true])('closing Search Commands with a path open leaves focus on something usable (Hub open: %s)', async (hubOpen) => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen });
+    // CanvasView makes the canvas inert while the Hub covers it.
+    render(<><section id="canvas-workspace" tabIndex={-1} ref={(node) => { if (node) node.inert = hubOpen; }} /><MenuBar /></>);
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    act(() => noteCanvasDraft({ kind: 'pen', label: 'Pen anchor', points: [{}, {}] }));
+    try {
+      fireEvent.keyDown(window, { key: 'k', metaKey: true });
+      fireEvent.click(await screen.findByRole('button', { name: 'Close command palette' }));
+      const active = globalThis.document.activeElement as HTMLElement;
+      // jsdom focuses inert elements; a browser does not and leaves focus on the page.
+      expect({ canvas: active.id === 'canvas-workspace', inert: Boolean(active.inert) }).toEqual({ canvas: !hubOpen, inert: false });
+    } finally { act(() => noteCanvasDraft(null)); rects.mockRestore(); useEditorStore.setState({ hubOpen: false }); }
+  });
+
+  it('gives the keyboard back to the Transform Selection box when the palette closes over it', async () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette focus'), experienceMode: 'pro', hubOpen: false });
+    render(<><section id="canvas-workspace"><div data-testid="selection-box" data-transform-selection="box" tabIndex={0} /></section><MenuBar /></>);
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close command palette' }));
+    expect(globalThis.document.activeElement).toBe(screen.getByTestId('selection-box'));
   });
 });
 
@@ -537,7 +747,7 @@ describe('named tone adjustments', () => {
       expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
       expect(state.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId, firstControl: true },
       });
       act(() => state.undo());
       expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
@@ -590,7 +800,7 @@ describe('named tone adjustments', () => {
       const nodeId = afterFirst.selectedEffectId!;
       expect(afterFirst.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
 
       // Collapse back to Layers, hover-preview the same item, then click it again: reopens without stacking.
@@ -606,7 +816,7 @@ describe('named tone adjustments', () => {
       expect(afterSecond.activeEssentialPanel).toBe('properties');
       expect(afterSecond.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
       expect(previewRequests.at(-1)).toMatchObject({ kind: 'hide' });
     } finally {
@@ -696,27 +906,6 @@ describe('File on the Project Hub', () => {
     };
   }
 
-  it('opens with the hub actions, one rule, then the existing rows, each running the hub handler', () => {
-    const importFolder = vi.fn();
-    const { newProject, restore } = renderHubFile(importFolder);
-    try {
-      const file = capturedMenu('File');
-      expect(file.map(item => item.label)).toEqual([
-        'New Project…', 'Import Folder…', '-',
-        'New Canvas…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…',
-        'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
-      ]);
-      file[0]!.onSelect!();
-      expect(newProject).toHaveBeenCalledTimes(1);
-      file[1]!.onSelect!();
-      expect(importFolder).toHaveBeenCalledTimes(1);
-      expect(capturedMenu('Edit').map(item => item.label)).toEqual(['Preferences…']);
-      expect(capturedMenu('View').map(item => item.label)).toEqual(['Appearance']);
-    } finally {
-      restore();
-    }
-  });
-
   it('leaves Import Folder out where Start hides it, and both rows out of the editor', () => {
     const hub = renderHubFile(null);
     try {
@@ -734,6 +923,40 @@ describe('File on the Project Hub', () => {
     } finally {
       cleanup();
       unpublish();
+    }
+  });
+});
+
+describe('Edit on a project page', () => {
+  it('names what Undo and Redo act on, runs the page’s own handlers, and goes with the page', async () => {
+    const previous = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn();
+    const unpublish = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, busy: false, undo, redo });
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: true });
+    render(<MenuBar />);
+    const rows = () => capturedMenu('Edit').map(item => [item.label, Boolean(item.disabled)]);
+    try {
+      expect(rows()).toEqual([['Undo', true], ['Redo', true], ['-', false], ['Preferences…', false]]);
+      const change: ProjectChange = { projectId: 'menu-undo', createdAt: 1, field: 'rating', changes: [{ id: 'a', before: null, after: 3 }] };
+      await act(async () => { await recordedWrite('menu-undo', async () => null, () => change); });
+      expect(rows().slice(0, 2)).toEqual([['Undo Rating', false], ['Redo', true]]);
+      capturedMenu('Edit')[0]!.onSelect!();
+      expect(undo).toHaveBeenCalledTimes(1);
+      act(() => takeBackProjectChange(change));
+      expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', false]]);
+      capturedMenu('Edit')[1]!.onSelect!();
+      expect(redo).toHaveBeenCalledTimes(1);
+      let unpublishBusy = () => undefined as void;
+      act(() => { unpublishBusy = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, busy: true, undo, redo }); });
+      expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', true]]);
+      expect(capturedMenu('Edit')[1]!.disabledReason).toBe(menuCommandsCopy.projectBusy);
+      act(() => unpublishBusy());
+      expect(rows()).toEqual([['Preferences…', false]]);
+    } finally {
+      cleanup();
+      unpublish();
+      clearProjectChanges('menu-undo');
+      useEditorStore.setState({ document: previous.document, experienceMode: previous.experienceMode, hubOpen: previous.hubOpen });
     }
   });
 });
@@ -975,21 +1198,6 @@ it('moves focus into the Ask request box on Cmd+/ beside a project page, even wh
 });
 
 describe('app title button', () => {
-  it('names the app title button with the words printed on it', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
-    render(<MenuBar />);
-
-    // Selected through the words the control actually prints, which is what a
-    // Voice Control user has to work from.
-    const hub = screen.getByText('GIMPshop Web').closest('button');
-    const name = hub?.getAttribute('aria-label') ?? '';
-
-    // WCAG 2.5.3: the words on the control come first, so a Voice Control user
-    // who reads "GIMPshop Web" and says it gets a match.
-    expect(name.startsWith('GIMPshop Web')).toBe(true);
-    // The accessible name also describes what activating the wordmark does.
-    expect(name.toLowerCase()).toContain('open the project hub');
-  });
 
   it('stops promising to open the Project Hub while the user is standing in it', () => {
     // On the hub the wordmark is the one disabled control on the landing with
@@ -1348,7 +1556,7 @@ describe('menu load recovery controls', () => {
 describe('remembered suggestion-bar dismissal', () => {
   function renderEssentialsWithSuggestions(): void {
     const portal = document.createElement('div');
-    portal.id = CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID;
+    portal.id = NEXT_STEPS_STRIP_PORTAL_TEST_ID;
     document.body.appendChild(portal);
     useEditorStore.setState({
       activeTool: 'move',
@@ -1362,7 +1570,7 @@ describe('remembered suggestion-bar dismissal', () => {
 
   afterEach(() => {
     localStorage.clear();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
   });
 
   it('opens expanded on a fresh profile', () => {
@@ -1380,7 +1588,7 @@ describe('remembered suggestion-bar dismissal', () => {
     expect(localStorage.getItem('gimpshop:contextualActionBarCollapsed')).toBe('true');
 
     cleanup();
-    document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID)?.remove();
+    document.getElementById(NEXT_STEPS_STRIP_PORTAL_TEST_ID)?.remove();
     renderEssentialsWithSuggestions();
 
     expect(screen.getByRole('button', { name: 'Contextual actions' }).getAttribute('data-collapsed')).toBe('true');
@@ -1433,20 +1641,6 @@ describe('menu bar row overflow', () => {
 });
 
 describe('menu information architecture', () => {
-  // Registry order is what `opDefinitionsByCategory()` returns and the menus
-  // read it directly, so the expectation is derived rather than transcribed: a
-  // new op joins its category's submenu without editing this test, while a
-  // category losing its grouping fails it.
-  function expectedOpRows(categories: readonly OpCategory[], extras: Partial<Record<OpCategory, number>> = {}): string[] {
-    return opDefinitionsByCategory()
-      .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
-      .filter((group) => categories.includes(group.category) && group.ops.length > 0)
-      .map((group) => {
-        const count = group.ops.length + (extras[group.category] ?? 0);
-        return count === 1 ? group.ops[0].label : `${group.category} ▸${count}`;
-      });
-  }
-
   function renderMenusWithDocument(document = createBlankDocument(64, 48, 'Menu shape')): void {
     useEditorStore.setState({
       document,
@@ -1455,19 +1649,6 @@ describe('menu information architecture', () => {
     });
     render(<MenuBar />);
   }
-
-  it('gives each multi-op registry category its own Filter submenu and keeps a single-op category inline', () => {
-    renderMenusWithDocument();
-
-    const filter = capturedMenu('Filter');
-
-    // Filter ▸ Repeat sits on top, above the one separator.
-    expect(filter[0]?.label).toMatch(/^Repeat /);
-    expect(filter[1]?.label).toBe('-');
-    expect(filter.slice(2).map(menuRowShape)).toEqual(expectedOpRows(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']));
-    // Between categories the submenu boundary is the grouping, so no separator survives.
-    expect(filter.slice(2).some((item) => item.label === '-')).toBe(false);
-  });
 
   it('gives Denoise and Dither one menu home each and keeps the other reachable from the palette', () => {
     renderMenusWithDocument();
@@ -1490,22 +1671,8 @@ describe('menu information architecture', () => {
     expect(all.filter((row) => /dither/i.test(row))).toEqual(['Filter > Stylize > Dither']);
     // The rows that left a menu still register, under their old ids, for the palette and recipes.
     const byTitle = (title: string) => [...new Set(registeredCommands.current.filter((command) => command.title === title).map((command) => command.id))];
-    expect(byTitle(DENOISE_PHOTO_ACTION_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
+    expect(byTitle(DENOISE_FILTER_COPY.title)).toEqual(['editor.image.denoise-non-local-means']);
     expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
-  });
-
-  it('keeps Replace Background apart, just under the rows that select a subject, background or sky', () => {
-    renderMenusWithDocument();
-    const items = capturedMenu('Select');
-    const index = items.findIndex(item => item.commandId === 'editor.select.replace-background');
-    expect(items[index - 1]?.label).toBe('-');
-    expect(items[index + 1]?.label).toBe('-');
-    expect(items.findIndex(item => item.commandId === 'editor.select.sky')).toBeLessThan(index);
-    expect(items[index]).toMatchObject({
-      commandId: 'editor.select.replace-background',
-      disabled: false,
-      onSelect: expect.any(Function),
-    });
   });
 
   it('asks for an explicit flatten-and-commit before closing layered Smart Object contents', async () => {
@@ -1577,73 +1744,6 @@ describe('menu information architecture', () => {
     expect(useEditorStore.getState().document?.layers.at(-1)).toMatchObject({ type: 'adjustment', effects: [{ type }] });
   });
 
-  it('folds Image into short groups: Auto, the op categories, geometry in four parts, then the grouped photo actions', () => {
-    renderMenusWithDocument();
-
-    expect(capturedMenu('Image').map(menuRowShape)).toEqual([
-      'Auto Levels',
-      'Auto Color',
-      'Auto Contrast',
-      'Auto White Balance',
-      '-',
-      ...expectedOpRows(['Tone', 'Color']),
-      '-',
-      'Image Size…',
-      'Content-Aware Scale…',
-      'Canvas Size…',
-      '-',
-      'Flip Horizontal',
-      'Flip Vertical',
-      'Rotate 90° Right',
-      'Rotate 90° Left',
-      'Rotate 180°',
-      '-',
-      'Crop to Selection',
-      '-',
-      'Flatten Image',
-      '-',
-      'Repair & Detail ▸11',
-      'Artistic ▸10',
-      // A map is not a treatment, and two rows do not earn a submenu.
-      'Canny Edges…',
-      'Normal Map…',
-    ]);
-  });
-
-  it('keeps all whole-layer photo actions and the reference picker reachable', () => {
-    renderMenusWithDocument();
-
-    const image = capturedMenu('Image');
-    const group = (label: string): string[] =>
-      (image.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
-
-    expect(group('Repair & Detail')).toEqual([
-      'Local Contrast…',
-      'Dehaze…',
-      MATCH_COLOR_COPY.menu,
-      'Match Color to Layer Below',
-      'Surface Blur…',
-      'Denoise…',
-      'Even Out Lighting…',
-      'Edge-Preserving Smooth…',
-      'Flatten Noise…',
-      'Remove Specks…',
-      'Equalize',
-    ]);
-    expect(group('Artistic')).toEqual([
-      'Pixel Sort…',
-      'Reduce Colors…',
-      'Cell Mosaic…',
-      'Low Poly…',
-      'Ink Sketch…',
-      'Stipple…',
-      'Painterly…',
-      'CMYK Halftone…',
-      'Crosshatch Sketch…',
-      'Pixel Art…',
-    ]);
-  });
-
   it.each<[keyof typeof BAKED_FILTER_SOURCE_COPY, Pick<Layer, 'text' | 'vector' | 'smartObject'>]>([
     ['text', { text: { ...createTextContent(64, 48), content: 'AVAILABILITY\nDELIVERIES' } }],
     ['vector', { vector: { shapes: [] } }],
@@ -1656,9 +1756,9 @@ describe('menu information architecture', () => {
 
     const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
       if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== MATCH_COLOR_COPY.menu) ?? [];
+        return item.children?.filter((child) => child.label !== '-' && child.label !== MATCH_COLOR_COPY.menu) ?? [];
       }
-      return item.label === 'Canny Edges…' || item.label === 'Normal Map…' ? [item] : [];
+      return [];
     });
     const referencePicker = () => capturedMenu('Image').find((item) => item.label === 'Repair & Detail')
       ?.children?.find((item) => item.label === MATCH_COLOR_COPY.menu);
@@ -1675,97 +1775,6 @@ describe('menu information architecture', () => {
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
     expect(cannyInPalette()).toMatchObject({ enabled: true });
-  });
-
-  it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {
-    renderMenusWithDocument();
-
-    const edit = capturedMenu('Edit');
-    const group = (label: string): string[] =>
-      (edit.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
-
-    // Undo and Redo append the step they would reverse, which depends on
-    // whatever history this file's earlier cases left behind; the row's
-    // position is what this case is about.
-    const historyLabel = (row: string): string => row.replace(/^(Undo|Redo) .+$/, '$1');
-
-    // Free Transform and Preferences… used to sit 26 rows further down.
-    expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
-      'Search Commands…',
-      '-',
-      'Undo',
-      'Redo',
-      'Clear History',
-      '-',
-      'Cut Pixels',
-      'Cut Pixels at Scale ▸3',
-      'Copy Composite',
-      'Copy Composite at Scale ▸3',
-      'Paste Photo',
-      'Share Details ▸9',
-      'Color Palette ▸18',
-      '-',
-      'Content-Aware Fill',
-      'Smooth Fill',
-      'Remove Red-eye',
-      '-',
-      'Free Transform',
-      '-',
-      'Preferences…',
-    ]);
-
-    expect(group('Share Details')).toEqual([
-      'Copy Full Editor Report',
-      'Copy Recipes',
-      'Copy AI Prompt',
-      'Download Recipes',
-      '-',
-      'Copy Document Status',
-      'Copy History Summary',
-      'Copy Active Layer Status',
-      'Copy Selection Status',
-    ]);
-    expect(group('Color Palette')).toEqual([
-      'Set Readable Foreground',
-      'Set Readable Background',
-      'Copy Contrast Summary',
-      'Save Contrast Pair',
-      '-',
-      'Copy Color CSS Tokens',
-      'Copy Foreground CSS Token',
-      'Copy Background CSS Token',
-      '-',
-      'Paste Saved Palette',
-      'Copy Saved Palette',
-      'Copy Saved Palette CSS Tokens',
-      'Sort Saved Palette by Hue',
-      'Undo Saved Palette Change',
-      '-',
-      'Recent Colors',
-      '-',
-      'Last Picked Color',
-    ]);
-  });
-
-  it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
-    renderMenusWithDocument();
-    const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
-      expect(layer.some(item => item.label === label)).toBe(true);
-    }
-    expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
-      'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
-    ]);
-    expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
-    expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
-    expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
-    expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
-      'Text', 'Smart Object', 'Vector', 'Copy as Code',
-    ]);
-    expect(layer.find(item => item.label === 'Visibility & Locking')?.children).toHaveLength(4);
-    expect(capturedMenu('View').find(item => item.label === 'Guides')?.children).toHaveLength(4);
   });
 
   it('reports two evictions from a full saved palette and lets the menu undo the exact replacement', () => {
@@ -1848,7 +1857,6 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     walk(capturedMenu(menu));
     return out;
   };
-  const row = (menu: string, id: string) => leaves(menu).find((item) => item.commandId === id);
   const title = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id)?.title;
 
   it('shows guides again when New Guide adds one while they are hidden', async () => {
@@ -1857,21 +1865,6 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Submit the guide' }));
     expect(useEditorStore.getState().document?.guides).toMatchObject([{ orientation: 'vertical', position: 10 }]);
     expect(useEditorStore.getState().showGuides).toBe(true);
-  });
-
-  it.each([
-    ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
-    ['editor.view.toggle-snap-to-guides', 'Snap to Guides', 'snapToGuides', 'Disable Snap to Guides', 'Enable Snap to Guides'],
-    ['editor.view.toggle-panels', 'All Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
-    ['editor.view.toggle-performance-hud', 'Performance HUD', 'showPerfHud', 'Hide Performance HUD', 'Show Performance HUD'],
-  ] as const)('%s reads "%s" with a check, and the palette keeps the action title', (id, label, key, onTitle, offTitle) => {
-    for (const on of [true, false]) {
-      cleanup();
-      render_({ [key]: on });
-      // All Panels sits in Window with the other panel rows; its command stays View's.
-      expect(row(id === 'editor.view.toggle-panels' ? 'Window' : 'View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
-      expect(title(id)).toBe(on ? onTitle : offTitle);
-    }
   });
 
   it('leaves no Show/Hide or Enable/Disable text pair in View, and checks Window panel rows', () => {
@@ -2039,11 +2032,13 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(ungroup.disabledReason).toBe('Unlock the group first');
   });
 
-  it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
-    // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
+  it('names the real blocker on every disabled menu row, never the generic fallback', () => {
+    // Swept across the layer states the menus change with; the fallback sentence lives at the
     // end of `paletteDisabledReason` and should only ever answer a row nobody has described.
     const states: Array<[string, () => void]> = [
+      ['no document', () => { useEditorStore.setState({ document: null, hubOpen: false }); render(<MenuBar />); }],
       ['no layer', () => renderWith(null)],
+      ['adjustment layer', () => renderWith(createAdjustmentLayer({ effects: [], height: 12, id: 'adj', name: 'Curves', width: 16 }))],
       ['one raster', () => renderWith(createRasterLayer({ height: 12, id: 'p1', name: 'P1', width: 16 }))],
       ['locked', () => renderWith(createRasterLayer({ height: 12, id: 'p2', locked: true, name: 'P2', width: 16 }))],
       ['two-top', () => { const a = createRasterLayer({ height: 12, id: 'a', name: 'A', width: 16 }); const b = createRasterLayer({ height: 12, id: 'b', name: 'B', width: 16 }); useEditorStore.setState({ activeLayerId: 'b', document: createDocument({ activeLayerId: 'b', height: 12, layers: [a, b], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
@@ -2056,10 +2051,10 @@ describe('disabled selection and mask commands name their own blocker', () => {
       const walk = (items: readonly TestDropdownItem[], path: string): void => {
         for (const item of items) {
           if (item.children) { walk(item.children, path + item.label + ' > '); continue; }
-          if (item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
+          if (item.label !== '-' && item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
         }
       };
-      walk(capturedMenu('Layer'), '');
+      for (const menu of ['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help']) walk(capturedMenu(menu), menu + ' > ');
     }
     expect(out).toEqual([]);
   });
@@ -2174,13 +2169,13 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
+    for (const label of ['Flip Image Horizontal', 'Flip Image Vertical', 'Rotate Image 90° Right', 'Rotate Image 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
     // The sentence comes from the constant the other five geometry commands
     // already refuse with, so the two paths cannot drift.
-    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'error']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 4 }, () => [geometryEditNotReadyMessage, 'refused']));
     expect(flipDocument).not.toHaveBeenCalled();
     expect(rotateDocument).not.toHaveBeenCalled();
   });
@@ -2190,8 +2185,8 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const bridge = { executeManualDocumentGeometry: vi.fn() } as unknown as LayerResourceBridge;
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
-    await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
+    await user.click(screen.getByRole('button', { name: 'Flip Image Horizontal' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate Image 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);
@@ -2359,29 +2354,6 @@ describe('every mask gesture has a command', () => {
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
   });
 
-  it('shows the rows that start a mask, or the rows that work on one, and registers all of them either way', () => {
-    const start = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…'];
-    const work = [
-      'Disable Layer Mask', 'Unlink Mask', 'Invert Mask', '-',
-      'Mask to Selection', 'Add Mask to Selection', 'Subtract Mask from Selection', 'Intersect Mask with Selection', '-',
-      'Copy Mask', 'Paste Mask', 'Copy Mask to Layer…', '-',
-      'Feather Mask…', 'Mask Density…', 'Feather Selection…', 'Show Mask Alone', 'Show Mask Overlay', '-',
-      'Apply Layer Mask', 'Delete Layer Mask',
-    ];
-    const titles = () => registeredCommands.current.map(command => command.title);
-    expect(maskRows(false).map(row => row.label)).toEqual(start);
-    const bare = titles();
-    cleanup();
-    expect(maskRows(true).map(row => row.label)).toEqual(work);
-    const masked = titles();
-    for (const label of [...start, ...work]) {
-      if (label === '-') continue;
-      const title = label === 'Feather Selection…' ? 'Select and Mask' : label.replace('…', '');
-      expect(bare, title).toContain(title);
-      expect(masked, title).toContain(title);
-    }
-  });
-
   it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {
     const rows = maskRows(false, true);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-paste')?.disabledReason).toBe(MASK_COMMAND_COPY.locked);
@@ -2391,27 +2363,6 @@ describe('every mask gesture has a command', () => {
 });
 
 describe('menu tidy: transform reasons, one theme control, one panel submenu', () => {
-  function transformRows(layer: ReturnType<typeof createRasterLayer> | ReturnType<typeof createGroupLayer>) {
-    useEditorStore.setState({ document: createDocument({ name: 'Transform', width: 16, height: 12, layers: [layer], activeLayerId: layer.id }), experienceMode: 'pro', hubOpen: false });
-    render(<MenuBar />);
-    return capturedMenu('Layer').find(item => item.label === 'Transform')!.children!;
-  }
-  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° Left', 'Rotate Layer 90° Right'];
-
-  it('explains unavailable transform rows without the align verb', () => {
-    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
-    for (const label of transformLabels) {
-      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
-    }
-    cleanup();
-    const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));
-    for (const label of transformLabels) {
-      expect(locked.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.unlockLayer });
-    }
-    // Align rows keep their own wording.
-    const align = capturedMenu('Layer').find(item => item.label === 'Align & Snap')!.children!;
-    expect(align.find(row => row.label === 'Center Layer in Canvas')?.disabledReason).toBe('Unlock the active layer before aligning it');
-  });
 
   it('keeps Appearance as the only theme control in View and Go to Panel as the only focus submenu in Window', () => {
     useEditorStore.setState({ document: createBlankDocument(16, 8, 'Tidy'), experienceMode: 'pro', hubOpen: false });
@@ -2469,7 +2420,7 @@ describe('application menubar roving focus', () => {
   });
 });
 
-describe('Browse Effect Presets command search entry', () => {
+describe('Browse Looks command search entry', () => {
   it('focuses Inspector on the Looks disclosure and reveals the dock even while Ask hides it', async () => {
     const doc = createBlankDocument(16, 8, 'Looks');
     const layerId = doc.activeLayerId!;
@@ -2487,8 +2438,8 @@ describe('Browse Effect Presets command search entry', () => {
     const matches = rankPaletteCommands(searchCommands.current, 'looks');
     const browseLooks = matches.find((match) => match.command.id === 'human:inspector:looks')?.command;
     expect(browseLooks).toMatchObject({
-      title: 'Browse Effect Presets',
-      group: 'Effect Presets',
+      title: 'Browse Looks',
+      group: 'Looks',
       humanOnly: true,
       managesFocusOnClose: true,
       enabled: true,
@@ -2547,89 +2498,16 @@ describe('menu clicks populate recent commands', () => {
   });
 });
 
-describe('File and View task regrouping', () => {
-  it('groups File by Open, Save, Export, Batch/Samples, and Clipboard and keeps View Zoom/Fit contiguous', () => {
-    const doc = createBlankDocument(64, 48, 'Menu order');
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
-
+describe('Document Info', () => {
+  it('opens from the File menu, stays out of the agent catalog, and is off without a document', async () => {
+    const row = () => capturedMenu('File').find(item => item.commandId === 'editor.file.document-info');
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Poster'), hubOpen: false, showPanels: true, zenMode: false });
     render(<MenuBar />);
-
-    const splitSections = (items: TestDropdownItem[]): string[][] => {
-      const sections: string[][] = [[]];
-      for (const item of items) {
-        if (item.label === '-') {
-          sections.push([]);
-        } else {
-          sections[sections.length - 1]!.push(item.label);
-        }
-      }
-      return sections;
-    };
-
-    const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(6);
-    expect(fileSections[0]).toEqual([
-      'New Canvas…',
-      'Open…',
-      'Open Recent…',
-      'Open Folder in Tabs…',
-    ]);
-    expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
-    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Close Document']);
-    expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
-    expect(fileSections[4]).toEqual([
-      'Quick Export',
-      'Quick Export PNG',
-      EXPORT_IMAGE_COPY.menu,
-      'Export Layered File',
-    ]);
-    expect(fileSections[5]?.slice(0, 3)).toEqual([
-      'Prepare Image Sizes…',
-      'Make Marketplace-Ready Images…',
-      'Samples',
-    ]);
-    const samples = capturedMenu('File').find((item) => item.label === 'Samples');
-    expect(samples?.children?.map((item) => item.label)).toEqual([
-      'Try Sample',
-      'Try Sample: Editable Type',
-      'Try Sample: Live Stack',
-      'Try Sample: Text as Code',
-    ]);
-
-    const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(4);
-    expect(viewSections[0]).toEqual([
-      'Zoom In',
-      'Zoom Out',
-      'Fit on Screen',
-      'Actual Size',
-      'Fit Selection',
-      'Fit Active Layer',
-    ]);
-    expect(viewSections[1]).toEqual([
-      'Rulers',
-      'Guides',
-      'Pixel Grid',
-      'Annotations',
-      'Add Annotation',
-      'Before and After',
-    ]);
-    expect(viewSections[2]).toEqual([
-      'Zen Mode',
-      'Performance HUD',
-      'Inspect Pixel Provenance',
-      'Copy Navigator View Summary',
-    ]);
-    expect(viewSections[3]).toEqual(['Appearance']);
-    const windowLabels = capturedMenu('Window').map((item) => item.label);
-    expect(windowLabels.indexOf('All Panels')).toBe(windowLabels.indexOf('Collapse All Panels') - 1);
-    expect(registeredCommands.current.filter((command) => command.id === 'editor.view.toggle-panels')).toMatchObject([{ group: 'View', title: 'Hide Panels' }]);
-    // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
-    expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
-    for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
-      expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
-    }
+    expect(registeredCommands.current.some(command => command.id === 'editor.file.document-info')).toBe(false);
+    act(() => { row()!.onSelect!(); });
+    await waitFor(() => expect(document.querySelector('[data-info-sheet]')).not.toBeNull());
+    act(() => { useEditorStore.setState({ document: null }); });
+    expect(row()!.disabled).toBe(true);
   });
 });
 

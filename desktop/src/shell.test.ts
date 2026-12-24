@@ -1,12 +1,12 @@
 // The desktop shell's security baseline, pinned. Electron is mocked; the policy functions take
 // injected objects, and the protocol cases run against a real temporary folder with real symlinks.
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_SECTIONS } from '../../src/lib/platform/host/desktopBridgeContract';
 import {
@@ -35,15 +35,20 @@ import {
   applyContentsGuards,
   applyDownloadPolicy,
   applyPermissionPolicy,
+  applyRestrictedPickPolicy,
   createAppProtocolHandler,
   createWebPreferences,
+  isAppPageAlone,
   isAppUrl,
   parseRootHeaders,
   sanitizeDownloadName,
   uniqueDownloadPath,
   type DownloadItemLike,
   type GuardedContents,
+  type PageContents,
+  type PermissionCheckDetails,
   type PermissionDetails,
+  type RestrictedPick,
   type ProtocolHandler,
 } from './windowPolicy';
 
@@ -125,18 +130,63 @@ describe('isAppUrl', () => {
 
 // --- Permissions -----------------------------------------------------------------------------
 
+describe('a pick of a folder Chromium blocks', () => {
+  type Contents = { id: number };
+  const appContents: Contents = { id: 1 };
+  const DESKTOP = '/Users/dev/Desktop';
+  // As Electron 45.7.0 sends it for the app's own page, recorded 2026-12-23.
+  const pick: RestrictedPick<Contents> = { origin: 'gimpshop://app/', isDirectory: true, path: DESKTOP, frame: { url: APP, parent: null }, webContents: appContents };
+  const answered = (change: Partial<RestrictedPick<Contents>>, alone = true) => {
+    let listener!: (event: unknown, details: RestrictedPick<Contents>, answer: (action: 'allow' | 'deny') => void) => void;
+    const answers: string[] = [];
+    let told = 0;
+    applyRestrictedPickPolicy<Contents>({ on: (_event, added) => { listener = added; } }, {
+      isAppContents: contents => contents === appContents,
+      appPageIsAlone: () => alone,
+      photoFolders: () => [DESKTOP, '/Users/dev/Documents'],
+      tellRefused: () => { told += 1; },
+    });
+    listener({}, { ...pick, ...change }, (action) => { answers.push(action); });
+    return { answers, told };
+  };
+
+  it('gives the app page the folders people keep photos in', () => {
+    expect(answered({})).toEqual({ answers: ['allow'], told: 0 });
+    expect(answered({ path: '/Users/dev/Documents' })).toEqual({ answers: ['allow'], told: 0 });
+  });
+
+  it.each([['/Users/dev', true], ['/Users/dev/Library', true], ['/Users/dev/Desktop/../Library', true], ['/Users', true], [DESKTOP, false]])(
+    'refuses %s (folder %s) and says so', (path, isDirectory) => {
+      expect(answered({ path, isDirectory })).toEqual({ answers: ['deny'], told: 1 });
+    });
+
+  it('refuses the app page too while another page shares its session', () => {
+    expect(answered({}, false)).toEqual({ answers: ['deny'], told: 1 });
+  });
+
+  it.each<[string, Partial<RestrictedPick<Contents>>]>([
+    ['another window', { webContents: { id: 2 } }], ['no window', { webContents: null }], ['a frame inside the page', { frame: { url: APP, parent: {} } }],
+    ['a frame that is gone', { frame: null }], ['another address', { frame: { url: 'https://example.com/', parent: null } }],
+    ['another origin', { origin: 'https://example.com/' }],
+  ])('refuses %s, and always answers', (_who, change) => {
+    expect(answered(change)).toEqual({ answers: ['deny'], told: 0 });
+  });
+});
+
 describe('permission policy', () => {
   type Contents = { id: number };
   const appContents: Contents = { id: 1 };
   const otherContents: Contents = { id: 2 };
   let request!: (contents: Contents, permission: string, callback: (granted: boolean) => void, details: PermissionDetails) => void;
-  let check!: (contents: Contents | null, permission: string, origin: string, details: PermissionDetails) => boolean;
+  let check!: (contents: Contents | null, permission: string, origin: string, details: PermissionCheckDetails) => boolean;
   let device!: (details: unknown) => boolean;
+  let alone = true;
+  beforeEach(() => { alone = true; });
   applyPermissionPolicy<Contents>({
     setPermissionRequestHandler: (handler) => { request = handler; },
     setPermissionCheckHandler: (handler) => { check = handler; },
     setDevicePermissionHandler: (handler) => { device = handler; },
-  }, contents => contents === appContents);
+  }, contents => contents === appContents, () => alone);
 
   const ask = (contents: Contents, permission: string, details: PermissionDetails) => {
     let granted: boolean | undefined;
@@ -149,29 +199,99 @@ describe('permission policy', () => {
     expect([...ALLOWED_PERMISSIONS].sort()).toEqual(['clipboard-sanitized-write', 'fileSystem', 'notifications']);
   });
 
-  it.each(['notifications', 'fileSystem', 'clipboard-sanitized-write'])('grants %s to the app main frame only', (permission) => {
+  // Recorded from Electron 45.7.0 (Chrome 156) running this policy, 2026-12-23. Do not tidy these values:
+  // the origin's slash, the missing contents and the false main-frame flag are what Electron sends.
+  const CHECK_ORIGIN = 'gimpshop://app/';
+  const FILE_CHECKS = (['readable', 'writable'] as const).flatMap(fileAccessType => [false, true].map(isDirectory => (
+    { fileAccessType, filePath: '/Users/dev/photos/a.jpg', isDirectory, isMainFrame: false })));
+  const FOLDER_REQUEST = { fileAccessType: 'writable', filePath: '/Users/dev/photos', isDirectory: true, isMainFrame: true, requestingUrl: APP };
+  const OTHER_CHECK = { embeddingOrigin: CHECK_ORIGIN, isMainFrame: true, requestingUrl: APP };
+
+  it.each(['notifications', 'fileSystem', 'clipboard-sanitized-write'])('grants a request for %s to the app main frame only', (permission) => {
     expect(ask(appContents, permission, main)).toBe(true);
-    expect(check(appContents, permission, 'gimpshop://app', main)).toBe(true);
     expect(ask(appContents, permission, { isMainFrame: false, requestingUrl: APP })).toBe(false);
     expect(ask(appContents, permission, { requestingUrl: APP })).toBe(false);
     expect(ask(appContents, permission, { isMainFrame: true, requestingUrl: 'https://example.com/' })).toBe(false);
     expect(ask(appContents, permission, { isMainFrame: true, requestingUrl: 'about:srcdoc' })).toBe(false);
     expect(ask(otherContents, permission, main)).toBe(false);
-    expect(check(appContents, permission, 'https://example.com', main)).toBe(false);
-    expect(check(null, permission, 'gimpshop://app', main)).toBe(false);
+  });
+
+  it('grants the folder request of Save Photos to Folder as Electron sends it', () => {
+    expect(ask(appContents, 'fileSystem', FOLDER_REQUEST)).toBe(true);
+    expect(ask(otherContents, 'fileSystem', FOLDER_REQUEST)).toBe(false);
+  });
+
+  it.each(FILE_CHECKS)('grants the file check $fileAccessType, folder $isDirectory, while the app page is alone', (details) => {
+    expect(check(null, 'fileSystem', CHECK_ORIGIN, details)).toBe(true);
+    alone = false;
+    expect(check(null, 'fileSystem', CHECK_ORIGIN, details)).toBe(false);
+  });
+
+  it.each([
+    'gimpshop://app', 'gimpshop://app//', 'gimpshop://app/index.html', 'gimpshop://APP/', 'gimpshop://app:1/', 'gimpshop://evil/', 'gimpshop://app.evil/',
+    'https://app/', 'https://example.com/', 'http://127.0.0.1:5173/', 'file:///', 'null', '',
+  ])('refuses a file check from the address %j', (origin) => {
+    for (const details of FILE_CHECKS) expect(check(null, 'fileSystem', origin, details)).toBe(false);
+  });
+
+  it('refuses a file check of any other shape', () => {
+    const [details] = FILE_CHECKS;
+    expect(check(appContents, 'fileSystem', CHECK_ORIGIN, details!)).toBe(false);
+    expect(check(otherContents, 'fileSystem', CHECK_ORIGIN, details!)).toBe(false);
+    expect(check(undefined as unknown as null, 'fileSystem', CHECK_ORIGIN, details!)).toBe(false);
+    for (const change of [{ isMainFrame: true }, { isMainFrame: undefined }, { requestingUrl: APP }, { requestingUrl: 'https://example.com/' },
+      { embeddingOrigin: CHECK_ORIGIN }, { fileAccessType: undefined }, { fileAccessType: 'other' }]) {
+      expect(check(null, 'fileSystem', CHECK_ORIGIN, { ...details!, ...change })).toBe(false);
+    }
+    expect(check(null, 'fileSystem', CHECK_ORIGIN, undefined as unknown as PermissionCheckDetails)).toBe(false);
+  });
+
+  it.each(['notifications', 'clipboard-sanitized-write'])('grants no check for %s: copying asks by request, notices use the shell', (permission) => {
+    expect(check(appContents, permission, CHECK_ORIGIN, OTHER_CHECK)).toBe(false);
+    expect(check(null, permission, CHECK_ORIGIN, FILE_CHECKS[0]!)).toBe(false);
   });
 
   it.each(['media', 'geolocation', 'midi', 'midiSysex', 'pointerLock', 'fullscreen', 'openExternal', 'clipboard-read',
     'hid', 'serial', 'usb', 'idle-detection', 'display-capture', 'window-management', 'unknown', 'persistent-storage'])(
     'denies %s even to the app main frame', (permission) => {
       expect(ask(appContents, permission, main)).toBe(false);
-      expect(check(appContents, permission, 'gimpshop://app', main)).toBe(false);
+      expect(check(appContents, permission, CHECK_ORIGIN, OTHER_CHECK)).toBe(false);
+      expect(check(null, permission, CHECK_ORIGIN, FILE_CHECKS[0]!)).toBe(false);
     },
   );
 
   it('denies every device', () => {
     expect(device({ deviceType: 'usb', origin: 'gimpshop://app' })).toBe(false);
     expect(device({ deviceType: 'hid', origin: 'gimpshop://app' })).toBe(false);
+  });
+});
+
+describe('isAppPageAlone', () => {
+  const ours = { name: 'the app session' };
+  const page = (url: string, session: unknown = ours, destroyed = false): PageContents => ({ isDestroyed: () => destroyed, session, mainFrame: { url } });
+  const crashed: PageContents = { isDestroyed: () => false, session: ours, get mainFrame(): never { throw new Error('Render frame was disposed'); } };
+  const appPage = page(APP);
+
+  it('is true for the app window by itself, with its developer tools, or beside another session', () => {
+    expect(isAppPageAlone(appPage, [appPage])).toBe(true);
+    expect(isAppPageAlone(appPage, [appPage, page('devtools://devtools/bundled/devtools_app.html')])).toBe(true);
+    expect(isAppPageAlone(appPage, [appPage, page(APP, { name: 'its own session' })])).toBe(true);
+    expect(isAppPageAlone(appPage, [appPage, page(APP, ours, true)])).toBe(true);
+  });
+
+  it.each([APP, 'gimpshop://app/#x', 'https://example.com/', 'about:blank', 'data:text/html,x', ''])('is false beside a second page at %j', (url) => {
+    expect(isAppPageAlone(appPage, [appPage, page(url)])).toBe(false);
+  });
+
+  it('is false without the app window, away from the app address, or when a page cannot be read', () => {
+    expect(isAppPageAlone(null, [])).toBe(false);
+    expect(isAppPageAlone(page(APP, ours, true), [])).toBe(false);
+    for (const url of ['https://example.com/', 'about:blank', 'gimpshop://evil/', 'file:///x', 'chrome-error://chromewebdata/', '']) {
+      const away = page(url);
+      expect(isAppPageAlone(away, [away])).toBe(false);
+    }
+    expect(isAppPageAlone(crashed, [crashed])).toBe(false);
+    expect(isAppPageAlone(appPage, [appPage, crashed])).toBe(false);
   });
 });
 
@@ -278,6 +398,19 @@ const HEADERS = `/*
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 `;
+
+describe('the headers the app ships', () => {
+  // The permission check is never asked about a file dropped on a frame of another address, so these lines
+  // and the navigation guard are what keep such a frame, and a framed copy of the app, out of the page.
+  it('load nothing from another address into a frame, and let no page frame the app', () => {
+    const headers = new Map(parseRootHeaders(readFileSync(nodePath.join(__dirname, '../../public/_headers'), 'utf8')).map(([name, value]) => [name.toLowerCase(), value]));
+    const csp = (headers.get('content-security-policy') ?? '').split(';').map(part => part.trim());
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp.filter(part => /^(?:frame|child)-src\b/u.test(part))).toEqual([]);
+    expect(headers.get('x-frame-options')).toBe('DENY');
+  });
+});
 
 describe('gimpshop:// protocol', () => {
   let base = '';

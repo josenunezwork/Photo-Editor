@@ -1,6 +1,8 @@
 // The person's installed AI command-line tools (codex, claude, agy) and local model runners (ollama), found at
 // fixed candidate locations only. A GUI app on macOS does not inherit the login shell's PATH, so the shell never
-// searches PATH: it checks the Homebrew, npm-global and `~/.local/bin` locations derived from `homedir()`.
+// searches PATH: it checks the Homebrew, npm-global and `~/.local/bin` locations derived from `homedir()`, then the
+// default folders of nvm, fnm, Bun and pnpm and `~/.claude/local`. No shell file or variable names a folder. A file
+// counts only when nobody but this person (or root) can change it or anything on the way to it (`canRunCli`).
 //
 // - Detection is a `stat` of each candidate (a regular file, executable, not group- or world-writable) and one
 //   `<cli> --version` with an argument array, no shell, a 5 s timeout and the scrubbed environment `ai.ts` uses.
@@ -15,9 +17,10 @@
 //   before every codex run, and is never cached. Until then codex is listed as needing that check (`needsCheck`).
 //   A failed or unreadable probe withholds codex.
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { DESKTOP_AI_CLIS, DESKTOP_MAX_AI_LABEL_LENGTH, DESKTOP_MAX_AI_LOCAL, type DesktopAiCli } from '../../src/lib/platform/host/desktopBridgeContract';
@@ -34,24 +37,244 @@ export const INHERITED_ENV_KEYS = Object.freeze(['HOME', 'USER', 'LOGNAME', 'LAN
 
 export type AiRunnerKind = DesktopAiCli | 'ollama';
 
-/** Fixed executable locations per runner, in order of preference. */
-export function candidatePaths(home: string = homedir()): Readonly<Record<AiRunnerKind, readonly string[]>> {
-  const local = nodePath.join(home, '.local', 'bin');
-  const npmGlobal = nodePath.join(home, '.npm-global', 'bin');
+/** The file questions the per-user folders need. */
+export interface CliFiles {
+  /** This person's user id. */
+  readonly uid: number;
+  /** The names in `folder`; none when it cannot be read. */
+  readonly list: (folder: string) => readonly string[];
+  /** The entry itself, links not followed; null when absent. */
+  readonly lstat: (path: string) => { readonly kind: 'file' | 'folder' | 'link' | 'other'; readonly mode: number; readonly uid: number; readonly gid: number } | null;
+  readonly readlink: (path: string) => string | null;
+  /** Whether a macOS access list lets anyone but this person change one of `paths`, or cannot be read. */
+  readonly othersMayWrite: (paths: readonly string[]) => boolean;
+}
+
+const LS = '/bin/ls';
+const ACCESS_ENTRY = /^ \d+: (.+?)(?: inherited)? (allow|deny) (.+)$/u;
+const ACCESS_WRITE = /\b(?:write|append|add_file|add_subdirectory|delete|delete_child|writeattr|writeextattr|writesecurity|chown)\b/u;
+
+/** Reads access lists with `ls -lde` (no shell, fixed path). Any doubt answers true. */
+function accessListOpen(paths: readonly string[]): boolean {
+  if (process.platform !== 'darwin') return false;
+  // eslint-disable-next-line no-control-regex -- a line break in a name could hide or fake an entry line.
+  if (paths.some(path => /[\u0000-\u001f\u007f]/u.test(path))) return true;
+  try {
+    const mine = `user:${userInfo().username}`;
+    const text = execFileSync(LS, ['-lde', '--', ...paths], { encoding: 'utf8', env: {}, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return text.split('\n').filter(line => /^ \d+: /u.test(line)).some((line) => {
+      const entry = ACCESS_ENTRY.exec(line);
+      return entry === null || (entry[2] === 'allow' && entry[1] !== mine && ACCESS_WRITE.test(entry[3]!));
+    });
+  } catch {
+    return true;
+  }
+}
+
+const NODE_FILES: CliFiles = Object.freeze({
+  uid: process.getuid?.() ?? -1,
+  list: (folder: string) => { try { return readdirSync(folder); } catch { return []; } },
+  lstat: (path: string) => {
+    try {
+      const info = lstatSync(path);
+      return { kind: info.isSymbolicLink() ? 'link' as const : info.isFile() ? 'file' as const : info.isDirectory() ? 'folder' as const : 'other' as const, mode: info.mode, uid: info.uid, gid: info.gid };
+    } catch {
+      return null;
+    }
+  },
+  readlink: (path: string) => { try { return readlinkSync(path); } catch { return null; } },
+  othersMayWrite: accessListOpen,
+});
+
+const MAX_LINKS = 32;
+/** Homebrew's own trees. It normally leaves bin, lib, Cellar, Caskroom and opt writable by the `admin` group (gid 80). */
+const HOMEBREW_PREFIXES = ['/opt/homebrew', '/usr/local'] as const;
+const ADMIN_GROUP = 80;
+const inHomebrew = (entry: string): boolean => HOMEBREW_PREFIXES.some(prefix => entry === prefix || entry.startsWith(`${prefix}/`));
+
+/**
+ * The real path `path` leads to, when only this person (or root) can change what it names; else null. Walks one name
+ * at a time from `/`, through every link: each folder, link and file passed must be owned by one of them, and each
+ * folder and file must be closed to group and others, by mode and by access list. A sticky folder (`/private/tmp`)
+ * passes, since others cannot replace this person's entries in it; so does, with `allowHomebrew`, an entry inside a
+ * Homebrew prefix that only the admin group can also write. Nobody else can then redirect `path`, so it may be run by its own name. `codexCliProcess.ts` has its own copy; `__fixtures__/ownPathCases.ts` tests both.
+ */
+export function resolveOwnPath(path: string, files: CliFiles = NODE_FILES, allowHomebrew = false): string | null {
+  const walk = walkOwnPath(path, files, allowHomebrew);
+  return walk.real === null || walk.open !== null || files.othersMayWrite(walk.passed) ? null : walk.real;
+}
+
+interface OwnPathWalk {
+  /** Where the path leads, allowed or not; null when broken or not absolute. */
+  readonly real: string | null;
+  /** Every entry on the way whose owner and mode are allowed. Access lists are not read yet. */
+  readonly passed: readonly string[];
+  /** The first entry whose owner or mode is not allowed. Anything but null refuses the path. */
+  readonly open: string | null;
+}
+
+function walkOwnPath(path: string, files: CliFiles, allowHomebrew: boolean): OwnPathWalk {
+  const passed = new Set<string>();
+  let open = null as string | null;
+  const end = (real: string | null): OwnPathWalk => ({ real, passed: [...passed], open });
+  if (!nodePath.isAbsolute(path)) return end(null);
+  const left = path.split('/');
+  let at = '/';
+  let links = 0;
+  const visit = (entry: string): 'file' | 'folder' | 'link' | 'other' | null => {
+    const info = files.lstat(entry);
+    if (info === null) return null;
+    if (info.uid !== files.uid && info.uid !== 0) { open ??= entry; return info.kind; }
+    const adminOnly = allowHomebrew && inHomebrew(entry) && info.gid === ADMIN_GROUP && (info.mode & 0o002) === 0;
+    if (info.kind !== 'link' && (info.mode & 0o022) !== 0 && !adminOnly && (info.kind !== 'folder' || (info.mode & 0o1000) === 0)) { open ??= entry; return info.kind; }
+    passed.add(entry);
+    return info.kind;
+  };
+  if (visit(at) === null) return end(null);
+  while (left.length > 0) {
+    const name = left.shift()!;
+    if (name === '' || name === '.') continue;
+    if (name === '..') { at = nodePath.dirname(at); continue; }
+    const next = nodePath.join(at, name);
+    const kind = visit(next);
+    if (kind === null) return end(null);
+    if (kind !== 'link') { at = next; continue; }
+    const target = files.readlink(next);
+    links += 1;
+    if (target === null || target === '' || links > MAX_LINKS) return end(null);
+    left.unshift(...target.split('/'));
+    if (nodePath.isAbsolute(target)) at = '/';
+  }
+  return end(at);
+}
+
+const OLLAMA_APP = '/Applications/Ollama.app/Contents/Resources/ollama';
+
+/**
+ * Whether the CLI at `path` may run, asked again just before every run: a regular file with an execute bit that only
+ * this person or root can change or redirect. Inside a Homebrew prefix the admin group may write too: an admin can
+ * already replace Homebrew's programs. A link that leaves the prefix is held to the full rule. The Ollama app keeps the file-mode rule: `/Applications` is always
+ * open to the admin group.
+ */
+export function canRunCli(path: string, files: CliFiles = NODE_FILES): boolean {
+  if (path === OLLAMA_APP) return true;
+  // Most candidates do not exist: ask that before walking.
+  if (files.lstat(path) === null) return false;
+  const real = resolveOwnPath(path, files, true);
+  const info = real === null ? null : files.lstat(real);
+  // Who may write the file was settled above.
+  return info !== null && info.kind === 'file' && (info.mode & 0o111) !== 0;
+}
+
+/**
+ * The folder, link or file that makes `canRunCli` refuse the CLI at `path`: another account can change it. Null when the
+ * CLI is absent, broken, no program or allowed, and when the access lists could not be read, since then nothing is known
+ * to be open.
+ */
+export function refusedAt(path: string, files: CliFiles = NODE_FILES): string | null {
+  if (path === OLLAMA_APP || files.lstat(path) === null) return null;
+  const walk = walkOwnPath(path, files, true);
+  const info = walk.real === null ? null : files.lstat(walk.real);
+  if (info === null || info.kind !== 'file' || (info.mode & 0o111) === 0) return null;
+  if (walk.open !== null) return walk.open;
+  if (!files.othersMayWrite(walk.passed)) return null;
+  // `/` comes first, so an unreadable list answers with it.
+  const entry = walk.passed.find(passed => files.othersMayWrite([passed])) ?? null;
+  return entry === '/' ? null : entry;
+}
+
+/** Kind and mode of the CLI at `path`, links followed; null when absent or `canRunCli` refuses it. */
+export async function statCli(path: string): Promise<{ readonly isFile: boolean; readonly mode: number } | null> {
+  if (!canRunCli(path)) return null;
+  try {
+    const info = await nodeFs.stat(path);
+    // `canRunCli` accepted its writers (Homebrew's admin group), so `isSafeExecutable` must not refuse them again.
+    return { isFile: info.isFile(), mode: path === OLLAMA_APP ? info.mode : info.mode & ~0o022 };
+  } catch {
+    return null;
+  }
+}
+
+/** Copies of one CLI listed per version manager, newest Node first. */
+const MAX_NODE_VERSIONS = 12;
+const NODE_VERSION = /^v\d+\.\d+\.\d+$/u;
+const CODEX_NATIVE = process.arch === 'arm64'
+  ? { pkg: 'codex-darwin-arm64', triple: 'aarch64-apple-darwin' } : { pkg: 'codex-darwin-x64', triple: 'x86_64-apple-darwin' };
+
+/**
+ * `name` in the default per-user folders of the common version managers, only where it is installed and safe to run:
+ * - nvm: `~/.nvm/versions/node/<version>/bin`;
+ * - fnm: `<base>/node-versions/<version>/installation/bin`, its three default bases;
+ * - Bun: `~/.bun/bin`; pnpm on macOS: `~/Library/pnpm/bin`, and `~/Library/pnpm` itself before pnpm 11;
+ * - claude's older local npm install: `~/.claude/local`.
+ * npm's `codex` is a script that needs `node`, so the program inside its package comes first. `usable` is replaced only
+ * to ask why a copy is refused (`refusedAt`), never to run one.
+ */
+export function versionManagerPaths(
+  home: string, name: string, files: CliFiles = NODE_FILES, usable: (path: string) => boolean = path => canRunCli(path, files),
+): readonly string[] {
+  // The limit counts Node versions that hold the CLI, so newer ones without it do not hide an older one with it.
+  const inVersions = (folder: string, prefix: string): string[] => {
+    const found: string[][] = [];
+    const versions = files.list(folder).filter(entry => NODE_VERSION.test(entry)).sort((a, b) => (newerThan(a.slice(1), b.slice(1)) ? -1 : 1));
+    for (const version of versions) {
+      const root = nodePath.join(folder, version, prefix);
+      const paths = [
+        ...(name === 'codex' ? [nodePath.join(root, 'lib', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', CODEX_NATIVE.pkg, 'vendor', CODEX_NATIVE.triple, 'bin', name)] : []),
+        nodePath.join(root, 'bin', name),
+      ].filter(usable);
+      if (paths.length > 0) found.push(paths);
+      if (found.length === MAX_NODE_VERSIONS) break;
+    }
+    return found.flat();
+  };
+  const fnm = [['.local', 'share', 'fnm'], ['.fnm'], ['Library', 'Application Support', 'fnm']];
+  const single = [nodePath.join(home, '.bun', 'bin', name), nodePath.join(home, 'Library', 'pnpm', 'bin', name), nodePath.join(home, 'Library', 'pnpm', name)];
+  if (name === 'claude') single.push(nodePath.join(home, '.claude', 'local', name));
+  return [
+    ...inVersions(nodePath.join(home, '.nvm', 'versions', 'node'), ''),
+    ...fnm.flatMap(base => inVersions(nodePath.join(home, ...base, 'node-versions'), 'installation')),
+    ...single.filter(usable),
+  ];
+}
+
+/** The folders every CLI is looked for in, in order of preference: Homebrew's two, then this person's own two. */
+export function fixedCliFolders(home: string): readonly string[] {
+  return ['/opt/homebrew/bin', '/usr/local/bin', nodePath.join(home, '.local', 'bin'), nodePath.join(home, '.npm-global', 'bin')];
+}
+
+/** Executable locations per runner, in order of preference: the fixed folders, then the version managers' folders. */
+export function candidatePaths(home: string = homedir(), files: CliFiles = NODE_FILES): Readonly<Record<AiRunnerKind, readonly string[]>> {
+  const folders = fixedCliFolders(home);
+  // A copy in the person's own folders that fails the full rule is not listed, so no caller can pick it.
+  const allowed = (path: string): boolean => files.lstat(path) === null || canRunCli(path, files);
   const at = (name: string, extra: readonly string[] = []) => Object.freeze([
-    nodePath.join('/opt/homebrew/bin', name), nodePath.join('/usr/local/bin', name), nodePath.join(local, name), nodePath.join(npmGlobal, name), ...extra,
+    ...folders.map(folder => nodePath.join(folder, name)).filter(path => !path.startsWith(`${home}/`) || allowed(path)), ...extra,
   ]);
   return Object.freeze({
-    codex: at('codex'),
-    claude: at('claude'),
+    codex: at('codex', versionManagerPaths(home, 'codex', files)),
+    claude: at('claude', versionManagerPaths(home, 'claude', files)),
     agy: at('agy'),
-    ollama: at('ollama', ['/Applications/Ollama.app/Contents/Resources/ollama']),
+    ollama: at('ollama', [OLLAMA_APP]),
   });
 }
 
-/** The environment a CLI runs with: the allowlist above from `source`, and the fixed PATH. */
-export function scrubbedEnvironment(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const env: Record<string, string> = { PATH: SCRUBBED_PATH };
+/**
+ * The search path a CLI runs with: its own folder first, so a script finds the `node` it was installed with, then the
+ * fixed PATH. The fixed PATH alone when others can change that folder or the `node` in it.
+ */
+export function cliSearchPath(file: string, files: CliFiles = NODE_FILES): string {
+  const folder = resolveOwnPath(nodePath.dirname(file), files);
+  if (folder === null || folder.includes(':')) return SCRUBBED_PATH;
+  // A link that leads nowhere counts: someone else might create its target.
+  const node = nodePath.join(folder, 'node');
+  if (files.lstat(node) !== null && resolveOwnPath(node, files) === null) return SCRUBBED_PATH;
+  return [folder, ...SCRUBBED_PATH.split(':').filter(entry => entry !== folder)].join(':');
+}
+
+/** The environment a CLI runs with: the allowlist above from `source`, and the fixed PATH (`cliSearchPath` of `file`). */
+export function scrubbedEnvironment(source: NodeJS.ProcessEnv = process.env, file?: string): Record<string, string> {
+  const env: Record<string, string> = { PATH: file === undefined ? SCRUBBED_PATH : cliSearchPath(file) };
   for (const key of INHERITED_ENV_KEYS) {
     const value = source[key];
     if (typeof value === 'string') env[key] = value;
@@ -217,7 +440,7 @@ export type CodexProbeHome = 'throwaway' | 'own';
 export interface CatalogDeps {
   readonly home: string;
   readonly platform: NodeJS.Platform;
-  /** Size, mode and kind of the file at `path`, following links; null when absent. */
+  /** Size, mode and kind of the file at `path`, following links; null when absent or not allowed to run (`canRunCli`). */
   readonly stat: (path: string) => Promise<{ readonly isFile: boolean; readonly mode: number } | null>;
   /** Runs `file` with `args`, no shell; resolves stdout, rejects on a non-zero exit, a signal or the timeout. */
   readonly probe: (file: string, args: readonly string[], timeoutMs: number) => Promise<string>;
@@ -234,30 +457,25 @@ export function nodeCatalogDeps(): CatalogDeps {
   return {
     home: homedir(),
     platform: process.platform,
-    stat: async (path) => {
-      try {
-        const info = await nodeFs.stat(path);
-        return { isFile: info.isFile(), mode: info.mode };
-      } catch {
-        return null;
-      }
-    },
+    stat: statCli,
     probe: (file, args, timeoutMs) => new Promise((resolve, reject) => {
+      if (!canRunCli(file)) { reject(new Error('probe failed')); return; }
       execFile(file, [...args], {
         timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-        env: scrubbedEnvironment(), cwd: homedir(), encoding: 'utf8',
+        env: scrubbedEnvironment(process.env, file), cwd: homedir(), encoding: 'utf8',
       }, (error, stdout) => {
         if (error) reject(new Error('probe failed'));
         else resolve(String(stdout));
       });
     }),
     probeCodexTools: async (path, args, home) => {
+      if (!canRunCli(path)) throw new Error('probe failed');
       const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-codex-probe-'));
       try {
         return await new Promise<string>((resolve, reject) => {
           execFile(path, [...args], {
             timeout: CODEX_TOOLS_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: TOOLS_PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-            env: home === 'throwaway' ? { ...scrubbedEnvironment(), CODEX_HOME: folder } : scrubbedEnvironment(), cwd: folder, encoding: 'utf8',
+            env: home === 'throwaway' ? { ...scrubbedEnvironment(process.env, path), CODEX_HOME: folder } : scrubbedEnvironment(process.env, path), cwd: folder, encoding: 'utf8',
           }, (error, stdout) => {
             if (error) reject(new Error('probe failed'));
             else resolve(String(stdout));
@@ -356,12 +574,17 @@ function newerThan(a: string, b: string): boolean {
 
 /**
  * Every safe candidate that answers `--version`, newest wins (earlier candidate on a tie). An old copy earlier on the
- * list (an outdated Homebrew claude) must not hide the one the person updates and runs.
+ * list (an outdated Homebrew claude) must not hide the one the person updates and runs. `ai.list`, `ai.run`, the
+ * engine's planner (`engineSetup.ts`) and the Accounts list (`cliAccounts.ts`) all pick claude with this, so they
+ * cannot use different copies.
  */
-async function newestExecutable(deps: CatalogDeps, paths: readonly string[]): Promise<{ path: string; version: string } | null> {
+export async function newestExecutable(deps: {
+  readonly isSafe: (path: string) => Promise<boolean>;
+  readonly probe: CatalogDeps['probe'];
+}, paths: readonly string[]): Promise<{ path: string; version: string } | null> {
   let best = null as { path: string; version: string } | null;
   for (const path of paths) {
-    if (!isSafeExecutable(await deps.stat(path))) continue;
+    if (!await deps.isSafe(path)) continue;
     const version = await deps.probe(path, ['--version'], CATALOG_PROBE_TIMEOUT_MS).then(parseVersion, () => null);
     if (version === null) continue;
     if (best === null || newerThan(version, best.version)) best = { path, version };
@@ -427,7 +650,7 @@ export async function detectAiCatalog(deps: CatalogDeps = nodeCatalogDeps(), ver
   if (deps.platform === 'win32') return { clis: [], local: [], needsCheck: [], runnable };
   const candidates = candidatePaths(deps.home);
   const clis = await Promise.all(DESKTOP_AI_CLIS.filter(id => TOOLS_OFF_PROVEN.has(id)).map(async (id) => {
-    const found = id === 'claude' ? await newestExecutable(deps, candidates[id]) : await firstWithVersion(deps, candidates[id]);
+    const found = id === 'claude' ? await newestExecutable({ isSafe: async path => isSafeExecutable(await deps.stat(path)), probe: deps.probe }, candidates[id]) : await firstWithVersion(deps, candidates[id]);
     if (found === null) return null;
     const { path, version } = found;
     // codex: the empty-home probe only. The own-home probe uses the person's sign-in, so it waits for a consented run.

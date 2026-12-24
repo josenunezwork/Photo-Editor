@@ -142,7 +142,7 @@ BT.709 and BT.601 identify coefficients. The input may be encoded bytes, normali
 | `src/ui/canvas/agent/agentSelectionInspectionPair.ts` | BT.601 weights (45) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/canvas/agent/partner/askSetWorkerOps.ts` | BT.709 weights (147, 200, 206) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/canvas/agent/partner/askStarterThumbnails.ts` | BT.709 weights (487, 488, 497) | Follow-up. Verify caller domain and output parity before migrating. |
-| `src/ui/panels/properties/CurvePhotoPicker.tsx` | BT.709 weights (33) | Follow-up. Verify caller domain and output parity before migrating. |
+| `src/ui/panels/adjust/CurvePhotoPicker.tsx` | BT.709 weights (33) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/projects/project-methods-lazy/projectMethodFlow.ts` | BT.709 weights (79) | Follow-up. Verify caller domain and output parity before migrating. |
 
 ## Cutout replay
@@ -165,7 +165,7 @@ Test Files  463 passed (463)
 | `src/lib/automation/agent` | 251 | 4,629 |
 | `src/lib/marketplace` | 18 | 197 |
 | `src/lib/color` | 7 | 62 |
-| `scripts/catalogue/roleProgramParity.test.ts` | 1 | 4 |
+| roleProgramParity.test.ts (since removed) | 1 | 4 |
 
 The E15 test verified 30/30 saved-look and 30/30 role-program output digests. The isolated NumPy process parity test compared 1,000 RGB colours across 12 outputs at a maximum allowed error of `1e-5`. Comparing the original TypeScript agent functions to the moved functions on the 4,096-colour lattice gave exact Lab and CIEDE2000 values. The isolated marketplace source-list test ran 8/8 tests across one file.
 

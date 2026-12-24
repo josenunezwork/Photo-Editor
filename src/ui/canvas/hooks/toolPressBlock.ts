@@ -1,3 +1,4 @@
+import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { layerHasLockedAncestry, layerHasVisibleAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
@@ -9,7 +10,7 @@ import { toolPressBlockCopy } from './toolPressBlockCopy';
 
 export type ToolPressBlockKind =
   | 'quick-mask' | 'hidden' | 'smart-object' | 'text' | 'shape' | 'locked' | 'not-pixels' | 'mask'
-  | 'move-locked' | 'transform-locked' | 'transform-not-pixels' | 'clone-source';
+  | 'move-locked' | 'transform-locked' | 'transform-not-pixels' | 'transform-set-fixed' | 'transform-set-empty' | 'clone-source';
 
 export interface ToolPressBlockInput {
   readonly activeTool: ToolId;
@@ -34,8 +35,10 @@ export interface ToolPressBlockInput {
   readonly moveAutoSelect?: 'off' | 'layer' | 'group';
   /** Guides are on screen: a Move press on one drags it whatever the layer, so move never blocks. */
   readonly guidesShown?: boolean;
-  /** This document has a Clone source point. Absent means unknown, and Clone is not blocked. */
+  /** This document has a Clone and Healing source. Absent means unknown, or a tool that needs none (Spot Healing), and nothing is blocked. */
   readonly cloneSourceSet?: boolean;
+  /** Healing is on Sampled rather than Spot Healing. */
+  readonly healSampled?: boolean;
   /** The Layers panel selection: a Move press carries all of it when it holds the target. */
   readonly selectedLayerIds?: readonly string[];
 }
@@ -93,7 +96,9 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
   if (layer.vector) return block('shape');
   // The clone session refuses a press without a source only once the stroke
   // begins (`cloneSessionMachine.prepareBegin`); a source press sets one instead.
-  if (activeTool === 'clone' && !sourcePress && input.cloneSourceSet === false) return block('clone-source');
+  // Sampled healing refuses the same way; a press that marks Ask's spot is not a stroke.
+  const needsSource = activeTool === 'clone' || (activeTool === 'heal' && input.healSampled === true && !spotPointArmed);
+  if (needsSource && !sourcePress && input.cloneSourceSet === false) return block('clone-source');
   return null;
 }
 
@@ -101,7 +106,8 @@ export function toolPressBlock(input: ToolPressBlockInput): ToolPressBlock | nul
  * Move and Transform refuse a locked or non-pixel active layer in their own
  * press branches, outside the raster-mutation set: Move refuses a press that
  * would carry a locked layer (`moveRefusedByLock`), and Transform draws no
- * handles and drops the press when `activeUnlockedRasterLayer` is null.
+ * handles and drops the press when `activeUnlockedRasterLayer` is null, or when
+ * no layer of a group or multi-selection can move (`layerSetFrame`).
  */
 function layerToolBlock(
   input: ToolPressBlockInput,
@@ -111,6 +117,8 @@ function layerToolBlock(
   const layer = activeLayerOf(document);
   if (!layer || input.quickMaskActive) return null;
   if (input.activeTool === 'transform') {
+    const set = layerSetTarget(document, layer.id, input.selectedLayerIds);
+    if (set) return layerSetFrame(set) ? null : block(set.locked + set.hidden > 0 ? 'transform-set-fixed' : 'transform-set-empty');
     // The same rule as the press (CanvasView `activeRasterLayer`).
     if (layerHasLockedAncestry(document, layer)) return block('transform-locked');
     return layer.type === 'raster' ? null : block('transform-not-pixels');
@@ -158,10 +166,11 @@ export interface ToolPressRefusalState {
   readonly quickMaskActive: boolean;
   /** "Set source" armed in the options bar; a held Alt is the cursor's business only. */
   readonly cloneSourceArmed: boolean;
+  readonly selectedLayerIds?: readonly string[];
 }
 
 /**
- * The per-tool form the hint and tool tooltips read (`ToolHintContext.pressRefusal`),
+ * The per-tool form the hint and tool tooltips read (`StatusHintContext.pressRefusal`),
  * so the status bar says the same refusal the cursor shows.
  */
 export function toolPressRefusal(state: ToolPressRefusalState): (tool: ToolId) => string | null {
@@ -171,5 +180,6 @@ export function toolPressRefusal(state: ToolPressRefusalState): (tool: ToolId) =
     activeEditTarget: state.activeEditTarget,
     quickMaskActive: state.quickMaskActive,
     settingSource: state.cloneSourceArmed,
+    selectedLayerIds: state.selectedLayerIds,
   })?.reason ?? null;
 }

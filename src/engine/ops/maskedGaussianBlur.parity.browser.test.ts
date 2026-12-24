@@ -40,7 +40,7 @@ describe('subject-safe Gaussian native sampling', () => {
         const node = { id: 'blur', type: 'gaussian-blur' as const, enabled: true, params: { stdDevX: 2, stdDevY: 2, subjectSafeMask: true } };
         const read = (safe: boolean, enabled = true) => {
           const effect = enabled ? node : { ...node, params: { ...node.params, subjectSafeMask: false } };
-          const out = executor.applyEffects(source, [effect], width, height, null, safe ? mask : null);
+          const out = executor.applyEffects(source, [effect], width, height, safe ? mask : null);
           try {
             if (!out.framebuffer) throw new Error('Missing output');
             out.framebuffer.bind();

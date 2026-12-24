@@ -11,7 +11,7 @@ import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { PNG_SIGNATURE } from './encodedDimensions';
 import { afterImagePaint } from './afterImagePaint';
-import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
+import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type DeepDecodedPixels, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
 import { probeImageDimensionsFast } from './fastHeaderProbe';
 import { decodeForeignImageSurface, toBrowserDecodableImageFile, type ForeignImageSurface } from './foreignImageFormat';
@@ -25,6 +25,8 @@ export interface OpenedImage {
    * only `bitmap` is available (JPEG, untagged browser decodes, or a readback too large to allocate).
    */
   pixels?: { width: number; height: number; data: Uint8Array };
+  /** The file's 16 bits per channel, when `deepSource` asked for them and they could be read. `bitmap` is the same image in 8. */
+  deepPixels?: DeepDecodedPixels;
   width: number;
   height: number;
   originalWidth: number;
@@ -51,18 +53,22 @@ export type ScaledLayerUploader = (
 export interface OpenedFullResolutionImage {
   readonly layerId: string;
   readonly bitmap: TexImageSource;
+  /** Upload these instead of `bitmap` when present: the preview's document says it holds 16 bits. */
+  readonly deepPixels?: DeepDecodedPixels;
   readonly width: number;
   readonly height: number;
   close(): void;
 }
 
 const PROGRESSIVE_PREVIEW_MAX_EDGE = 2_048;
+/** Two gigabytes of pixels, where Chromium itself refuses. A header of a few bytes can ask for eight times that. */
+const MAX_BROWSER_DECODE_PIXELS = 2 ** 29;
 /** The browser applies the embedded profile and EXIF orientation and hands back straight alpha. */
 const BROWSER_DECODE = { colorSpaceConversion: 'default', imageOrientation: 'from-image', premultiplyAlpha: 'none' } as const;
 
 /** What the file says about itself, apart from the decoded pixels. */
-type OpenedImageDetails = Omit<OpenedImage, 'bitmap' | 'pixels'>;
-type OpenedSurface = Pick<OpenedImage, 'bitmap' | 'pixels'>;
+type OpenedImageDetails = Omit<OpenedImage, 'bitmap' | 'pixels' | 'deepPixels'>;
+type OpenedSurface = Pick<OpenedImage, 'bitmap' | 'pixels' | 'deepPixels'>;
 interface FittedTarget { width: number; height: number; resized: boolean }
 interface DecodedDocument {
   document: ReturnType<typeof createDocument>;
@@ -86,6 +92,30 @@ export interface PlacedImageProbe {
   readonly width: number;
   readonly height: number;
   readonly source: { readonly width: number; readonly height: number };
+  /** A HEIC or camera RAW measured with `keepPixels`: its size is only known once decoded, so the decode waits here. */
+  readonly kept?: KeptForeignPixels;
+}
+
+/** Decoded pixels with one owner: `take` hands them over once, `release` frees them unused. Afterwards nothing here refers to them. */
+export interface KeptForeignPixels {
+  take(): ForeignImageSurface | null;
+  release(): void;
+}
+
+function keepForeignPixels(surface: ForeignImageSurface): KeptForeignPixels {
+  let held = surface as ForeignImageSurface | null;
+  const take = (): ForeignImageSurface | null => {
+    const taken = held;
+    held = null;
+    return taken;
+  };
+  return {
+    take,
+    release: () => {
+      const unused = take();
+      if (unused && 'bitmap' in unused) unused.bitmap.close();
+    },
+  };
 }
 
 export interface OpenImageOptions {
@@ -107,6 +137,10 @@ export interface OpenImageOptions {
    */
   progressive?: boolean;
   uploadPreviewToLayer?: ScaledLayerUploader;
+  /** Read a 16-bit source's own values as well (see {@link sourceKeepsDepth}). `decodeToDocument` asks by itself. */
+  deepSource?: boolean;
+  /** Given only by a renderer that stores layers in 16 bits; a 16-bit source then opens as a 16-bit document. */
+  uploadDeepToLayer?: (layerId: string, pixels: DeepDecodedPixels) => void;
   /**
    * SHA-256 (lowercase hex) of the picked file's bytes when the caller has already hashed them, as bulk
    * ingest does to find duplicates. The source provenance reuses it instead of hashing the file again.
@@ -126,7 +160,7 @@ export { isSupportedImageFile } from './imageFileSupport';
 /** Starts decoding a hub sample or hovered file once so clicking consumes the ready bitmap. */
 export function warmImageOpen(file: File): void {
   if (typeof createImageBitmap !== 'function' || warmedOpens.has(file)) return;
-  const pending = openImageFileInternal(file, {}, 'open');
+  const pending = openImageFileInternal(file, { deepSource: true }, 'open');
   warmedOpens.set(file, pending);
   void pending.catch(() => {
     if (warmedOpens.get(file) === pending) {
@@ -198,7 +232,7 @@ async function openImageFileInternal(
   sourceImportMode: RasterSourceImportMode = 'open',
 ): Promise<OpenedImage> {
   // On the page a HEIC is decoded and colour-converted in a worker. A caller decoding in place keeps the PNG route below.
-  const foreign = options.decodeSurface ? null : await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
+  const foreign = options.decodeSurface ? null : keptSurfaceFor(pickedFile, options) ?? await decodeForeignImageSurface(pickedFile, options.maxTextureSize);
   if (foreign) return openedForeignImage(pickedFile, foreign, sourceImportMode);
   // Otherwise HEIC arrives here as a lossless PNG of the same name; every other file (TIFF included) is unchanged.
   const file = await toBrowserDecodableImageFile(pickedFile);
@@ -231,7 +265,8 @@ async function openImageFileInternal(
   sourceProvenancePromise.catch(() => undefined);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
 
-  const request = { file, ...target, preview: false };
+  const deepSource = options.deepSource === true && await sourceKeepsDepth(sourceBytes, target);
+  const request = { file, ...target, preview: false, ...(deepSource ? { deepSource } : {}) };
   // A worker decode takes over the bytes read above (transferred, not copied) instead of reading the file
   // again; everything this thread needs from them was taken already, and the fallbacks below run only
   // when there is no worker, in which case nothing was handed over.
@@ -239,8 +274,8 @@ async function openImageFileInternal(
   const workerSurface = await (options.decodeSurface
     ? options.decodeSurface(request, sourceBytes)
     : (options.decodeWorker ?? decodeImageInWorker)({ ...request, bytes: sourceBytes }))
-    // TIFF has no browser decoder below, so without a worker it decodes on this thread.
-    ?? (isTiffSignature(sourceBytes) ? await decodeTiffOnThisThread(request, sourceBytes) : null);
+    // Neither TIFF nor 16-bit values come from the browser decoders below, so without a worker they decode on this thread.
+    ?? (deepSource || isTiffSignature(sourceBytes) ? await decodeOnThisThread(request, sourceBytes) : null);
   // Without a worker: exact PNG pixels, then the browser decoder, then an `<img>` drawn to a canvas.
   const surface: OpenedSurface | null = workerSurface
     ?? await decodeExactPng(target, sourceBytes)
@@ -261,6 +296,15 @@ async function openImageFileInternal(
     colorProfile: extractedProfile.summary, embeddedColorProfile: extractedProfile.data,
     dpi, sourceProvenance, importNotes,
   };
+}
+
+/** The pixels the size check for this exact `File` already decoded, unless they no longer fit the live texture limit. */
+function keptSurfaceFor(file: File, { probe, maxTextureSize }: OpenImageOptions): ForeignImageSurface | null {
+  if (probe?.file !== file || !probe.kept) return null;
+  const { width, height } = probe.source;
+  if (!maxTextureSize || (width <= maxTextureSize && height <= maxTextureSize)) return probe.kept.take();
+  probe.kept.release();
+  return null;
 }
 
 /** The same `OpenedImage` the PNG route gives for a HEIC that fits the texture limit; the worker did that route's decode. */
@@ -284,20 +328,24 @@ async function openedForeignImage(pickedFile: File, foreign: ForeignImageSurface
   }
 }
 
-async function decodeFullResolutionBitmap(
+async function decodeFullResolutionSurface(
   file: File,
   target: FittedTarget,
   sourceBytes: Uint8Array,
   previewPaint: Promise<void>,
   decode: ImageWorkerDecoder,
-): Promise<TexImageSource> {
+  deepSource: boolean,
+): Promise<OpenedSurface> {
   // The worker can decode while the preview presents. Even a fast worker must
   // leave time for that preview before handing over the full bitmap or falling
   // back to decoding and normalizing on the main thread. It takes over the bytes
   // already read for the preview's details rather than reading the file again.
-  const workerSurface = await decode({ file, ...target, preview: false, bytes: sourceBytes }).finally(() => previewPaint);
-  if (workerSurface) return workerSurface.bitmap;
-  return (await decodeExactPng(target, sourceBytes))?.bitmap ?? decodeWithBrowser(file, target, sourceBytes);
+  const request = { file, ...target, preview: false, ...(deepSource ? { deepSource } : {}) };
+  const surface = await decode({ ...request, bytes: sourceBytes }).finally(() => previewPaint)
+    ?? (deepSource ? await decodeOnThisThread(request, sourceBytes) : null);
+  // The document already says 16 bits, so an 8-bit answer must not land in it quietly.
+  if (deepSource && !surface?.deepPixels) throw new Error('The image’s 16-bit pixels could not be read.');
+  return surface ?? await decodeExactPng(target, sourceBytes) ?? { bitmap: await decodeWithBrowser(file, target, sourceBytes) };
 }
 
 /** Exact straight pixels for an unscaled PNG that declares no colour transform; null for anything else. */
@@ -329,11 +377,20 @@ async function decodeWithBrowser(file: File, target: FittedTarget, sourceBytes: 
  * cannot drift from the eventual allocation, and the returned token can be
  * handed back to `openImageFile` as `options.probe` so the prediction *is* the
  * allocation rather than a second identical measurement. Performs no GPU work.
+ *
+ * A caller that goes on to open the file passes `keepPixels`: measuring a HEIC or camera RAW decodes all of
+ * it, and the open then uses those pixels. That caller must call `kept?.release()` on every way out.
  */
 export async function probePlacedImageSourceSize(
   file: File,
   maxTextureSize: number | undefined,
+  { keepPixels = false }: { keepPixels?: boolean } = {},
 ): Promise<PlacedImageProbe> {
+  const surface = keepPixels ? await decodeForeignImageSurface(file, maxTextureSize, { browserColour: true }) : null;
+  if (surface) {
+    const { width, height } = surface.foreign;
+    return { file, width, height, source: { width, height }, kept: keepForeignPixels(surface) };
+  }
   const dimensions = await probeImageDimensions(await toBrowserDecodableImageFile(file));
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, maxTextureSize);
 
@@ -460,27 +517,30 @@ export async function decodeToDocument(
     const dimensions = probedDimensions ?? await probeDimensionsForImport(file, 'open');
     const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize, options.allowTextureLimitResize);
     if (Math.max(target.width, target.height) > PROGRESSIVE_PREVIEW_MAX_EDGE) {
-      return openWithPreview(file, resources, uploadPreview, dimensions, target, options.preserveExistingResources);
+      return openWithPreview(file, resources, uploadPreview, dimensions, target, options);
     }
     // A WebP with an axis-swapping EXIF tag can need a browser probe. Reuse
     // this file's measured size when it goes straight to the full decode.
     options = { ...options, probe: { file, width: target.width, height: target.height, source: dimensions } };
   }
 
-  const opened = await openImageFile(file, options, 'open');
-  const { layer, document } = documentForImage(opened);
+  const uploadDeep = options.uploadDeepToLayer;
+  const opened = await openImageFile(file, { ...options, deepSource: uploadDeep !== undefined }, 'open');
+  const deepPixels = uploadDeep ? opened.deepPixels : undefined;
+  const { layer, document } = documentForImage(opened, deepPixels !== undefined);
   uploadLayerSource(resources, layer.id, opened.bitmap, () => {
     if (!options.preserveExistingResources) {
       resources.disposeAll();
     }
     resources.createLayerSourceTexture(layer);
-    uploadToLayer(layer.id, opened.bitmap);
+    if (uploadDeep && deepPixels) uploadDeep(layer.id, deepPixels);
+    else uploadToLayer(layer.id, opened.bitmap);
   });
 
   return {
     document,
     ...(opened.resized ? { resized: true } : {}),
-    warning: joinedImageWarnings(opened),
+    warning: joinedImageWarnings(opened, deepPixels !== undefined),
   };
 }
 
@@ -491,7 +551,7 @@ async function openWithPreview(
   uploadPreview: ScaledLayerUploader,
   dimensions: { width: number; height: number },
   target: FittedTarget,
-  preserveExistingResources: boolean | undefined,
+  options: OpenImageOptions,
 ): Promise<DecodedDocument> {
   const scale = PROGRESSIVE_PREVIEW_MAX_EDGE / Math.max(target.width, target.height);
   const previewWidth = Math.max(1, Math.round(target.width * scale));
@@ -499,7 +559,7 @@ async function openWithPreview(
   // One worker serves the preview and then the full-size decode.
   const session = createImageDecodeSession();
   try {
-    return await openWithPreviewSession(file, resources, uploadPreview, dimensions, target, preserveExistingResources, {
+    return await openWithPreviewSession(file, resources, uploadPreview, dimensions, target, options, {
       session, previewWidth, previewHeight,
     });
   } catch (error) {
@@ -514,7 +574,7 @@ async function openWithPreviewSession(
   uploadPreview: ScaledLayerUploader,
   dimensions: { width: number; height: number },
   target: FittedTarget,
-  preserveExistingResources: boolean | undefined,
+  options: OpenImageOptions,
   { session, previewWidth, previewHeight }: {
     session: ReturnType<typeof createImageDecodeSession>;
     previewWidth: number;
@@ -547,9 +607,10 @@ async function openWithPreviewSession(
     sourceProvenance: await createRasterSourceProvenance(file, 'open', read.value),
     importNotes: imageImportNotes(sourceBytes, documentNameFromFile(file)),
   };
-  const { layer, document } = documentForImage(details);
+  const deepSource = options.uploadDeepToLayer !== undefined && await sourceKeepsDepth(sourceBytes, target);
+  const { layer, document } = documentForImage(details, deepSource);
   uploadLayerSource(resources, layer.id, previewBitmap, () => {
-    if (!preserveExistingResources) {
+    if (!options.preserveExistingResources) {
       resources.disposeAll();
     }
     uploadPreview(layer.id, previewBitmap, target.width, target.height);
@@ -557,10 +618,11 @@ async function openWithPreviewSession(
 
   const fullResolutionReady: Promise<OpenedFullResolutionImage | null> = (async () => {
     try {
-      const fullBitmap = await decodeFullResolutionBitmap(file, target, sourceBytes, afterImagePaint(), session.decode);
+      const { bitmap: fullBitmap, deepPixels } = await decodeFullResolutionSurface(file, target, sourceBytes, afterImagePaint(), session.decode, deepSource);
       return {
         layerId: layer.id,
         bitmap: fullBitmap,
+        ...(deepPixels ? { deepPixels } : {}),
         width: target.width,
         height: target.height,
         close: () => closeBitmap(fullBitmap),
@@ -575,7 +637,7 @@ async function openWithPreviewSession(
   return {
     document,
     ...(target.resized ? { resized: true } : {}),
-    warning: joinedImageWarnings(details),
+    warning: joinedImageWarnings(details, deepSource),
     fullResolutionReady,
   };
 }
@@ -607,7 +669,7 @@ export async function decodeToLayer(
 }
 
 /** The single-layer document an opened image becomes: its size, density and colour settings come from the file. */
-function documentForImage(image: OpenedImageDetails): { layer: Layer; document: ReturnType<typeof createDocument> } {
+function documentForImage(image: OpenedImageDetails, deep: boolean): { layer: Layer; document: ReturnType<typeof createDocument> } {
   const layer = createRasterLayer({
     name: image.name,
     width: image.width,
@@ -620,6 +682,7 @@ function documentForImage(image: OpenedImageDetails): { layer: Layer; document: 
     height: image.height,
     dpi: image.dpi ?? undefined,
     colorSettings: createDocumentColorSettings(image.colorProfile),
+    ...(deep ? { bitDepth: 16 as const } : {}),
     embeddedColorProfile: image.embeddedColorProfile,
     layers: [layer],
     activeLayerId: layer.id,
@@ -675,7 +738,7 @@ function straightImageData(pixels: Rgba8Pixels): ImageData {
   return new ImageData(new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), pixels.width, pixels.height, { colorSpace: 'srgb' });
 }
 
-async function decodeTiffOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
+async function decodeOnThisThread(request: ImageDecodeRequest, bytes: Uint8Array): Promise<DecodedImageSurface> {
   const { decodeImageSurface } = await import('./decodeImageSurface');
   return unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
 }
@@ -773,6 +836,9 @@ export function imageColorProfileWarning(profile: Readonly<{ source: string; nam
 }
 
 const PNG_IHDR_BIT_DEPTH_AT = 24;
+const DEEP_BYTES_PER_PIXEL = 8;
+/** One project archive entry with its header (`DEFAULT_ARCHIVE_LIMITS.maxEntryExpandedBytes`). */
+const MAX_DEEP_LAYER_BYTES = 512 * 1024 * 1024 - 16;
 const TIFF_TAG = { newSubfileType: 254, bitsPerSample: 258, photometric: 262, sampleFormat: 339, iccProfile: 34675 } as const;
 /** NewSubfileType bits for a reduced-resolution copy (1) and a transparency mask (4): neither is a page. */
 const TIFF_NOT_A_PAGE = 0b101;
@@ -823,7 +889,23 @@ export function imageImportNotes(bytes: Uint8Array, name: string): string[] {
   return notes;
 }
 
-function joinedImageWarnings(opened: OpenedImageDetails): string | null {
+/**
+ * Whether a full-size open can keep this file's own 16-bit whole-number values: a PNG that declares no colour
+ * transform, or a TIFF. Floating-point (HDR) TIFFs still open in 8 bits, and so does a layer no project file could hold
+ * in 16 bits. One just under that size may still not fit beside its 8-bit pixels; Save then says it kept 8.
+ */
+async function sourceKeepsDepth(bytes: Uint8Array, target: FittedTarget): Promise<boolean> {
+  if (target.resized || DEEP_BYTES_PER_PIXEL * target.width * target.height > MAX_DEEP_LAYER_BYTES) return false;
+  if (isTiffSignature(bytes)) {
+    const { isSixteenBitIntegerTiff } = await import('./tiffDecoder');
+    return isSixteenBitIntegerTiff(bytes);
+  }
+  if (bytes[PNG_IHDR_BIT_DEPTH_AT] !== 16 || !PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) return false;
+  const { canDecodePng16WithoutColorConversion } = await import('./pngDecoder');
+  return canDecodePng16WithoutColorConversion(bytes);
+}
+
+function joinedImageWarnings(opened: OpenedImageDetails, deep = false): string | null {
   const warnings: string[] = [];
 
   if (opened.resized) {
@@ -832,7 +914,8 @@ function joinedImageWarnings(opened: OpenedImageDetails): string | null {
 
   const profile = imageColorProfileWarning(opened.colorProfile);
   if (profile) warnings.push(profile);
-  if (opened.importNotes) warnings.push(...opened.importNotes);
+  const reduced = imageImportNoteCopy.reducedTo8Bit(16, false);
+  for (const note of opened.importNotes ?? []) warnings.push(deep && note === reduced ? imageImportNoteCopy.keptAt16Bit : note);
 
   return warnings.length > 0 ? warnings.join(' ') : null;
 }
@@ -843,6 +926,7 @@ function fitWithinTextureLimit(
   maxTextureSize: number | undefined,
   allowResize = true,
 ): FittedTarget {
+  if (width * height > MAX_BROWSER_DECODE_PIXELS) throw new Error('This image has more pixels than a browser can decode.');
   if (!maxTextureSize || width <= maxTextureSize && height <= maxTextureSize) {
     return { width, height, resized: false };
   }

@@ -64,8 +64,7 @@ import {
   measureMaskEditableFraction,
   resolveGeneralImageAreaOrigin,
   type GeneralImageLocalProgramKeepConditions,
-  type GeneralImageLocalProgramKeepScope,
-} from '@/lib/automation/generalImage/editScope';
+  type GeneralImageLocalProgramKeepScope } from '@/lib/automation/generalImage/editScope';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   detachAsset, isReservedTaskAssetId, isValidAsset, maskAsset, sourceAsset,
@@ -75,10 +74,12 @@ import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from './askTurnMemory';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
-import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
+import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros, wholePhotoMayTakeSlot } from './imageRouteAvailability';
+import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImageProgramDrafts';
+import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
+import { assetsAsMarkedNow, carriedMark, createWholePhotoConsent, startedForMarkedArea } from './wholePhotoStop';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
 import { GeneralImageMethods } from './generalImageMethods';
@@ -352,12 +353,10 @@ export function createGeneralImageTaskController(
    */
   const planPaidTurn = () => spend.planTurn(status?.imageService?.maxCostMicrosPerCall ?? null, allowanceHeadroom(),
     status?.imageService && input?.areaEdit === true && !agreedServiceHold ? regionalImageDisclosedHoldMicros(status.imageService) : null);
-  /**
-   * Start beside a marked area shows the regional hold. Every later paid control of the task (the whole-photo
-   * re-ask, Send, an answer, the whole-photo go-ahead, Continue) shows the service's per-call hold, so using one
-   * lets the first call hold that. A new Start begins again at what Start shows.
-   */
+  // Start beside a marked area shows the regional hold. Every later paid control of the task shows the service's per-call
+  // hold, so using one lets the first call hold that (it does not agree to send the whole photo). A new Start begins again.
   let agreedServiceHold = false;
+  const wholePhotoConsent = createWholePhotoConsent({ input: () => input, service: () => status?.imageService, turn: () => view.taskId && `${view.taskId}:${view.intentRevision}` });
   /** Ends a turn paused at the whole-photo stop without the larger hold; set by the run that stopped. */
   let wholePhotoHoldStop: (() => Promise<void>) | null = null;
   const agreeServiceHold = () => {
@@ -371,7 +370,7 @@ export function createGeneralImageTaskController(
    * at dispatch to ask the person under the true amount, and the ledger refuses it until they agree.
    */
   const imageServiceCapacity = (regional = false, forNextTurn = false) => !isLocalFrameTask() && serviceAvailability(regional, forNextTurn) === 'available'
-    && (forNextTurn || !status?.imageService || mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
+    && (forNextTurn || !status?.imageService || (regional || wholePhotoMayTakeSlot(status.imageService, spend.turnSlots().firstFree)) && mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null },
       regional ? regionalImageCallCeilingMicros(status.imageService) : status.imageService.maxCostMicrosPerCall));
   /** Whether the near-miss second call may be sent now: the service is available and the turn's own near-miss slot is free. */
   const nearMissCapacity = () => !isLocalFrameTask() && serviceAvailability(true, false) === 'available' && status?.imageService != null
@@ -700,6 +699,7 @@ export function createGeneralImageTaskController(
     now,
     set,
     journal: (text, stage = 'plan') => journal(stage, text),
+    needsWholePhotoClick: wholePhotoConsent.needsClick,
   }, options.spendLedgerPollMs);
 
   const workerAdmission = createGeneralImageWorkerAdmission();
@@ -880,7 +880,9 @@ export function createGeneralImageTaskController(
     const finishLocalUnchecked = () => {
       if (localCandidate) finishMeasuredDraft(localCandidate, localCurrent);
     };
-    if (localCandidate && (!input?.sharePreviews || input.maxModelCostMicros === 0)) {
+    // A connected engine would only accept a frame measured here, so one that missed its margins ends here, saying so.
+    const missed = geometry?.kind === 'frame' && geometry.marginsMissed !== undefined;
+    if (localCandidate && (missed || !input?.sharePreviews || input.maxModelCostMicros === 0)) {
       finishLocalUnchecked();
       return;
     }
@@ -979,6 +981,7 @@ export function createGeneralImageTaskController(
         await spend.syncFromWorkerLedger();
         if (disposed || lifecycle.transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
       }
+      const carriedAssets = startedForMarkedArea(input) ? await assetsAsMarkedNow(input, canvas) : input.assets;
       const active = beginRequest('capture');
       let capture: Awaited<ReturnType<GeneralImageCanvasPort['capture']>>;
       try {
@@ -1019,22 +1022,19 @@ export function createGeneralImageTaskController(
       if (remainder < 0 || modelRemainder < 0) return;
       const continuationPace = view.pace;
       const continuityChanged = capture.sourceKey === null || lifecycle.currentSourceKey === null || capture.sourceKey !== lifecycle.currentSourceKey;
-      const carriedMaskIsWholePhoto =
-        protectedMask !== null
-        && (() => {
-          const decoded = decodeGeneralImagePixels(protectedMask);
-          if (!decoded) return true;
-          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
-        })();
-      const carriedCanonicalIsWholePhoto =
-        input.canonicalRegion != null
-        && isWholePhotoEngineRegionCoverage(
-          input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height),
-        );
-      const stripCarriedArea = carriedMaskIsWholePhoto || carriedCanonicalIsWholePhoto;
+      const stripCarriedArea = input.canonicalRegion != null
+        ? isWholePhotoEngineRegionCoverage(
+            input.canonicalRegion.editablePixels / (input.canonicalRegion.width * input.canonicalRegion.height),
+          )
+        : protectedMask !== null
+          && (() => {
+            const decoded = decodeGeneralImagePixels(protectedMask);
+            if (!decoded) return true;
+            return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, protectedMask.width * protectedMask.height));
+          })();
       const continuationAssets = stripCarriedArea
-        ? input.assets.filter(asset => asset.role !== 'mask').map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset))
-        : input.assets.map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset));
+        ? carriedAssets.filter(asset => asset.role !== 'mask').map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset))
+        : carriedAssets.map(asset => (asset.role === 'source' ? detachAsset(capture.asset) : asset));
       assignmentTasks += 1;
       const {
         canonicalRegionKey: _oldKey,
@@ -1057,13 +1057,20 @@ export function createGeneralImageTaskController(
         sourceKey: capture.sourceKey,
         ...(capture.scaledPhoto
           ? { nativeSourceSize: { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight } }
-          : !matchesKeptFrame && previousNativeSize ? { nativeSourceSize: previousNativeSize } : {}),
+          : stripCarriedArea && capture.areaEdit
+            ? { nativeSourceSize: { width: capture.areaEdit.documentWidth, height: capture.areaEdit.documentHeight } }
+            : !matchesKeptFrame && previousNativeSize ? { nativeSourceSize: previousNativeSize } : {}),
         ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
         ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
         ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
-        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
+        ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}), ...carriedMark(input, capture),
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
+        ...(view.phase === 'published' ? { earlierRequest: Object.freeze({
+          declined: direction === null ? view.goalCoverage?.declined ?? [] : [],
+          notAddressed: direction === null ? view.goalCoverage?.notAddressed ?? [] : [],
+          keptDirections: userDirections.length,
+        }) } : {}),
       });
       taskApprovedReferences = [];
       lifecycle.currentSourceKey = capture.sourceKey;
@@ -1139,16 +1146,18 @@ export function createGeneralImageTaskController(
     signal: () => lifecycle.abort?.signal,
     set,
     // The whole-photo go-ahead's control shows the service's per-call hold.
-    onAuthorized: () => { agreeServiceHold(); journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption); },
+    onAuthorized: () => { wholePhotoConsent.agree(); agreeServiceHold(); journal('plan', PIXEL_LOCK_COPY.showAreaWholePhotoOption); },
     begin,
   });
 
-  const runLayerProgram = createGeneralImageProgramTask(worker, canvas, options, {
+  // The layer-program engine loads when the first run needs it, before that run makes any model or image call.
+  let layerProgramTask: ReturnType<typeof createLayerProgramTask> | null = null;
+  const createLayerProgramTask = (engine: typeof import('./generalImageProgramTask')) => engine.createGeneralImageProgramTask(worker, canvas, options, {
     ...(turnMemory ? { priorTurns } : {}),
     lifecycle,
     spend,
     modelTurns,
-    clickScope,
+    clickScope, needsWholePhotoClick: wholePhotoConsent.needsClick,
     modelCallCapField,
     deliveryGate,
     candidatePrograms,
@@ -1212,6 +1221,20 @@ export function createGeneralImageTaskController(
     nextCandidateNumber: () => ++candidateSequence,
     retainDeadlineDelivery: (taskId, candidateId) => { deadlineDelivery = { taskId, candidateId }; },
   });
+  const runLayerProgram = async (runEpoch: number, frameHandoff?: GeneralImageFrameHandoff): Promise<void> => {
+    if (!layerProgramTask) {
+      let engine: typeof import('./generalImageProgramTask');
+      try {
+        engine = await import('./generalImageProgramTask');
+      } catch {
+        fail(runEpoch, 'internal', "The image engine didn't load. Check your connection, then try again.", 'failed');
+        return;
+      }
+      if (!live(runEpoch)) return;
+      layerProgramTask ??= createLayerProgramTask(engine);
+    }
+    await layerProgramTask(runEpoch, frameHandoff);
+  };
 
   const keep = createGeneralImageTaskKeep(canvas, lifecycle, {
     memoryDrafts,
@@ -1354,7 +1377,7 @@ export function createGeneralImageTaskController(
     },
     async start(nextInput) {
       if (stopTeardown || disposed || lifecycle.keeping || lifecycle.transition !== null || ACTIVE_PHASES.has(view.phase) || lifecycle.running) return;
-      agreedServiceHold = false;
+      agreedServiceHold = false; wholePhotoConsent.reset();
       wholePhotoHoldStop = null;
       frozenForFollowup = false;
       const admission = validateGeneralImageTaskInput(nextInput);
@@ -1386,6 +1409,7 @@ export function createGeneralImageTaskController(
           return;
         }
         const current = () => !disposed && lifecycle.transition === starting && lifecycle.epoch === startEpoch && !startAbort.signal.aborted;
+        const assets = nextInput.startedFromMarkedArea ? await assetsAsMarkedNow(nextInput, canvas) : nextInput.assets;
         const selected = await loadGeneralImageTaskMethods(nextInput, worker, makeTaskId, geometry !== null, startAbort.signal, current);
         if (!selected || !current()) return;
         if ('error' in selected) {
@@ -1396,7 +1420,7 @@ export function createGeneralImageTaskController(
         input = Object.freeze({
           ...nextInput,
           goal: nextInput.goal.trim(),
-          assets: Object.freeze(nextInput.assets.map(detachAsset)),
+          assets: Object.freeze(assets.map(detachAsset)),
           binding: nextInput.binding,
         });
         clickScope.clear();
@@ -1450,6 +1474,9 @@ export function createGeneralImageTaskController(
           source: input.assets.find(asset => asset.role === 'source') ?? null,
           goal: input.goal,
           requirements: Object.freeze([defaultGeneralImageRequirement(input.goal)]),
+          ...(input.earlierRequest ? { goalCoverage: Object.freeze({
+            state: 'unknown' as const, declined: input.earlierRequest.declined, notAddressed: input.earlierRequest.notAddressed, unclear: Object.freeze([]),
+          }) } : {}),
           ...spend.viewFields(),
           ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}),
           stopSettlement: null,
@@ -1558,7 +1585,7 @@ export function createGeneralImageTaskController(
         // The yes: the same request runs again, now under the hold the option's paid control showed.
         if (answer === PIXEL_LOCK_COPY.wholePhotoHoldOption) {
           wholePhotoHoldStop = null;
-          agreeServiceHold();
+          wholePhotoConsent.agree(); agreeServiceHold();
           journal('plan', PIXEL_LOCK_COPY.wholePhotoHoldOption);
           set({ question: null });
           await begin();

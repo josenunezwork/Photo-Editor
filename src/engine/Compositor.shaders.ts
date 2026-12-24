@@ -104,12 +104,16 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform int uFlipH;
 uniform int uFlipV;
+/** Left, bottom, right and top of the part that mirrors about its own middle; the rest is copied as it is. */
+uniform vec4 uWithin;
 out vec4 outColor;
 
 void main() {
   vec2 uv = vUv;
-  if (uFlipH == 1) uv.x = 1.0 - uv.x;
-  if (uFlipV == 1) uv.y = 1.0 - uv.y;
+  if (all(greaterThan(uv, uWithin.xy)) && all(lessThan(uv, uWithin.zw))) {
+    if (uFlipH == 1) uv.x = uWithin.x + uWithin.z - uv.x;
+    if (uFlipV == 1) uv.y = uWithin.y + uWithin.w - uv.y;
+  }
   outColor = texture(uSource, uv);
 }
 `;
@@ -264,6 +268,7 @@ uniform int uAccumulatorPremul;
 uniform vec3 uBackdropSrgb;
 uniform sampler2D uInspectMask;
 uniform int uMaskView;
+uniform vec3 uMaskTint;
 uniform mat3 uDocumentToMask;
 uniform vec2 uMaskSize;
 // Channel view (IMP51). 0 = ordinary composite, 1 = one colour channel as grey, 2 = a colour subset
@@ -271,10 +276,20 @@ uniform vec2 uMaskSize;
 // readback, the histogram, and every export are untouched.
 uniform int uChannelMode;
 uniform vec3 uChannelMask;
+// Only for a picture laid over the canvas (screenPresent.ts); the canvas itself never sets it. 1: clear outside the
+// picture and where it is clear (premultiplied), so the canvas beneath shows. 2: clear outside the picture, drawn inside
+// exactly as the canvas draws a photo.
+uniform int uKeepAlpha;
 out vec4 outColor;
 
 ${colorManagementGLSL}
 ${utilityGLSL}
+
+// The canvas averages half-float texels; a picture laid over it is read from 8-bit sRGB at full precision. In a smooth
+// ramp the average of two neighbouring levels lies halfway between them, so that rounding decides the level shown.
+vec4 asCanvasStores(vec4 texel) {
+  return vec4(unpackHalf2x16(packHalf2x16(texel.rg)), unpackHalf2x16(packHalf2x16(texel.ba)));
+}
 
 // Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
 vec4 documentColor(vec2 uv) {
@@ -301,6 +316,7 @@ vec4 documentColor(vec2 uv) {
       if (uAccumulatorPremul == 1) {
         sum += texel * weight;
       } else {
+        if (uKeepAlpha != 0) texel = asCanvasStores(texel);
         texel = clamp(texel, 0.0, 1.0);
         sum += vec4(texel.rgb * texel.a, texel.a) * weight;
       }
@@ -315,12 +331,17 @@ void main() {
   vec2 imagePx = (screenPx - uPan) / uZoom;
 
   if (imagePx.x < 0.0 || imagePx.y < 0.0 || imagePx.x >= uDocumentSize.x || imagePx.y >= uDocumentSize.y) {
-    outColor = vec4(uBackdropSrgb, 1.0);
+    outColor = uKeepAlpha != 0 ? vec4(0.0) : vec4(uBackdropSrgb, 1.0);
     return;
   }
 
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
   vec4 linearColor = documentColor(imageUv);
+  if (uKeepAlpha == 1) {
+    float alpha = clamp(linearColor.a, 0.0, 1.0);
+    outColor = vec4(linear_to_srgb(clamp(linearColor.rgb, 0.0, 1.0)) * alpha, alpha);
+    return;
+  }
 
   if (uMaskView == 1 || uMaskView == 2) {
     vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);
@@ -330,7 +351,7 @@ void main() {
     if (uMaskView == 1) { outColor = vec4(vec3(coverage), 1.0); return; }
     vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
     vec3 display = linear_to_srgb(mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0)));
-    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.12), (1.0 - coverage) * 0.5), 1.0);
+    outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
     return;
   }
 
@@ -356,14 +377,14 @@ void main() {
   }
 
   if (uMaskView == 3) {
-    // Quick Mask: pure red at (1 - coverage) * 0.5 over the display colour, kept distinct from
-    // uMaskView == 2 (layer-mask ruby). Selection rows live in top-down document order (y = 0 is
-    // the top row), and floor(imagePx) matches quickMaskOverlay.ts pixel alignment.
+    // Quick Mask: the tint at (1 - coverage) * 0.5 over the display colour, as uMaskView == 2
+    // does for a layer mask. Selection rows live in top-down document order (y = 0 is the top row),
+    // and floor(imagePx) matches quickMaskOverlay.ts pixel alignment.
     ivec2 docPx = ivec2(floor(imagePx));
     ivec2 selSize = ivec2(uMaskSize);
     bool insideSel = docPx.x >= 0 && docPx.y >= 0 && docPx.x < selSize.x && docPx.y < selSize.y;
     float coverage = insideSel ? clamp(texelFetch(uInspectMask, docPx, 0).r, 0.0, 1.0) : 0.0;
-    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.0), (1.0 - coverage) * 0.5), 1.0);
+    outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
     return;
   }
 
@@ -487,11 +508,13 @@ export const paintCoverageFragmentShader = [
   '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
   '  return vec4(rgb, outA);',
   '}',
+  // Multiply/Screen blend only against the backdrop's opaque fraction, as gpuPaint.ts does; keep the two the same.
   'vec3 paintBlend(vec4 dst, vec4 src) {',
   '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
-  '  if (uBlendMode == 1) return dst.rgb * src.rgb;',
-  '  if (uBlendMode == 2) return 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
-  '  return src.rgb;',
+  '  vec3 blended = src.rgb;',
+  '  if (uBlendMode == 1) blended = dst.rgb * src.rgb;',
+  '  else if (uBlendMode == 2) blended = 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
+  '  return mix(src.rgb, blended, clamp(dst.a, 0.0, 1.0));',
   '}',
   'vec3 rgb2hsl(vec3 c) {',
   '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',

@@ -12,6 +12,7 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   before: 'Before',
   after: 'After',
   split: 'Split',
+  splitDivider: 'Before and After divider',
   reference: 'Reference',
   referenceTip: 'Pinned result beside this one, moving together (R swaps sides)',
   referenceDraft: 'Needs both full-size results; one is only a draft',
@@ -45,7 +46,7 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   draftOnly: 'Draft preview; the full-size view is not ready yet',
   shownAtFullSize: (width: number, height: number) => `Shown at ${width} × ${height} px, the result’s full size`,
   noPreview: 'No preview is ready for this photo yet',
-  help: 'Drag or use the arrow keys to move around the photo. Each photo opens centred on the product. J and K page through photos, F switches Fit and 100%, B switches Before and After (hold it to peek), S splits the view into Before and After, R swaps the sides when a pinned Reference is shown beside the photo, H sets the photo aside or brings it back, G shows the Look’s margin and baseline, A moves on after each Set Aside, E opens the photo in the editor, and Enter keeps the photo and moves on. Nothing is changed until you Keep it.',
+  help: 'Drag or use the arrow keys to move around the photo. Each photo opens centered on the product. J and K page through photos, F switches Fit and 100%, B switches Before and After (hold it to peek), S splits the view into Before and After, R swaps the sides when a pinned Reference is shown beside the photo, H sets the photo aside or brings it back, G shows the Look’s margin and baseline, A moves on after each Set Aside, E opens the photo in the editor, and Enter keeps the photo and moves on. Nothing is changed until you Keep it.',
   viewport: 'Photo inspection area',
   failed: (
     reasons: readonly string[],

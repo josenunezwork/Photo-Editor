@@ -1,7 +1,10 @@
-import { normalizeHoldReason } from '@/lib/automation/project/context/contextTypes';
 import { sameProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodPlan';
-import { decodeProjectMethodSourceHead, type ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
+import { decodeProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { LibraryProject } from '@/lib/library/types';
+import {
+  announceGroupDecisions, decodeRecords, groupDecisionsKey, recordKey, storableReason, subscribeGroupDecisions,
+  type DecisionEnvelope, type DecisionRecord, type GroupDecisionKind, type GroupDecisionRow,
+} from '@/ui/projects/groupDecisionRecords';
 import { useMemo, useSyncExternalStore } from 'react';
 import type { ProjectMethodFailureSummary } from './projectMethodFlow';
 
@@ -9,30 +12,13 @@ export type ExportReviewedSelection = (
   keptIds: readonly string[], originalIds: readonly string[], lookName: string, hasTransparency: boolean,
 ) => void;
 
-export type GroupDecisionKind = 'original' | 'omit';
-
-export interface GroupDecisionRow {
-  readonly ordinal: number;
-  readonly documentRefId: string;
-  readonly recordedHead: ProjectMethodSourceHead;
-}
+export type { GroupDecisionKind, GroupDecisionRow };
 
 export interface GroupDecisionSnapshot {
   readonly jobId: string;
   readonly reason: string;
   readonly kind: GroupDecisionKind;
   readonly rows: readonly GroupDecisionRow[];
-}
-
-interface DecisionRecord extends GroupDecisionRow {
-  readonly jobId: string;
-  readonly kind: GroupDecisionKind;
-  readonly decidedAt: number;
-  /**
-   * The snapshot's reason (Review's group key). Optional and additive: records written before it existed have none,
-   * and an existing record is never rewritten to gain one.
-   */
-  readonly reason?: string;
 }
 
 export type GroupDecisionRecord = Omit<DecisionRecord, 'jobId' | 'reason'>;
@@ -47,22 +33,12 @@ export type GroupDecisionHistoryRead = { readonly ok: true; readonly records: re
 
 /** The newest decisions kept by `loadProjectHistory`. */
 export const MAX_GROUP_DECISION_HISTORY = 200;
-const MAX_REASON_LENGTH = 512;
-const storableReason = (value: unknown): value is string =>
-  typeof value === 'string' && value.length > 0 && value.length <= MAX_REASON_LENGTH;
 export type GroupDecisionRead = { readonly ok: true; readonly records: ReadonlyMap<string, GroupDecisionRecord> }
   | { readonly ok: false };
 type WriteResult = { readonly ok: true } | { readonly ok: false; readonly reason: 'stale' | 'storage' };
 
 export const groupDecisionRowKey = (row: Pick<GroupDecisionRow, 'ordinal' | 'documentRefId'>) =>
   JSON.stringify([row.ordinal, row.documentRefId]);
-const recordKey = (row: Pick<DecisionRecord, 'jobId' | 'ordinal' | 'documentRefId'>) =>
-  JSON.stringify([row.jobId, row.ordinal, row.documentRefId]);
-
-interface DecisionEnvelope {
-  readonly records: Map<string, DecisionRecord>;
-  lastDecidedAt: number;
-}
 
 export function captureGroupDecision(
   jobId: string,
@@ -77,37 +53,6 @@ export function captureGroupDecision(
     }))),
   });
 }
-
-function decodeRecords(raw: string | null): DecisionEnvelope {
-  const records = new Map<string, DecisionRecord>();
-  if (raw === null) return { records, lastDecidedAt: 0 };
-  const envelope = JSON.parse(raw) as { version?: unknown; entries?: unknown; lastDecidedAt?: unknown } | null;
-  if (envelope?.version !== 1 || !Array.isArray(envelope.entries)
-    || typeof envelope.lastDecidedAt !== 'number' || !Number.isSafeInteger(envelope.lastDecidedAt)
-    || envelope.lastDecidedAt < 0) throw new Error('Invalid decision envelope');
-  for (const value of envelope.entries as unknown[]) {
-    const row = value as Partial<DecisionRecord> | null;
-    const head = decodeProjectMethodSourceHead(row?.recordedHead);
-    if (!row || typeof row.jobId !== 'string' || !row.jobId || typeof row.documentRefId !== 'string' || !row.documentRefId
-      || typeof row.ordinal !== 'number' || !Number.isSafeInteger(row.ordinal) || row.ordinal < 0 || !head
-      || (row.kind !== 'original' && row.kind !== 'omit')
-      || typeof row.decidedAt !== 'number' || !Number.isSafeInteger(row.decidedAt) || row.decidedAt < 0 || row.decidedAt > envelope.lastDecidedAt) {
-      throw new Error('Invalid decision record');
-    }
-    // An invalid reason reads as absent rather than failing the envelope: it is context, not a decision.
-    const record: DecisionRecord = {
-      jobId: row.jobId, ordinal: row.ordinal, documentRefId: row.documentRefId,
-      kind: row.kind, recordedHead: head, decidedAt: row.decidedAt,
-      ...(storableReason(row.reason) ? { reason: row.reason } : {}),
-    };
-    const key = recordKey(record);
-    if (records.has(key)) throw new Error('Duplicate decision record');
-    records.set(key, record);
-  }
-  return { records, lastDecidedAt: envelope.lastDecidedAt };
-}
-
-const updateEvent = 'gimpshop-project-method-group-decisions';
 
 /**
  * A tab still running code from before `reason` existed decodes known fields only and re-serializes every entry, so a
@@ -133,7 +78,7 @@ export function createProjectMethodGroupDecisions(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
   storage = () => window.localStorage,
 ) {
-  const key = `gimpshop.projectMethodGroupDecisions:${JSON.stringify([project.id, project.createdAt])}`;
+  const key = groupDecisionsKey(project);
   const reasonsStorageKey = `gimpshop.projectMethodGroupDecisionReasons:${JSON.stringify([project.id, project.createdAt])}`;
   const cache = new Map<string, GroupDecisionRead>();
 
@@ -204,7 +149,7 @@ export function createProjectMethodGroupDecisions(
       return { ok: false, reason: 'storage' };
     }
     cache.clear();
-    window.dispatchEvent(new CustomEvent(updateEvent, { detail: key }));
+    announceGroupDecisions(key);
     return { ok: true };
   }
 
@@ -260,19 +205,7 @@ export function createProjectMethodGroupDecisions(
       });
     },
     subscribe(listener: () => void) {
-      const refresh = () => { cache.clear(); listener(); };
-      const onUpdate = (event: Event) => {
-        if (event instanceof CustomEvent && event.detail === key) refresh();
-      };
-      const onStorage = (event: StorageEvent) => {
-        if (event.key === key || event.key === null) refresh();
-      };
-      window.addEventListener(updateEvent, onUpdate);
-      window.addEventListener('storage', onStorage);
-      return () => {
-        window.removeEventListener(updateEvent, onUpdate);
-        window.removeEventListener('storage', onStorage);
-      };
+      return subscribeGroupDecisions(() => { cache.clear(); listener(); }, key);
     },
   };
 }
@@ -284,24 +217,6 @@ type HoldFailure = Pick<ProjectMethodFailureSummary, 'failures' | 'failedCapabil
 /** The run's own hold reason for a held row: its first recorded failure token, as the run wrote it (not normalised). */
 export function holdFailureReason(failure: HoldFailure | undefined): string {
   return failure?.failures[0] ?? failure?.failedCapability?.code ?? '';
-}
-
-/**
- * The one-photo delivery decision that Use the original and Leave it out stand for. Review's card menu and the
- * project page's check strip both record it here, so a photo decided in one place reads as decided in the other
- * and is undone the same way.
- */
-export function decideOnePhoto(
-  store: Pick<GroupDecisionStore, 'setGroupDecision'>,
-  jobId: string,
-  row: GroupDecisionRow & { readonly failure?: HoldFailure },
-  kind: 'original' | 'left-out',
-) {
-  // The photo's own hold reason, as a closed token (never the raw failure text); the group key when there is none.
-  const held = row.failure ? normalizeHoldReason(holdFailureReason(row.failure)) : 'unknown';
-  const reason = held === 'unknown' ? 'fix-this-photo' : held;
-  return store.setGroupDecision(captureGroupDecision(jobId, reason, kind === 'original' ? 'original' : 'omit',
-    [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }]));
 }
 
 export function useProjectMethodGroupDecisions(project: Pick<LibraryProject, 'id' | 'createdAt'>, jobId: string) {

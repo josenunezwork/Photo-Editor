@@ -1,4 +1,4 @@
-import { colorManagementGLSL } from '@/engine/shaders/common';
+import { colorManagementGLSL, halfFloatRangeGLSL } from '@/engine/shaders/common';
 
 export const studioLightFieldFragmentShader = `#version 300 es
 precision highp float;
@@ -49,6 +49,7 @@ export const pointFragmentShader = [
   'uniform float uHoldness;',
   'out vec4 outColor;',
   colorManagementGLSL,
+  halfFloatRangeGLSL,
   'float safe_srgb(float c) { return linear_to_srgb(clamp(c, 0.0, 1.0)); }',
   'vec3 safe_srgb(vec3 c) { return vec3(safe_srgb(c.r), safe_srgb(c.g), safe_srgb(c.b)); }',
   'vec3 rgb2hsl(vec3 c) {',
@@ -135,7 +136,8 @@ export const pointFragmentShader = [
   'vec4 brightnessContrast(vec4 source) {',
   '  vec3 rgb = safe_srgb(source.rgb);',
   '  float b = uBrightness * 0.5;',
-  '  float slant = tan((uContrast + 1.0) * PI / 4.0);',
+  // In 32-bit floats PI / 2 lands past the pole of tan, whose sign flips there: full contrast drew a negative.
+  '  float slant = tan(min((uContrast + 1.0) * PI / 4.0, 1.5707));',
   '  rgb = mix(rgb * (1.0 + b), rgb + (1.0 - rgb) * b, step(0.0, b));',
   '  rgb = (rgb - 0.5) * slant + 0.5;',
   '  return vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a);',
@@ -143,7 +145,7 @@ export const pointFragmentShader = [
   'vec4 exposureMap(vec4 source) {',
   '  float white = exp2(-uExposure);',
   '  float gain = 1.0 / max(white - uBlackLevel, 1e-6);',
-  '  return vec4((source.rgb - vec3(uBlackLevel)) * gain, source.a);',
+  '  return vec4(half_range((source.rgb - vec3(uBlackLevel)) * gain), source.a);',
   '}',
   'vec4 thresholdMap(vec4 source) {',
   '  vec3 rgb = safe_srgb(source.rgb);',
@@ -240,6 +242,7 @@ export const levelsFragmentShader = [
   'uniform float uClampOut[5];',
   'out vec4 outColor;',
   colorManagementGLSL,
+  halfFloatRangeGLSL,
   'float mapLevel(float v, int channel) {',
   '  int base = channel * 5;',
   '  float lowIn = uLevels[base];',
@@ -249,7 +252,8 @@ export const levelsFragmentShader = [
   '  float highOut = uLevels[base + 4];',
   '  if (highIn != lowIn) v = (v - lowIn) / (highIn - lowIn);',
   '  if (uClampIn[channel] > 0.5) v = clamp(v, 0.0, 1.0);',
-  '  if (invGamma != 1.0 && v > 0.0) v = pow(v, invGamma);',
+  // Bounded: a low gamma on open clamps passes what a 32-bit float holds, and infinity times a flat output range is NaN.
+  '  if (invGamma != 1.0 && v > 0.0) v = min(pow(v, invGamma), 1e30);',
   '  if (highOut >= lowOut) v = v * (highOut - lowOut) + lowOut;',
   '  if (uClampOut[channel] > 0.5) v = clamp(v, 0.0, 1.0);',
   '  return v;',
@@ -263,7 +267,7 @@ export const levelsFragmentShader = [
   '  color.b = mapLevel(mapLevel(color.b, 3), 0);',
   '  color.a = mapLevel(color.a, 4);',
   '  if (uPerceptual == 1) color.rgb = srgb_to_linear(clamp(color.rgb, 0.0, 1.0));',
-  '  outColor = color;',
+  '  outColor = vec4(half_range(color.rgb), half_range(color.a));',
   '}',
 ].join('\n');
 

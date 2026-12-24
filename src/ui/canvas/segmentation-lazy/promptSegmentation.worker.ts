@@ -35,11 +35,11 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       post({ id, kind: 'cached', cached: await (runtime ?? new PromptSegmentationRuntime()).isCached() });
       return;
     case 'prepare':
-      await runtimeFor(request.wasmUrl).prepare(signal, onProgress);
+      await runtimeFor(request.wasmUrl).prepare(signal, onProgress, request.download);
       post({ id, kind: 'ready' });
       return;
     case 'encode': {
-      const result = await runtimeFor(request.wasmUrl).encode(request.sampleKey, request.frame, signal, onProgress);
+      const result = await runtimeFor(request.wasmUrl).encode(request.sampleKey, request.frame, signal, onProgress, request.download);
       post({ id, kind: 'encoded', sampleKey: request.sampleKey, ...result });
       return;
     }
@@ -47,6 +47,12 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
       const mask = await runtime.decode(request.sampleKey, request.points, request.mode, request.output, signal, request.source ? maxEdge => readSource(id, signal, maxEdge) : undefined);
       post({ id, kind: 'mask', mask }, [mask.alpha.buffer as ArrayBuffer]);
+      return;
+    }
+    case 'refine': {
+      if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
+      const mask = await runtime.refine(request.sampleKey, request.mask, request.points, signal, request.source ? maxEdge => readSource(id, signal, maxEdge) : undefined);
+      post({ id, kind: 'refined', mask }, [mask.alpha.buffer as ArrayBuffer]);
       return;
     }
     case 'release':

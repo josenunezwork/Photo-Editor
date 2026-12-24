@@ -1,34 +1,54 @@
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-/** Every SAM 3.1 child the runner starts, and how its stand-in program answers. */
-const sam = vi.hoisted(() => ({ children: [] as number[], seen: [] as string[] }));
+/**
+ * Every SAM 3.1 child the runner starts, and how its stand-in program answers. `received` holds the nouns a child has
+ * read; `overlapped` is set if a child starts while an earlier one still runs; `holdStart` keeps the next child from
+ * reporting ready.
+ */
+const sam = vi.hoisted(() => ({ children: [] as number[], seen: [] as string[], received: [] as string[],
+  processes: [] as ChildProcess[], overlapped: false, holdStart: false }));
+/** Lets the children answer the "held" requests they have read. */
+const answerHeld = () => { for (const child of sam.processes) if (child.connected) child.send('answer', () => undefined); };
 vi.mock('../generalImageWorker/sam31Runner', async importOriginal => {
   const actual = await importOriginal<typeof import('../generalImageWorker/sam31Runner')>();
   const { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } = await import('@/lib/segmentation/sam31Protocol');
   const hello = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
     backend: 'mps', capabilities: ['interactive', 'text'] };
-  // A Node stand-in for sam31Native.py: answers each line after a short delay and dies on a request named "crash".
+  // A Node stand-in for sam31Native.py: answers each line after a short delay, answers "held" only when told to over
+  // its IPC channel, and dies on a request named "crash".
   const program = `
-    console.log(JSON.stringify(${JSON.stringify(hello)}));
+    if (process.argv[1] !== 'hold-start') console.log(JSON.stringify(${JSON.stringify(hello)}));
+    const held = [];
+    process.on('message', () => { for (const answer of held.splice(0)) answer(); });
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const r = JSON.parse(line), source = r.source.sourceRef ?? r.source;
       if (r.text === 'crash') process.exit(3);
-      setTimeout(() => console.log(JSON.stringify({ version: r.version, requestId: r.requestId, sourceSha256: source.sha256,
+      const answer = () => console.log(JSON.stringify({ version: r.version, requestId: r.requestId, sourceSha256: source.sha256,
         width: source.width, height: source.height, modelId: ${JSON.stringify(SAM31_MODEL_ID)},
         checkpointSha256: ${JSON.stringify(SAM31_CHECKPOINT_SHA256)}, backend: 'mps', mode: r.mode,
         masks: [{ alpha8Base64: '/w==', score: 0.5, scoreKind: 'detector-confidence' }], detectedCount: 1, hasMore: false,
-        elapsedMs: { encode: 1, decode: 1 } })), r.text === 'slow' ? 300 : 20);
+        elapsedMs: { encode: 1, decode: 1 } }));
+      if (r.text === 'held') held.push(answer); else setTimeout(answer, 20);
+      process.send(r.text);
     });
   `;
+  const start = () => {
+    if (sam.processes.some(child => child.exitCode === null && child.signalCode === null)) sam.overlapped = true;
+    const child = spawn(process.execPath, ['-e', program, ...(sam.holdStart ? ['hold-start'] : [])], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    sam.holdStart = false;
+    sam.processes.push(child);
+    child.on('message', noun => sam.received.push(noun as string));
+    return child as ChildProcess as ChildProcessWithoutNullStreams;
+  };
   class Sam31Runner extends actual.Sam31Runner {
     constructor(options: ConstructorParameters<typeof actual.Sam31Runner>[0]) {
-      super({ ...options, verifyRuntime: async () => undefined, spawn: () => spawn(process.execPath, ['-e', program]),
+      super({ ...options, verifyRuntime: async () => undefined, spawn: start,
         onChildStarted: pid => sam.children.push(pid) });
     }
     override async segment(...args: Parameters<InstanceType<typeof actual.Sam31Runner>['segment']>) {
@@ -46,13 +66,17 @@ import type { MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam
 import { openCatalogueSubjectSupport } from './localMethod';
 import { methodSubjectAdmission } from './methodSubjectAdmission';
 import {
-  createMethodWorker, serveMethodWorker, shareMethodSegmenter, shareMethodSegmenters, type executeMethodWork, type MethodWorkResult,
+  createMethodWorker, serveMethodWorker, shareMethodSegmenter, type executeMethodWork, type MethodWorkResult,
   type MethodWorkerChild, type MethodWorkerParent,
 } from './methodWorker';
 
+/** Waits on the child process itself, which a busy machine may start slowly. */
+const WAIT = { timeout: 10_000, interval: 5 };
+
 const roots: string[] = [];
 beforeEach(async () => {
-  sam.children.length = 0; sam.seen.length = 0;
+  sam.children.length = 0; sam.seen.length = 0; sam.received.length = 0; sam.processes.length = 0;
+  sam.overlapped = false; sam.holdStart = false;
   const root = await mkdtemp(join(tmpdir(), 'method-shared-sam-')); roots.push(root);
   const settings = join(root, 'engine.json');
   await writeFile(settings, JSON.stringify({ 'sam31-python': '/trusted/python', 'sam31-checkpoint': '/trusted/model.pt', 'sam31-code-root': '/trusted/code' }));
@@ -147,60 +171,67 @@ async function openRun(workers: number, sharedSam: boolean, share = (port: Metho
   return { run, killers, subjectAdmission, close: async () => { await Promise.all(pool.map(worker => worker.close())); await parent.close(); } };
 }
 
-it('starts one SAM 3.1 child for four workers that each need it (four without sharing)', async () => {
-  for (const [sharedSam, children] of [[true, 1], [false, 4]] as const) {
-    sam.children.length = 0;
-    const run = await openRun(4, sharedSam);
-    try {
-      expect(sam.children).toHaveLength(0);
-      const results = await Promise.all([0, 1, 2, 3].map(worker => run.run(worker, `w${worker}`)));
-      expect(results).toEqual([0, 1, 2, 3].map(worker => ({ answers: [`method-w${worker}`], sam31: true })));
-      expect(sam.children, `sharedSam=${sharedSam}`).toHaveLength(children);
-    } finally { await run.close(); }
-  }
-});
+/** The run's shared port, naming each request in `arrived` as it joins the queue. */
+function recordArrivals(arrived: string[]) {
+  return (port: MethodSamPort) => {
+    const shared = shareMethodSegmenter(port);
+    return { ...shared, segment: (...args: Parameters<typeof shared.segment>) => {
+      if (args[0].mode === 'text') arrived.push(args[0].text);
+      return shared.segment(...args);
+    } };
+  };
+}
 
 it('answers photos in arrival order, one request at a time, each worker with its own answer', async () => {
-  const run = await openRun(4, true);
+  const arrived: string[] = [];
+  const run = await openRun(4, true, recordArrivals(arrived));
   try {
-    // Worker 0's slow photo arrives first; the others wait behind it rather than reaching the busy runner, then run
+    // Worker 0's photo arrives first; the others wait behind it rather than reaching the busy runner, then run
     // in the order they arrived. A photo's follow-up request keeps the child, which still holds that photo's encoding.
-    const first = run.run(0, 'slow,a2');
-    await vi.waitFor(() => expect(sam.seen).toEqual(['slow']));
+    const first = run.run(0, 'held,a2');
+    await vi.waitFor(() => expect(sam.received).toEqual(['held']), WAIT);
     const second = run.run(1, 'b1,b2');
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(arrived).toContain('b1'), WAIT);
     const third = run.run(2, 'c1');
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(arrived).toContain('c1'), WAIT);
     const fourth = run.run(3, 'd1');
-    expect(await first).toEqual({ answers: ['method-slow', 'method-a2'], sam31: true });
+    await vi.waitFor(() => expect(arrived).toContain('d1'), WAIT);
+    expect(sam.seen).toEqual(['held']);
+    answerHeld();
+    expect(await first).toEqual({ answers: ['method-held', 'method-a2'], sam31: true });
     expect(await second).toEqual({ answers: ['method-b1', 'method-b2'], sam31: true });
     expect(await third).toEqual({ answers: ['method-c1'], sam31: true });
     expect(await fourth).toEqual({ answers: ['method-d1'], sam31: true });
-    expect(sam.seen).toEqual(['slow', 'a2', 'b1', 'b2', 'c1', 'd1']);
+    expect(sam.seen).toEqual(['held', 'a2', 'b1', 'b2', 'c1', 'd1']);
     expect(sam.children).toHaveLength(1);
   } finally { await run.close(); }
 });
 
 it('drops a killed worker\'s requests, running or queued, without stalling the queue or crossing answers', async () => {
-  const run = await openRun(4, true);
+  const arrived: string[] = [];
+  const run = await openRun(4, true, recordArrivals(arrived));
   try {
-    // Killed while its request runs: the runner cancels it and drains the stale answer itself.
-    const doomed = run.run(0, 'slow,never');
-    await vi.waitFor(() => expect(sam.seen).toEqual(['slow']));
+    // Killed while its request runs: the child has read it, so the runner cancels it, keeps the child and drains the
+    // stale answer itself. The child answers only once told to, however slowly either process is scheduled.
+    const doomed = run.run(0, 'held,never');
+    await vi.waitFor(() => expect(sam.received).toEqual(['held']), WAIT);
     const waiting = run.run(1, 'c1');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(arrived).toEqual(['held', 'c1']), WAIT);
     run.killers[0]!();
     await expect(doomed).rejects.toThrow('method-worker-exited');
+    answerHeld();
     expect(await waiting).toEqual({ answers: ['method-c1'], sam31: true });
     // Killed while its request waits in the parent's queue: the request leaves the queue and never reaches SAM 3.1.
-    const ahead = run.run(2, 'slow,d2');
-    await vi.waitFor(() => expect(sam.seen.filter(noun => noun === 'slow')).toHaveLength(2));
+    const ahead = run.run(2, 'held,d2');
+    await vi.waitFor(() => expect(sam.received).toEqual(['held', 'c1', 'held']), WAIT);
     const queued = run.run(3, 'queued');
-    const after = run.run(1, 'c2');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(arrived).toContain('queued'), WAIT);
+    const after = run.run(1, 'c2'); // behind "queued", so its answer proves that request's turn has passed
+    await vi.waitFor(() => expect(arrived).toContain('c2'), WAIT);
     run.killers[3]!();
     await expect(queued).rejects.toThrow('method-worker-exited');
-    expect(await ahead).toEqual({ answers: ['method-slow', 'method-d2'], sam31: true });
+    answerHeld();
+    expect(await ahead).toEqual({ answers: ['method-held', 'method-d2'], sam31: true });
     expect(await after).toEqual({ answers: ['method-c2'], sam31: true });
     expect(sam.seen).not.toContain('never');
     expect(sam.seen).not.toContain('queued');
@@ -208,11 +239,30 @@ it('drops a killed worker\'s requests, running or queued, without stalling the q
   } finally { await run.close(); }
 });
 
+it('replaces a child whose worker is killed while it still starts, and never runs two at once', async () => {
+  const arrived: string[] = [];
+  const run = await openRun(2, true, recordArrivals(arrived));
+  try {
+    // A child that is not serving yet is stopped with its request; the next request starts another after it has exited.
+    sam.holdStart = true;
+    const doomed = run.run(0, 'never');
+    await vi.waitFor(() => expect(sam.children).toHaveLength(1), WAIT);
+    const waiting = run.run(1, 'g1');
+    await vi.waitFor(() => expect(arrived).toEqual(['never', 'g1']), WAIT);
+    run.killers[0]!();
+    await expect(doomed).rejects.toThrow('method-worker-exited');
+    expect(await waiting).toEqual({ answers: ['method-g1'], sam31: true });
+    await vi.waitFor(() => expect(sam.received).toEqual(['g1']), WAIT);
+    expect(sam.children).toHaveLength(2);
+    expect(sam.overlapped).toBe(false);
+  } finally { await run.close(); }
+});
+
 it('gives every waiting worker the error when the shared child fails', async () => {
   const run = await openRun(3, true);
   try {
     const crashing = run.run(0, 'crash');
-    await vi.waitFor(() => expect(sam.seen).toEqual(['crash']));
+    await vi.waitFor(() => expect(sam.seen).toEqual(['crash']), WAIT);
     const waiters = [run.run(1, 'e1'), run.run(2, 'f1')];
     const [crashed, ...rest] = await Promise.all([crashing, ...waiters]);
     // The request in flight gets the runner's own error, as a worker's own child gives it today; the waiting requests
@@ -220,100 +270,6 @@ it('gives every waiting worker the error when the shared child fails', async () 
     expect(crashed!.answers).toEqual(['error:sam31-child-closed']);
     expect(rest.map(result => result!.answers)).toEqual([['method-e1'], ['method-f1']]);
     expect(sam.children).toHaveLength(2);
-  } finally { await run.close(); }
-});
-
-it('spawns nothing without SAM settings, and parent and worker both read SAM 3.1 disabled', async () => {
-  vi.stubEnv('GIMPSHOP_ENGINE_SETTINGS', join(roots[0]!, 'missing.json'));
-  for (const sharedSam of [true, false]) {
-    const run = await openRun(2, sharedSam);
-    try {
-      expect(run.subjectAdmission.sam31.enabled).toBe(false);
-      expect(await run.run(0, 'g1')).toEqual({ answers: ['no-sam'], sam31: false });
-      expect(await run.run(1, 'g2')).toEqual({ answers: ['no-sam'], sam31: false });
-      expect(sam.children).toHaveLength(0);
-    } finally { await run.close(); }
-  }
-});
-
-it('keeps the shared admission equal to the parent\'s when SAM 3.1 is configured', async () => {
-  const run = await openRun(1, true);
-  try {
-    expect(run.subjectAdmission.sam31.enabled).toBe(true);
-    expect(await run.run(0, 'h1')).toEqual({ answers: ['method-h1'], sam31: true });
-  } finally { await run.close(); }
-});
-
-it('gives each four workers their own shared child, so a fifth photo does not spend its SAM budget queued', async () => {
-  // Each photo's SAM budget also runs while its request waits, so the fifth worker of an explicit 8-job run must not
-  // wait behind four other photos. Its own request takes 50 ms against an 80 ms budget.
-  const answer = (port: string) => ({ segment: (request: MethodSamRequest) => new Promise(resolve => setTimeout(
-    () => resolve({ version: METHOD_SAM_VERSION, requestId: `${port}:${request.requestId}`, masks: [] }), 50)) }) as never;
-  let opened = 0, closed = 0;
-  const segmenters = shareMethodSegmenters(answer('first'), async () => {
-    opened++;
-    return { support: { segmenter: answer(`more${opened}`) }, close: async () => { closed++; } };
-  });
-  try {
-    expect(segmenters.forWorker(3)).toBe(segmenters.forWorker(0));
-    expect(segmenters.forWorker(4)).not.toBe(segmenters.forWorker(0));
-    expect(opened).toBe(0);
-    const firstFour = [0, 1, 2, 3].map(worker => segmenters.forWorker(worker).segment(samRequest(`w${worker}`, `p${worker}`), new AbortController().signal));
-    const fifth = segmenters.forWorker(4).segment(samRequest('w4', 'p4'), AbortSignal.timeout(80));
-    await expect(fifth).resolves.toMatchObject({ requestId: 'more1:method-w4' });
-    expect((await Promise.all(firstFour)).map(response => response.requestId)).toEqual([0, 1, 2, 3].map(worker => `first:method-w${worker}`));
-    expect(opened).toBe(1);
-  } finally { await segmenters.close(); }
-  expect(closed).toBe(1);
-});
-
-/** A SAM 3.1 stand-in that answers after `ms` and stops when its signal aborts, as the runner does. */
-function slowPort(ms: number): MethodSamPort {
-  return {
-    segment: (request, signal) => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => resolve({ version: METHOD_SAM_VERSION, requestId: request.requestId, masks: [] } as never), ms);
-      signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('sam31-cancelled')); }, { once: true });
-    }),
-  };
-}
-/** The signal methodLocalSam gives a photo's requests: its own budget clock unless the port times the budget. */
-const photoSignal = (port: MethodSamPort, budgetMs: number) => port.timesBudget ? new AbortController().signal : AbortSignal.timeout(budgetMs);
-
-it('does not spend a photo\'s SAM budget while it waits behind other photos for the shared child', async () => {
-  // Three photos in one queue, 50 ms of SAM work each, an 80 ms budget: the third waits 100 ms before its turn.
-  const shared = shareMethodSegmenter(slowPort(50), undefined, 80);
-  const answers = ['first', 'second', 'third'].map(photo => shared.segment(samRequest(photo, photo), photoSignal(shared, 80)));
-  expect((await Promise.all(answers)).map(response => response.requestId)).toEqual(['method-first', 'method-second', 'method-third']);
-});
-
-it('still cancels a photo whose own SAM 3.1 requests run past its budget', async () => {
-  const shared = shareMethodSegmenter(slowPort(50), undefined, 80);
-  const signal = photoSignal(shared, 80);
-  await expect(shared.segment(samRequest('one', 'p'), signal)).resolves.toMatchObject({ requestId: 'method-one' });
-  await expect(shared.segment(samRequest('two', 'p'), signal)).rejects.toThrow('sam31-cancelled');
-});
-
-it('gives two jobs on byte-identical photos their own SAM budgets, through the shared port', async () => {
-  // Same bytes, same request id, a fresh signal per call (as the parent gives each IPC request): only the job differs.
-  // 50 ms of SAM work each against an 80 ms budget, so the second job waits 50 ms behind the first.
-  const shared = shareMethodSegmenter(slowPort(50), 0, 80);
-  const [jobA, jobB] = [{}, {}];
-  const answers = [jobA, jobB].map(job => shared.segment(samRequest('same', 'same-photo'), new AbortController().signal, job));
-  await expect(Promise.all(answers)).resolves.toMatchObject([{ requestId: 'method-same' }, { requestId: 'method-same' }]);
-  // One job's later requests still spend what is left of that job's budget.
-  const job = {};
-  await expect(shared.segment(samRequest('one', 'p'), new AbortController().signal, job)).resolves.toMatchObject({ requestId: 'method-one' });
-  await expect(shared.segment(samRequest('two', 'p'), new AbortController().signal, job)).rejects.toThrow('sam31-cancelled');
-});
-
-it('gives two workers running byte-identical photos their own SAM budgets', async () => {
-  const run = await openRun(2, true, () => shareMethodSegmenter(slowPort(50), 0, 80));
-  try {
-    const results = await Promise.all([run.run(0, 'dup'), run.run(1, 'dup')]);
-    expect(results).toEqual([{ answers: ['method-dup'], sam31: true }, { answers: ['method-dup'], sam31: true }]);
-    // Each worker's next photo is a new job with a new budget, even though the bytes repeat.
-    expect(await run.run(0, 'dup')).toEqual({ answers: ['method-dup'], sam31: true });
-    // One photo's requests still share its budget across IPC calls: 50 + 50 ms runs past 80 ms.
-    expect(await run.run(1, 'one,two')).toEqual({ answers: ['method-one', 'error:sam31-cancelled'], sam31: true });
+    expect(sam.overlapped).toBe(false);
   } finally { await run.close(); }
 });

@@ -1,13 +1,18 @@
-import { ArrowRight, Contrast, Copy, Feather, Layers, SquareDashed, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Copy, Eye, Feather, Layers, SquareDashed, TriangleAlert } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import { shortenName } from '@/lib/shell/copyFormat';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
+import { useBeforePress } from '@/ui/hooks/useBeforePress';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { MASK_COMMAND_COPY as COPY } from './maskCommandCopy';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
+import { useMaskPropertyPreview } from './useMaskPropertyPreview';
 import { closeMaskCommand, maskCopyDestinations, type MaskCommandRequest } from './maskCommandStore';
 
 const FEATHER_MAX = 1000;
@@ -225,6 +230,13 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
   const destination = destinations.find(candidate => candidate.id === target);
   const destinationOrdinal = destination ? request.document.layers.indexOf(destination) + 1 : 0;
 
+  const [before, setBefore] = useState(false);
+  const beforePress = useBeforePress({ onChange: setBefore, showing: before });
+  const changes = request.kind !== 'copyTo' && current && inRange && value !== initialValue;
+  useMaskPropertyPreview(request.document, layer.id, changes && !before ? (density ? { density: value / 100 } : { feather: value }) : null);
+  const seat = usePhotoSheetOverPanels(request.kind !== 'copyTo');
+  const change = (next: number) => { setNotice(null); setBefore(false); setValue(next); };
+
   const submit = () => {
     if (reason !== null || useEditorStore.getState().document !== request.document) return;
     if (request.kind === 'copyTo') useEditorStore.getState().copyLayerMask(layer.id, target);
@@ -234,6 +246,16 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
 
   const footer = (
     <>
+      {request.kind === 'copyTo' ? null : (
+        <button
+          aria-disabled={value === defaultValue || undefined}
+          className={DIALOG_RESET_BUTTON_CLASS}
+          onClick={() => change(defaultValue)}
+          type="button"
+        >
+          Reset
+        </button>
+      )}
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={closeMaskCommand}
@@ -269,6 +291,9 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
       initialFocusRef={request.kind === 'copyTo' ? selectRef : fieldRef}
       onOpenChange={open => { if (!open) closeMaskCommand(); }}
       open
+      {...(request.kind === 'copyTo' ? {} : {
+        overlayClassName: PHOTO_SHEET_OVERLAY_CLASS, surfaceStyle: seat, surfaceWidthClass: 'w-[min(340px,calc(100vw-24px))]',
+      })}
       subtitle={subtitle}
       title={title}
       tone="tool"
@@ -326,7 +351,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
               <div className="flex items-center justify-between gap-2">
                 <span
                   className="cursor-default select-none text-[12px] font-medium text-primary"
-                  onDoubleClick={() => { setNotice(null); setValue(defaultValue); }}
+                  onDoubleClick={() => change(defaultValue)}
                   title={`Double-click to reset to ${defaultValue} ${unit}`}
                 >
                   {displayLabel}
@@ -341,10 +366,11 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                     max={max}
                     min={0}
                     onClamp={(typed, committed) => setNotice(clampNoticeText(displayLabel, typed, committed, unit))}
-                    onCommit={next => { setNotice(null); setValue(next); }}
+                    onCommit={change}
                     step={1}
                     unit={unit}
                     value={value}
+                    flush
                     variant="inline"
                   />
                 </div>
@@ -354,13 +380,28 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                 label={label}
                 max={max}
                 min={0}
-                onChange={next => { setNotice(null); setValue(next); }}
-                onThumbDoubleClick={() => { setNotice(null); setValue(defaultValue); }}
+                onChange={change}
+                onThumbDoubleClick={() => change(defaultValue)}
                 step={1}
+                trackSpan={density ? undefined : [0, 100]}
                 value={safeValue}
                 valueText={`${safeValue} ${unit}`}
               />
               <ClampNotice text={notice} />
+            </div>
+            <div className="flex justify-end">
+              <button
+                aria-pressed={before}
+                className={'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium disabled:opacity-50 '
+                  + (before ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')}
+                disabled={!changes}
+                title={before ? BEFORE_COPY.backTip : BEFORE_COPY.tip}
+                {...beforePress}
+                type="button"
+              >
+                <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                {BEFORE_COPY.before}
+              </button>
             </div>
           </>
         )}

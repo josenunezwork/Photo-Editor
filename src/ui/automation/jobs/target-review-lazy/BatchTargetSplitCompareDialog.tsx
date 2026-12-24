@@ -5,7 +5,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
-import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplit';
+import { CompareDividerArt, ComparePills, CompareSplitSlider } from '@/ui/primitives/compareSplitControls';
 import {
   AlertCircle,
   AlertTriangle,
@@ -31,10 +31,12 @@ import {
 import type { VersionReviewMetadata } from '@/ui/projects/version-review-lazy/versionReviewModel';
 
 import {
-  automationJobTargetResultReason,
+  automationJobTargetResultShownReason,
 } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 import { TARGET_RESULTS_REVIEW_COPY as COPY, automationJobTargetResultStatus } from './targetResultsLabels';
 import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 
 export type BatchCompareMode = 'split' | 'side-by-side' | 'before' | 'after';
 
@@ -65,8 +67,6 @@ const CHECKERBOARD_STYLE: CSSProperties = {
 
 const CONTROL_BUTTON =
   'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-const SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center gap-1 rounded px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
 
 function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value));
@@ -251,7 +251,7 @@ export function BatchTargetSplitCompareDialog({
   if (!row) return null;
 
   const needsReview = automationJobTargetResultNeedsReview(row);
-  const reason = automationJobTargetResultReason(row);
+  const { text: reason, stored: storedReason } = automationJobTargetResultShownReason(row);
   const hasAnyPreview = Boolean(urls.beforeUrl || urls.afterUrl);
   const pannable = viewport.zoomMode !== 'fit';
   const pixelated = viewport.effectiveScale > 1.05;
@@ -269,7 +269,7 @@ export function BatchTargetSplitCompareDialog({
     <section
           ref={surfaceRef}
           aria-label={COPY.compareDialogTitle(row.ordinal + 1, row.name)}
-          className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-elevated text-primary outline-none"
+          className="fixed inset-0 z-over-dialog flex flex-col overflow-hidden bg-elevated text-primary outline-none"
           data-batch-compare-detail-state={viewport.detailState}
           data-batch-target-compare-dialog="true"
           data-gimpshop-focus-layer="true"
@@ -292,12 +292,12 @@ export function BatchTargetSplitCompareDialog({
           <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 py-2 sm:px-5">
               <div
                 aria-label={COPY.compareModeLabel}
-                className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
+                className={SEGMENT_TRACK}
                 role="group"
               >
                 <button
                   aria-pressed={effectiveMode === 'side-by-side'}
-                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'side-by-side' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setMode('side-by-side')}
                   type="button"
                 >
@@ -306,7 +306,7 @@ export function BatchTargetSplitCompareDialog({
                 </button>
                 <button
                   aria-pressed={effectiveMode === 'split'}
-                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'split' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={BUTTON_SEGMENT}
                   disabled={!canSplit}
                   onClick={() => setMode('split')}
                   type="button"
@@ -316,7 +316,7 @@ export function BatchTargetSplitCompareDialog({
                 </button>
                 <button
                   aria-pressed={effectiveMode === 'before'}
-                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'before' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setMode('before')}
                   type="button"
                 >
@@ -324,7 +324,7 @@ export function BatchTargetSplitCompareDialog({
                 </button>
                 <button
                   aria-pressed={effectiveMode === 'after'}
-                  className={`${SEGMENT_BUTTON} ${effectiveMode === 'after' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={BUTTON_SEGMENT}
                   onClick={() => setMode('after')}
                   type="button"
                 >
@@ -334,13 +334,13 @@ export function BatchTargetSplitCompareDialog({
 
               <div
                 aria-label={COPY.zoomGroupLabel}
-                className="inline-flex items-center gap-0.5 rounded bg-inset p-0.5"
+                className={SEGMENT_TRACK}
                 role="group"
               >
                 <Tooltip content={COPY.zoomOut} side="bottom">
                   <button
                     aria-label={COPY.zoomOut}
-                    className={SEGMENT_BUTTON}
+                    className={BUTTON_SEGMENT}
                     disabled={!hasAnyPreview || !meta}
                     onClick={() => viewport.stepZoom(-1)}
                     type="button"
@@ -357,7 +357,7 @@ export function BatchTargetSplitCompareDialog({
                 <Tooltip content={COPY.zoomIn} side="bottom">
                   <button
                     aria-label={COPY.zoomIn}
-                    className={SEGMENT_BUTTON}
+                    className={BUTTON_SEGMENT}
                     disabled={!hasAnyPreview || !meta}
                     onClick={() => viewport.stepZoom(1)}
                     type="button"
@@ -367,7 +367,7 @@ export function BatchTargetSplitCompareDialog({
                 </Tooltip>
                 <button
                   aria-pressed={viewport.zoomMode === 'fit'}
-                  className={`${SEGMENT_BUTTON} ${viewport.zoomMode === 'fit' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={BUTTON_SEGMENT}
                   disabled={!hasAnyPreview || !meta}
                   onClick={viewport.setZoomToFit}
                   type="button"
@@ -376,7 +376,7 @@ export function BatchTargetSplitCompareDialog({
                 </button>
                 <button
                   aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01}
-                  className={`${SEGMENT_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 1) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={`${BUTTON_SEGMENT} numeric`}
                   data-batch-compare-zoom-100="true"
                   disabled={!hasAnyPreview || !meta}
                   onClick={() => viewport.setZoomScale(1)}
@@ -386,7 +386,7 @@ export function BatchTargetSplitCompareDialog({
                 </button>
                 <button
                   aria-pressed={viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01}
-                  className={`${SEGMENT_BUTTON} numeric ${viewport.zoomMode === 'scale' && Math.abs(viewport.effectiveScale - 2) < 0.01 ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
+                  className={`${BUTTON_SEGMENT} numeric`}
                   disabled={!hasAnyPreview || !meta}
                   onClick={() => viewport.setZoomScale(2)}
                   type="button"
@@ -394,7 +394,7 @@ export function BatchTargetSplitCompareDialog({
                   {COPY.doubleSize}
                 </button>
                 {viewport.isPanned ? (
-                  <button className={SEGMENT_BUTTON} onClick={viewport.resetPan} type="button">
+                  <button className={BUTTON_SEGMENT} onClick={viewport.resetPan} type="button">
                     {COPY.centerView}
                   </button>
                 ) : null}
@@ -418,6 +418,7 @@ export function BatchTargetSplitCompareDialog({
               role="status"
             >
               {reason}
+              {storedReason === null ? null : <StoredReasonDetails stored={storedReason} />}
             </div>
           ) : null}
 

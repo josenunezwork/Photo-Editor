@@ -1,7 +1,8 @@
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { Dialog } from './Dialog';
 import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
 import {
@@ -21,7 +22,7 @@ export const CONFIRM_CANCEL_BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS;
 
 /** A destructive primary is a plain filled danger button: no border, no inset ring. */
 export const CONFIRM_DANGER_BUTTON_CLASS =
-  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
+  `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3.5 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
 
 /** A non-destructive primary: the one form primary, hover ring included. */
 export const CONFIRM_ACTION_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS;
@@ -31,6 +32,8 @@ interface ConfirmDialogProps {
   body: string;
   /** Consequences as glyph rows instead of the paragraph. */
   facts?: readonly DialogFact[];
+  /** Detail under the consequence sentence, for a dialog that needs both. */
+  children?: ReactNode;
   /** Header tile glyph. A destructive confirmation shows a warning glyph when none is given. */
   icon?: LucideIcon;
   /** Intent; `danger` (the default) keeps the destructive primary, any other tone uses the action primary. */
@@ -66,6 +69,7 @@ export const CONFIRM_DIALOG_BUSY_LABEL = 'Working…';
 
 export function ConfirmDialog({
   body,
+  children,
   facts,
   icon: iconProp,
   subtitle,
@@ -131,7 +135,8 @@ export function ConfirmDialog({
     <Dialog
       description={body}
       // With facts the checklist shows the consequences; the sentence still describes the alertdialog.
-      descriptionClassName={hasFacts ? 'sr-only' : 'text-[13px] leading-5 text-secondary'}
+      descriptionClassName={hasFacts ? 'sr-only' : 'mt-1 text-pretty text-[13px] leading-5 text-secondary'}
+      descriptionInHeader={!hasFacts}
       icon={icon}
       subtitle={subtitle}
       tone={tone}
@@ -147,8 +152,8 @@ export function ConfirmDialog({
       surfaceClassName={surfaceClassName}
       surfaceStyle={surfaceStyle}
       footer={
-        <div aria-busy={confirming} className="flex min-w-0 flex-1 items-center justify-end gap-2">
-          {error ? <p className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary" role="alert">{error}</p> : null}
+        <div aria-busy={confirming} className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
+          {error ? <p className="basis-full rounded bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary" role="alert">{error}</p> : null}
           <button
             className={CONFIRM_CANCEL_BUTTON_CLASS}
             aria-disabled={confirming}
@@ -167,13 +172,13 @@ export function ConfirmDialog({
             ref={confirmButtonRef}
             type="button"
           >
-            {confirming ? CONFIRM_DIALOG_BUSY_LABEL : confirmLabel}
+            <SteadyLabel busy={confirming} rest={confirmLabel} working={CONFIRM_DIALOG_BUSY_LABEL} />
           </button>
         </div>
       }
       title={title}
     >
-      {facts && facts.length > 0 ? <DialogChecklist facts={facts} label={title} /> : null}
+      {facts && facts.length > 0 ? <DialogChecklist facts={facts} label={title} /> : children}
     </Dialog>
   );
 }

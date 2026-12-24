@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { addHoldKeepingOthers, holdsHaveRoomFor, loadHolds, pruneHolds, setHold, subscribeHolds } from './projectMethodReviewHolds';
+import { addHoldKeepingOthers, holdsHaveRoomFor, loadHolds, loadHoldsWithAsides, pruneHolds, setAsideHold, setHold, subscribeHolds } from './projectMethodReviewHolds';
 
 const project = { id: 'p', createdAt: 10 };
 const key = 'gimpshop.projectMethodReview.holds.v1:p:10';
@@ -181,4 +181,57 @@ it('a Hold that keeps others is saved while the list has room', () => {
   expect(addHoldKeepingOthers(project, 'job', 2, 'photo-2', storage)).toBe(true);
   expect(addHoldKeepingOthers(project, 'job', 2, 'photo-2', storage)).toBe(true);
   expect(loadHolds(project, 'job', storage)).toEqual({ ok: true, holds: new Map([[2, 'photo-2']]) });
+});
+
+// A refused write reports failure and leaves the stored Holds and set-asides as they were.
+function dataStorage() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+  };
+}
+
+it('setHold(..., false) leaves holds unchanged when asides storage is unreadable and it returns false', () => {
+  const store = dataStorage();
+  expect(setAsideHold(project, 'job-1', 0, 'photo-0', true, store)).toBe(true);
+
+  // Corrupt only the asides key while leaving holds valid.
+  const asideKey = [...store.data.keys()].find(k => k.includes('.asides.'))!;
+  store.data.set(asideKey, '{corrupt');
+
+  expect(setHold(project, 'job-1', 0, 'photo-0', false, store)).toBe(false);
+  // Since setHold reported failure, the Hold must not have been silently deleted.
+  expect(loadHolds(project, 'job-1', store)).toEqual({ ok: true, holds: new Map([[0, 'photo-0']]) });
+});
+
+it('setHold(..., false) rolls back holds when writing asides throws', () => {
+  const backing = new Map<string, string>();
+  let failAsidesWrite = false;
+  const store = {
+    getItem: (key: string) => backing.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (failAsidesWrite && key.includes('.asides.')) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      backing.set(key, value);
+    },
+  };
+  expect(setAsideHold(project, 'job-1', 0, 'photo-0', true, store)).toBe(true);
+  failAsidesWrite = true;
+  expect(setHold(project, 'job-1', 0, 'photo-0', false, store)).toBe(false);
+  expect(loadHolds(project, 'job-1', store)).toEqual({ ok: true, holds: new Map([[0, 'photo-0']]) });
+});
+
+it('rolls back the asides entry when setAsideHold fails because holds storage throws', () => {
+  const backing = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => backing.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (key.includes('.holds.')) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      backing.set(key, value);
+    },
+  };
+  expect(setAsideHold(project, 'job-1', 0, 'photo-0', true, store)).toBe(false);
+  const loaded = loadHoldsWithAsides(project, 'job-1', () => 'photo-0', store);
+  expect(loaded).toEqual({ ok: true, holds: new Map() });
 });

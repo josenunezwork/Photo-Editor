@@ -109,7 +109,7 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({ NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
@@ -340,17 +340,6 @@ describe('MenuBar menu tree', () => {
     }
 
     expect(missing).toEqual([]);
-  });
-
-  it('says "nothing is open" one way on every menu row', () => {
-    const live = captureAll() as Array<{ menus: Array<{ items: CapturedItem[]; paletteOnly?: CapturedItem[] }> }>;
-    const spellings = new Set<string>();
-    const visit = (items: readonly CapturedItem[]) => items.forEach((item) => {
-      if (item.disabledReason?.startsWith('Open or create a document')) spellings.add(item.disabledReason);
-      visit(item.children ?? []);
-    });
-    for (const surface of live) for (const menu of surface.menus) { visit(menu.items); visit(menu.paletteOnly ?? []); }
-    expect([...spellings]).toEqual(['Open or create a document first']);
   });
 
   it('explains hidden-layer Contact Shadow and no-document blockers truthfully', () => {

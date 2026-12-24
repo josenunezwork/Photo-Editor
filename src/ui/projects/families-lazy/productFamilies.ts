@@ -10,7 +10,7 @@
  */
 
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProductDetails } from '@/lib/library/types';
 import { productToneGroup } from '@/lib/marketplace/toneMatch';
 import {
   assessFamilyFraming,
@@ -39,10 +39,17 @@ export interface ProductNameStem {
 
 export interface ProductFamilyGroup {
   readonly id: string;
+  /** The id a photo moved here must store: the one its hand-placed photos already do, which can be an older one. */
+  readonly storedId: string;
   readonly label: string;
+  /** Its shown photos, in the order they are shown. */
   readonly photos: readonly LibraryDocumentRef[];
+  /** Every photo of the product in the project, whatever a filter hides. */
+  readonly memberIds: readonly string[];
   readonly framingFinding: FamilyFramingFinding | null;
   readonly custom: boolean;
+  /** On the project's product list, so it stays a product with one photo. */
+  readonly listed: boolean;
 }
 
 export interface ProductFamiliesProjection {
@@ -102,9 +109,22 @@ function boundedFamilyId(id: string, maxChars = MAX_PRODUCT_FAMILY_ID_CHARS): st
   return `${id.slice(0, cut)}${suffix}`;
 }
 
-function titleCaseTokens(words: readonly string[]): string {
+/**
+ * The words a file name writes in capitals ("MB", "MB1001"), lower-cased. In a name that is capitals throughout, only
+ * short words and codes with a digit count: there "MAILBOX" is a word, not an abbreviation.
+ */
+function capitalTokens(name: string): ReadonlySet<string> {
+  const mixed = /[a-z]/u.test(name);
+  return new Set(name.split(/[^A-Za-z0-9]+/u)
+    .filter(token => /^(?=.*[A-Z])[A-Z0-9]{2,}$/u.test(token) && (mixed || token.length <= 3 || /\d/u.test(token)))
+    .map(token => token.toLowerCase()));
+}
+
+const NO_CAPITALS: ReadonlySet<string> = new Set();
+
+function titleCaseTokens(words: readonly string[], capitals: ReadonlySet<string> = NO_CAPITALS): string {
   return words.map((word, index) => {
-    if (ACRONYM_WORDS.test(word)) return word.toUpperCase();
+    if (ACRONYM_WORDS.test(word) || capitals.has(word)) return word.toUpperCase();
     if (index > 0 && SMALL_TITLE_WORDS.has(word)) return word;
     return word.charAt(0).toUpperCase() + word.slice(1);
   }).join(' ');
@@ -149,7 +169,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     };
   }
 
-  const expanded = core
+  const separated = core
     .replace(/([a-z])([A-Z])/gu, '$1-$2')
     .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1-$2')
     .replace(/(single|double|triple|four|five|six|eight)(tier|door)/giu, '$1-$2')
@@ -160,8 +180,8 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     .replace(/openaccess/giu, 'open-access')
     .replace(/cellphone/giu, 'cell-phone')
     .replace(/woodlockers/giu, 'wood-lockers')
-    .replace(/gearlockers/giu, 'gear-lockers')
-    .toLowerCase();
+    .replace(/gearlockers/giu, 'gear-lockers');
+  const expanded = separated.toLowerCase();
 
   const rawTokens = expanded.split(/[^a-z0-9]+/u).filter(Boolean);
   if (rawTokens.some(token => token === 'room' || token === 'corridor' || token === 'hallway' || token === 'club' || token === 'gym')) {
@@ -278,7 +298,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
   return {
     skuCode: null,
     seriesKey: boundedFamilyId(`stem:${normalized.join('-')}`),
-    label: titleCaseTokens(normalized),
+    label: titleCaseTokens(normalized, capitalTokens(separated)),
     category,
     genericName: false,
   };
@@ -291,10 +311,10 @@ function skuSeriesLabel(stems: readonly ProductNameStem[], fallback: string): st
   return `Models ${codes[0]} – ${codes[codes.length - 1]}`;
 }
 
-function cliToneLabel(toneGroup: string): string {
+function cliToneLabel(toneGroup: string, title: string): string {
   const raw = toneGroup.replace(/^(?:sku|folder):/u, '');
   const words = raw.replace(/^\d{1,3}[-_]+/u, '').split(/[-_/]+/u).filter(Boolean);
-  return words.length ? titleCaseTokens(words) : raw;
+  return words.length ? titleCaseTokens(words, capitalTokens(title.replace(/\.[a-z0-9]{2,8}$/iu, ''))) : raw;
 }
 
 function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyCategory): boolean {
@@ -303,6 +323,9 @@ function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyC
   return left === right;
 }
 
+/** A shape group's id is one of its photos, which can leave the project; see `movePhotos` in the grid. */
+export const SHAPE_FAMILY_PREFIX = 'shape:';
+
 /** Labels stored on explicit members, by group. */
 function labelsByFamily(targets: Iterable<{ readonly id: string; readonly label: string }>): Map<string, string[]> {
   const labels = new Map<string, string[]>();
@@ -310,27 +333,47 @@ function labelsByFamily(targets: Iterable<{ readonly id: string; readonly label:
   return labels;
 }
 
-/** Automatic names that change with the group's members: the SKU range and the shape group's number. */
-function isDerivedLabel(id: string, label: string): boolean {
-  return (id.startsWith('sku-series:') && /^Models? (?:S-)?\d{5}/u.test(label)) || (id.startsWith('shape:') && /^Product \d+$/u.test(label));
+/** The automatic name as it was written before it kept capitals ("Mb Series"); a moved photo may still store it. */
+function titleCasedLabel(label: string): string {
+  return label.split(' ').map(word => /^[A-Z0-9]{2,}$/u.test(word) && !ACRONYM_WORDS.test(word) ? word.charAt(0) + word.slice(1).toLowerCase() : word).join(' ');
 }
 
+/** Automatic names that change with the group's members: the SKU range and the shape group's number. */
+function isDerivedLabel(id: string, label: string): boolean {
+  return (id.startsWith('sku-series:') && /^Models? (?:S-)?\d{5}/u.test(label)) || (id.startsWith(SHAPE_FAMILY_PREFIX) && /^Product \d+$/u.test(label));
+}
+
+/** The base id a room-scene group shares with the cutouts of the same name. */
+const SCENES_SUFFIX = ':scenes';
+
+/**
+ * Groups `photos`, the whole project in its stored order, and returns the part of it `shown` holds.
+ *
+ * A photo a person moved still counts here as evidence for where it came from: automatic groups are formed from every
+ * photo first, and moved photos are taken out of them after. Dropping moved photos before grouping would change which
+ * of the photos left behind belong together, and so would grouping only what a filter shows.
+ *
+ * `listed` is the project's saved products: one of those with a single photo is still a product, not an ungrouped photo.
+ */
 export function groupProductFamilies(
   photos: readonly LibraryDocumentRef[],
   shapes: ReadonlyMap<string, ScannedProductShape> = new Map(),
+  shown: readonly LibraryDocumentRef[] = photos,
+  listed: readonly Pick<LibraryProductDetails, 'id'>[] = [],
 ): ProductFamiliesProjection {
   if (photos.length === 0) {
     return { families: [], loose: [], flaggedFamilies: [] };
   }
 
-  const orderIndex = new Map(photos.map((photo, index) => [photo.id, index]));
   const items = photos.map(photo => {
     const stem = parseProductNameStem(photo.title);
     const rawShape = shapes.get(photo.id);
     const decodeFailed = rawShape === 'decode-failed';
+    const toneGroup = stem.genericName ? null : productToneGroup(photo.title);
     return {
       photo,
-      toneGroup: stem.genericName ? null : productToneGroup(photo.title),
+      toneKey: toneGroup ? boundedFamilyId(toneGroup) : null,
+      seriesKey: stem.seriesKey ? boundedFamilyId(stem.seriesKey) : null,
       stem,
       shape: decodeFailed ? null : (rawShape ?? null),
       hasMeasuredShape: shapes.has(photo.id) && !decodeFailed,
@@ -347,30 +390,25 @@ export function groupProductFamilies(
     if (override.kind === 'loose') forcedLoose.add(item.photo.id);
     else forcedFamily.set(item.photo.id, { id: override.id, label: override.label });
   }
+  const isForced = (item: Item) => forcedLoose.has(item.photo.id) || forcedFamily.has(item.photo.id);
 
   // Photos whose thumbnails failed to decode stay out of automatic grouping and go to Not grouped.
-  const autoPool = items.filter(
-    item => !forcedLoose.has(item.photo.id) && !forcedFamily.has(item.photo.id) && !item.decodeFailed,
-  );
+  const autoPool = items.filter(item => !item.decodeFailed);
 
   // Count CLI `productToneGroup` occurrences first (ADR 0155).
   const toneCounts = new Map<string, number>();
   for (const item of autoPool) {
-    if (item.toneGroup) toneCounts.set(item.toneGroup, (toneCounts.get(item.toneGroup) ?? 0) + 1);
+    if (item.toneKey) toneCounts.set(item.toneKey, (toneCounts.get(item.toneKey) ?? 0) + 1);
   }
 
   const forcedTargetIds = new Set([...forcedFamily.values()].map(target => target.id));
   const nameKey = (item: Item): string | null => {
-    // A renamed group holds only explicit members, so its id, not a count, says that its file-name group exists.
-    const toneKey = item.toneGroup ? boundedFamilyId(item.toneGroup) : null;
-    if (toneKey && ((toneCounts.get(item.toneGroup!) ?? 0) >= 2 || forcedTargetIds.has(toneKey))) return toneKey;
-    return item.stem.seriesKey ? boundedFamilyId(item.stem.seriesKey) : null;
+    // A product joined by hand can outlive all but one of its file names, so its id counts as a second photo.
+    const { toneKey } = item;
+    if (toneKey && ((toneCounts.get(toneKey) ?? 0) >= 2 || forcedTargetIds.has(toneKey))) return toneKey;
+    return item.seriesKey;
   };
   const isStudio = (item: Item): boolean => Boolean(item.shape?.plainStudio) || !item.hasMeasuredShape;
-  // Groups whose own cutouts are all explicit members (a rename makes them so): room scenes still get a group apart.
-  const explicitStudioIds = new Set(items
-    .filter(item => isStudio(item) && forcedFamily.has(item.photo.id) && forcedFamily.get(item.photo.id)!.id === nameKey(item))
-    .map(item => forcedFamily.get(item.photo.id)!.id));
 
   const stemBuckets = new Map<string, Item[]>();
   for (const item of autoPool) {
@@ -383,64 +421,43 @@ export function groupProductFamilies(
 
   interface WorkingFamily {
     id: string;
-    label: string;
+    label: (members: readonly Item[]) => string;
     category: ProductFamilyCategory;
     members: Item[];
-    autoCount: number;
   }
 
   const familyMap = new Map<string, WorkingFamily>();
   const assigned = new Set<string>();
+  const addFamily = (id: string, label: WorkingFamily['label'], members: readonly Item[]) => {
+    familyMap.set(id, { id, label, category: members[0]!.stem.category, members: [...members] });
+    for (const item of members) assigned.add(item.photo.id);
+  };
 
   for (const [key, bucket] of stemBuckets) {
-    // Only split studio cutouts from non-studio room scenes once shapes have been measured.
-    const anyMeasured = bucket.some(item => item.hasMeasuredShape);
-    if (!anyMeasured) {
-      if (bucket.length >= 2 || (bucket.length === 1 && forcedTargetIds.has(key))) {
-        const label = key.startsWith('sku-series:')
-          ? skuSeriesLabel(bucket.map(item => item.stem), bucket[0]!.stem.label)
-          : key.startsWith('sku:') || key.startsWith('folder:')
-            ? cliToneLabel(key)
-            : bucket[0]!.stem.label;
-        familyMap.set(key, { id: key, label, category: bucket[0]!.stem.category, members: [...bucket], autoCount: bucket.length });
-        for (const item of bucket) assigned.add(item.photo.id);
-      }
-      continue;
-    }
-
+    const nameLabel = (members: readonly Item[]): string => key.startsWith('sku-series:')
+      ? skuSeriesLabel(members.map(item => item.stem), members[0]!.stem.label)
+      : key.startsWith('sku:') || key.startsWith('folder:')
+        ? cliToneLabel(key, members[0]!.photo.title)
+        : members[0]!.stem.label;
+    // Studio cutouts and room scenes part only once shapes have been measured; an unmeasured photo counts as a cutout.
     const studio = bucket.filter(isStudio);
-    const nonStudio = bucket.filter(item => item.hasMeasuredShape && !item.shape?.plainStudio);
-    if (studio.length >= 2 || (studio.length === 1 && forcedTargetIds.has(key))) {
-      const label = key.startsWith('sku-series:')
-        ? skuSeriesLabel(studio.map(item => item.stem), studio[0]!.stem.label)
-        : key.startsWith('sku:') || key.startsWith('folder:')
-          ? cliToneLabel(key)
-          : studio[0]!.stem.label;
-      familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio], autoCount: studio.length });
-      for (const item of studio) assigned.add(item.photo.id);
-    }
-    // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
-    // created for a manual override is not overwritten by the scenes bucket.
-    const hasStudioFamily = familyMap.has(key) || explicitStudioIds.has(key);
-    const sceneKey = hasStudioFamily ? boundedFamilyId(`${key}:scenes`) : key;
-    if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(sceneKey))) {
-      const baseLabel = key.startsWith('sku-series:')
-        ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
-        : key.startsWith('sku:') || key.startsWith('folder:')
-          ? cliToneLabel(key)
-          : nonStudio[0]!.stem.label;
-      const label = hasStudioFamily ? `${baseLabel} (Scenes)` : baseLabel;
-      familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio], autoCount: nonStudio.length });
-      for (const item of nonStudio) assigned.add(item.photo.id);
+    const scenes = bucket.filter(item => !isStudio(item));
+    if (studio.length >= 2 || (studio.length === 1 && forcedTargetIds.has(key))) addFamily(key, nameLabel, studio);
+    // Scenes keep their own id even while they are the only photos of this name: cutouts imported later take the plain
+    // id, and a photo placed among the scenes by hand must not go with them.
+    const sceneKey = boundedFamilyId(`${key}${SCENES_SUFFIX}`);
+    const besideCutouts = familyMap.has(key);
+    if (scenes.length >= 2 || (scenes.length === 1 && studio.length === 0 && (forcedTargetIds.has(sceneKey) || forcedTargetIds.has(key)))) {
+      addFamily(sceneKey, members => besideCutouts ? `${nameLabel(members)} (Scenes)` : nameLabel(members), scenes);
     }
   }
 
   // Attach remaining studio cutouts whose colour-invariant silhouette strongly matches an existing family.
   for (const item of autoPool) {
     if (assigned.has(item.photo.id) || !item.shape?.plainStudio || item.stem.category === 'diagram') continue;
-    let bestKey: string | null = null;
+    let best: WorkingFamily | null = null;
     let bestOverlap = 0;
-    for (const [key, family] of familyMap) {
+    for (const family of familyMap.values()) {
       if (!categoriesCompatible(item.stem.category, family.category)) continue;
       const peers = family.members.filter(peer => peer.shape?.plainStudio);
       if (peers.length < 2) continue;
@@ -456,14 +473,12 @@ export function groupProductFamilies(
         const average = overlapSum / matches;
         if (average > bestOverlap) {
           bestOverlap = average;
-          bestKey = key;
+          best = family;
         }
       }
     }
-    if (bestKey) {
-      const targetFamily = familyMap.get(bestKey)!;
-      targetFamily.members.push(item);
-      targetFamily.autoCount += 1;
+    if (best) {
+      best.members.push(item);
       assigned.add(item.photo.id);
     }
   }
@@ -483,78 +498,120 @@ export function groupProductFamilies(
     else shapeCliques.push([item]);
   }
   shapeCliques.filter(clique => clique.length >= 2).forEach((clique, index) => {
-    const id = boundedFamilyId(`shape:${clique[0]!.photo.id}`);
-    familyMap.set(id, {
-      id,
-      label: `Product ${(index + 1).toString()}`,
-      category: 'generic',
-      members: clique,
-      autoCount: clique.length,
-    });
-    for (const item of clique) assigned.add(item.photo.id);
+    // Named after a photo; an id a person's move already stored wins over the first photo's.
+    const ids = clique.map(item => boundedFamilyId(`${SHAPE_FAMILY_PREFIX}${item.photo.id}`));
+    addFamily(ids.find(id => forcedTargetIds.has(id)) ?? ids[0]!, () => `Product ${(index + 1).toString()}`, clique);
   });
+
+  // The automatic groups are settled; now the moved photos leave them.
+  const forcedCounts = new Map<string, number>();
+  for (const { id } of forcedFamily.values()) forcedCounts.set(id, (forcedCounts.get(id) ?? 0) + 1);
+  const joined = new Map<string, string>();
+  /** The group a stored id means today. Its automatic group can have taken another id since the move was made. */
+  const currentId = (id: string): string => {
+    const known = joined.get(id);
+    if (known !== undefined) return known;
+    let current = id;
+    if (!familyMap.has(id)) {
+      const found = movedFamilyId(id, familyMap, autoPool);
+      // Two products made by hand never become one here; only a photo that would otherwise stand alone joins another.
+      const taken = found !== null && (forcedTargetIds.has(found) || [...joined.values()].includes(found));
+      if (found !== null && (!taken || forcedCounts.get(id) === 1)) current = found;
+    }
+    joined.set(id, current);
+    return current;
+  };
+  const targets = new Map([...forcedFamily].map(([photoId, target]) => [photoId, { ...target, id: currentId(target.id) }]));
+
+  // A second id in a joined group would count as a second product, and part its photos again.
+  const storedIds = new Map<string, string>();
+  for (const [id, current] of joined) if (!storedIds.has(current) && !forcedTargetIds.has(current)) storedIds.set(current, id);
+
+  interface PlacedFamily { id: string; label: string; members: Item[]; autoCount: number }
+  const placed = new Map<string, PlacedFamily>();
+  const automaticLabels = new Map<string, ReadonlySet<string>>();
+  for (const family of familyMap.values()) {
+    const members = family.members.filter(item => !isForced(item));
+    const label = family.label(members.length > 0 ? members : family.members);
+    placed.set(family.id, { id: family.id, label, members, autoCount: members.length });
+    automaticLabels.set(family.id, new Set([label, ...family.members.map(member => member.stem.label)].flatMap(name => [name, titleCasedLabel(name)])));
+  }
 
   // A rename is stored as the label on explicit members, so it must also name the photos that join by themselves later.
   // A moved photo stores the automatic name of its day, which is no choice and must not freeze a changing one.
-  const chosenLabels = new Map<string, string>();
-  for (const [id, labels] of labelsByFamily(forcedFamily.values())) {
-    const family = familyMap.get(id);
+  for (const [id, labels] of labelsByFamily(targets.values())) {
+    const family = placed.get(id);
     if (!family) continue;
-    const derived = new Set([family.label, ...family.members.map(member => member.stem.label)]);
-    const chosen = labels.find(label => !derived.has(label) && !isDerivedLabel(id, label));
-    if (chosen !== undefined) chosenLabels.set(id, chosen);
+    const chosen = labels.find(label => !automaticLabels.get(id)!.has(label) && !isDerivedLabel(id, label));
+    if (chosen !== undefined) family.label = chosen;
   }
 
-  // Apply explicit `{ kind: 'family', id, label }` overrides last so manual moves attach
-  // to an existing family or form a pair with another photo sharing that family id.
   for (const item of items) {
-    const target = forcedFamily.get(item.photo.id);
+    const target = targets.get(item.photo.id);
     if (!target) continue;
-    let family = familyMap.get(target.id);
-    if (!family) {
-      family = { id: target.id, label: target.label, category: item.stem.category, members: [], autoCount: 0 };
-      familyMap.set(target.id, family);
-    }
-    family.members.push(item);
-    assigned.add(item.photo.id);
+    const family = placed.get(target.id);
+    if (family) family.members.push(item);
+    else placed.set(target.id, { id: target.id, label: target.label, members: [item], autoCount: 0 });
   }
 
-  const families: ProductFamilyGroup[] = [];
-  for (const family of familyMap.values()) {
-    // A family of one is not a family; singletons always belong in Not grouped.
-    if (family.members.length < 2) {
-      for (const member of family.members) assigned.delete(member.photo.id);
-      continue;
-    }
-    const sortedMembers = [...family.members].sort(
-      (a, b) => (orderIndex.get(a.photo.id) ?? 0) - (orderIndex.get(b.photo.id) ?? 0),
-    );
-    const framingFinding = assessFamilyFraming(
-      sortedMembers.map(member => ({
-        width: member.photo.width,
-        height: member.photo.height,
-        shape: member.shape,
-      })),
-    );
-    families.push({
-      id: family.id,
-      label: chosenLabels.get(family.id) ?? family.label,
-      photos: sortedMembers.map(member => member.photo),
-      framingFinding,
-      custom: family.autoCount < 2,
-    });
+  const listedIds = new Set(listed.map(product => product.id));
+  const isListed = (family: PlacedFamily) => listedIds.has(family.id) || family.members.some(({ photo }) => listedIds.has(forcedFamily.get(photo.id)?.id ?? ''));
+  const familyOf = new Map<string, PlacedFamily>();
+  for (const family of placed.values()) {
+    // One photo is not a group unless a person listed its product.
+    if (family.members.length < 2 && !isListed(family)) continue;
+    for (const member of family.members) familyOf.set(member.photo.id, family);
   }
 
-  families.sort((a, b) => (orderIndex.get(a.photos[0]!.id) ?? 0) - (orderIndex.get(b.photos[0]!.id) ?? 0));
-
-  const loose = items
-    .filter(item => !assigned.has(item.photo.id))
-    .map(item => item.photo);
+  const shownMembers = new Map<PlacedFamily, LibraryDocumentRef[]>();
+  const loose: LibraryDocumentRef[] = [];
+  for (const photo of shown) {
+    const family = familyOf.get(photo.id);
+    if (!family) loose.push(photo);
+    else shownMembers.set(family, [...(shownMembers.get(family) ?? []), photo]);
+  }
+  const shapeOf = new Map(items.map(item => [item.photo.id, item.shape]));
+  // In the order their first photos are shown.
+  const families = [...shownMembers].map(([family, members]): ProductFamilyGroup => ({
+    id: family.id,
+    storedId: storedIds.get(family.id) ?? family.id,
+    label: family.label,
+    photos: members,
+    memberIds: family.members.map(member => member.photo.id),
+    framingFinding: assessFamilyFraming(members.map(photo => ({ width: photo.width, height: photo.height, shape: shapeOf.get(photo.id) ?? null }))),
+    custom: family.autoCount < 2,
+    listed: isListed(family),
+  }));
 
   const flaggedFamilies = families.filter(family => family.framingFinding !== null);
   return { families, loose, flaggedFamilies };
 }
 
+/** The group that now holds what a stored id named: its cutouts or scenes, its photo, or most of its file names. */
+function movedFamilyId(
+  id: string,
+  families: ReadonlyMap<string, { readonly members: readonly { readonly photo: LibraryDocumentRef; readonly toneKey: string | null; readonly seriesKey: string | null }[] }>,
+  pool: readonly { readonly photo: LibraryDocumentRef }[],
+): string | null {
+  const plain = id.endsWith(SCENES_SUFFIX) ? id.slice(0, -SCENES_SUFFIX.length) : id;
+  const counterpart = plain === id ? boundedFamilyId(`${id}${SCENES_SUFFIX}`) : plain;
+  if (families.has(counterpart)) return counterpart;
+  const anchor = id.startsWith(SHAPE_FAMILY_PREFIX)
+    ? pool.find(item => boundedFamilyId(`${SHAPE_FAMILY_PREFIX}${item.photo.id}`) === id)?.photo.id
+    : undefined;
+  let best: string | null = null;
+  let most = 0;
+  for (const [familyId, { members }] of families) {
+    const count = members.filter(({ photo, toneKey, seriesKey }) => photo.id === anchor || toneKey === plain || seriesKey === plain).length;
+    if (count > most) {
+      most = count;
+      best = familyId;
+    }
+  }
+  return best;
+}
+
+/** A new product named after a photo's file name. */
 export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; label: string } {
   const stem = parseProductNameStem(anchor.title);
   const label = (stem.genericName ? anchor.title.replace(/\.[a-z0-9]{2,8}$/iu, '').trim() || 'Product' : stem.label)
@@ -564,6 +621,26 @@ export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; l
   // manual family rather than reusing stem.seriesKey and merging back into the old group.
   const useManualId = anchor.productFamily?.kind === 'loose' || !stem.seriesKey;
   return { id: boundedFamilyId(useManualId ? `manual:${anchor.id}` : stem.seriesKey!), label };
+}
+
+/**
+ * The product a loose photo starts, or goes back to, when others are dropped on it. Left alone in a product, it still
+ * stores that product and its name. The file-name id is used only if it brings in no photo besides these.
+ */
+export function productForPair(
+  anchor: LibraryDocumentRef,
+  draggedIds: readonly string[],
+  documents: readonly LibraryDocumentRef[],
+): { id: string; label: string } {
+  if (anchor.productFamily?.kind === 'family') return { id: anchor.productFamily.id, label: anchor.productFamily.label };
+  const pair = customFamilyForPair(anchor);
+  const ours = new Set([anchor.id, ...draggedIds]);
+  const claimsOthers = documents.some(photo => !ours.has(photo.id) && (photo.productFamily?.kind === 'family'
+    ? photo.productFamily.id === pair.id
+    : !photo.productFamily && parseProductNameStem(photo.title).seriesKey === pair.id));
+  if (!claimsOthers) return pair;
+  const taken = new Set(documents.flatMap(photo => photo.productFamily?.kind === 'family' ? [photo.productFamily.id] : []));
+  return { id: newProductForPhotos([anchor], taken, new Set()).id, label: pair.label };
 }
 
 /**

@@ -1,0 +1,14 @@
+2022 src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts
+2072 src/lib/automation/generalImage/layerProgramRepair.ts
+2107 src/lib/automation/generalImage/criticCoverageKernel.ts
+2154 src/lib/automation/generalImage/methodLocalSubject.ts
+2174 src/lib/automation/generalImage/measuredVerification.ts
+2259 src/lib/automation/generalImage/capability/capabilityCompiler.ts
+2266 src/lib/automation/generalImage/wholePhotoScale.ts
+2287 src/lib/automation/generalImage/capability/capabilityScoring.ts
+2482 src/lib/automation/generalImage/roleProgram.ts
+2752 src/lib/automation/generalImage/layerProgramRunner.ts
+2848 src/lib/automation/generalImage/throughInkHardware.ts
+3284 src/lib/automation/generalImage/capability/capabilityProof.ts
+3946 src/lib/automation/generalImage/layerProgramContract.ts
+4261 src/lib/automation/generalImage/sceneModelBuilder.ts

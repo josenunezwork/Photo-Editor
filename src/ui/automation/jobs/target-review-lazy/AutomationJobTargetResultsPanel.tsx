@@ -19,6 +19,7 @@ import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/projec
 import type { TargetReviewCriteria } from '@/ui/automation/jobs/target-review-lazy/targetReviewModel';
 import type { TargetReviewWorkspace } from '@/ui/automation/jobs/target-review-lazy/TargetReviewWorkspace';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 
 interface AutomationJobTargetResultsProps {
   readonly review: AutomationJobTargetResultsReview | null;
@@ -161,14 +162,16 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
     const nextPage = automationJobTargetResultsPage(snapshot.rows, needsReview, next);
     setPosition({ witness: new WeakRef(snapshot), page: nextPage.page, anchor: nextPage.rows[0]?.ordinal, announcement: null });
   };
+  // Beside the other ways to narrow the list; above the investigation once it is open.
+  const findButton = <button aria-expanded={Workspace !== null} aria-busy={loadState === 'loading'}
+    className={`${CONTROL_CLASS}${Workspace ? ' self-start' : ''}`} onClick={() => { void loadWorkspace(); }} type="button">
+    {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
+  </button>;
   return <>
-    <button aria-expanded={Workspace !== null} aria-busy={loadState === 'loading'}
-      className={`${CONTROL_CLASS} self-start`} onClick={() => { void loadWorkspace(); }} type="button">
-      {loadState === 'loading' ? copy.loadingInvestigation : copy.findAndFilter}
-    </button>
+    {Workspace ? findButton : null}
     {loadState === 'failed' ? <p className="text-secondary" role="status">{copy.investigationFailed}</p> : null}
     {Workspace ? <div aria-label={copy.findAndFilter} className="focus-ring flex flex-col rounded has-[table]:min-h-0" key="workspace" ref={workspaceRef} role="group" tabIndex={-1}>
-      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
+      <Workspace initialFilter={needsReview ? 'needs-review' : 'all'} initialViewMode={viewMode} snapshot={snapshot} previews={previews} fallbackBeforeUrls={fallbackBeforeUrls} targetSources={targetSources} loading={loading} onCloseReview={onCloseReview} onDownloadMatching={onDownloadMatching} onSelectMatchingInProject={onSelectMatchingInProject} />
     </div> : page ? <div className="flex flex-col gap-2 has-[table]:min-h-0" key="basic" ref={bindBasicReview}>
               {attentionRows.length > 0 ? (
                 <div
@@ -189,7 +192,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                 <div aria-label={copy.filterLabel} className="flex gap-2" role="group">
                   {[false, true].map((filter) => <button
                     aria-pressed={needsReview === filter}
-                    className={`${CONTROL_CLASS} ${needsReview === filter ? 'border-accent bg-accent-surface' : ''}`}
+                    className={`${CONTROL_CLASS} aria-pressed:bg-accent-surface-strong`}
                     key={String(filter)}
                     onClick={() => {
                       setNeedsReview(filter);
@@ -200,6 +203,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                   >{filter ? copy.needsReview : copy.all}</button>)}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {findButton}
                   {onSelectMatchingInProject ? (
                     <button
                       className={CONTROL_CLASS}
@@ -212,26 +216,16 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                       {TARGET_REVIEW_COPY.selectMatchingInProject}
                     </button>
                   ) : null}
-                  <div aria-label={copy.viewModeLabel} className="inline-flex items-center gap-1 rounded bg-inset p-0.5" role="group">
-                  <button
-                    aria-pressed={viewMode === 'grid'}
-                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'grid' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-                    onClick={() => setViewMode('grid')}
-                    type="button"
-                  >
-                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                    {copy.gridView}
-                  </button>
-                  <button
-                    aria-pressed={viewMode === 'table'}
-                    className={`focus-ring inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 ${viewMode === 'table' ? 'bg-panel-raised font-medium' : 'text-secondary'}`}
-                    onClick={() => setViewMode('table')}
-                    type="button"
-                  >
-                    <TableIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                    {copy.tableView}
-                  </button>
-                  </div>
+                  <ToggleGroup
+                    items={[
+                      { value: 'grid', label: copy.gridView, icon: <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" /> },
+                      { value: 'table', label: copy.tableView, icon: <TableIcon aria-hidden="true" className="h-3.5 w-3.5" /> },
+                    ]}
+                    coarse="floor"
+                    label={copy.viewModeLabel}
+                    onValueChange={value => setViewMode(value as typeof viewMode)}
+                    value={viewMode}
+                  />
                 </div>
               </div>
               <p className="sr-only">{copy.filterHelp}</p>
@@ -247,10 +241,10 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                     onCloseReview={onCloseReview}
                   />
                 ) : <TargetResultsTable rows={page.rows} />}
-              <nav aria-label={copy.title} className="flex flex-wrap items-center justify-between gap-2">
+              {page.pageCount > 1 ? <nav aria-label={copy.title} className="flex flex-wrap items-center justify-between gap-2">
                 <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{copy.previous}</button>
                 <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{copy.next}</button>
-              </nav>
+              </nav> : null}
     </div> : null}
   </>;
 }

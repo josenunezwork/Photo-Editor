@@ -25,7 +25,7 @@ layer. Inspect the photo as you tune it in the Adjust panel:
 | --- | --- |
 | **Shadows** | −1 to 1, starting at 0. Positive values lift dark areas; negative values deepen them. |
 | **Highlights** | −1 to 1, starting at 0. Negative values bring bright areas down; positive values brighten them. |
-| **Radius (0 = auto)** | 0 to 1500 px. Sets the neighbourhood used to separate local tone from detail. At 0, it uses 5% of the shorter image side, so the default follows image size. |
+| **Radius (0 = auto)** | 0 to 1500 px. Sets the neighborhood used to separate local tone from detail. At 0, it uses 5% of the shorter image side, so the default follows image size. |
 
 Start with a small amount and compare both dark detail and bright edges. This redistributes the
 tones already in the photo; it cannot recover detail lost to clipping. With both amounts at 0,
@@ -46,9 +46,10 @@ carries four things:
 | `params` | The operation's parameter values. |
 | `enabled` | Whether the node participates in the render. |
 | `opacity` | Effect strength 0..1 — the per-node **Fade**. Defaults to 1. |
+| `area` | The part of the picture the operation changes. Left out when it covers the whole layer. |
 
 When the compositor draws a layer it renders the layer source, then executes the **enabled** nodes in
-list order, then applies the layer mask, selection, opacity, transform, layer styles, and blend mode.
+list order, each inside its own area, then applies the layer mask, opacity, transform, layer styles, and blend mode.
 Changing a parameter changes the node, and the frame is recomputed from the original source pixels.
 The source texture is never overwritten.
 
@@ -184,6 +185,10 @@ adjustment layer instead.
 The node is put on a new layer of its own, inserted above the active layer, named after the
 operation. It re-processes whatever is composited beneath it.
 
+With an active selection, the new layer gets a mask made from it, soft edges included, and the
+selection is cleared, so the adjustment stays where you selected. One Undo removes the layer and
+brings the selection back; **Select ▸ Reselect** (**Shift+Cmd/Ctrl+D**) brings it back and keeps the layer.
+
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
   and **New White Balance Adjustment Layer** directly.
@@ -231,7 +236,7 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 ### From the Adjust panel
 
 Press **Add** in the Adjustments header. The popover opens with focus in a search box
-labelled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
+labeled *Search adjustments* (placeholder *"Search adjustments…"*); **Import 3D LUT…** sits at the
 bottom, after the results. The searchable list deliberately excludes 3D LUT,
 so a counter to the right shows visible-over-total out of 61, e.g. `12/61`; an **×** clears the query
 (*Clear Search*).
@@ -279,7 +284,7 @@ searchable entries.
 
 - **Image** menu, below the four Auto corrections: the **Tone** and **Color** submenus.
 - **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel** (inline as **Pixelize**), **Stylize**, and **Distort**, with a
-  separator between each category group. (In **Filter ▸ Stylize**, **Scanlines (CRT)** reads **CRT Scanlines**; Search Commands keeps both names.)
+  separator between each category group. (**CRT Scanlines** is also found as Scanlines (CRT) in Search Commands.)
 
 Menu items add to the *active layer*. They are disabled when there is no active layer or the active
 layer is a group.
@@ -298,8 +303,8 @@ file-picker action through **Import 3D LUT…**.
 ### Where the new node lands
 
 A newly added node is appended to the **end** of the stack (it runs last) and becomes the selected
-node. The whole addition is a single history command labelled `Add {Operation}` — or
-`Add {Operation} adjustment layer`. The imported-LUT exception is labelled `Import 3D LUT`.
+node. The whole addition is a single history command labeled `Add {Operation}` — or
+`Add {Operation} adjustment layer`. The imported-LUT exception is labeled `Import 3D LUT`.
 
 ---
 
@@ -309,10 +314,13 @@ There are **62** registered operations in eight categories. The searchable Add l
 show 61 because 3D LUT uses the separate local-import path above. The counts and labels below come
 from the registry (`src/engine/ops/registry.ts`); `npm run stats` regenerates the registry total.
 
-Descriptions reproduce `src/lib/shell/opSearch.ts` verbatim. For the 61 searchable operations, this is the
+Descriptions reproduce `src/lib/shell/adjustmentSearch.ts` verbatim. For the 61 searchable operations, this is the
 text rendered under the Add row; 3D LUT has metadata there but no rendered search row. Ranges are the
 slider bounds; defaults are what a fresh node starts with. Operations marked with a seed spawn with a
 random seed so two instances do not look identical.
+
+The ranges below are the stored values. The panel shows a share (0..1 or −1..1) as a percentage, so 0.5 reads 50%, and
+you can type `50` or `50%`.
 
 ### Tone (12)
 
@@ -342,7 +350,7 @@ random seed so two instances do not look identical.
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0); **Pick neutral point on photo** white-balance eyedropper (applies Temperature and Tint in one History entry) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
-| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (color, position, opacity). Stop opacity multiplies the source alpha. |
 | 3D LUT | Apply a locally imported 3D color lookup table non-destructively in the linear working space. | Document-owned LUT Asset and LUT Digest references from the local `.cube` import; use Adjustment/filter opacity (Fade) for strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33); Midtones (#9c5f86); Highlights (#f4dbaa); Amount (0..1, default 1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (0..1, default 1) |
@@ -352,7 +360,7 @@ random seed so two instances do not look identical.
 
 ### Reusing colors in effect parameters
 
-Beside a color setting, **Edit Color…** opens a color dialog while the color picker still works.
+Beside a color setting, **Edit…** opens a color dialog while the color picker still works.
 Enter three- or six-digit HEX, or choose the Foreground, Background, a saved color, Last pick
 or a saved pick. These choices copy colors without sampling the image or changing your
 working palette, and they stay fixed while the dialog is open.
@@ -414,19 +422,19 @@ trying again.
 | Operation | Description | Parameters |
 | --- | --- | --- |
 | Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−1..1, default −0.5); Midpoint (0..1, default 0.5); Roundness (0..1, default 0.5); Feather (0.01..1, default 0.4) |
-| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (0..360°, default 135); Elevation (0..90°, default 45); Depth (1..10, default 2) |
+| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Light angle (0..360°, default 135); Light height (0..90°, default 45); Depth (1..10, default 2) |
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (0.1..6, default 1.5) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (1..50, default 8); Strength (0..2, default 0.7); Threshold (0..1, default 0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (2..30 px, default 8); Angle (0..180°, default 45) |
 | Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (1..6, default 4) |
-| Scanlines (CRT) | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
+| CRT Scanlines | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
 | Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (2..8, default 4); Edge (0..4, default 2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (0.2..5, default 2) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (2..8, default 3) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (default 0.7); Position Y (default 0.3); Intensity (0..2, default 1); Size (0.2..2.5, default 1); Color (#fff0cc) |
 | Light Leak | Wash the frame with an angled analog color leak. | Angle (0..360°, default 45); Intensity (0..2, default 1); Coverage (0.1..1, default 0.5); Color (#ff7a3c) |
-| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low Color (#10131c); High Color (#e8eefc); hidden seed |
-| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block Size (2..80, default 24); RGB Shift (0..40, default 8); hidden seed |
+| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low color (#10131c); High color (#e8eefc); hidden seed |
+| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block size (2..80, default 24); RGB shift (0..40, default 8); hidden seed |
 
 ### Distort (9)
 
@@ -437,14 +445,14 @@ trying again.
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
 | Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (0..30 px, default 6); Mode (Radial / Linear); Angle (−180..180°, default 0) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (3..24, default 6); Angle (−180..180°, default 0) |
 
 **Lens Distortion vs Lens Correction.** They are deliberately separate operations. Lens Distortion is
 the creative version with normalized −1..1 controls. Lens Correction is a faithful port of GEGL's
-`lens-distortion` (GIMP_ALGORITHMS.md §7.1/7.2): GEGL's own −100..100 ranges, a movable optical centre
+`lens-distortion` (GIMP_ALGORITHMS.md §7.1/7.2): GEGL's own −100..100 ranges, a movable optical center
 (X/Y Shift), vignette correction (Brighten), and per-channel chromatic-aberration correction.
 
 ---
@@ -475,7 +483,7 @@ original and new values and a total for each output row. Monochrome uses the Red
 all three channels; the Green and Blue rows are kept for when Monochrome is off. Row totals add up
 the values; they do not change them or predict brightness. **Reset Output Row** puts that row back
 to its plain mix, while **Restore Original** puts back the values you opened with. Nothing changes
-until you choose **Apply Channel Mix**, and cancelling changes nothing.
+until you choose **Apply Channel Mix**, and canceling changes nothing.
 
 **Apply Channel Mix** applies the changed values and Monochrome as one Undo step. Applying an
 unchanged mix adds nothing. An original value outside the usual range, such as an Auto White
@@ -489,12 +497,12 @@ undo or retry by itself; use Edit › Undo or Redo as usual.
 
 ### Control types
 
-| Control | Behaviour |
+| Control | Behavior |
 | --- | --- |
 | Slider / angle | A slider, a numeric field, and a scrubby readout. The numeric field keeps what you type until you leave it or press **Enter**, so a whole value is one undo entry; **Esc** puts the committed value back, and clearing the field leaves the parameter where it was. |
 | Choice | A dropdown, e.g. TRC, Desaturate Mode, Radial Blur Mode. |
-| Checkbox | A labelled toggle, e.g. Preserve luminosity, Monochrome. |
-| Color | A colour swatch plus the uppercase hex value. |
+| Checkbox | A labeled toggle, e.g. Preserve luminosity, Monochrome. |
+| Color | A color swatch plus the uppercase hex value. |
 | Curve | The Curves editor (below). |
 | Levels | The Levels editor (below). |
 
@@ -524,9 +532,11 @@ If an operation has no parameters (Invert, Linear Invert), the editor reads *"Th
 A **Channel** dropdown selects Value, Red, Green, or Blue. Below it a 256×178 graph draws the curve
 over the layer histogram with a dashed identity diagonal.
 
-- **Double-click** anywhere on the graph to add a control point.
-- **Drag** a point to move it. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
-- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale.
+- **Click** the graph to add a control point; close to the line, the point lands on the line. **Add point** adds one in the widest gap.
+- Drag a point off the graph, double-click it or press Delete to remove it. A point about to be removed fades. Double-click an end point to put it back in its corner.
+- The selected point is filled, with guides to its input and output. Over the graph, the readout beside the buttons shows input → output.
+- **Drag** a point to move it, in whole levels and never past its neighbours. The document updates live and commits when you release. Keyboard focus exposes each point as a button: Arrow keys move it 1 level, Shift+Arrow moves it 10 levels, and Delete removes a non-endpoint point.
+- The point's Input and Output number fields read and accept 0–255 (shown to one decimal); the stored curve keeps its 0–1 scale. Up and Down step them by 1, with Shift by 10. An end point's input is fixed.
 - Numeric point fields retain the text you are editing. Complete finite values preview live;
   clearing the field does not move the point to zero. **Cmd/Ctrl+Z** inside the field remains text
   Undo. Enter or blur finishes a valid edit; blank or invalid completion cancels its owned preview.
@@ -535,7 +545,7 @@ over the layer histogram with a dashed identity diagonal.
   movement keys or leaving the point finishes it as one History step; Escape cancels it. A refused
   settlement keeps its recovery visible before another point or channel is selected.
 - **Reset channel** restores the identity curve for the current channel only.
-- The readout on the right shows how many points the current channel has.
+- The readout on the right shows how many points the current channel has. A channel that has been changed reads **edited** in the Channel list.
 
 Each channel supports at most 64 normalized points, including its required domain endpoints.
 An edit that would need an extra endpoint beyond this limit keeps the valid curve and explains
@@ -543,7 +553,7 @@ that an interior point must be removed first. The curve calculations and endpoin
 
 The math matches GIMP 2.10/3.0 (GIMP_ALGORITHMS.md §2.1): each channel's control points are baked to
 a **256-sample LUT** using piecewise cubic Bézier with inner control points at thirds, and the shader
-does a linear interpolation lookup. Each colour channel is mapped through its own channel curve and
+does a linear interpolation lookup. Each color channel is mapped through its own channel curve and
 **then** the value curve (`out = value(channel(in))`). Alpha uses only the alpha curve and never the
 value curve.
 
@@ -556,7 +566,11 @@ The **Channel** dropdown selects Value, Red, Green, Blue, or Alpha. The pre-Leve
 sits directly above the input black, Gamma and input white number fields, with shaded clip bands
 outside the input range and draggable, keyboard-steppable black, gamma, and white triangular markers,
 followed by output black and output white. Each field is paired with a slider in the same compact group. Exact fields show the complete
-number on a 0–255 scale (shown to one decimal), while the sliders keep the 0–1 scale.
+number on a 0–255 scale (shown to one decimal), and one arrow key press on a slider is one level.
+Double-click a handle, a slider or a name to reset it.
+
+**Auto** sets input black and white of the chosen channel from the tones entering this Levels. It keeps
+Gamma and the output range, and is one Undo step.
 
 Typing stays local until Enter or focus moves away; Escape cancels the typed entry. A slider drag
 or number scrub uses the native live adjustment draft and creates one Undo entry when it finishes.
@@ -609,7 +623,7 @@ keeping every parameter and LUT reference.
 
 **Reset to defaults** (the toolbar reset icon on ordinary adjustments, or **Full reset** inside
 **Adjustment actions** on a 3D LUT) returns **every parameter and the effect strength** to the
-operation's defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at
+operation's defaults, as one undoable step labeled `Reset {Operation}`. If the node is already at
 defaults, the button is unavailable and says so. On a 3D LUT node, those defaults are empty asset references: **Full
 reset** removes the imported grade from that node and restores strength to 100%. Undo the reset to
 restore the same reference, or use **Import 3D LUT…** to create a new LUT node.
@@ -633,10 +647,13 @@ in the stored stack; exit Solo to judge the full stack.
 | Move Down *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
 | Duplicate *(Adjustment actions)* | Inserts a copy immediately after the adjustment, with the same parameters and seed. |
 | Delete *(Adjustment actions)* | Deletes the adjustment. Selection follows the next adjustment, then the previous one; deleting the last returns to Add. |
+| Select This Area *(Adjustment actions)* | Selects the part of the picture the adjustment changes. |
+| Use Current Selection *(Adjustment actions)* | Moves the adjustment to what is selected now. |
+| Cover Whole Layer *(Adjustment actions)* | Takes the area away, so the adjustment changes the whole layer. |
 | Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
-stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
+stack. A completed move creates one `Reorder adjustments` History command; a refused or uncertain move
 reports its outcome without automatically retrying. Changing the layer, selection, search or
 Adjust panel view ends that drag, even if you return to the same view. Search disables both
 drag and arrow reordering so the visible subset cannot conceal where an effect moves.
@@ -651,8 +668,8 @@ review and undo older actions.
 The eye button in the Adjustments header toggles every node on the layer at once. Its
 tooltip counts what will change: *"Hide all 3 adjustments on Background"*, *"Show all 3
 adjustments on Background"*, or, when some are already off, *"Show 1 adjustment on Background"*. With no
-adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labelled
-`Bypass effect stack` and `Enable effect stack`.
+adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labeled
+`Hide adjustments` and `Show adjustments`.
 
 ### Solo one node
 
@@ -684,7 +701,7 @@ version, so it cannot be soloed"*. For a disabled loaded LUT with an unavailable
 ### Compare against no effects at all
 
 Press **Y**, use the split-view button in the canvas controls, or choose **View ▸ Before and
-After**. The left side is labelled **Before** and the right side **After**. Drag the
+After**. The left side is labeled **Before** and the right side **After**. Drag the
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
 momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
@@ -704,35 +721,30 @@ Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sk
 Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype,
 Risograph.
 
-The help line above the chips reads *"Hover or focus to preview · click or press Enter to apply · Esc
-restores"*.
-
-- **Audition.** Hover a chip with a mouse or pen to preview after a short delay, or focus it from the
-  keyboard for an immediate preview. Move away, blur the button, or press **Escape** to restore the
+- **Audition.** Hover a look with a mouse or pen to preview it after a short delay, or move through the looks
+  with the arrow keys for an immediate preview. **Strength** sets how strongly the next look lands. Move away, blur the button, or press **Escape** to restore the
   exact pre-preview appearance. Touch does not hover, so a tap applies directly.
 - **Apply.** Click, **Enter**, or **Space** applies the exact previewed stack as one history command
-  labelled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
+  labeled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
   preview becomes editable. One undo removes the whole look. Successful native publication is
   announced with the added-node count and contextual Undo. If application cannot be confirmed,
   inspect the effect stack before applying again.
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
-- **Save your own.** **Save Effect Preset…** reads the active layer's effects. Choose the effects to save,
-  in their current order; each row shows its strength and on/off state, and excluded effects say
+- **Save your own.** **Save Look…** reads the active layer's effects. Choose the effects to save,
+  in their current order; a row says when its effect is off or faded, and excluded effects say
   why. A LUT that needs a file on this device and unavailable effects are not saved. All effects
-  that can be saved start chosen, with the default name `{Layer name} Preset`. Choosing does not
+  that can be saved start chosen, with the default name `{Layer name} Look`. Choosing does not
   change the layer. If the layer changes, choose **Refresh** to see its current effects,
   with all of them chosen again. Leaving the layer ends the dialog.
-- **Save outcome.** If the preset was not saved, your choices are kept for **Retry Save**, which will
-  not make a second copy. If the save could not be confirmed, the preset may already be saved;
+- **Save outcome.** If the look was not saved, your choices are kept for **Retry Save**, which will
+  not make a second copy. If the save could not be confirmed, the look may already be saved;
   Refresh after that starts a new save. Successful saving shows the actual name
-  even when the current Looks search hides it. **Show Saved Preset** clears that search, opens Looks,
-  and reaches the saved item without auditioning or applying anything. Focus follows only while
-  the closing action still owns it.
-- **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Effect Preset* with the body
-  *Delete “{Name}”?* and the button
-  **Delete Effect Preset**. If the Look was not deleted, the confirmation stays open for retry or
+  and closes the dialog onto the new look, clearing the Looks search, without previewing or applying anything.
+- **Manage.** A saved look's **⋯** menu can favorite, rename, duplicate or delete it. Deleting shows *Delete Custom
+  Look* with the body *Delete “{Name}”? Photos you used it on stay as they are.* and the button
+  **Delete Look**. If the Look was not deleted, the confirmation stays open for retry or
   Cancel. If the delete could not be confirmed, check the list before trying again. Deleting a saved Look leaves
   already-applied document effects intact.
 
@@ -741,7 +753,7 @@ document and are not written into `.gimpshop` files.
 
 Look presets are also palette commands: search `Apply Portra Soft Look` or just `Portra`. A preset
 that contains no operation this build recognizes is disabled with the reason *"{Name} cannot be
-previewed or applied because it has no supported adjustment nodes"*.
+previewed or applied: it has no effects this version can use"*.
 
 ---
 
@@ -765,26 +777,39 @@ layer with sampled pixels — see [What can go wrong](#what-can-go-wrong).
 
 ## How adjustments interact with the rest of the document
 
-### Selections clip filters — live
+### An adjustment keeps the area it was made in
 
-While a selection is active, the compositor mixes each layer's original and adjusted pixels by
-selection coverage, including feather and antialiasing. The clip is evaluated **on every frame from
-the current selection**, not captured when the node was added. Deselect and the same nodes apply to
-the whole layer again.
+Add an adjustment while something is selected and it changes only that area, soft edges included. Add
+it with nothing selected, or with everything selected, and it changes the whole layer. That holds for
+every way of adding one: the Adjustments panel, the menus, looks, the Auto commands, **Repeat Last
+Filter**, a 3D LUT, **Match Color** and Ask.
 
-This is a genuine difference from a bake-on-apply editor. If you want a permanently limited
-adjustment, use one of the durable mechanisms instead: a layer mask on a raster layer, an adjustment
-layer scoped to **Clipping Base** or **Parent Group**, or a merge that bakes the current result.
+Selecting something else afterwards, or deselecting, never changes a finished adjustment. Neither does
+changing its settings. The selection stays active after you add, so several adjustments can share it.
+An adjustment with an area says **Selected area** in the list, and its **Adjustment actions** menu has
+**Select This Area**, **Use Current Selection** and **Cover Whole Layer**. Each is one Undo step.
+
+- The area moves with the picture when you move, align, turn, straighten, mirror, resize or crop it. An adjustment layer's
+  area goes along when you transform the layer together with a photo, as a group or as several selected
+  layers. Move the adjustment layer by itself and its area stays where it is.
+- It is saved in the `.gimpshop` file. Builds from before areas existed cannot open a file that has
+  one, or one saved with a selection still active over a whole-layer adjustment.
+- An older file saved with an active selection gives that selection to its adjustments, so it opens
+  looking as it did and stays that way after you deselect.
+- If an area in a file cannot be read, the adjustment is kept but switched off, and the app says so.
+  Choose a new area in its menu to turn it back on.
+- A saved look has no area of its own. Applied while something is selected, it takes that area.
+- The areas of one document can take up to 256 MB of memory together. That is about seven detailed soft
+  areas over a 36-megapixel photo; hard-edged ones take far less. Past that, adding inside another
+  selection is refused with a message.
 
 ### Masks
 
 For a **raster layer**, the effect stack runs first and the layer mask is applied to the result, so a
 mask does limit where that layer's own effects appear. Group layers behave the same way.
 
-For an **adjustment layer**, the renderer mixes the adjusted backdrop using only the layer's opacity
-and, in a clipping run, the base's alpha. A mask added to an adjustment layer is stored in the
-document but does not currently limit the adjustment. Use **Clipping Base** or **Parent Group** scope,
-or an active selection, to limit an adjustment layer's reach.
+For an **adjustment layer**, the mask limits where the adjusted picture replaces the one below.
+**Clipping Base** and **Parent Group** scope limit its reach too.
 
 ### Group layers
 
@@ -798,20 +823,22 @@ delete them.
 The **Histogram** disclosure and the graphs inside the Curves and Levels editors show the active
 **raster** layer's tones **after** its effect stack has run, sampled at up to a 192 px long edge into
 256 bins. The strip can isolate a channel (RGB, R, G, B) and switch between **Lin** and **Log** scale
-(*"Log scale — reveals detail hidden under tall spikes"*). For an adjustment or group layer there is
-no layer histogram and the graph shows *No sample*.
+(*"Log scale — reveals detail hidden under tall spikes"*). Point at the graph to
+read the tone under the pointer and the share of the layer that has it. For an adjustment or group layer
+there is no layer histogram and the graph shows *No sample*.
 
 The Pro-only **Scopes** panel builds its waveform, parade, and vectorscope from the full document
-composite instead.
+composite instead. Waveform and parade carry a 0–100 brightness scale; where more pixels share a tone, the
+trace is brighter.
 
 ### Pixel Provenance Inspector
 
 **View > Inspect Pixel Provenance** arms a one-shot tool: a toast says *"Click the image to inspect
 its pixel provenance."*, and your click opens a report titled **Pixel Provenance Inspector** for that
-single pixel. It walks the pipeline that produced the final colour, one checkpoint per stage —
-`source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's colour, the
+single pixel. It walks the pipeline that produced the final color, one checkpoint per stage —
+`source`, `adjustment`, `style`, `mask`, `opacity`, `blend` — showing each stage's color, the
 parameters in play, and its perceptual contribution as a ΔE76 distance from the previous checkpoint.
-Consecutive stages that move the colour less than ΔE 1 are collapsed so the visible contributors stand
+Consecutive stages that move the color less than ΔE 1 are collapsed so the visible contributors stand
 out, and the report names the largest single contributor.
 
 This is the fastest way to answer "which node actually did that?" on a deep stack. Two bounds: the
@@ -823,8 +850,8 @@ warp-domain nodes are sampled from the native full-resolution render rather than
 Every action in this chapter is a single, named history command. Recognizable labels:
 
 `Add {Operation}` · `Add {Operation} adjustment layer` · `Import 3D LUT` · `Apply {Look}` · `Auto Levels` ·
-`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Toggle effect` · `Duplicate {Operation}` ·
-`Bypass effect stack` · `Enable effect stack` · `Delete effect` · `Reorder effect` ·
+`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Hide {Operation}` · `Show {Operation}` · `Duplicate {Operation}` ·
+`Hide adjustments` · `Show adjustments` · `Delete {Operation}` · `Reorder adjustments` ·
 `Change effect parameter` · `Change effect opacity` · `Reset {Operation}`
 
 History rows carry composite thumbnails. Hovering a row — or moving keyboard focus to it — scrubs that
@@ -845,10 +872,10 @@ knowledge of them, so they cannot appear in an export.
 Each operation is classified by how far it reaches, and the incremental-compositing planner uses that
 to avoid full recomposites (`src/engine/ops/opSpatialClass.ts`, ADR 0016):
 
-- **Pointwise** — reads only its own texel. Every tone and colour operation except **Clarity** (which
+- **Pointwise** — reads only its own texel. Every tone and color operation except **Clarity** (which
   is spatial), plus position-dependent but texel-local ones: Vignette, Halftone, Film Grain, Dither,
   Lens Flare, Light Leak, Clouds, RGB Noise, HSV Noise.
-- **Spatial** — a bounded neighbourhood, with the reach derived from the node's own parameters:
+- **Spatial** — a bounded neighborhood, with the reach derived from the node's own parameters:
   Gaussian Blur, Box Blur, Motion Blur, Unsharp Mask, Sharpen, High Pass, Clarity, Glow, Tilt-Shift,
   Emboss, Edge Detect, Comic, Sketch, Oil Paint, Spread, Pixelize, Ripple, Waves, Chromatic
   Aberration, Scanlines.
@@ -869,7 +896,7 @@ PSD import can reconstruct eligible non-clipped Levels layers as native editable
 adjustments. This subset requires RGB8, composite-channel controls with identity
 individual RGB channels, Normal blending, full Fill and supported layer settings.
 Masks must be absent or implicit full-white masks with zero bounds and supported
-metadata. The imported node uses perceptual Levels and ignores the current selection.
+metadata. The imported node uses perceptual Levels and covers the whole layer.
 Edit its controls in the Adjust panel and save a native project to retain editability.
 Clipped Levels and unsupported variants produce layer-specific warnings. A
 composite-only fallback retains the merged image and records omitted adjustments.
@@ -884,9 +911,9 @@ composite-only fallback retains the merged image and records omitted adjustments
 
 The PSD export row above is about this chapter's **AdjustmentNode** effects, not the separate Layer
 Styles stack. On PSD **import**, eight supported Photoshop effects — drop shadow, inner shadow,
-outer/inner glow, bevel, stroke, colour overlay, and gradient overlay — are reconstructed on raster
+outer/inner glow, bevel, stroke, color overlay, and gradient overlay — are reconstructed on raster
 layers as editable Layer Styles. Effects on groups are refused; Satin and Pattern Overlay are
-dropped; and unsupported blend modes, colour spaces, units, measurements, parameters, or excessive
+dropped; and unsupported blend modes, color spaces, units, measurements, parameters, or excessive
 effect counts produce granular per-layer loss records. PSD export writes the same eight Layer Style
 types as real Photoshop effects, while recording losses such as Normal-blend normalization, extra
 single-slot effects, and omitted disabled styles. The brief open/export notification
@@ -913,8 +940,8 @@ requires WebGL2; there is no CPU fallback for the effect pipeline.
 **"The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to
 restore the display…"** The GPU dropped the context. The app then reports *"The display is back.
 Checking whether the editor can resume with all your edits…"* If exact recovery is not possible you
-get a longer message ending *"Reload to check for a recovery copy. Restored tabs use 8-bit pixels and
-start with no Undo history."* Your node graph is
+get a longer message ending *"Reload to check for a recovery copy. Restored tabs start with no Undo
+history."* Your node graph is
 document state and survives; the pixel precision and undo stack may not. An initialization failure
 keeps the red frame and leads with **Reload**; the context-lost and context-restored messages are
 waits, shown with a spinner and no danger frame.
@@ -928,12 +955,8 @@ first, or add the Levels node manually.
 **Add makes a new layer when a group is selected.** Groups hold no adjustments of their own, so the
 operation arrives as an adjustment layer above the group.
 
-**A mask on an adjustment layer has no visible effect.** This is the documented limit above: the
-renderer applies layer masks to raster and group layers, not to the adjustment-mix path. Use
-Clipping Base scope, Parent Group scope, or a selection.
-
-**Your adjustment suddenly covers the whole layer.** Selection clipping is live. Deselecting
-(**Cmd+D**) removes the restriction from every effect on every layer at once.
+**Your adjustment covers only part of the layer.** Something was selected when you added it; the list
+says **Selected area**. Choose **Cover Whole Layer** in its **Adjustment actions** menu.
 
 **"This adjustment has no settings."** Expected for Invert and Linear Invert. Use the node's
 effect opacity to fade them.
@@ -946,12 +969,12 @@ an invalid input domain is rejected without adding a node. If the document chang
 uses an identity pass rather than guessing another grade, and the Adjust panel directs you to import
 the LUT again to create a new reversible effect.
 
-**Solo is greyed out.** The button explains why: no node selected, the node is already the only active
+**Solo is grayed out.** The button explains why: no node selected, the node is already the only active
 one, duplicate effect ids in a loaded stack, an unsupported effect type, or a disabled
 loaded LUT with a missing or corrupt asset. For a missing or corrupt LUT asset, import the LUT again
 to create a new effect before using Solo preview.
 
-**A look preset chip is greyed out.** Either the active layer is a group (*"Select a raster or
+**A look preset chip is grayed out.** Either the active layer is a group (*"Select a raster or
 adjustment layer to apply {Name}"*) or the preset's nodes are all unrecognized by this build.
 
 **Pixel provenance is unavailable.** The inspector reports *"The photo display is unavailable right
@@ -983,7 +1006,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |
 | One-click looks | Adjust → **Looks**, or Cmd+K → `Apply {Name} Look` |
-| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **Save Effect Preset…** |
+| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **Save Look…** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |
