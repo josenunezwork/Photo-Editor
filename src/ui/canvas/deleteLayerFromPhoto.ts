@@ -1,10 +1,10 @@
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { layerHasLockedAncestry, layerMoveCarriesLock } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
+import { layersDeletedText } from '@/lib/shell/layersDeletedText';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { expandedLayerTreeIds, operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
-import { layersDeletedText } from '@/ui/panels/layerDragCopy';
 
 import { showDocumentEditSuccess } from './documentEditNotifications';
 import { lockedLayerMoveRefusalMessage } from './textEditCopy';
