@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { hasOpenModalLayer, isInsideOpenGimpshopFocusLayer } from '@/lib/shell/focusLayer';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
-import { askSpotPointActive } from '@/ui/canvas/agent/askSpotPointPort';
+import { useEditorStore } from '@/state/editorStore';
 import { isCanvasToolTarget } from '@/ui/canvas/hooks/useCanvasPointerBoundary';
 import { CANVAS_PRESS_FOCUS } from '@/ui/canvas/hooks/useStraightPaintGesture';
 
@@ -13,8 +13,9 @@ function onPointerDown(event: PointerEvent): void {
   const field = document.activeElement;
   // Text being typed on the photo keeps its caret. The zoom field also sits inside the workspace, and is left like any other.
   if (!field || !isTextEntryTarget(field) || field.closest('[data-inline-text-editor]')) return;
-  // A spot marked for Ask returns focus to Ask's box, so that press leaves it there.
-  if (hasOpenModalLayer() || isInsideOpenGimpshopFocusLayer(field) || askSpotPointActive()) return;
+  if (hasOpenModalLayer() || isInsideOpenGimpshopFocusLayer(field)) return;
+  // Healing claims focus itself, except for a spot it marks for Ask, whose Keep and Discard return focus to Ask's box.
+  if (event.button === 0 && useEditorStore.getState().activeTool === 'heal') return;
   workspace.focus(CANVAS_PRESS_FOCUS);
 }
 
