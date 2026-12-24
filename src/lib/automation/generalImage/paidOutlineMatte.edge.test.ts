@@ -39,6 +39,8 @@ describe('the edge of an admitted outline', () => {
       const alpha = admittedAlpha(admitEdge(shown, drawn, CELLS)), plain = plainEdge(drawn, CELLS, SIZE, SIZE);
       expect(partly(plain, inside)).toBeGreaterThan(1500);
       expect(partly(alpha, inside)).toBe(0);
+      // Nor is a changed pixel left just short of solid: on a dark background a light product shows even that.
+      expect([...alpha.keys()].filter(i => plain[i]! >= 128 && alpha[i] !== plain[i] && alpha[i]! >= 250 && alpha[i]! < 255).length).toBe(0);
       expect(hazy(plain)).toBeGreaterThan(1500);
       // A softened outline is hazy further out than the step reaches.
       if (drawn === outline) expect(hazy(alpha)).toBe(0);
@@ -47,12 +49,16 @@ describe('the edge of an admitted outline', () => {
 
   it('puts no loose bits beside the product and no pinholes in it', () => {
     // On the right, lines of the product's colour lie 3 px beside it; on the left, marks of the backdrop's are printed 2 px inside it.
-    const row = (y: number, thick: number) => Math.abs(y - SIZE / 2) < 140 && y % 16 < thick;
-    const lines = (x: number, y: number) => x > SIZE / 2 && row(y, 3) && !coverage[y * SIZE + x - 3];
-    const marks = (i: number) => i % SIZE < SIZE / 2 && row(Math.floor(i / SIZE), 2) && coverage[i - 2] === 1 && coverage[i - 4]! < 1;
-    const alpha = admittedAlpha(admitEdge(edgePhoto(coverage.map((a, i) => (marks(i) ? 0 : a)), SIZE, blue, lines), outline, CELLS));
-    const pieces = (wanted: (a: number) => boolean) => labelComponents(Uint8Array.from(alpha, a => Number(wanted(a))), SIZE, SIZE, 8).components.length;
-    expect({ covered: pieces(a => a > 0), uncovered: pieces(a => a < 250) }).toEqual({ covered: 1, uncovered: 1 });
+    const { traceAlpha, opaqueAlpha } = PAID_OUTLINE_ADMISSION, row = (y: number) => Math.abs(y - SIZE / 2) < 140 && y % 8 < 2;
+    const lines = (x: number, y: number) => x > SIZE / 2 && row(y) && !coverage[y * SIZE + x - 3];
+    const marks = (i: number) => i % SIZE < SIZE / 2 && row(Math.floor(i / SIZE)) && coverage[i - 2] === 1 && coverage[i - 4]! < 1;
+    for (const scene of [blue, EDGE_SCENES['pale product, pale sweep']!]) {
+      const alpha = admittedAlpha(admitEdge(edgePhoto(coverage.map((a, i) => (marks(i) ? 0 : a)), SIZE, scene, lines), outline, CELLS));
+      const pieces = (wanted: (a: number) => boolean) => labelComponents(Uint8Array.from(alpha, a => Number(wanted(a))), SIZE, SIZE, 8).components.length;
+      // One piece each, and still one when what is too faint to see is left out.
+      expect([1, traceAlpha].map(least => pieces(a => a >= least))).toEqual([1, 1]);
+      expect([250, opaqueAlpha].map(most => pieces(a => a < most))).toEqual([1, 1]);
+    }
   });
 
   it('settles by depth what the photo leaves open where the product hardly differs from what is behind it', () => {

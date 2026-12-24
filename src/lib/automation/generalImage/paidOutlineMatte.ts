@@ -375,7 +375,7 @@ export function edgeFromPhoto(
   source: PaidOutlineRaster, carrier: PaidOutlineRaster, content: OutlineMapping['content'], outline: Uint8Array, plain: Uint8Array,
   working: ReturnType<typeof localMethodWorkingSource>,
 ): Uint8Array {
-  const { width, height, rgba } = source, { width: cw, height: ch } = content, { solidAlpha, opaqueAlpha } = PAID_OUTLINE_ADMISSION;
+  const { width, height, rgba } = source, { width: cw, height: ch } = content, { traceAlpha, solidAlpha, opaqueAlpha } = PAID_OUTLINE_ADMISSION;
   const { enlargement, reach, misfit, smear, inward, outward } = PHOTO_EDGE;
   if (Math.max(width / cw, height / ch) <= enlargement) return plain;
   const { around, pixels, bounds, photoBox } = cellGrid(cw, ch, width, height);
@@ -527,12 +527,14 @@ export function edgeFromPhoto(
     out[i] = Math.round(plain[i]! + change * weighed / total);
   }
   // The outline says what hangs together. A bit put outside it is backdrop unless covered pixels tie it to the inside, and a
-  // gap cut inside it is product unless uncovered pixels tie it to the outside.
-  for (const value of [0, 255] as const) {
-    const astray = (i: number) => (value ? out[i]! < 250 : out[i]! > 0);
-    const loose = grow(open.filter(i => out[i] !== value && (plain[i]! >= solidAlpha) === !!value), (i, other) => astray(i) && astray(other) && state[other] === OPEN);
+  // gap cut inside it is product unless uncovered pixels tie it to the outside. What can be seen needs a tie that can be seen.
+  for (const [value, limit] of [[0, traceAlpha], [0, 1], [255, opaqueAlpha], [255, 250]] as const) {
+    const astray = (i: number) => (value ? out[i]! < limit : out[i]! >= limit);
+    const loose = grow(open.filter(i => (plain[i]! >= solidAlpha) === !!value && astray(i)), (_, other) => state[other] === OPEN && astray(other));
     for (const i of loose) if (out[i] !== plain[i]) out[i] = value;
   }
+  // All but solid is solid: on a dark background a light product shows even a hundredth of it.
+  for (const i of open) if (out[i]! >= 250 && out[i] !== plain[i]) out[i] = 255;
   // Method runs these checks on the matte it is handed and holds the photo when one fails: a product of just the smallest
   // size it takes, or parts that a hair-thin strap joins. The plain edge is worth more than that.
   const small = resampleAlpha(out, width, height, working.width, working.height);
