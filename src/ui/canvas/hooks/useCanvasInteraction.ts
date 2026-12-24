@@ -280,6 +280,7 @@ import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitN
 import { TINY_BRUSH_RADIUS } from '@/ui/canvas/overlay/brushRing';
 import { framedLayer, madeTextAt } from '@/ui/canvas/madeFrame';
 import { deleteFramedLayer } from '@/ui/canvas/useMadeFrame';
+import { deleteLayerFromPhoto } from '@/ui/canvas/deleteLayerFromPhoto';
 import { requestGuideEdit } from '@/ui/canvas/overlay/guideEditRequest';
 import { useCanvasPointerCoordinates } from './useCanvasPointerCoordinates';
 import { useCanvasWheel } from './useCanvasWheel';
@@ -3776,6 +3777,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [magneticSourceKey]);
 
   const steppedDraftEpochRef = useRef(0);
+  /** The epoch whose path was taken back to nothing: one Backspace too many must not go on to delete the layer. */
+  const emptiedDraftEpochRef = useRef(-1);
   const retireSteppedDraft = useCallback(() => {
     steppedDraftEpochRef.current += 1;
     refreshCanvasDraftLabels();
@@ -7403,6 +7406,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const stepped = steppedDraft(liveInteraction);
       if ((event.key === 'Backspace' || event.key === 'Delete') && stepped) {
         takeBackCanvasDraft(() => takeBackPoint(stepped, event.shiftKey));
+        if (!interactionRef.current) emptiedDraftEpochRef.current = steppedDraftEpochRef.current;
         event.preventDefault();
         return;
       }
@@ -7673,6 +7677,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
             return;
           }
+        }
+
+        const ownsKey = event.target === containerRef.current || event.target === globalThis.document.body;
+        const pathInHand = emptiedDraftEpochRef.current === steppedDraftEpochRef.current
+          && (activeTool === 'pen' || activeTool === 'magneticLasso' || activeTool === 'lasso');
+        if (ownsKey && !event.altKey && !command && !event.isComposing && event.keyCode !== 229 && !currentDocument?.selection?.bounds
+          && !interactionRef.current && !inlineTextEdit && activeTool !== 'transform' && !pathInHand) {
+          event.preventDefault();
+          deleteLayerFromPhoto(showToast);
+          return;
         }
       }
 
