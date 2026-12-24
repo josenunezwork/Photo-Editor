@@ -113,11 +113,6 @@ export function effectStackPositionText(position: number, total: number): string
   return 'Adjustment ' + position.toString() + ' of ' + total.toString();
 }
 
-/** "1 of 4": the visible position beside the adjustment's name. */
-export function effectStackShortPositionText(position: number, total: number): string {
-  return position.toString() + ' of ' + total.toString();
-}
-
 export function effectDragDestinationText(label: string, position: number, total: number): string {
   return 'Move “' + label + '” to position ' + position.toString() + ' of ' + total.toString() + '.';
 }
