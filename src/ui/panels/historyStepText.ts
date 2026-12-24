@@ -12,11 +12,14 @@ import {
   readHistoryRecordedPayloadV1,
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import { canvasPointMoveOf } from '@/lib/document/canvasPointMoves';
 import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { effectParamDisplaySpec, readsAsPercent } from '@/lib/effect/effectParamLabels';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { BlendMode } from '@/model/types';
 import type { Command } from '@/state/history';
+import { TRIM_COPY } from '@/ui/canvas/trimCopy';
 
 import {
   HISTORY_STEP_BLEND_NAME,
@@ -65,8 +68,21 @@ function effectStepText(label: string, step: Extract<AutomationMintedRecipeStep,
   return { name: named ? spec.label : opName + ' ' + spec.label.toLowerCase(), figure };
 }
 
+/** Steps whose point is the photo's new size, by stored label. A turn changes the size too, but nobody asked it to. */
+const SIZE_STEP_NAMES: Readonly<Record<string, string>> = {
+  'Canvas size': 'Canvas', 'Scale image': 'Image size', Crop: 'Crop', 'Reveal All': 'Reveal All', [TRIM_COPY.title]: TRIM_COPY.title,
+};
+
+function sizeStepText(command: Command): HistoryStepText | null {
+  const move = canvasPointMoveOf(command);
+  if (!move || !Object.hasOwn(SIZE_STEP_NAMES, command.label)) return null;
+  return { name: SIZE_STEP_NAMES[command.label]!, figure: dimensionText(move.to.w, move.to.h, '') };
+}
+
 function readStepText(command: Command): HistoryStepText | null {
   const { label } = command;
+  const size = sizeStepText(command);
+  if (size) return size;
   const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.step;
   if (minted?.type === 'minted-layer-property') {
     if (label === 'Change layer opacity' && minted.opacityBps !== undefined) {
@@ -94,6 +110,6 @@ export function historyStepText(command: Command | null, label: string): History
     ?? (label === 'Change layer opacity' ? { name: HISTORY_STEP_OPACITY_NAME }
       : label === 'Change blend mode' ? { name: HISTORY_STEP_BLEND_NAME } : { name: label });
   // A witness may be attached just after its command is pushed, so a step is kept only once it has one.
-  if (command.recipeMintWitness || historyRecordedWitnessV1(command)) known.set(command, read);
+  if (command.recipeMintWitness || historyRecordedWitnessV1(command) || canvasPointMoveOf(command)) known.set(command, read);
   return read;
 }

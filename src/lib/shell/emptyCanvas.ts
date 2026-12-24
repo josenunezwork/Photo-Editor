@@ -1,5 +1,6 @@
 import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '@/lib/document/documentPresets';
 import { isSupportedImageType } from '@/lib/image/imageFileSupport';
+import { altKeyLabel } from './cloneSourceRoutes';
 import { countNoun } from './copyFormat';
 
 export type EmptyCanvasActionId = 'new' | 'open' | 'paste' | 'sample';
@@ -23,6 +24,8 @@ export interface EmptyCanvasPresetMeta {
 export interface EmptyCanvasDropOverlayMeta {
   ariaLabel: string;
   label: string;
+  /** What a held key would do instead. */
+  hint?: string;
 }
 
 export interface EmptyCanvasSampleTourItem {
@@ -144,6 +147,8 @@ export const FILE_DROP_OVERLAY_LABELS = {
   place: 'Drop image to place as layer, project to open',
 } as const;
 
+const DROP_OPENS_TAB = 'Drop to open in a tab';
+
 /** Layered files open on their own, never as one layer, though the browser calls them images too. */
 const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
 
@@ -153,19 +158,21 @@ const LAYERED_IMAGE_TYPE = /photoshop|openraster|psd/u;
  */
 export function emptyCanvasDropOverlayMeta(
   hasDocument: boolean,
-  drag?: { readonly count: number; readonly type: string } | null,
+  drag?: { readonly count: number; readonly type: string; readonly altKey?: boolean } | null,
 ): EmptyCanvasDropOverlayMeta {
   if (drag && drag.count > 1) {
     const label = `Drop to open ${countNoun(drag.count, 'file')} in tabs`;
     return { ariaLabel: label, label };
   }
   if (hasDocument && drag && isSupportedImageType(drag.type)) {
+    if (drag.altKey) return { ariaLabel: DROP_OPENS_TAB, label: DROP_OPENS_TAB };
     const label = 'Drop to place as a layer';
-    return { ariaLabel: label, label };
+    const hint = `Hold ${altKeyLabel()} to open in a tab`;
+    return { ariaLabel: `${label}. ${hint}`, label, hint };
   }
   // With a photo open, a layered file still opens on its own; with none, any supported picture simply opens.
   if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && isSupportedImageType(drag.type)))) {
-    const label = hasDocument ? 'Drop to open in a tab' : 'Drop to open';
+    const label = hasDocument ? DROP_OPENS_TAB : 'Drop to open';
     return { ariaLabel: label, label };
   }
 

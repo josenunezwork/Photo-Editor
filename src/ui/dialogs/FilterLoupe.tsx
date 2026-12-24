@@ -9,7 +9,7 @@ import { BeforePill, COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 import {
-  containsRect, cropPixels, loupeCropIsRefused, LOUPE_FILTERS, LOUPE_HEIGHT, loupeKernelInput, loupeRegion, loupeResult, LOUPE_WIDTH,
+  containsRect, cropPixels, loupeCropIsRefused, LOUPE_FILTERS, loupeKernelInput, loupeRegion, loupeResult, LOUPE_WIDTH,
   planLoupe, type PixelRect, type PixelSize,
 } from './filterDialogLoupePlan';
 import { paintPreviewPixels } from './filterDialogPreviewParams';
@@ -143,12 +143,13 @@ function startLoupeSession(ports: LoupeSessionPorts) {
 }
 
 /** A small window on the photo at 100%: its own pixels, filtered at the real settings, exactly as Apply writes them. */
-export function FilterLoupe({ before, center, coverage, createWorkerHost, label, method, photo, read, values }: {
+export function FilterLoupe({ before, center, coverage, createWorkerHost, height, label, method, photo, read, values }: {
   readonly before: boolean;
   readonly center: { readonly x: number; readonly y: number };
   /** The selection's coverage of the full-size layer; asked for once, with the first result. */
   readonly coverage: () => WholeLayerFilterCoverage;
   readonly createWorkerHost: () => Promise<WholeLayerFilterWorkerHost>;
+  readonly height: number;
   readonly label: string;
   readonly method: string;
   readonly photo: PixelSize;
@@ -163,7 +164,7 @@ export function FilterLoupe({ before, center, coverage, createWorkerHost, label,
   const [done, setDone] = useState<LoupeJob | null>(null);
   const [failed, setFailed] = useState<LoupeJob | null>(null);
   const { x, y } = center;
-  const region = useMemo(() => loupeRegion({ x, y }, photo), [photo, x, y]);
+  const region = useMemo(() => loupeRegion({ x, y }, photo, height), [height, photo, x, y]);
 
   useEffect(() => {
     const session = startLoupeSession({
@@ -217,7 +218,7 @@ export function FilterLoupe({ before, center, coverage, createWorkerHost, label,
       className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-hairline"
       data-photo-action-loupe="true"
       data-photo-action-loupe-shows={!frame ? 'nothing' : before || !frame.filtered ? 'original' : 'filtered'}
-      style={{ height: LOUPE_HEIGHT, width: LOUPE_WIDTH }}
+      style={{ height, width: LOUPE_WIDTH }}
     >
       <canvas
         aria-label={`${label} at 100%`}
