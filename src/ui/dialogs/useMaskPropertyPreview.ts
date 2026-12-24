@@ -5,12 +5,15 @@ import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+import { usePhotoSheetPreviewHold } from './usePhotoSheetPreviewHold';
+
 /**
  * Shows a mask's changed feather or density on the photo while its dialog is open, writing nothing. `patch` null shows
  * the photo as it is.
  * Where the photo cannot carry the change, the dialog's own picture serves.
  */
 export function useMaskPropertyPreview(source: Document, layerId: string, patch: MaskProperties | null): void {
+  usePhotoSheetPreviewHold();
   const show = useOptionalCanvasActions()?.previewTransientDocument;
   const [ownerToken] = useState(() => createId('mask-property-preview'));
   const lease = useRef<string | null>(null);

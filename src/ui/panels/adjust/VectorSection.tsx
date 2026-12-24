@@ -12,7 +12,7 @@ import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { anchorAt, deleteVectorAnchor, sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { convertVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vectorAnchorEdit';
 import type { Document } from '@/model/Document';
-import { createId, type Layer } from '@/model/Layer';
+import { createId, findLayerById, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { Rasterize } from '@/ui/icons/glyphs/layer';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
@@ -29,7 +29,10 @@ import { VECTOR_ANCHOR_NAVIGATION_HELP, VECTOR_STYLE_COPY, vectorAnchorRowLabel,
  * Appearance visits are owned by VectorShapeStyleSection. Anchor controls
  * retain their independent positional canvas selection and native actions.
  */
-export function VectorSection({ layer }: { layer: Layer }) {
+export function VectorSection({ layer: heldLayer }: { layer: Layer }) {
+  // The Adjust panel holds the document from before an opacity drag (`useInspectorDocument`). The shape
+  // controls check that they still own the live layer, so a held one would make them let go of the shape.
+  const layer = useEditorStore((state) => findLayerById(state.document?.layers, heldLayer.id)) ?? heldLayer;
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
   const updateVectorContent = useEditorStore((state) => state.updateVectorContent);
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);

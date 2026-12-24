@@ -39,7 +39,7 @@ const SIZE_ONLY_COPY = {
 /** What the dialog asks for. `dpi` and `sampling` are named only when the person changed them. */
 export interface ImageSizeChange extends FrameSize { dpi?: number; sampling?: 'nearest' }
 
-interface SizeOnlyDialogProps {
+export interface SizeOnlyDialogProps {
   kind: 'content-aware' | 'image';
   onOpenChange: (open: boolean) => void;
   onSubmit: (change: ImageSizeChange) => void;
