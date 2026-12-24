@@ -162,6 +162,7 @@ export interface DocumentIOActions {
   readonly handleCanvasDrop: (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+    openInTab?: boolean,
   ) => Promise<void>;
   readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
   /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */
