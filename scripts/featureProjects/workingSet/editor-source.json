@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0caa15d9dce9d18d2d2e2c852161caa3987f334c",
-  "editorRevision": "0caa15d9dce9d18d2d2e2c852161caa3987f334c",
+  "qualifiedBase": "d4f40f2d1e1fe7ea9dba03ee47d2f537b687ea23",
+  "editorRevision": "d4f40f2d1e1fe7ea9dba03ee47d2f537b687ea23",
   "files": [
     {
       "path": "index.html",
@@ -11296,8 +11296,8 @@
     },
     {
       "path": "src/lib/run/contract/outcomes.ts",
-      "sha256": "453d555f5795753e6b15d9c6609fc99003c38f3b6af304473ceb38103966be55",
-      "bytes": 19119
+      "sha256": "37d90a05f884809e4d83ee833fff927f88d91943710de0354e759d6bcf21db1a",
+      "bytes": 19252
     },
     {
       "path": "src/lib/run/contract/read.ts",
