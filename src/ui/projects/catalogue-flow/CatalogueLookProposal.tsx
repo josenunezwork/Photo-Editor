@@ -685,7 +685,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </div>
       {waitsForModel && modelQuestion ? <div className="mb-1 [&>[data-object-model-ask]]:gap-y-1.5" data-catalogue-look-proposal-model-question>{modelQuestion}</div> : null}
       {asksForModel
-        ? <ObjectModelAsk quiet={quiet} onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
+        ? <ObjectModelAsk quiet={quiet} onNotNow={() => proposal.goOnAfterModelAsk(true)} onReady={() => proposal.goOnAfterModelAsk(false)} />
         : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>

@@ -1240,13 +1240,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   /** A whole-project run hands the person back to the grid; scoped runs keep their in-dialog review. */
   const leavesAfterApply = Boolean(runTarget) && !scopedRunIds && !newPhotos && effectiveRunScope === 'project';
-  const leaveAfterSubmit = useRef(false);
+  const leaveAfterSubmit = useRef(false), watchAsked = useRef(false);
   const run = async (watchHere = false) => {
     if (!runTarget || runTarget.stale || runProgress) return;
+    watchAsked.current = watchHere;
     // A choice made on the page before any look existed now belongs to this look, as when the page's own look is used.
-    if (leftAlone?.lookId === null && runLeftAlone.size) {
-      leftAlone.onLookUsed?.(runTarget.version.methodId);
-    }
+    if (leftAlone?.lookId === null && runLeftAlone.size) leftAlone.onLookUsed?.(runTarget.version.methodId);
     await applyLook(runTarget, runIds, {
       fixedScope: Boolean(fixedScope),
       applyingUncoveredPhotos: Boolean(runTarget.newPhotoIds || (!scopedRunIds && (effectiveRunScope === 'new' || effectiveRunScope === 'waiting'))),
@@ -2216,8 +2215,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             </div> : null}
           {/* In the step, away from Apply: a double click there must not land on Download. */}
           {asksForModel ? <div className="focus-ring rounded" data-project-method-model-question="true" ref={modelQuestion} tabIndex={-1}>
-            <ObjectModelAsk onReady={dismissModelAsk}
-              onNotNow={() => { applyWithoutModel(); window.setTimeout(() => applyButton.current?.focus()); }} />
+            <ObjectModelAsk onReady={() => { dismissModelAsk(); void run(watchAsked.current); }}
+              onNotNow={() => { applyWithoutModel(); void run(watchAsked.current); window.setTimeout(() => applyButton.current?.focus()); }} />
           </div> : appliesWithoutModel ? <p className="text-[12px] text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
