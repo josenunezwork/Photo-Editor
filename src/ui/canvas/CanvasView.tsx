@@ -129,7 +129,8 @@ import {
 } from './engineErrorCopy';
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
-import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
+import type { PreparedContextReopen } from './hooks/contextRestoreSource';
 import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -140,7 +141,7 @@ import {
   recoveryCheckpointWitnessFromOffer,
   recoverySavepointCovers,
   type StoredSession,
-} from '@/lib/platform/sessionRecovery';
+} from '@/lib/platform/lazySessionRecovery';
 import { recordRecoveryDeparture, type RecoveryDepartureEntry } from '@/lib/platform/recoveryDeparture';
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
 import { LazySurfaceBoundary, retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -223,7 +224,7 @@ import {
 // The Hub shell stays resident; Projects waits for a resolved landing destination or explicit navigation.
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsLoading } from '@/ui/hub/ProjectsLoading';
-import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { closeOversizedFileReview, useOversizedFileStore } from '@/ui/dialogs/oversizedFileStore';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { canvasPointer } from '@/state/canvasPointerStore';
@@ -298,7 +299,6 @@ import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntr
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
-import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -412,7 +412,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
 import { NotificationCenterHost } from './overlay/NotificationCenterHost';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
-import { CanvasViewBar } from './overlay/CanvasViewBar';
+import { CanvasGuideStrips, CanvasViewBar, CloseDocumentDialog, SelectionBar } from './overlay/lazyPhotoControls';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
@@ -426,7 +426,6 @@ import { drawTransformQuad } from './overlay/transformFramePainter';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';

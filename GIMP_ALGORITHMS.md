@@ -1770,30 +1770,28 @@ stroke-start drawable (non-compounding within one stroke).
 
 ## 6.9 Blur / Sharpen paint (`gimpconvolve.c`)
 
-GIMP's Convolve paint core constructs a normalized 3×3 kernel whose eight neighbors (edges and corners) are `1.0`.
-For UI `rate ∈ [0,100]`:
+GIMP's Convolve paint core uses a normalized 3×3 kernel with a center weight of 64 down to 0.25 (Blur) or -512 up to
+-64 (Sharpen). GIMPshop Web does not: at the default rate that kernel moves a 10 MP photo by about 2 levels of 255, and
+even at 100% it is less than one pixel wide. It keeps GIMP's stroke rules and uses a gaussian whose width follows the
+photo's long side `L` (in drawable pixels). For UI `rate ∈ [0,100]`:
 
 ```text
-percent = min(rate / 100, 1)
+strength = min(rate / 50, 2) ^ 1.3
 
-BLUR:    center =  64 + percent * (0.25 - 64)
-SHARPEN: center = -512 + percent * (-64 - -512)
+BLUR:    sigma = min(16, strength * max(1.2, L / 1800)),  gain = 1
+SHARPEN: sigma = clamp(L / 3000, 1, 4),                   gain = -0.8 * strength
 
-sum      = center + 8
-weight_i = kernel_i / sum
+result = self + gain * (gaussian(sigma, radius = ceil(3 * sigma)) - self)
 ```
 
-Sample coordinates clamp at drawable edges. GIMP's paint core convolves premultiplied components; GIMPshop Web's
-V1 CPU path deliberately convolves only 8-bit sRGB RGB and copies alpha unchanged, matching the existing
-Clone/Heal readback boundary and preventing the brush from changing transparency. The kernel is evaluated from a
-pristine stroke-start snapshot, then mixed with that same snapshot by accumulated brush coverage. Consequently,
-overlapping dabs in a gesture do not recursively convolve already-filtered pixels. `rate = 0` is not an identity:
-the pinned GIMP kernel still has a finite center and eight unit neighbors. Both admitted center ranges keep
-`sum != 0` (`72` down to `8.25` for Blur; `-504` up to `-56` for Sharpen).
+Rate 0 is the identity. The gaussian runs as two passes, across and then down, on sRGB-encoded RGB; sample coordinates
+clamp at drawable edges. Each tap counts by its alpha and gives the rest of its weight to the pixel's own color, so color
+stored under transparency never shows, and alpha is copied unchanged. The kernel is evaluated from a pristine
+stroke-start snapshot, then mixed with that same snapshot by accumulated brush coverage: overlapping dabs in one stroke
+do not compound, and a second stroke blurs further. The GPU pass and the 8-bit CPU fallback (`convolve.ts`) do the same
+arithmetic.
 
-Source: GIMP master (consulted 2026-08-05), `app/paint/gimpconvolve.c`, matrix calculation in the Convolve paint
-core. Working-space note: this CPU tool necessarily quantizes through the existing `readLayerPixelsSrgb()` 8-bit
-sRGB boundary even when the document uses RGBA16F.
+Source: GIMP master (consulted 2026-08-05), `app/paint/gimpconvolve.c`, for the stroke rules and the replaced matrix.
 
 ## 6.10 Smudge paint (`gimpsmudge.c`)
 

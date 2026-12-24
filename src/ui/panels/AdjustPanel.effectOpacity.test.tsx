@@ -41,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   useEditorStore.getState().setDocument(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -119,8 +120,9 @@ describe('AdjustPanel effect opacity native history gestures', () => {
     expect(editor.opacity()).toBeCloseTo(0.51, 5);
   });
 
-  it('groups held-key repeat into one transaction and starts a new one for the next press', () => {
+  it('makes a held key and the taps after it one step, and a pause starts the next', () => {
     const editor = renderOpacityEditor();
+    vi.useFakeTimers();
     editor.slider().focus();
 
     for (let index = 0; index < 3; index++) {
@@ -138,14 +140,36 @@ describe('AdjustPanel effect opacity native history gestures', () => {
     fireEvent.keyDown(editor.slider(), { key: 'ArrowLeft' });
     fireEvent.keyUp(editor.slider(), { key: 'ArrowLeft' });
 
+    expect(historySize()).toBe(1);
+    expect(editor.opacity()).toBeCloseTo(0.52, 5);
+
+    act(() => { vi.advanceTimersByTime(1100); });
+    fireEvent.keyDown(editor.slider(), { key: 'ArrowLeft' });
+    fireEvent.keyUp(editor.slider(), { key: 'ArrowLeft' });
     expect(historySize()).toBe(2);
+
+    act(() => { useEditorStore.getState().undo(); });
     expect(editor.opacity()).toBeCloseTo(0.52, 5);
 
     act(() => { useEditorStore.getState().undo(); });
-    expect(editor.opacity()).toBeCloseTo(0.53, 5);
-
-    act(() => { useEditorStore.getState().undo(); });
     expect(editor.opacity()).toBeCloseTo(0.5, 5);
+  });
+
+  it('joins taps on a handle that reads its own keys', () => {
+    renderOpacityEditor(0.5, 'levels');
+    const marker = () => screen.getAllByRole('slider').find((element) => element.getAttribute('data-levels-marker') === 'lowInput')!;
+    const tap = (key: string) => { fireEvent.keyDown(marker(), { key }); fireEvent.keyUp(marker(), { key }); };
+    marker().focus();
+    tap('ArrowRight'); tap('ArrowRight'); tap('ArrowRight');
+    expect(marker().getAttribute('aria-valuenow')).toBe('3');
+    expect(historySize()).toBe(1);
+
+    tap('Home');
+    expect(historySize()).toBe(2);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(marker().getAttribute('aria-valuenow')).toBe('3');
+    act(() => { useEditorStore.getState().undo(); });
+    expect(marker().getAttribute('aria-valuenow')).toBe('0');
   });
 
   it('settles a changed keyboard gesture on focus loss but starts none on focus alone', async () => {

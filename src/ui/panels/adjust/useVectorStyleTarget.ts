@@ -8,6 +8,7 @@ import { cloneVectorContent, validateVectorContent, type VectorContent, type Vec
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 
 import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
+import { undoColorPick } from './undoColorPick';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 
@@ -261,10 +262,26 @@ export function useVectorStyleTarget(layer: Layer) {
     }
   };
 
+  /**
+   * Takes back this panel's own step. The change is ours, so the visit goes on: retiring it would rebuild the controls,
+   * and the next arrow key would miss the dial and nudge the layer.
+   */
+  const takeBack = (pick: Parameters<typeof undoColorPick>[0]) => {
+    const owner = targetRef.current;
+    const before = useEditorStore.getState();
+    const owned = owner !== null && !owner.retired && !owner.pending && owner.visit === visit && ownsScene(owner, before);
+    undoColorPick(pick);
+    const after = useEditorStore.getState();
+    const restored = findLayerById(after.document?.layers, layerId);
+    const scene = restored && after.document !== before.document ? captureOwner(after, restored) : null;
+    if (owned && targetRef.current === owner && scene && scene.epoch === owner.epoch && scene.locked === owner.locked
+      && scene.content.deref()?.shapes[owner.ordinal]) Object.assign(owner, scene, { retired: false });
+  };
+
   return {
     shape, ordinal: current?.ordinal ?? null, visit,
     chooserVisit: (target?.retired ? 'retired-' : '') + presentation.generation.toString(),
-    choose, abandonDrafts, apply,
+    choose, abandonDrafts, apply, takeBack,
     refusal: presentation.refusal || (target?.retired ? COPY.stale : ''),
   };
 }

@@ -1,4 +1,5 @@
 import { wholeTextStyle } from '@/lib/text/textRunFormatting';
+import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById, type TextContent } from '@/model/Layer';
 import type { VectorShape } from '@/model/VectorContent';
@@ -25,6 +26,8 @@ interface EditRun {
  */
 export function createOneStepLayerEdit() {
   let run: EditRun | null = null;
+  /** The run a released step key ended; the next tap of the same keys goes on with it. */
+  let tapped: { readonly run: EditRun; readonly stepKeys: string } | null = null;
   const state = useEditorStore.getState;
   const newest = () => state().history.undoStack.at(-1) ?? null;
   // A rectangle rebuilt from its box differs from the drawn one in the last binary digits.
@@ -38,6 +41,8 @@ export function createOneStepLayerEdit() {
   };
 
   const open = (layerId: string, field: string): EditRun | null => {
+    if (!run && tapped && tapped.stepKeys === heldStepKeyRun() && tapped.run.layerId === layerId) run = tapped.run;
+    tapped = null;
     if (run?.field === field) {
       // The layer changed under a drag that is still down: its next ticks must not land on the new one.
       if (run.layerId !== layerId) return null;
@@ -85,18 +90,24 @@ export function createOneStepLayerEdit() {
       const done = run;
       run = null;
       if (!done) return;
+      const stepKeys = heldStepKeyRun();
+      tapped = stepKeys === undefined ? null : { run: done, stepKeys };
       if (done.command === null) {
         // Too large to change here, but the next shape or text still takes the choice.
         if (done.refused) done.keep?.();
         return;
       }
       const shape = findLayerById(state().document?.layers, done.layerId)?.vector?.shapes[0];
-      if (state().activeLayerId !== done.layerId || (done.startShape && shape && sameShape(shape, done.startShape))) takeBack(done.command);
+      if (state().activeLayerId !== done.layerId || (done.startShape && shape && sameShape(shape, done.startShape))) {
+        takeBack(done.command);
+        done.command = null;
+      }
       else done.keep?.();
     },
     cancel(): void {
       const dropped = run;
       run = null;
+      tapped = null;
       takeBack(dropped?.command ?? null);
     },
   };

@@ -23,8 +23,6 @@ import { GLYPH_STEP_CLASS, STEP_GLYPH_SIZE, StepButton, StepDivider } from './St
 import { stepGlyph } from './stepGlyphs';
 import { useStepPreview } from './useStepPreview';
 
-export const NEXT_STEPS_STRIP_PORTAL_ID = 'contextual-action-bar-portal';
-
 interface NextStepsStripProps {
   /** The Ask slot's copy, or `null` where this build or state offers no Ask entry. */
   ask?: NextStepsStripAskMeta | null;
@@ -66,6 +64,9 @@ const DRAWN_MS = 16;
 const DOUBLE_PRESS_MS = 500;
 const DOUBLE_PRESS_PX = 5;
 
+/** What a strip with room for everything shows. `tight` 1 leaves Ask its mark alone; 2 also moves the close into More, 3 Ask too; at 4 there is no seat, and the strip waits unseen. */
+const ROOMY_FIT = { count: NEXT_STEPS_STRIP_MAX_ITEMS, shortAsk: false, tight: 0 };
+
 export function NextStepsStrip({
   ask = null,
   collapsed,
@@ -85,7 +86,7 @@ export function NextStepsStrip({
   const sectionRef = useRef<HTMLElement>(null);
   const drawnTextRef = useRef(new WeakMap<Element, string>());
   const lastPressRef = useRef<{ button: Element | null; time: number; x: number; y: number } | null>(null);
-  const [fit, setFit] = useState({ count: NEXT_STEPS_STRIP_MAX_ITEMS, shortAsk: false });
+  const [fit, setFit] = useState(ROOMY_FIT);
   const askShown = ask !== null && onAsk !== undefined;
   const askShortens = askShown && ask.label !== ask.shortLabel;
   const stepMetas = nextStepsStripItemMetas(suggestions);
@@ -159,7 +160,7 @@ export function NextStepsStrip({
       }
       drawn.set(button, text);
     }
-  }, [collapsed, fit.count, fit.shortAsk, metasKey]);
+  }, [collapsed, fit.count, fit.shortAsk, fit.tight, metasKey]);
 
   useLayoutEffect(() => {
     if (previousCollapsedRef.current === collapsed) {
@@ -187,6 +188,8 @@ export function NextStepsStrip({
     // Ask says it shorter before any step loses its seat.
     if (askShortens && !fit.shortAsk) setFit({ ...fit, shortAsk: true });
     else if (fit.count > fitFloor) setFit({ ...fit, count: fit.count - 1 });
+    // Beside a second photo the seat is narrower than Ask, More and the close with their words.
+    else if (fit.tight < 4) setFit({ ...fit, tight: fit.tight + 1 });
   }, [askShortens, fit, fitFloor, metasKey]);
 
   useLayoutEffect(() => {
@@ -198,12 +201,14 @@ export function NextStepsStrip({
 
     // The seat, not the section: the section is as wide as its chips, so
     // watching it would restart the fit every time it dropped one.
-    const observer = new ResizeObserver(() => setFit({ count: NEXT_STEPS_STRIP_MAX_ITEMS, shortAsk: false }));
+    const observer = new ResizeObserver(() => setFit({ ...ROOMY_FIT }));
     observer.observe(section.parentElement ?? section);
     return () => observer.disconnect();
   }, [collapsed, metasKey]);
 
   const hasFurtherSteps = furtherMetas.length > 0;
+  const closeInMore = fit.tight >= 2 && hasFurtherSteps;
+  const askInMore = askShown && fit.tight >= 3 && hasFurtherSteps;
   const moreButton = (
     <button
       aria-label={hasFurtherSteps ? 'More actions' : moreActionsMeta.ariaLabel}
@@ -251,14 +256,16 @@ export function NextStepsStrip({
       };
     }),
     { label: '-' },
+    ...(askInMore ? [{ ...(drawnRows ? { icon: <AskMark size={14} /> } : {}), label: ask.label, managesFocusOnClose: true, onSelect: onAsk }] : []),
     { ...(drawnRows ? { icon: <Search aria-hidden="true" className="h-4 w-4" /> } : {}), label: 'Search Commands…', managesFocusOnClose: true, onSelect: onMoreActions, shortcut: SHORTCUTS.commandPalette },
+    ...(closeInMore ? [{ ...(drawnRows ? { icon: <X aria-hidden="true" className="h-4 w-4" /> } : {}), label: disclosureMeta.tooltip, managesFocusOnClose: true, onSelect: () => onCollapsedChange(disclosureMeta.nextCollapsed) }] : []),
   ];
 
   return (
     <div className={NEXT_STEPS_STRIP_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
-        className={ARRIVE_CLASS + ' ' + PHOTO_BAR_SURFACE_CLASS + ' pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 p-1'}
+        className={clsx(ARRIVE_CLASS, PHOTO_BAR_SURFACE_CLASS, 'pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 p-1', fit.tight === 4 && 'invisible')}
         data-contextual-action-bar="true"
         ref={sectionRef}
       >
@@ -269,17 +276,17 @@ export function NextStepsStrip({
           </Fragment>
         ))}
 
-        {askShown ? (
+        {askShown && !askInMore ? (
           <Tooltip content={ask.tooltip} side="top">
             <button
               aria-label={ask.ariaLabel}
-              className={clsx(GHOST_BUTTON_CLASS, 'ask-focus-ring text-ask-hover hover:bg-ask-muted')}
+              className={clsx(fit.tight ? GLYPH_STEP_CLASS : GHOST_BUTTON_CLASS, 'ask-focus-ring hover:bg-ask-muted', fit.tight ? '!text-ask-hover' : 'text-ask-hover')}
               data-contextual-action-ask="true"
               onClick={onAsk}
               type="button"
             >
               <AskMark size={14} />
-              {fit.shortAsk ? ask.shortLabel : ask.label}
+              {fit.tight ? null : fit.shortAsk ? ask.shortLabel : ask.label}
             </button>
           </Tooltip>
         ) : null}
@@ -290,7 +297,7 @@ export function NextStepsStrip({
           <Tooltip content={moreActionsMeta.tooltip} side="top">{moreButton}</Tooltip>
         )}
 
-        <Tooltip content={disclosureMeta.tooltip} side="top">
+        {closeInMore ? null : <Tooltip content={disclosureMeta.tooltip} side="top">
           <button
             aria-expanded
             aria-label={disclosureMeta.ariaLabel}
@@ -301,7 +308,7 @@ export function NextStepsStrip({
           >
             <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
-        </Tooltip>
+        </Tooltip>}
       </section>
     </div>
   );

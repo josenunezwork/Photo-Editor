@@ -168,4 +168,21 @@ describe('preset and specialist controls', () => {
     act(() => useEditorStore.getState().redo());
     expect(text(picked)?.fontSize).toBe(size);
   });
+
+  it('makes taps of an arrow on a layer figure one step, and none when they come back', () => {
+    const { added, picked, text } = renderTwoTextLayers();
+    const grip = () => screen.getByRole('slider', { name: 'Text font size value' });
+    const tap = (key: string) => { fireEvent.keyDown(grip(), { key }); fireEvent.keyUp(grip(), { key }); };
+    act(() => { grip().focus(); });
+    tap('ArrowRight'); tap('ArrowRight'); tap('ArrowRight');
+    expect([text(picked)?.fontSize, added()]).toEqual([27, 1]);
+    tap('Home');
+    expect(added()).toBe(2);
+    act(() => useEditorStore.getState().undo());
+    expect(text(picked)?.fontSize).toBe(27);
+    act(() => useEditorStore.getState().undo());
+    expect(text(picked)?.fontSize).toBe(24);
+    tap('ArrowRight'); tap('ArrowLeft');
+    expect([text(picked)?.fontSize, added()]).toEqual([24, 0]);
+  });
 });
