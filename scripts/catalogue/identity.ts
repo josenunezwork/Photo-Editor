@@ -85,6 +85,7 @@ export const CPU_SEPARATION_SOURCES = [
   'src/lib/image/pngDecoder.ts',
   'src/lib/image/readSrgbExportBitmapPixels.ts',
   'src/lib/image/srgbSource.ts',
+  'src/lib/image/storedPng.ts',
   'src/lib/image/tiffDecoder.ts',
   'src/lib/library/captureMetadata.ts',
   'src/lib/mathUtils.ts',

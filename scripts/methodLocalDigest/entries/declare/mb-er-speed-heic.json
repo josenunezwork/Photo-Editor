@@ -1,0 +1,11 @@
+{
+  "lane": "mb-er-speed-heic",
+  "files": [
+    "src/lib/image/decodeWorkerClient.ts",
+    "src/lib/image/foreignImageDecode.ts",
+    "src/lib/image/foreignImageFormat.ts",
+    "src/lib/image/open.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The new code runs only when a caller passes keepPixels to probePlacedImageSourceSize, which only Place and Replace Contents in the editor do. Without it no probe carries kept pixels and no decode request carries browserColour, so every photo a Look, a batch or the command line reads takes the same branches as before. The new branch itself also gave equal pixels: hashes of the uploaded raster matched main for ten synthetic HEIC photos (2, 24 and 48 MP, untagged and Display P3) in Chromium and in the Mac app's Electron."
+}

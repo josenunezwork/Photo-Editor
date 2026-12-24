@@ -1669,6 +1669,36 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(placed.offset).toEqual(offset);
   });
 
+  it.each([
+    { name: 'is refused for its size', side: 100_000, decoded: false },
+    { name: 'cannot be decoded', side: 4, decoded: false },
+    { name: 'is placed', side: 4, decoded: true },
+  ])('lets go of the pixels its size check kept when an image $name', async ({ side, decoded }) => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = { caps: { maxTextureSize: 8192 }, resources: {}, disposeLayerResource: vi.fn() } as never;
+    const file = new File(['placed'], 'placed.heic', { type: 'image/heic' });
+    const release = vi.fn();
+    vi.mocked(probePlacedImageSourceSize).mockResolvedValueOnce({
+      file, width: side, height: side, source: { width: side, height: side }, kept: { take: () => null, release },
+    });
+    vi.mocked(decodeToLayer).mockClear();
+    if (side === 4) {
+      if (decoded) vi.mocked(decodeToLayer).mockResolvedValueOnce({ layer: createRasterLayer({ name: 'Placed', width: 4, height: 4 }), warning: null });
+      else vi.mocked(decodeToLayer).mockRejectedValueOnce(new Error('damaged'));
+    }
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    const work = result.current.openImageInDocumentTab(file, 'place');
+    if (decoded) await expect(work).resolves.toBe(true);
+    else await expect(work).rejects.toThrow();
+
+    expect(decodeToLayer).toHaveBeenCalledTimes(side === 4 ? 1 : 0);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('places a pasted image without adding it to Open Recent', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source, { dirty: false });

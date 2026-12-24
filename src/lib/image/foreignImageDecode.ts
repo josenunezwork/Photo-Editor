@@ -36,6 +36,7 @@ import type { ForeignImageDecodeReply, ForeignImageDecodeRequest } from './decod
 import { sniffForeignImageFile, type ForeignImageFormat } from './foreignImageFormat';
 import { extractIsobmffColorProfile, validIccProfile } from './isobmffColorProfile';
 import { iccProfileForNclx } from './nclxColorProfile';
+import { storedPngParts } from './storedPng';
 
 export class ForeignImageDecodeError extends Error {}
 
@@ -222,10 +223,10 @@ async function convertProfiledPixelsInPlace(file: File, image: DecodedHeic, iccP
  * back to the stand-in PNG route.
  */
 export async function decodeForeignImageForOpen(request: ForeignImageDecodeRequest): Promise<ForeignImageDecodeReply> {
-  const { file, maxTextureSize } = request;
+  const { file, maxTextureSize, browserColour } = request;
   const format = await sniffForeignImageFile(file) ?? 'heic';
   let triedNative = false;
-  if (format === 'heic' && request.foreign !== 'png') {
+  if (format === 'heic' && request.foreign !== 'png' && !browserColour) {
     const native = await tryNativeHeicPixels(file, { maxTextureSize, includeProfile: true });
     triedNative = native.tried;
     if (native.pixels) {
@@ -244,6 +245,11 @@ export async function decodeForeignImageForOpen(request: ForeignImageDecodeReque
   }
   const foreign = { width, height, iccProfile };
   if (!iccProfile) return { pixels: { width, height, data: image.data }, foreign };
+  if (browserColour) {
+    // Uncompressed: only the browser's conversion is wanted. The one-pixel stand-in answers what the decode asks of the bytes.
+    const png = new File(await storedPngParts(image, iccProfile) as Uint8Array<ArrayBuffer>[], file.name, { type: 'image/png' });
+    return { ...await decodeImageSurface({ file: png, width, height, resized: false, preview: false }, await standInPngHeader(iccProfile)), foreign };
+  }
   if (await convertProfiledPixelsInPlace(file, image, iccProfile)) {
     return { pixels: { width, height, data: image.data }, foreign };
   }
