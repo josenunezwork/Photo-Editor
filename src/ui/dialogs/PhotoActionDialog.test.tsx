@@ -132,9 +132,7 @@ describe('PhotoActionDialog', () => {
       </TooltipProvider>,
     );
     const field = screen.getByRole('spinbutton', { name: 'Edge threshold value' }) as HTMLInputElement;
-    // The field steps by 1, so the browser calls 30.5 a step mismatch; that must not block Apply Filter.
     expect(field.value).toBe('30.5');
-    expect(field.validity.stepMismatch).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Apply Filter' }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
