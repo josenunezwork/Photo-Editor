@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { crc32 } from 'node:zlib';
 import { expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from './identity';
@@ -221,3 +222,141 @@ it.each([{ withBaseline: false }, { withBaseline: true }])('exports approved cro
     await rm(base, { recursive: true, force: true });
   }
 }, 370_000 * loadScale);
+
+/** The PNG with an Exif chunk (a big-endian TIFF header, empty directory): the editor then opens it as a bitmap only. */
+function withExif(png: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from('eXIf', 'latin1'), Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0])]);
+  const head = Buffer.alloc(4), tail = Buffer.alloc(4);
+  head.writeUInt32BE(body.length - 4); tail.writeUInt32BE(crc32(body));
+  return Buffer.concat([png.subarray(0, 33), head, body, tail, png.subarray(33)]);
+}
+
+it('never cuts or shows the colour hidden under the clear pixels of a transparent PNG, with or without an Exif chunk', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-hidden-colour-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    const width = 320, height = 260;
+    // White with a dark block beside the product: read as the photo itself, the block was cut out and released.
+    const hides = { black: () => [0, 0, 0], white: () => [255, 255, 255], colour: () => [20, 190, 60],
+      block: (x: number, y: number) => x > 40 && x < 280 && y > 50 && y < 210 ? [150, 150, 145] : [255, 255, 255] };
+    const images: { id: string; path: string }[] = [];
+    for (const [name, hidden] of Object.entries(hides)) {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const alpha = Math.round(255 * Math.max(0, Math.min(1, Math.min(x - 70, 250 - x, y - 80, 180 - y) / 3)));
+        data.set(alpha ? [60, 90 + (x >> 3), 150, alpha] : [...hidden(x, y), 0], (y * width + x) * 4);
+      }
+      const png = Buffer.from(encodeRgba8Png({ width, height, data }));
+      for (const [kind, bytes] of [['plain', png], ['exif', withExif(png)]] as const) {
+        await writeFile(join(assets, `${kind}-${name}.png`), bytes);
+        images.push({ id: `${kind}-${name}`, path: `${kind}-${name}.png` });
+      }
+    }
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 300, height: 300 }],
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    expect(rows.map(row => row.status)).toEqual(images.map(() => 'prepared'));
+    for (const kind of ['plain', 'exif']) {
+      const digests = rows.filter(row => row.image.path?.startsWith(kind)).map(row => row.outputs[0]!.sha256);
+      expect(digests).toHaveLength(4);
+      expect(new Set(digests).size, kind).toBe(1);
+    }
+    const shown = redecode({ format: 'png', bytes: await readFile(join(out, rows.find(row => row.image.id === 'exif-block')!.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
+    expect([...shown.rgba.subarray((60 * 300 + 35) * 4, (60 * 300 + 35) * 4 + 4)]).toEqual([255, 255, 255, 255]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);
+
+it('separates a photo with a stray clear pixel from its own backdrop, and holds one with rounded corners, clear bars or an erased patch, with or without an Exif chunk', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-nearly-opaque-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    const width = 640, height = 520, radius = 30;
+    const outside = (x: number, y: number) => Math.hypot(Math.max(radius - x, 0, x - (width - 1 - radius)), Math.max(radius - y, 0, y - (height - 1 - radius))) > radius;
+    const alphas = { faint: (x: number, y: number) => x || y ? 255 : 254, round: (x: number, y: number) => outside(x, y) ? 0 : 255,
+      bars: (_x: number, y: number) => y < 30 || y >= height - 30 ? 0 : 255, patch: (x: number, y: number) => x >= 520 && x < 620 && y >= 430 && y < 500 ? 0 : 255 };
+    const images: { id: string; path: string }[] = [];
+    for (const [name, alphaAt] of Object.entries(alphas)) {
+      const data = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const alpha = alphaAt(x, y), product = x >= 180 && x < 460 && y >= 140 && y < 380;
+        data.set(!alpha ? [20, 190, 60, 0] : product ? [60, 90 + (x >> 4), 150, alpha] : [226, 226, 226, alpha], (y * width + x) * 4);
+      }
+      const png = Buffer.from(encodeRgba8Png({ width, height, data }));
+      for (const [kind, bytes] of [['plain', png], ['exif', withExif(png)]] as const) {
+        await writeFile(join(assets, `${kind}-${name}.png`), bytes);
+        images.push({ id: `${kind}-${name}`, path: `${kind}-${name}.png` });
+      }
+    }
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 300, height: 300 }],
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    // A photo with rounded corners looks the same as a box trimmed to its edge, whose print alone would be cut out.
+    // Beside clear bars or a patch the alpha keeps the whole backdrop.
+    expect(rows.map(row => row.status)).toEqual(['prepared', 'prepared', 'held', 'held', 'held', 'held', 'held', 'held']);
+    for (const row of rows.slice(0, 2)) {
+      const shown = redecode({ format: 'png', bytes: await readFile(join(out, row.outputs[0]!.path)), encoder: { name: 'disk-reopen' } });
+      // The 280x240 product fills the 240 px frame, 206 px high. Taken as the outline, the whole photo would: a small product on grey.
+      const at = (x: number, y: number) => [...shown.rgba.subarray((y * 300 + x) * 4, (y * 300 + x) * 4 + 3)];
+      expect(at(150, 40), row.image.id).toEqual([255, 255, 255]);
+      expect(at(150, 58)[0], row.image.id).toBeLessThan(100);
+      expect(at(40, 150)[0], row.image.id).toBeLessThan(100);
+    }
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);
+
+it('centres a product beside its long shadow, notes a real cut but not lit backdrop, and draws near-solid alpha as solid', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'catalogue-shadow-place-'));
+  try {
+    const out = join(base, 'out'), assets = join(base, 'assets'), specFile = join(base, 'spec.json'), listings = join(base, 'listings.json');
+    await mkdir(assets);
+    const size = 1200;
+    const paints: Record<string, (x: number, y: number) => readonly number[]> = {
+      shadow: (x, y) => x >= 300 && x < 540 && y >= 240 && y < 900 ? [150, 60, 40] : x >= 540 && x < 810 && y >= 828 && y < 894 ? [200, 200, 200] : [250, 250, 250],
+      light: (x, y) => {
+        if (x >= 338 && x < 1050 && y >= 338 && y < 900) return [96, 44, 30];
+        const light = x < 338 ? Math.max(0, Math.min(1, (y - 188) / 300, (1088 - y) / 300)) : 0;
+        return [240 - Math.round(4 * light), 238 - Math.round(38 * light), 234 - Math.round(94 * light)];
+      },
+      cut: (x, y) => x < 1050 && y >= 338 && y < 900 ? [96, 44, 30] : [240, 238, 234],
+      noise: (x, y) => x >= 300 && x < 900 && y >= 300 && y < 900 ? [4, 4, 4, 251 + (x + y) % 5] : [0, 0, 0, 0],
+    };
+    for (const [name, paint] of Object.entries(paints)) {
+      const data = new Uint8Array(size * size * 4);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const [r, g, b, alpha = 255] = paint(x, y);
+        data.set([r!, g!, b!, alpha], (y * size + x) * 4);
+      }
+      await writeFile(join(assets, `${name}.png`), encodeRgba8Png({ width: size, height: size, data }));
+    }
+    await writeFile(listings, JSON.stringify({ listings: [{ id: 'case', title: 'Case', images: Object.keys(paints).map(id => ({ id, path: `${id}.png` })) }] }));
+    await writeFile(specFile, JSON.stringify({ version: 1, background: '#ffffff', format: 'png', quality: 95, sizes: [{ name: 'shop', width: 500, height: 500 }], shadow: 'keep',
+      framing: { rule: 'centre', margin: 0.1 }, mark: null, filename: '{imageId}-{size}.{ext}', blockingQc: ['segmentation'], stages: { separation: 'editor', tone: 'none' } }));
+    await cli(out, [], specFile, listings, assets);
+    const { rows } = await read(out);
+    const row = (id: string) => rows.find(entry => entry.image.id === id)!, cutNote = (id: string) => /product-touches-photo-edge\(left/u.test(JSON.stringify(row(id)));
+    expect([cutNote('cut'), cutNote('light')]).toEqual([true, false]);
+    const picture = async (id: string) => redecode({ format: 'png', bytes: await readFile(join(out, row(id).outputs[0]!.path)), encoder: { name: 'disk-reopen' } }).rgba;
+    const solid = await picture('noise'), rgba = await picture('shadow');
+    let lightest = 0;
+    for (let y = 100; y < 400; y++) for (let x = 100; x < 400; x++) lightest = Math.max(lightest, solid[(y * 500 + x) * 4]!);
+    expect(lightest).toBeLessThan(8);
+    let left = 500, right = 0, shaded = 0;
+    for (let i = 0; i < 500 * 500; i++) {
+      if (rgba[i * 4]! - rgba[i * 4 + 2]! > 60) { left = Math.min(left, i % 500); right = Math.max(right, i % 500); } else if (rgba[i * 4]! < 235) shaded++;
+    }
+    expect(Math.abs((left + right + 1) / 2 - 250)).toBeLessThan(3);
+    expect(shaded).toBeGreaterThan(500);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}, 55_000 * loadScale);
