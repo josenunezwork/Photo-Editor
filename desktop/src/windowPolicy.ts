@@ -5,7 +5,7 @@
 // What this file holds:
 // - the window's webPreferences (sandboxed, isolated, no Node, no spellcheck download);
 // - permission request/check handlers and the device handler (allow three permissions, main frame,
-//   app origin only);
+//   app origin only), and the one shape of file check Electron sends for the app's own page;
 // - navigation, redirect, frame-navigation and window-open guards, and webview denial;
 // - `will-download` saving into Downloads under a unique, sanitised name;
 // - the `gimpshop://` protocol handler: realpath containment in the web folder, MIME types, and the
@@ -110,19 +110,75 @@ export function decidePermission(
   return isAppUrl(details.requestingUrl);
 }
 
+/** The details of a permission check. A file check also says what is read or written. */
+export interface PermissionCheckDetails extends PermissionDetails {
+  readonly fileAccessType?: string;
+}
+
+/** The origin real Electron gives a check, with the slash the page's own `location.origin` lacks. */
+export const APP_CHECK_ORIGIN = `${DESKTOP_APP_ORIGIN}/`;
+
+/**
+ * True for exactly the file check Electron 45.7.0 sends for a page at the app address, as recorded from
+ * a running app: no contents, `gimpshop://app/`, `isMainFrame: false` and no page address. Every read of
+ * a dropped, chosen or remembered file asks it, and so does every write.
+ *
+ * Electron does not say which window or frame asks, so this shape alone is not proof of the app window.
+ * The caller must also hold `isAppPageAlone`. Any other shape is refused, so an Electron update that
+ * changes the values fails closed, and the smoke's `dropped-file-readable` check goes red.
+ *
+ * This rule cannot stop a frame of another address: Chromium lets such a frame read a file dropped on it
+ * without asking here at all (it may not write). Frames are stopped earlier, twice: by the navigation
+ * guard below and by the page's own headers (`default-src 'self'`, `frame-ancestors 'none'`). Keep both.
+ */
+export function isAppFileCheck(contents: unknown, permission: string, requestingOrigin: string, details: PermissionCheckDetails | undefined): boolean {
+  return permission === 'fileSystem' && contents === null && requestingOrigin === APP_CHECK_ORIGIN
+    && details?.isMainFrame === false && details.requestingUrl === undefined && details.embeddingOrigin === undefined
+    && (details.fileAccessType === 'readable' || details.fileAccessType === 'writable');
+}
+
+/** The part of Electron's WebContents that `isAppPageAlone` reads. */
+export interface PageContents {
+  isDestroyed(): boolean;
+  readonly session: unknown;
+  /** The page that is loaded, not one still being fetched. Electron throws here once the page has crashed. */
+  readonly mainFrame: { readonly url: string };
+}
+
+/**
+ * True while the app window shows the app and no other page shares its session. A file check names no
+ * window, so the shell looks for itself: with a second page there (a window, a webview, a hidden
+ * helper), nobody could tell whose check it is, and all are refused. A helper page therefore needs a
+ * session of its own. Developer tools are the one exception; they run no page of ours.
+ */
+export function isAppPageAlone(app: PageContents | null, all: readonly PageContents[]): boolean {
+  try {
+    if (app === null || app.isDestroyed() || !isAppUrl(app.mainFrame.url)) return false;
+    return all.every(other => other === app || other.isDestroyed() || other.session !== app.session
+      || other.mainFrame.url.startsWith('devtools://'));
+  } catch {
+    return false;
+  }
+}
+
 export interface PermissionSession<C> {
   setPermissionRequestHandler(handler: (contents: C, permission: string, callback: (granted: boolean) => void, details: PermissionDetails) => void): void;
-  setPermissionCheckHandler(handler: (contents: C | null, permission: string, requestingOrigin: string, details: PermissionDetails) => boolean): void;
+  setPermissionCheckHandler(handler: (contents: C | null, permission: string, requestingOrigin: string, details: PermissionCheckDetails) => boolean): void;
   setDevicePermissionHandler(handler: (details: unknown) => boolean): void;
 }
 
-export function applyPermissionPolicy<C>(session: PermissionSession<C>, isAppContents: (contents: C | null) => boolean): void {
+export function applyPermissionPolicy<C>(
+  session: PermissionSession<C>,
+  isAppContents: (contents: C | null) => boolean,
+  appPageIsAlone: () => boolean,
+): void {
   session.setPermissionRequestHandler((contents, permission, callback, details) => {
     callback(decidePermission(isAppContents(contents), permission, details));
   });
+  // Files are the only permission a check may grant. Copying asks through the request handler as well, and
+  // notices go through the shell's own `notify` section, so neither needs a yes here.
   session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => (
-    // A check carries the origin separately; both it and the requesting URL must be the app.
-    requestingOrigin === DESKTOP_APP_ORIGIN && decidePermission(isAppContents(contents), permission, details)
+    isAppFileCheck(contents, permission, requestingOrigin, details) && appPageIsAlone()
   ));
   session.setDevicePermissionHandler(() => false);
 }

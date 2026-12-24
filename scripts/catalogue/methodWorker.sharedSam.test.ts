@@ -1,34 +1,54 @@
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-/** Every SAM 3.1 child the runner starts, and how its stand-in program answers. */
-const sam = vi.hoisted(() => ({ children: [] as number[], seen: [] as string[] }));
+/**
+ * Every SAM 3.1 child the runner starts, and how its stand-in program answers. `received` holds the nouns a child has
+ * read; `overlapped` is set if a child starts while an earlier one still runs; `holdStart` keeps the next child from
+ * reporting ready.
+ */
+const sam = vi.hoisted(() => ({ children: [] as number[], seen: [] as string[], received: [] as string[],
+  processes: [] as ChildProcess[], overlapped: false, holdStart: false }));
+/** Lets the children answer the "held" requests they have read. */
+const answerHeld = () => { for (const child of sam.processes) if (child.connected) child.send('answer', () => undefined); };
 vi.mock('../generalImageWorker/sam31Runner', async importOriginal => {
   const actual = await importOriginal<typeof import('../generalImageWorker/sam31Runner')>();
   const { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } = await import('@/lib/segmentation/sam31Protocol');
   const hello = { kind: 'ready', version: SAM31_VERSION, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
     backend: 'mps', capabilities: ['interactive', 'text'] };
-  // A Node stand-in for sam31Native.py: answers each line after a short delay and dies on a request named "crash".
+  // A Node stand-in for sam31Native.py: answers each line after a short delay, answers "held" only when told to over
+  // its IPC channel, and dies on a request named "crash".
   const program = `
-    console.log(JSON.stringify(${JSON.stringify(hello)}));
+    if (process.argv[1] !== 'hold-start') console.log(JSON.stringify(${JSON.stringify(hello)}));
+    const held = [];
+    process.on('message', () => { for (const answer of held.splice(0)) answer(); });
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       const r = JSON.parse(line), source = r.source.sourceRef ?? r.source;
       if (r.text === 'crash') process.exit(3);
-      setTimeout(() => console.log(JSON.stringify({ version: r.version, requestId: r.requestId, sourceSha256: source.sha256,
+      const answer = () => console.log(JSON.stringify({ version: r.version, requestId: r.requestId, sourceSha256: source.sha256,
         width: source.width, height: source.height, modelId: ${JSON.stringify(SAM31_MODEL_ID)},
         checkpointSha256: ${JSON.stringify(SAM31_CHECKPOINT_SHA256)}, backend: 'mps', mode: r.mode,
         masks: [{ alpha8Base64: '/w==', score: 0.5, scoreKind: 'detector-confidence' }], detectedCount: 1, hasMore: false,
-        elapsedMs: { encode: 1, decode: 1 } })), r.text === 'slow' ? 300 : 20);
+        elapsedMs: { encode: 1, decode: 1 } }));
+      if (r.text === 'held') held.push(answer); else setTimeout(answer, 20);
+      process.send(r.text);
     });
   `;
+  const start = () => {
+    if (sam.processes.some(child => child.exitCode === null && child.signalCode === null)) sam.overlapped = true;
+    const child = spawn(process.execPath, ['-e', program, ...(sam.holdStart ? ['hold-start'] : [])], { stdio: ['pipe', 'pipe', 'pipe', 'ipc'] });
+    sam.holdStart = false;
+    sam.processes.push(child);
+    child.on('message', noun => sam.received.push(noun as string));
+    return child as ChildProcess as ChildProcessWithoutNullStreams;
+  };
   class Sam31Runner extends actual.Sam31Runner {
     constructor(options: ConstructorParameters<typeof actual.Sam31Runner>[0]) {
-      super({ ...options, verifyRuntime: async () => undefined, spawn: () => spawn(process.execPath, ['-e', program]),
+      super({ ...options, verifyRuntime: async () => undefined, spawn: start,
         onChildStarted: pid => sam.children.push(pid) });
     }
     override async segment(...args: Parameters<InstanceType<typeof actual.Sam31Runner>['segment']>) {
@@ -50,9 +70,13 @@ import {
   type MethodWorkerChild, type MethodWorkerParent,
 } from './methodWorker';
 
+/** Waits on the child process itself, which a busy machine may start slowly. */
+const WAIT = { timeout: 10_000, interval: 5 };
+
 const roots: string[] = [];
 beforeEach(async () => {
-  sam.children.length = 0; sam.seen.length = 0;
+  sam.children.length = 0; sam.seen.length = 0; sam.received.length = 0; sam.processes.length = 0;
+  sam.overlapped = false; sam.holdStart = false;
   const root = await mkdtemp(join(tmpdir(), 'method-shared-sam-')); roots.push(root);
   const settings = join(root, 'engine.json');
   await writeFile(settings, JSON.stringify({ 'sam31-python': '/trusted/python', 'sam31-checkpoint': '/trusted/model.pt', 'sam31-code-root': '/trusted/code' }));
@@ -147,47 +171,67 @@ async function openRun(workers: number, sharedSam: boolean, share = (port: Metho
   return { run, killers, subjectAdmission, close: async () => { await Promise.all(pool.map(worker => worker.close())); await parent.close(); } };
 }
 
+/** The run's shared port, naming each request in `arrived` as it joins the queue. */
+function recordArrivals(arrived: string[]) {
+  return (port: MethodSamPort) => {
+    const shared = shareMethodSegmenter(port);
+    return { ...shared, segment: (...args: Parameters<typeof shared.segment>) => {
+      if (args[0].mode === 'text') arrived.push(args[0].text);
+      return shared.segment(...args);
+    } };
+  };
+}
+
 it('answers photos in arrival order, one request at a time, each worker with its own answer', async () => {
-  const run = await openRun(4, true);
+  const arrived: string[] = [];
+  const run = await openRun(4, true, recordArrivals(arrived));
   try {
-    // Worker 0's slow photo arrives first; the others wait behind it rather than reaching the busy runner, then run
+    // Worker 0's photo arrives first; the others wait behind it rather than reaching the busy runner, then run
     // in the order they arrived. A photo's follow-up request keeps the child, which still holds that photo's encoding.
-    const first = run.run(0, 'slow,a2');
-    await vi.waitFor(() => expect(sam.seen).toEqual(['slow']));
+    const first = run.run(0, 'held,a2');
+    await vi.waitFor(() => expect(sam.received).toEqual(['held']), WAIT);
     const second = run.run(1, 'b1,b2');
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(arrived).toContain('b1'), WAIT);
     const third = run.run(2, 'c1');
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(arrived).toContain('c1'), WAIT);
     const fourth = run.run(3, 'd1');
-    expect(await first).toEqual({ answers: ['method-slow', 'method-a2'], sam31: true });
+    await vi.waitFor(() => expect(arrived).toContain('d1'), WAIT);
+    expect(sam.seen).toEqual(['held']);
+    answerHeld();
+    expect(await first).toEqual({ answers: ['method-held', 'method-a2'], sam31: true });
     expect(await second).toEqual({ answers: ['method-b1', 'method-b2'], sam31: true });
     expect(await third).toEqual({ answers: ['method-c1'], sam31: true });
     expect(await fourth).toEqual({ answers: ['method-d1'], sam31: true });
-    expect(sam.seen).toEqual(['slow', 'a2', 'b1', 'b2', 'c1', 'd1']);
+    expect(sam.seen).toEqual(['held', 'a2', 'b1', 'b2', 'c1', 'd1']);
     expect(sam.children).toHaveLength(1);
   } finally { await run.close(); }
 });
 
 it('drops a killed worker\'s requests, running or queued, without stalling the queue or crossing answers', async () => {
-  const run = await openRun(4, true);
+  const arrived: string[] = [];
+  const run = await openRun(4, true, recordArrivals(arrived));
   try {
-    // Killed while its request runs: the runner cancels it and drains the stale answer itself.
-    const doomed = run.run(0, 'slow,never');
-    await vi.waitFor(() => expect(sam.seen).toEqual(['slow']));
+    // Killed while its request runs: the child has read it, so the runner cancels it, keeps the child and drains the
+    // stale answer itself. The child answers only once told to, however slowly either process is scheduled.
+    const doomed = run.run(0, 'held,never');
+    await vi.waitFor(() => expect(sam.received).toEqual(['held']), WAIT);
     const waiting = run.run(1, 'c1');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(arrived).toEqual(['held', 'c1']), WAIT);
     run.killers[0]!();
     await expect(doomed).rejects.toThrow('method-worker-exited');
+    answerHeld();
     expect(await waiting).toEqual({ answers: ['method-c1'], sam31: true });
     // Killed while its request waits in the parent's queue: the request leaves the queue and never reaches SAM 3.1.
-    const ahead = run.run(2, 'slow,d2');
-    await vi.waitFor(() => expect(sam.seen.filter(noun => noun === 'slow')).toHaveLength(2));
+    const ahead = run.run(2, 'held,d2');
+    await vi.waitFor(() => expect(sam.received).toEqual(['held', 'c1', 'held']), WAIT);
     const queued = run.run(3, 'queued');
-    const after = run.run(1, 'c2');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await vi.waitFor(() => expect(arrived).toContain('queued'), WAIT);
+    const after = run.run(1, 'c2'); // behind "queued", so its answer proves that request's turn has passed
+    await vi.waitFor(() => expect(arrived).toContain('c2'), WAIT);
     run.killers[3]!();
     await expect(queued).rejects.toThrow('method-worker-exited');
-    expect(await ahead).toEqual({ answers: ['method-slow', 'method-d2'], sam31: true });
+    answerHeld();
+    expect(await ahead).toEqual({ answers: ['method-held', 'method-d2'], sam31: true });
     expect(await after).toEqual({ answers: ['method-c2'], sam31: true });
     expect(sam.seen).not.toContain('never');
     expect(sam.seen).not.toContain('queued');
@@ -195,11 +239,30 @@ it('drops a killed worker\'s requests, running or queued, without stalling the q
   } finally { await run.close(); }
 });
 
+it('replaces a child whose worker is killed while it still starts, and never runs two at once', async () => {
+  const arrived: string[] = [];
+  const run = await openRun(2, true, recordArrivals(arrived));
+  try {
+    // A child that is not serving yet is stopped with its request; the next request starts another after it has exited.
+    sam.holdStart = true;
+    const doomed = run.run(0, 'never');
+    await vi.waitFor(() => expect(sam.children).toHaveLength(1), WAIT);
+    const waiting = run.run(1, 'g1');
+    await vi.waitFor(() => expect(arrived).toEqual(['never', 'g1']), WAIT);
+    run.killers[0]!();
+    await expect(doomed).rejects.toThrow('method-worker-exited');
+    expect(await waiting).toEqual({ answers: ['method-g1'], sam31: true });
+    await vi.waitFor(() => expect(sam.received).toEqual(['g1']), WAIT);
+    expect(sam.children).toHaveLength(2);
+    expect(sam.overlapped).toBe(false);
+  } finally { await run.close(); }
+});
+
 it('gives every waiting worker the error when the shared child fails', async () => {
   const run = await openRun(3, true);
   try {
     const crashing = run.run(0, 'crash');
-    await vi.waitFor(() => expect(sam.seen).toEqual(['crash']));
+    await vi.waitFor(() => expect(sam.seen).toEqual(['crash']), WAIT);
     const waiters = [run.run(1, 'e1'), run.run(2, 'f1')];
     const [crashed, ...rest] = await Promise.all([crashing, ...waiters]);
     // The request in flight gets the runner's own error, as a worker's own child gives it today; the waiting requests
@@ -207,5 +270,6 @@ it('gives every waiting worker the error when the shared child fails', async () 
     expect(crashed!.answers).toEqual(['error:sam31-child-closed']);
     expect(rest.map(result => result!.answers)).toEqual([['method-e1'], ['method-f1']]);
     expect(sam.children).toHaveLength(2);
+    expect(sam.overlapped).toBe(false);
   } finally { await run.close(); }
 });

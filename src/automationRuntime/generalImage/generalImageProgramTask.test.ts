@@ -87,7 +87,12 @@ const openai = { provider: 'openai', model: 'gpt-image-1',
   executionRevision: 'openai-image-png-v5', maxCostMicrosPerCall: 1_500_000 };
 const gemini2K = { ...gemini, executionRevision: 'gemini-image-jpeg-full-frame-2k-v4' };
 
-it.each([false, true])('retains the local draft and requires a clean-source override for eligible scope (protected = %s)', async protectedPart => {
+it.each([
+  { protectedPart: false, laterWords: false },
+  { protectedPart: true, laterWords: false },
+  { protectedPart: false, laterWords: true },
+])('retains the local draft and offers a priced override only for eligible scope and the last typed request ($protectedPart, $laterWords)', async ({ protectedPart, laterWords }) => {
+  const priced = !protectedPart && !laterWords;
   const needsPaidPatch = vi.spyOn(paidPatchCompetition, 'measuredRemovalNeedsPaidPatch').mockReturnValue(true);
   onTestFinished(() => needsPaidPatch.mockRestore());
   const runFlow = flowModule.runLayerProgramFlow;
@@ -167,11 +172,12 @@ it.each([false, true])('retains the local draft and requires a clean-source over
   });
   onTestFinished(() => controller.dispose());
   await controller.start({ goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 },
-    sourceKey: 'photo', sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 2_000_000, maxModelCostMicros: 5_000_000 });
+    sourceKey: 'photo', sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 2_000_000, maxModelCostMicros: 5_000_000,
+    ...(laterWords ? { lastTyped: () => 'Make it brighter' } : {}) });
   const held = controller.getSnapshot();
   expect(imageEdit).not.toHaveBeenCalled();
   expect(held.notice, JSON.stringify({ phase: held.phase, summary: held.summary, error: held.error, journal: held.journal.map(row => row.summary) }))
-    .toMatchObject({ kind: 'needs-clean-source', imageBoundMicros: protectedPart ? 0 : 150_000 });
+    .toMatchObject({ kind: 'needs-clean-source', imageBoundMicros: priced ? 150_000 : 0 });
   expect(held.selectedCandidateId).not.toBeNull();
   expect(held.journal.some(row => row.summary.includes('reached=1 classP=0 classE=0 classH=1'))).toBe(true);
   expect(held.imageReceipts ?? []).toHaveLength(0);
@@ -179,7 +185,7 @@ it.each([false, true])('retains the local draft and requires a clean-source over
   expect(held.imageCostMicros).toBe(0);
   expect(held.modelCalls).toBe(1);
   expect(publish).not.toHaveBeenCalled();
-  if (protectedPart) {
+  if (!priced) {
     await controller.correct(GENERAL_IMAGE_FEASIBILITY_COPY.override);
     expect(imageEdit).not.toHaveBeenCalled();
     return;
@@ -302,7 +308,7 @@ it.each([
     pixels: encodeGeneralImagePixels(size.width, size.height, new Uint8Array(photo.length).fill(255))!,
     chargedMicros: 50_000, costStatus: 'actual', measurements: {}, summary: 'Generated the requested object.',
   });
-  await start({ goal: generalImageFollowupGoal(previous, reply, false) });
+  await start({ goal: generalImageFollowupGoal(previous, reply, false), lastTyped: () => reply });
   if (admitted) {
     expect(refusedRungs).not.toContain('source:generative');
     expect(imageEdit).toHaveBeenCalledOnce();

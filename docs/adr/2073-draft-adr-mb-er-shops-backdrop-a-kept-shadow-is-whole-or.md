@@ -1,4 +1,4 @@
-# Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product
+# ADR 2073 — Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product
 
 Status: draft (lane mb-er-shops-backdrop, 2026-12-23), decided by the lane under the owner's delegation.
 
@@ -43,5 +43,5 @@ Two kinds of leftover backdrop were delivered as finished pictures on photos tak
   there, and it opts in to the stroke filter, so a torn shadow is left out of its picture as well. It has no receipt that
   says so. Photo facts, the catalog checks and the Teach screens read outlines from the same reader.
 - Ask's background replacement and every caller that does not opt in to the stroke filter keep their exact pixels.
-- A saved Look must be qualified again. The four repairs for other shops' photos share one declaration and one renewal
-  (`scripts/methodLocalDigest/entries/declare/mb-er-shops-repairs.json`).
+- A saved Look must be qualified again. The four repairs for other shops' photos share one renewal, named in the lane's
+  saved-Look declaration.

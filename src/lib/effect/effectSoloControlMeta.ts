@@ -1,6 +1,7 @@
+import { adjustmentUnavailable } from '@/model/AdjustmentNode';
 import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
-import { EFFECT_SOLO_UNAVAILABLE_LUT_COPY } from '@/lib/effect/effectSoloPreviewCopy';
+import { EFFECT_SOLO_UNAVAILABLE_AREA_COPY, EFFECT_SOLO_UNAVAILABLE_LUT_COPY } from '@/lib/effect/effectSoloPreviewCopy';
 import type { Layer } from '@/model/Layer';
 
 export function effectSoloControlMeta(
@@ -45,9 +46,9 @@ export function effectSoloControlMeta(
     };
   }
 
-  if (node.disabledReason === 'missing-lut-asset' && !node.enabled) {
+  if (adjustmentUnavailable(node)) {
     return {
-      ...EFFECT_SOLO_UNAVAILABLE_LUT_COPY,
+      ...(node.disabledReason === 'missing-area' ? EFFECT_SOLO_UNAVAILABLE_AREA_COPY : EFFECT_SOLO_UNAVAILABLE_LUT_COPY),
       disabled: true,
     };
   }

@@ -248,6 +248,7 @@
   "setActiveEssentialPanel",
   "setActiveLayer",
   "setActiveTool",
+  "setAdjustmentArea",
   "setAdjustmentScope",
   "setAllGroupsCollapsed",
   "setAllPanelsCollapsed",

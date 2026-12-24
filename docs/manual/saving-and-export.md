@@ -188,6 +188,7 @@ The archive is a ZIP (deflate level 6) with a readable `manifest.json` plus bina
 - `masks/<id>.png` — one PNG per layer that has a mask.
 - `selection.png` — the live selection's coverage, when one exists.
 - `selections/<id>.bin` — the coverage bytes for each stored selection (up to 8 per document).
+- `areas/<id>.bin` — the coverage bytes for each area an adjustment keeps.
 - `profiles/source.icc` — the document's embedded source ICC profile, when the opened file had one.
 
 Saving, replacing or deleting a named selection marks the document unsaved and adds an Undo entry.

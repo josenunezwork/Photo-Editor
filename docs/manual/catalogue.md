@@ -118,12 +118,21 @@ animal that SAM also sees as a toy or sculpture is the product); without SAM it 
 mask. A photo the check cannot read is held as `person-check-unavailable`. Its stage outputs stay on disk but are
 not listed as released.
 
+When a photo is held because its product could not be outlined, a [second model](../OUTLINE_LOCAL_SETUP.md) on this
+device can try again, if you set one up. Its picture is only a draft: the photo stays held with
+its reasons, and `secondOutline` on the row says that nothing has checked that the whole product is there. The package
+leaves it out until you accept it on the review sheet.
+
 The command saves its listings, presentation spec, Look and exact `prepare-held-sources.json`
 list beside the `prepared/` and `method/` stage folders. `report.json` gives one row per photo,
 released paths relative to the output directory, original stage reasons, holds grouped by the check
 that held them (including `room-scene` and `source-too-small`; measured details stay in each row's
 reasons), and an `advisory` on released photos: `logo kept: removal unsafe`, or `the photo cuts the product off at the …`
-(see above). A photo that needs a larger original is listed only under
+(see above). With `--paid-outline`, a photo cut out with the service's outline stays held, also when the picture passed
+every check: no check can tell that such an outline holds the whole product. The picture is the photo's draft
+(`draft.stage` is `outline`), its `advisory` says what to look for, and the exit code is 2. Accept it on the review page
+to package it. A report from an older version may list such a picture as released; the review page and the package treat
+it as one you still have to look at. A photo that needs a larger original is listed only under
 `source-too-small`, and a room scene Method read as a busy scene only under `room-scene`; other groups can overlap,
 so use the top-level `held` count for the number of held photos. Originals with Prepare errors
 stay held. Method sees only held originals that Prepare has not already released.
@@ -413,8 +422,8 @@ path with the real output extension (`.jpg` from Prepare, `.png` from Method or 
 editable projects; pass `--include-gimpshop` to copy them too, or `--sku-map FILE` (a JSON object from
 release-relative source paths to unique portable SKUs) to name outputs by SKU. No format conversion is performed.
 It leaves out held photos, released pictures still marked for review (`smaller` or `overEnlarged` with `review`, a
-logo kept because removing it was unsafe, or a product the photo cuts off), pictures you rejected, and photos whose
-picture changed after you answered.
+service's outline in an older report, a logo kept because removing it was unsafe, or a product the photo cuts off),
+pictures you rejected, and photos whose picture changed after you answered.
 A held draft or a marked picture goes in once you accept it on the review page. The receipt lists the photos left out
 under `leftOut`, with the reason, and the summary names them.
 It prints the JSON receipt to stdout and a short summary to stderr; exit **0** means every photo is in the package,

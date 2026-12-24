@@ -64,6 +64,8 @@ export interface OversizedDocumentPlan {
   readonly document: Document;
   readonly viewport: SavedViewport | null;
   readonly savedSelections: readonly SavedSelection[];
+  /** The `.gimpshop` version, which says how its selection and its adjustments belong together; null for other files. */
+  readonly projectVersion: number | null;
   readonly pictures: readonly OversizedPicture[];
   readonly selection: { readonly asset: string; readonly width: number; readonly height: number; readonly feather: number } | null;
   readonly selectionLeftOut: boolean;
@@ -192,6 +194,7 @@ export async function planOversizedDocument(file: File, kind: OversizedKind, bud
     },
     viewport: source.viewport,
     savedSelections: source.savedSelections,
+    projectVersion: source.projectVersion,
     pictures,
     selection: selectionLeftOut ? null : selection,
     selectionLeftOut,
@@ -226,6 +229,8 @@ interface OversizedSource {
   readonly document: Document;
   readonly viewport: SavedViewport | null;
   readonly savedSelections: readonly SavedSelection[];
+  /** The `.gimpshop` version, which says how its selection and its adjustments belong together; null for other files. */
+  readonly projectVersion: number | null;
   readonly selection: OversizedDocumentPlan['selection'];
   readonly assets: ReadonlyMap<string, { readonly raster: string | null; readonly mask: string | null }>;
   readonly fixedBytes: number;
@@ -265,6 +270,7 @@ async function readProject(file: File): Promise<OversizedSource> {
     document: project.document,
     viewport: project.viewport,
     savedSelections: project.savedSelections,
+    projectVersion: manifest.version,
     selection,
     assets: new Map(manifest.layers.flatMap((layer) => {
       const raster = layer.type === 'raster' ? layer.rasterAsset : null;
@@ -291,6 +297,7 @@ async function readOpenRaster(file: File): Promise<OversizedSource> {
     document: project.document,
     viewport: null,
     savedSelections: [],
+    projectVersion: null,
     selection: null,
     assets: new Map(Object.entries(project.layerAssets).map(([id, raster]) => [id, { raster, mask: null }])),
     fixedBytes: archive.entries.get(OPEN_RASTER_STACK_PATH)!.size,

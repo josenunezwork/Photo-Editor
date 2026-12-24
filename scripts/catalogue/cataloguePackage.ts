@@ -17,7 +17,7 @@ const MAX_REPORT_BYTES = 64 * 1024 ** 2;
 const MAX_OUTPUT_BYTES = 128 * 1024 ** 2;
 const MAX_SKU_MAP_BYTES = 8 * 1024 ** 2;
 
-export type CataloguePackageRoute = 'prepare' | 'method' | 'outline';
+export type CataloguePackageRoute = 'prepare' | 'method' | 'outline' | 'second-outline';
 
 export interface CataloguePackageOptions {
   /** Finished flat or `--recursive` catalogue release directory. */
@@ -89,7 +89,7 @@ export interface CataloguePackageResult {
   /** Number of files written to the package (images, plus sidecars when `includeGimpshop` is true). */
   readonly packagedFiles: number;
   /** Packaged image counts by release route. */
-  readonly byRoute: Readonly<Record<CataloguePackageRoute, number>>;
+  readonly byRoute: Readonly<Record<Exclude<CataloguePackageRoute, 'second-outline'>, number> & { 'second-outline'?: number }>;
   /** Packaged image counts by lowercase format extension (for example `{ jpg: 4, png: 2 }`). */
   readonly byFormat: Readonly<Record<string, number>>;
   readonly includeGimpshop: boolean;
@@ -185,7 +185,7 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
     });
     const { draft, smaller, overEnlarged } = item;
     if (draft !== undefined && !(isRecord(draft) && Array.isArray(draft.outputs)
-      && (draft.stage === 'prepare' || draft.stage === 'method' || draft.stage === 'outline'))) {
+      && (draft.stage === 'prepare' || draft.stage === 'method' || draft.stage === 'outline' || draft.stage === 'second-outline'))) {
       throw new Error(`Invalid draft for ${JSON.stringify(source)} in ${pathLabel}.`);
     }
     rows.push({
@@ -195,12 +195,12 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
       outputs: parseOutputs(item.outputs),
       reasons: Array.isArray(item.reasons) ? item.reasons.filter(reason => typeof reason === 'string') : [],
       sourceSha256: typeof item.sourceSha256 === 'string' ? item.sourceSha256 : null,
-      ...(draft ? { draft: { stage: draft.stage as 'prepare' | 'method' | 'outline', outputs: parseOutputs(draft.outputs as unknown[]) } } : {}),
+      ...(draft ? { draft: { stage: draft.stage as CataloguePackageRoute, outputs: parseOutputs(draft.outputs as unknown[]) } } : {}),
       // A mark of any shape counts: one this version cannot read must not pass as finished.
       ...(item.advisory ? { advisory: String(item.advisory) } : {}),
       ...(smaller ? { smaller: { note: isRecord(smaller) ? String(smaller.note) : 'smaller', review: !isRecord(smaller) || Boolean(smaller.review) } } : {}),
       ...(overEnlarged ? { overEnlarged: { note: isRecord(overEnlarged) ? String(overEnlarged.note) : 'enlarged' } } : {}),
-      paidOutline: item.paidOutline === true,
+      paidOutline: Boolean(item.paidOutline),
     });
   }
   const skippedPhotos = typeof value.skippedPhotos === 'number' && Number.isSafeInteger(value.skippedPhotos) && value.skippedPhotos >= 0
@@ -485,7 +485,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
 
   const forbidden = [releaseRoot, ...inputs, ...(resolvedSkuMapPath ? [resolvedSkuMapPath] : [])];
   const skippedPhotos = treeSkippedPhotos ?? flatSkippedPhotos;
-  const byRoute: Record<CataloguePackageRoute, number> = { prepare: 0, method: 0, outline: 0 };
+  const byRoute: { -readonly [route in keyof CataloguePackageResult['byRoute']]: number } = { prepare: 0, method: 0, outline: 0 };
   const byFormat: Record<string, number> = {};
   const files: PackagedFileEntry[] = [];
 
@@ -511,7 +511,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
       const bytes = await readVerifiedOutput(item);
       writer.add(item.name, { bytes });
       if (item.kind === 'image') {
-        byRoute[item.route]++;
+        byRoute[item.route] = (byRoute[item.route] ?? 0) + 1;
         byFormat[item.format] = (byFormat[item.format] ?? 0) + 1;
       }
       files.push({
@@ -590,7 +590,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     await writeVerifiedMethodArchive(targetPath, new Blob([Uint8Array.from(bytes)]));
     totalBytes += bytes.byteLength;
     if (item.kind === 'image') {
-      byRoute[item.route]++;
+      byRoute[item.route] = (byRoute[item.route] ?? 0) + 1;
       byFormat[item.format] = (byFormat[item.format] ?? 0) + 1;
     }
     files.push({
@@ -649,8 +649,8 @@ function leftOutText(leftOut: readonly PackageLeftOut[]): string[] {
 
 /** Plain-English terminal summary for stderr; stdout carries the structured JSON receipt. */
 export function formatCataloguePackageSummary(result: CataloguePackageResult): string {
-  const routes = (['prepare', 'method', 'outline'] as const)
-    .filter(route => result.byRoute[route] > 0)
+  const routes = (['prepare', 'method', 'outline', 'second-outline'] as const)
+    .filter(route => (result.byRoute[route] ?? 0) > 0)
     .map(route => `${result.byRoute[route]} ${route}`)
     .join(', ');
   const formats = Object.entries(result.byFormat)

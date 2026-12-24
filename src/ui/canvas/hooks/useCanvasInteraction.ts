@@ -9749,7 +9749,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
         const offsets = frameSet
-          ? Object.fromEntries([...frameSet.members, ...frameSet.masks].map(({ id, offset }) => [id, { ...offset }]))
+          ? Object.fromEntries([...frameSet.members, ...frameSet.masks, ...frameSet.areas].map(({ id, offset }) => [id, { ...offset }]))
           : moveTargetOffsets(currentDocument, layer, editKind === 'mask' ? layer.id : undefined, selection);
         const after = updateMovedLayerOffsets(currentDocument, offsets, dx, dy, editKind === 'mask' ? layer.id : undefined);
         const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;

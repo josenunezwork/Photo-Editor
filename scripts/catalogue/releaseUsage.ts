@@ -22,6 +22,8 @@ The fallback Look enlarges a product by at most 1.5x to fill the frame. One that
   enlarged past the limit, or shown well under the usual size, is marked for review.
 A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
+A photo held because its product could not be outlined can get a second try from another model on this device, if you
+  set one up (docs/OUTLINE_LOCAL_SETUP.md). Its picture is a draft to look at: the photo stays held until you accept it.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
 Method learns shared marks and captions from every original in the folder; release sets that itself.
 --brand-marks FILE  Reuse a saved brand-mark file (created with --save-brand-marks) instead of learning marks
@@ -34,7 +36,8 @@ Method learns shared marks and captions from every original in the folder; relea
 --dry-run  Validates the input, Look and output folder, prints the plan as JSON, writes nothing to --out.
 --paid-outline --spend-cap USD  Off by default. For photos Method holds because no on-device outline separates the
   product, sends one 1K copy of the photo to Google (gemini-nano-banana-3) and uses only the outline of the reply;
-  the output's pixels still come from your original. Before the first call it
+  the picture's pixels still come from your original. That picture is a draft: nothing can tell that such an outline holds
+  the whole product, so the photo stays held until you accept it with catalogue:review. Before the first call it
   prints how many photos would be sent and the most they can cost. The price of a call is reserved before it starts,
   the real cost is read from the reply, and no call starts that could pass the cap. The cap is in US dollars, has no
   default, and counts every earlier run of the same --out. --paid-outline-max N also limits how many photos one

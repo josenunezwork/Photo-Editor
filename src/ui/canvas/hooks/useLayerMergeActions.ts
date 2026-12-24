@@ -251,9 +251,15 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
     rollBackLiveRasterGesture();
     if (beforeDocument.width * beforeDocument.height <= ASYNC_LAYER_MERGE_MIN_PIXELS) {
       compositor.invalidate();
-      const pixels = withExactMergeReadback(compositor, () =>
-        readPixelOnlyDocumentOutput('flatten', readTarget, (target) => compositor.readCompositePixelsSrgb(target)),
-      );
+      let pixels: ReadbackPixels;
+      try {
+        pixels = withExactMergeReadback(compositor, () =>
+          readPixelOnlyDocumentOutput('flatten', readTarget, (target) => compositor.readCompositePixelsSrgb(target)),
+        );
+      } catch {
+        showToast(EDITOR_ERROR.merge, 'error');
+        return;
+      }
       commitWithPixels(pixels);
       return;
     }

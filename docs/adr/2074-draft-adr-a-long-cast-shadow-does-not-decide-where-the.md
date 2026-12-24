@@ -1,4 +1,4 @@
-# Draft ADR: a long cast shadow does not decide where the product stands
+# ADR 2074 — Draft ADR: a long cast shadow does not decide where the product stands
 
 Date: 2026-12-23
 

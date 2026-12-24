@@ -14,6 +14,7 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
     const engine = await (0, eval)('import("/src/engine/Compositor.ts")') as typeof import('./Compositor');
     const blend = await (0, eval)('import("/src/engine/blendReference.ts")') as typeof import('./blendReference');
     const selections = await (0, eval)('import("/src/model/Selection.ts")') as typeof import('@/model/Selection');
+    const areas = await (0, eval)('import("/src/model/AdjustmentArea.ts")') as typeof import('@/model/AdjustmentArea');
     type Layer = import('@/model/Layer').Layer;
     type Effect = import('@/model/AdjustmentNode').AdjustmentNode;
     const width = 9, height = 5, count = width * height;
@@ -65,6 +66,12 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
       }
       return layer;
     };
+    /** The same layer with its adjustments made inside `selection`. */
+    const inArea = (layer: Layer, selection: import('@/model/Selection').Selection): Layer => {
+      const stamped = areas.stampAdjustmentAreas({ layers: [layer], width, height, selection }, layer, layer.effects);
+      if (!stamped.ok) throw new Error(stamped.message);
+      return { ...layer, effects: stamped.nodes };
+    };
     // The oracle reads the native *unmasked completed stack*, then mixes its channels on the CPU.
     // Fractional samples allow one destination storage step (half-float ULP or RGBA8 LSB), covering
     // storage rounding and GLSL/JS arithmetic only. Exactly 0/1 coverage must be bit-identical.
@@ -86,10 +93,10 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
         checkedChannels++;
       }
     };
-    const checkLayer = (prefix: Layer[], layer: Layer, coverage = patterns[0], selection: import('@/model/Selection').Selection | null = null) => {
-      const base = read(prefix, selection);
-      const full = read([...prefix, { ...layer, hasMask: false, opacity: 1 }], selection);
-      const actual = read([...prefix, layer], selection);
+    const checkLayer = (prefix: Layer[], layer: Layer, coverage = patterns[0]) => {
+      const base = read(prefix);
+      const full = read([...prefix, { ...layer, hasMask: false, opacity: 1 }]);
+      const actual = read([...prefix, layer]);
       checkMix(actual, base, full, coverage.map(value => value * layer.opacity), layer.id);
       return actual;
     };
@@ -174,13 +181,21 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
         checkLayer([raster], layer, sampled);
       } else if (input.scenario === 'selection') {
         const selected = selections.createSelectionFromMask(width, height, Float32Array.from(patterns[1]));
-        const layer = adjustment('selection-and-layer-mask');
-        const actual = checkLayer([raster], layer, patterns[0], selected);
-        different(actual, read([raster, layer]), 'Ordinary selection still affects the native effect stack');
-        // An existing selection clips each effect. It is not silently repurposed as the final layer mask.
-        const unmaskedSelected = read([raster, { ...layer, hasMask: false }], selected);
-        const selectedOnlyAtEnd = adjustment('incorrect-final-selection', stack, patterns[1]);
-        different(unmaskedSelected, read([raster, selectedOnlyAtEnd]), 'Selection remains per-effect');
+        const alternate = selections.createSelectionFromMask(width, height, Float32Array.from(patterns[2]));
+        const whole = adjustment('area-and-layer-mask');
+        const layer = inArea(whole, selected);
+        const actual = checkLayer([raster], layer);
+        different(actual, read([raster, whole]), 'The area an adjustment was made in still limits the native effect stack');
+        // Whatever is selected now changes no pixel.
+        for (const live of [selected, alternate]) equal(read([raster, layer], live), actual, 'The live selection leaves a recorded area alone');
+        // Each effect is mixed by the area with what lay under that effect.
+        const base = read([raster]);
+        for (const effect of stack) {
+          const one = adjustment(`one-${effect.type}`, [effect], null);
+          checkMix(read([raster, inArea(one, selected)]), base, read([raster, one]), patterns[1], `Area of one ${effect.type}`);
+        }
+        // An area clips each effect. It is not silently repurposed as the final layer mask.
+        different(read([raster, { ...layer, hasMask: false }]), read([raster, adjustment('incorrect-final-area', stack, patterns[1])]), 'Area remains per-effect');
       } else if (input.scenario === 'selection-independent') {
         const selected = selections.createSelectionFromMask(width, height, Float32Array.from(patterns[1], value => value >= 0.5 ? 1 : 0));
         const alternate = selections.createSelectionFromMask(width, height, Float32Array.from(selected.data, value => 1 - value));
@@ -197,7 +212,10 @@ async function runFixture(page: Page, fallback: boolean, scenario: Case) {
           equal(read([raster, layer], selected), withoutSelection, 'Independent masked adjustment ignores current selection');
           equal(read([raster, layer], alternate), withoutSelection, 'Independent masked adjustment survives selection change');
           different(withoutSelection, read([raster]), 'Independent mask retains visible effect');
-          if (index === 0) different(read([raster, { ...layer, adjustmentSelection: undefined }], selected), withoutSelection, 'Opposite selection would wrongly clip the protected-region edit');
+          const unmarked = { ...layer, adjustmentSelection: undefined };
+          for (const live of [selected, alternate]) equal(read([raster, unmarked], live), withoutSelection, 'An unmarked adjustment ignores the live selection too');
+          // The mask is the exact opposite of the area here, so together they leave nothing to change.
+          if (index === 0) equal(read([raster, inArea(unmarked, selected)]), read([raster]), 'An area opposite to the mask changes no pixel');
         }
         equal(Array.from(selected.data), before, 'Source document selection is unchanged');
       } else if (input.scenario === 'clipping') {

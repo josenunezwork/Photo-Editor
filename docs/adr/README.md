@@ -389,3 +389,12 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2064 | [Draft ADR — A batch run says whether it lives, and one Ctrl+C stops it cleanly](2064-draft-adr-a-batch-run-says-whether-it-lives-and-one-ctrl-c.md) |
 | 2065 | [ADR — Draft — A look said with a crop or turn keeps a white background unless that would leave a seam in the product](2065-adr-draft-a-look-said-with-a-crop-or-turn-keeps-a-white.md) |
 | 2066 | [Draft ADR ask-wholestop: a marked-area request asks before the whole photo leaves, whatever it costs](2066-draft-adr-ask-wholestop-a-marked-area-request-asks-before.md) |
+| 2067 | [Draft ADR: an adjustment belongs to the area it was made in](2067-draft-adr-an-adjustment-belongs-to-the-area-it-was-made-in.md) |
+| 2068 | [In a follow-up chain, only the person's newest words may ask for a paid picture](2068-in-a-follow-up-chain-only-the-person-s-newest-words-may-ask.md) |
+| 2069 | [Draft ADR — A font counts as there only when the device draws it](2069-draft-adr-a-font-counts-as-there-only-when-the-device-draws.md) |
+| 2070 | [Draft ADR mb-er-desk-files: the desktop app's own page may use the files a person gives it](2070-draft-adr-mb-er-desk-files-the-desktop-app-s-own-page-may.md) |
+| 2071 | [ADR draft (mb-er-paid-outline-look): a picture with a paid outline is a draft, never a release](2071-adr-draft-mb-er-paid-outline-look-a-picture-with-a-paid.md) |
+| 2072 | [Draft ADR — the Mac app gives project work one memory budget from the Mac's real RAM](2072-draft-adr-the-mac-app-gives-project-work-one-memory-budget.md) |
+| 2073 | [Draft ADR mb-er-shops-backdrop: a kept shadow is whole or left out, and backdrop is never kept as product](2073-draft-adr-mb-er-shops-backdrop-a-kept-shadow-is-whole-or.md) |
+| 2074 | [Draft ADR: a long cast shadow does not decide where the product stands](2074-draft-adr-a-long-cast-shadow-does-not-decide-where-the.md) |
+| 2075 | [ADR draft (mb-er-second-outline): a second outline is a draft, never a release](2075-adr-draft-mb-er-second-outline-a-second-outline-is-a-draft.md) |

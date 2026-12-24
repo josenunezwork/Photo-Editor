@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { Blob as NodeBlob } from 'node:buffer';
+import { renderHook } from '@testing-library/react';
+import { unzipSync } from 'fflate';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { Compositor } from '@/engine/Compositor';
+import { AdjustmentAreaRefusedError } from '@/engine/ops/adjustmentAreaTextures';
+import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
+import { downloadBlob } from '@/lib/export/encode';
+import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import { createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { clearProjectDocumentLinks } from '@/ui/projects/projectDocumentLinkage';
+import { PROJECT_LINKED_COPY as COPY } from '@/ui/projects/projectLinkedCopy';
+import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
+import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
+
+vi.mock('@/lib/export/encode', async (original) => ({ ...await original<typeof import('@/lib/export/encode')>(), downloadBlob: vi.fn() }));
+
+const editor = useEditorStore.getState(), library = useLibraryStore.getState();
+const pixels = (value: number) => ({ width: 2, height: 2, data: new Uint8Array(16).fill(value) });
+let document: Document;
+
+/** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
+function app() {
+  const card = { refuses: true, small: true };
+  const compositorRef = { current: {
+    readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149); },
+    readLayerPixelsSrgb: () => pixels(71),
+    readMaskPixelsSrgb: () => null,
+  } as unknown as Compositor };
+  const showToast = vi.fn();
+  const ref = <T,>(current: T) => ({ current });
+  const tabs = { get current() { return useDocumentTabsStore.getState().tabs; }, set current(next: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(next); } };
+  const ports = {
+    document, documentTabsRef: tabs, activeDocumentTabIdRef: ref('source'), compositorRef, showToast,
+    documentFileHandlesRef: ref(new Map()), documentFileHandleDocumentsRef: ref(new Map()), pendingHandlesRef: ref(new Map()),
+    captureRecentAssetRef: ref(vi.fn()), latestRecentCaptureTokensRef: ref(new Map()), activeRecentCaptureTokensRef: ref(new Set()),
+    recentCapturePredecessorsRef: ref(new WeakMap()), recentCaptureStatesRef: ref(new Map()), deferHeavyWorkRef: ref(new Set()), dirtyRef: ref(false),
+    activeSpatialContentAwareFillLeaseRef: ref(null), activeSpatialDocumentIsolationRef: ref(null), saveInFlightRef: ref(new Set()),
+    inlineTextEditRef: ref(null), interactionRef: ref(null), liquifyRef: ref(null), moveRef: ref(null), strokeRef: ref(null), cloneRef: ref(null),
+    tabOperationBusyRef: ref(false), tabTransitionRef: ref(false), fileInputRef: ref(null), filePickerModeRef: ref('open'),
+    normalizeProjectFileName: (name: string) => name, isPhotoshop: () => false,
+    sourceDocumentDraftIsActive: () => false, sourceDocumentEditIsActive: () => false,
+    librarySnapshotIdentityMatches: (live: Document | null, expected: Document) => live === expected,
+  };
+  const io = renderHook(() => useDocumentIO(ports as unknown as DocumentIOPorts)).result;
+  const lifecycle = renderHook(() => useDocumentLifecycle(ports as unknown as DocumentLifecyclePorts)).result;
+  const save = () => saveCurrentDocument({
+    captureLibrarySnapshot: io.current.captureLibrarySnapshot, showToast, saveProject: vi.fn(),
+    snapshotComposite: async () => card.refuses && card.small ? null : { dataUrl: 'data:image/png;base64,YQ==' },
+  } as unknown as CanvasActions);
+  return { card, save, saveFile: () => lifecycle.current.saveProject('photo.gimpshop'), showToast };
+}
+const photos = async () => (await loadProjectsStrict()).flatMap(project => project.documents);
+/** Every stored pixel record and version, whether or not a project names it. */
+const versions = async () => {
+  const { listProjectSnapshotCasHashes } = await import('@/lib/library/projectDocuments');
+  return [...await listProjectSnapshotCasHashes()].sort();
+};
+
+beforeEach(() => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  vi.stubGlobal('Blob', NodeBlob);
+  clearProjectDocumentLinks();
+  document = createDocument({ id: 'photo', name: 'Photo', width: 2, height: 2, layers: [createRasterLayer({ id: 'product', name: 'Product', width: 2, height: 2 })] });
+  useLibraryStore.setState({ projects: [], hydrated: true });
+  useEditorStore.getState().setDocument(document, { dirty: true });
+  useEditorStore.setState({ hubOpen: false });
+  useDocumentTabsStore.getState().publish([{ ...createEmptyDocumentTab('source'), kind: 'document', title: 'Photo', dirty: true,
+    session: useEditorStore.getState().captureDocumentSession() }], 'source');
+});
+afterEach(() => {
+  clearProjectDocumentLinks(); vi.mocked(downloadBlob).mockReset(); useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  useEditorStore.setState(editor, true); useLibraryStore.setState(library, true); vi.unstubAllGlobals();
+});
+
+it.each([true, false])('stores nothing, says why, and saves normally once the card recovers (small picture refused: %s)', async (small) => {
+  const { card, save, showToast } = app();
+  card.small = small;
+  for (let attempt = 0; attempt < 2; attempt += 1) expect(await save()).toBe(false);
+  expect(showToast.mock.calls.map(([message, tone]) => [message, tone] as unknown)).toEqual([[COPY.pictureRefused, 'error'], [COPY.pictureRefused, 'error']]);
+  expect(await photos()).toEqual([]);
+  expect(await versions()).toEqual([]);
+
+  card.refuses = false;
+  expect(await save()).toBe(true);
+  expect(await photos()).toHaveLength(1);
+});
+
+it.each([true, false])('leaves the earlier version as it was, and adds the new one once the card recovers (small picture refused: %s)', async (small) => {
+  const { card, save, showToast } = app();
+  card.small = small;
+  card.refuses = false;
+  expect(await save()).toBe(true);
+  const before = await loadProjectsStrict(), stored = await versions();
+  useEditorStore.setState({ document: { ...document, revision: document.revision + 1 } });
+
+  card.refuses = true;
+  expect(await save()).toBe(false);
+  expect(showToast.mock.lastCall!.slice(0, 2)).toEqual([COPY.pictureRefused, 'error']);
+  expect(await loadProjectsStrict()).toEqual(before);
+  expect(await versions()).toEqual(stored);
+
+  card.refuses = false;
+  expect(await save()).toBe(true);
+  expect((await photos())[0]!.versions).toHaveLength(1);
+});
+
+it('still saves the whole photo to a project file while the card refuses', async () => {
+  const { saveFile } = app();
+  expect(await saveFile()).toBe(true);
+  expect(downloadBlob).toHaveBeenCalledOnce();
+  const file = unzipSync(new Uint8Array(await vi.mocked(downloadBlob).mock.calls[0]![0].arrayBuffer()));
+  expect(Object.keys(file).filter(name => name.endsWith('.png'))).toHaveLength(1);
+});
