@@ -159,16 +159,17 @@ export interface FullScreenWindow {
   isFullScreen(): boolean;
   setFullScreen(on: boolean): void;
   readonly webContents: {
-    on(event: 'before-input-event', listener: (event: { preventDefault: () => void }, input: { type: string; key: string; control: boolean; meta: boolean }) => void): unknown;
+    on(event: 'before-input-event', listener: (event: { preventDefault: () => void }, input: { type: string; key: string; control: boolean; meta: boolean; shift: boolean; alt: boolean; isAutoRepeat: boolean }) => void): unknown;
   };
 }
 
 /** Control+Cmd+F is macOS's own key for full screen. The page would hear Cmd+F in it and repeat the last filter. */
 export function keepFullScreenKey(window: FullScreenWindow): void {
   window.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || !input.control || !input.meta || input.key.toLowerCase() !== 'f') return;
+    if (input.type !== 'keyDown' || !input.control || !input.meta || input.shift || input.alt || input.key.toLowerCase() !== 'f') return;
+    // A held key repeats: the page must not hear the repeats either.
     event.preventDefault();
-    window.setFullScreen(!window.isFullScreen());
+    if (!input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
   });
 }
 
