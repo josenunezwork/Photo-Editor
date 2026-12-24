@@ -28,7 +28,7 @@ const EAGER_GLOB = /import\.meta\.glob(?:<\w+>)?\(\s*'(\/[^'*?{}[\]!]+)'\s*,\s*\
  */
 export function globbedFiles(path, source) {
   const rest = source.replace(EAGER_GLOB, '');
-  if (/\bmeta\b/.test(rest) && /\bglob/.test(rest)) throw new Error(`${path} uses import.meta.glob in a way the batch build does not know`);
+  if (/\bmeta\b/.test(rest) && /\bglob\b/.test(rest)) throw new Error(`${path} uses import.meta.glob in a way the batch build does not know`);
   return [...source.matchAll(EAGER_GLOB)].map(match => match[1]?.slice(1) ?? '');
 }
 
