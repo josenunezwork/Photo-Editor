@@ -336,7 +336,7 @@ describe('the words the tools use today', () => {
     const page = await readFile('docs/run-contract.md', 'utf8');
     const cells = page.split('\n').find(line => line.startsWith('| Paid outline |'))!.split('|').slice(2, 6).map(cell => cell.trim());
     const listed = Object.fromEntries((['pass', 'look', 'held', 'failed'] as const).flatMap((verdict, index) => cells[index]!.split(', ').filter(Boolean).map(word => [word, verdict])));
-    expect(listed).toEqual({ admitted: 'look', refused: 'held', 'not-sent': 'held', failed: 'failed' });
+    expect(listed).toEqual({ admitted: 'look', refused: 'held', 'not-sent': 'held', 'kept-here': 'held', failed: 'failed' });
     for (const [word, verdict] of Object.entries(listed)) expect(runAnswer('paidOutline', word), word).toMatchObject({ verdict });
   });
 

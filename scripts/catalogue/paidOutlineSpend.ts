@@ -50,6 +50,8 @@ export interface PaidOutlineLedger {
   earlierCall(id: string): 'open' | 'charged' | null;
   /** Charges in full a reservation an earlier run left open, so a repeat has its own beside it. Both count. */
   chargeEarlier(id: string): Promise<void>;
+  /** The cap the last recorded hold or charge was made under; null for a new ledger. */
+  lastCapMicros(): number | null;
   close(): Promise<void>;
 }
 
@@ -67,12 +69,14 @@ export async function openPaidOutlineLedger(path: string, capMicros: number, spe
   const share = (event: SpendEvent, id: string, micros: number, at: string) => recordSpend(spendLog, { event, tool: 'paid-outline', run: spendRunKey(dirname(path)),
     call: spendCallKey('paid-outline', spendRunKey(dirname(path)), id, 1, held.get(id)!.at), micros, reservedMicros: held.get(id)!.micros, at });
   let settled = 0;
+  let lastCap: number | null = null;
   let queue: Promise<void> = Promise.resolve();
   const apply = (entry: LedgerEntry) => {
     if (typeof entry.id !== 'string' || !Number.isSafeInteger(entry.micros) || entry.micros < 0) throw new Error('Invalid paid outline ledger entry.');
     if (entry.event === 'reserved' && !open_.has(entry.id)) open_.set(entry.id, entry.micros);
     else if (entry.event === 'settled' && open_.has(entry.id)) { open_.delete(entry.id); settled += entry.micros; if (entry.micros > 0) charged.add(entry.id); }
     else throw new Error('Invalid paid outline ledger sequence.');
+    if (Number.isSafeInteger(entry.capMicros)) lastCap = entry.capMicros;
   };
   const committed = () => settled + [...open_.values()].reduce((a, b) => a + b, 0);
   const append = (entry: LedgerEntry) => {
@@ -108,6 +112,7 @@ export async function openPaidOutlineLedger(path: string, capMicros: number, spe
       return true;
     },
     settle,
+    lastCapMicros: () => lastCap,
     close: async () => { await queue.catch(() => undefined); await file.close(); },
   };
 }

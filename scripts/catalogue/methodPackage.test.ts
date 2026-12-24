@@ -452,7 +452,7 @@ function releasePorts(spec: StubSpec) {
     },
     ...(outlineSet.size
       ? {
-          outline: async ({ out }: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros: number; maxPhotos?: number }) => ({
+          outline: async ({ out }: { input: string; out: string; rows: readonly MethodRunRow[]; capMicros?: number; maxPhotos?: number }) => ({
             admittedSources: [...outlineSet],
             mattes: join(out, 'outline', 'mattes'),
             summary: {

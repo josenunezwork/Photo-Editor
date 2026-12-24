@@ -2,6 +2,8 @@ import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineProbeInput, EngineProbeResult } from './runEngineProbe';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import { parseGeneralImagePairing } from '@/lib/automation/generalImage/discovery';
+import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
+import { qualityEngineLink } from '@/lib/run/quality/engineLink';
 import { setEngineLinkTaker } from '@/lib/shell/engineOffer';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 
@@ -45,6 +47,7 @@ const notify = () => { for (const listener of listeners) listener(); };
 const publish = (value: EngineConnection) => {
   if (value.phase === 'connected' && !current.seen) { try { localStorage.setItem(ENGINE_SEEN_STORAGE_KEY, '1'); } catch { /* Remembered for this page load only. */ } }
   current = { ...value, working: value.working ?? current.working, needsReconnect: value.needsReconnect ?? current.needsReconnect, seen: value.phase === 'connected' || current.seen === true };
+  if (QUALITY_CHOICE_ON) qualityEngineLink.connected(value.phase === 'connected' ? generalImageSessionAddress() : null, async address => (await import('@/lib/automation/generalImage/client')).createQualityChoiceClient(address));
   notify();
 };
 const validSecret = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
