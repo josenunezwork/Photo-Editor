@@ -36,7 +36,7 @@ import {
   shortcutSearchEmptyState,
 } from './shortcutHelp';
 import { CULL_SHORTCUT_HINTS } from './cullShortcutHints';
-import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
+import { COMMAND_PALETTE_SHORTCUT_HINTS } from './commandPaletteShortcutHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolOptionControls';
 // Not restated here: a hand-copied ToolId list is exactly the kind of second registry
 // IMP53 removed, and it would go stale the next time a tool is added.

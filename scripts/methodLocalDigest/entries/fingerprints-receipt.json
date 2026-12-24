@@ -1,14 +1,14 @@
 {
-  "base": "f9e4b5dbce26b310f19fce155d7c04fe313b3560ec6410f7c25794418e224992",
-  "result": "b0990de41073f4daff78b2779b7f8a53542843e7a0565fc91a436c62b1a32fa6",
+  "base": "b0990de41073f4daff78b2779b7f8a53542843e7a0565fc91a436c62b1a32fa6",
+  "result": "678dce4991ade6eedcfe841d12f1c5801b3e66c393483d7a19d2302a5e4055fb",
   "declarations": [
     {
-      "lane": "pw-markwords",
+      "lane": "pq-second-try",
       "files": [
-        "src/lib/automation/generalImage/sceneModelBuilder.ts"
+        "src/lib/automation/generalImage/sources/types.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only two sentences given when a person-selection query finds no area were reworded: one for a mark that only points at an object to remove, one for an empty mark; no mask, matte or hold is computed differently. No saved Look can reach them: a person-selection query belongs to one photo, so generalizeLayerProgramToRoleProgram refuses to save an edit that targets one. The engine's text patterns that read such a note give the old and new sentences the same result."
+      "reason": "Adds one type-only `declare readonly replyDetail?: string` field and its comment to SourceUnavailableError. It emits no code: esbuild's output for the file before and after is byte-identical, so no saved Look can render differently."
     }
   ]
 }
