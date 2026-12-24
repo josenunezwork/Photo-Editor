@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SALIENT_OBJECT_SIZE } from '@/lib/segmentation/salientObjectModel';
-import { openSharedObjectModel, SHARED_OBJECT_MODEL_UNAVAILABLE, type SharedObjectModelChild } from './sharedObjectModel';
+import { openSharedObjectModel, shareObjectModels, SHARED_OBJECT_MODEL_UNAVAILABLE, type SharedObjectModelChild } from './sharedObjectModel';
 const INPUT_LENGTH = 3 * SALIENT_OBJECT_SIZE * SALIENT_OBJECT_SIZE;
 const OUTPUT_LENGTH = SALIENT_OBJECT_SIZE * SALIENT_OBJECT_SIZE;
 
@@ -83,4 +83,24 @@ it('stops a hung child at its timeout instead of hanging the run', async () => {
     expect(started[0]!.child.connected).toBe(false);
     expect((await shared.run('object', input(0.5)))[0]).toBe(0.5);
   } finally { await shared.close(); }
+});
+
+it('loads a second model for a group only when allowed to and only when its requests keep waiting', async () => {
+  const { fork, started } = fakeChildren();
+  const models = shareObjectModels(4, () => openSharedObjectModel({ fork }));
+  const worker = models.forWorker(0), other = models.forWorker(1);
+  const pairs = async (count: number) => {
+    for (let i = 0; i < count; i++) expect((await Promise.all([worker.run('object', input(0.5)), other.run('object', input(0.25))])).map(output => output[0])).toEqual([0.5, 0.25]);
+  };
+  try {
+    await pairs(8);
+    expect(started).toHaveLength(1);
+    models.spare();
+    await pairs(1);
+    expect(started).toHaveLength(1);
+    await pairs(3);
+    expect(started).toHaveLength(2);
+    expect(started[1]!.seen).toHaveLength(3);
+  } finally { await models.close(); }
+  expect(started.map(({ child }) => child.connected)).toEqual([false, false]);
 });

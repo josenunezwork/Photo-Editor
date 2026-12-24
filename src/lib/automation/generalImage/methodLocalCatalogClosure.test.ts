@@ -116,6 +116,7 @@ const CATALOGUE_OFF_ROUTE: Readonly<Record<string, string>> = {
   'scripts/catalogue/proofSheet.ts': 'contact sheet for people, not a product output',
   'scripts/catalogue/storage.ts': 'output path containment',
   'scripts/catalogue/samWorkerPlan.ts': 'how many workers and shared SAM 3.1 children a run starts; no output pixel, matte or hold depends on it',
+  'scripts/catalogue/releasePersonCheck.ts': "a release's look for people in originals after Method's run has ended; no photo of a saved Look asks for it",
   'scripts/engine-eval/imageIo.ts': 'encodePngBytes only wraps the listed pngWriter',
   'scripts/generalImageWorker/engineSettings.ts': 'launcher settings; the SAM identity is bound by the listed localSamIdentity and sam31Protocol',
   'src/model/Document.ts': 'editable .gimpshop container; result.png pixels come from the listed pngWriter',
