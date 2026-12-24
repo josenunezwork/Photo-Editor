@@ -400,7 +400,7 @@ describe('useDocumentIO', () => {
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
     expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');
-    expect(OPEN_BATCH_NOTICE_POLICY.ending).toEqual({ kind: 'timed', delayMs: 8000 });
+    expect(OPEN_BATCH_NOTICE_POLICY.ending).toEqual({ kind: 'dismissed' });
   });
 
   it('folds a smaller-copy open into the one batch notice, beside any failures', async () => {
@@ -695,7 +695,7 @@ describe('useDocumentIO', () => {
       await result.current.openFolderPicker();
       expect(showOpenFilePicker).not.toHaveBeenCalled();
       expect(showDirectoryPicker).not.toHaveBeenCalled();
-      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'error'], [documentTabLimitMessage(), 'error']]);
+      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'info'], [documentTabLimitMessage(), 'info']]);
 
       // An empty tab takes the photo itself, so it needs no room.
       Object.assign(full[0]!, last);

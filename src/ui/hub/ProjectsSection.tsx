@@ -8,11 +8,11 @@ import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProj
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
 import { HubStorageButton } from './HubStorageButton';
-import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { GHOST, ICON_GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, Copy, FolderInput, FolderPlus, LayoutGrid, Pin } from 'lucide-react';
+import { Cloud, Copy, LayoutGrid, Pin } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -41,7 +41,11 @@ import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/
 import { useEditorStore } from '@/state/editorStore';
 import { refreshCachedProjectFromStorage, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Select, Tooltip } from '@/ui/primitives';
+import { SortOrder } from '@/ui/icons/glyphs/extra-slim-hub';
+import { ImportFolder } from '@/ui/icons/glyphs/file';
+import { NewGroup } from '@/ui/icons/glyphs/layer';
+import { Tooltip } from '@/ui/primitives';
+import { Dropdown } from '@/ui/primitives/Dropdown';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress, type ProjectCardMenuExtra } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
@@ -66,7 +70,6 @@ import {
 } from './projectsSectionCopy';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
-import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
@@ -199,7 +202,7 @@ export function filterProjectsByStatus(
 /** More projects than one screen of tiles shows: from here the list gets its own search field. */
 const FIND_FROM_PROJECTS = 8;
 /**
- * The hub sort Select options (`data-project-sort`). "Needs you first" sits ahead
+ * The hub sort menu's rows (`data-project-sort`). "Needs you first" sits ahead
  * of Last edited so typeahead from Last edited still jumps forward to Name.
  */
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
@@ -1433,7 +1436,7 @@ export function ProjectsSection() {
       data-project-import-folder="true"
       onClick={() => void importFolder()}
       type="button">
-      <FolderInput aria-hidden="true" className="h-3.5 w-3.5" />
+      <ImportFolder className="h-4 w-4" />
       {importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolder}
     </button></Tooltip>
   );
@@ -1441,7 +1444,7 @@ export function ProjectsSection() {
     'aria-busy': creation.pending,
     'data-project-create-first': 'true',
     disabled: creation.busy,
-    icon: FolderPlus,
+    icon: NewGroup,
     label: creation.pending ? PROJECT_CREATE_COPY.creating : label,
     onClick: event => creation.begin(event.currentTarget),
     title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
@@ -1488,6 +1491,7 @@ export function ProjectsSection() {
       ? PROJECTS_SECTION_COPY.projectCountLabel(lifecycleCount, lifecycleCount, 0)
       : null;
   useReportHubProjectsCount(projectsHeaderCount);
+  const sortName = PROJECT_SORT_OPTIONS.find(option => option.value === sortOrder)?.label ?? '';
   const showLifecycleView = (view: ProjectLifecycleView) => {
     if (archivedSearchId) selectHubProject(null);
     lifecycleViewRef.current = view;
@@ -1499,8 +1503,7 @@ export function ProjectsSection() {
       {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={showLifecycleView} /> : null}
       {/* On the actions' own row: with a few projects its left side is empty, and a row of its own pushed the cards down. */}
       {showProjectActions && !landingInFlight && projects.length <= FEW_PROJECTS ? (
-        <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-secondary" data-hub-drop-hint="true">
-          <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+        <p className="min-w-0 text-[12px] text-secondary" data-hub-drop-hint="true">
           {PROJECTS_SECTION_COPY.dropHint}
         </p>
       ) : null}
@@ -1508,35 +1511,26 @@ export function ProjectsSection() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {longList && home ? <home.ProjectsHomeControls find={findOffered ? find : null} onFind={setFind}
             onSelect={() => setSelecting(new Set())} onView={view => { writeProjectsView(view); setChosenView(view); }} view={chosenView} /> : null}
-          {projects.length + remoteProjects.length > 1 ? <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
-            <span aria-hidden="true" data-project-sort-label="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
-            <Select
-              className="w-36"
-              label="Sort projects"
-              onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
-              options={PROJECT_SORT_OPTIONS}
-              value={sortOrder}
-            />
-          </div> : null}
-          <button
-            aria-busy={creation.pending}
-            className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
-            data-project-create="true"
-            disabled={creation.busy}
-            onClick={event => creation.begin(event.currentTarget)}
-            type="button"
-          >
-            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            <SteadyLabel busy={creation.pending} rest={PROJECTS_SECTION_COPY.newProject} working={PROJECT_CREATE_COPY.creating} />
-          </button>
+          <div className="flex items-center gap-1">
+            {projects.length + remoteProjects.length > 1 ? <span className="inline-flex" data-project-sort={sortOrder}>
+              <Dropdown align="end" triggerTooltip={<><span className="block">{PROJECTS_SECTION_COPY.sortProjects}</span><span className="block text-secondary">{sortName}</span></>}
+                items={PROJECT_SORT_OPTIONS.map(({ value, label }) => ({ label, checked: value === sortOrder, onSelect: () => setChosenSortOrder(value) }))}
+                trigger={<button aria-label={PROJECTS_SECTION_COPY.sortedBy(sortName)} className={ICON_GHOST} type="button"><SortOrder className="h-4 w-4" /></button>} />
+            </span> : null}
+            <BrandKitsButton />
+            {/* Keep on This Device is offered only on `false`: on `true` there is nothing to ask for, and on `null` the
+                API is absent so the request would fail silently. */}
+            <HubStorageButton onKeep={persisted === false ? keepOnDevice : null} onOpenProject={openProject}
+              onShowDeleted={() => showLifecycleView('deleted')} onSortBySize={() => setChosenSortOrder('size')} projects={allProjects} />
+            <BrowserRefreshButton />
+            <Tooltip content={PROJECTS_SECTION_COPY.newProject} side="bottom">
+              <button aria-busy={creation.pending} aria-label={creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject} className={ICON_GHOST}
+                data-project-create="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
+                <NewGroup className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          </div>
           {importFolderButton}
-          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
-          <BrandKitsButton />
-          {/* Keep on This Device is offered only on `false`: on `true` there is nothing to ask for, and on `null` the
-              API is absent so the request would fail silently. */}
-          <HubStorageButton onKeep={persisted === false ? keepOnDevice : null} onOpenProject={openProject}
-            onShowDeleted={() => showLifecycleView('deleted')} onSortBySize={() => setChosenSortOrder('size')} projects={allProjects} />
-          <BrowserRefreshButton />
         </div>
       ) : null}
       {/* Mounted at rest and empty (`sr-only`); becomes visible in the header wrap row once an outcome arrives. */}
@@ -1795,7 +1789,7 @@ export function ProjectsSection() {
                       'aria-busy': importingFolder || undefined,
                       'aria-disabled': !canImportFolder || importingFolder || undefined,
                       'data-project-import-folder-first': 'true',
-                      icon: FolderInput,
+                      icon: ImportFolder,
                       label: importingFolder ? PROJECTS_SECTION_COPY.importingFolder : PROJECTS_SECTION_COPY.importFolderPrimary,
                       onClick: () => void importFolder(),
                       title: PROJECTS_SECTION_COPY.importFolderHint(PROJECT_FOLDER_SCAN_MAX_FILES),

@@ -27,6 +27,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { ColorSwatch, DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { SwitchFace } from '@/ui/primitives/Switch';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { Dial, type DialGesture } from '@/ui/primitives/Dial';
 
 import { undoColorPick } from './undoColorPick';
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
@@ -239,7 +240,23 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   </div>
 
                   {gradient.kind === 'linear' ? (
-                    <InspectorMetricCell disabled={editDisabled}>
+                    <div className="flex items-center gap-2">
+                      <Dial
+                        createGesture={() => angleGesture(gradient.angleDeg, (angle, gesture) => apply(
+                          (target) => { if (target.fill.gradient?.kind === 'linear') target.fill.gradient.angleDeg = angle % 360; },
+                          COPY.editGradientAngle,
+                          gesture,
+                        ))}
+                        defaultValue={0}
+                        disabled={editDisabled}
+                        label={COPY.gradientAngle + ' dial'}
+                        max={360}
+                        min={0}
+                        size="row"
+                        turns="clockwise"
+                        value={gradient.angleDeg}
+                      />
+                      <div className="min-w-0 flex-1"><InspectorMetricCell disabled={editDisabled}>
                       <DraftNumberInput
                         className="!text-primary"
                         variant="inline"
@@ -261,7 +278,8 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                         step={1}
                         value={gradient.angleDeg}
                       />
-                    </InspectorMetricCell>
+                      </InspectorMetricCell></div>
+                    </div>
                   ) : null}
                 </>
               ) : null}
@@ -468,6 +486,29 @@ function VectorStyleToggle({
       </button>
     </Tooltip>
   );
+}
+
+/** One drag of the gradient's dial: every tick is live on the photo and joins one History step; ending where it began leaves none. */
+function angleGesture(start: number, write: (angle: number, gesture: VectorStyleGesture) => void): DialGesture | null {
+  const undoDocument = useEditorStore.getState().document;
+  if (!undoDocument) return null;
+  const key = createId('vector-angle-gesture');
+  let last = start;
+  let written: Document | null = null;
+  const cancel = () => undoColorPick(written && { key, document: written });
+  return {
+    preview: (angle) => {
+      const { document, history } = useEditorStore.getState();
+      // Another edit, an undo or a reload in between ends the drag.
+      if (written && (document !== written || history.undoStack.at(-1)?.coalesceKey !== key)) return false;
+      write(angle, { key, undoDocument });
+      written = useEditorStore.getState().document;
+      last = angle;
+      return true;
+    },
+    commit: () => { if (last === start) cancel(); },
+    cancel,
+  };
 }
 
 /**

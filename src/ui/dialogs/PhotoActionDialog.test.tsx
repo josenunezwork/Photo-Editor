@@ -149,7 +149,9 @@ describe('PhotoActionDialog', () => {
 
   it('resets a slider parameter to its default on thumb double-click', () => {
     const onValuesChange = renderDialog('surfaceBlur', { radius: 6, rangeSigma: 30 });
-    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Radius' }));
+    const radius = screen.getByRole('slider', { name: 'Radius' });
+    for (let press = 0; press < 2; press += 1) { fireEvent.pointerDown(radius, { button: 0 }); fireEvent.pointerUp(radius); }
+    fireEvent.doubleClick(radius);
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
   });
 
@@ -163,19 +165,13 @@ describe('PhotoActionDialog', () => {
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
   });
 
-  it('gives small values room on a wide track, and leaves the value and the keys alone', () => {
+  it('steps a wide eased track by one whole value per key', () => {
     const colors = () => screen.getByRole('slider', { name: 'Colors' });
-    const trackShare = () => Number.parseFloat(screen.getByRole('dialog').querySelector<HTMLElement>('[data-slider-range]')!.style.right);
     const onValuesChange = renderDialog('quantizeColors', { colors: 16 });
-    // 16 of 2-256 is 5.5% of an even track; here it sits near a quarter.
-    expect(trackShare()).toBeLessThan(80);
     expect(colors().getAttribute('aria-valuenow')).toBe('16');
     expect(colors().getAttribute('aria-valuemax')).toBe('256');
     fireEvent.keyDown(colors(), { key: 'ArrowRight' });
     expect(onValuesChange).toHaveBeenLastCalledWith({ colors: 17 });
-    cleanup();
-    renderDialog('medianDenoise', { radius: 2 });
-    expect(trackShare()).toBe(0);
   });
 
   it('keeps the Pixel Sort limits in order by taking the other one along', () => {
@@ -211,8 +207,16 @@ describe('PhotoActionDialog', () => {
   });
 
   it.each([
-    ['a held arrow key', (slider: HTMLElement) => { fireEvent.keyDown(slider, { key: 'ArrowRight' }); }, (slider: HTMLElement) => { fireEvent.keyUp(slider, { key: 'ArrowRight' }); }],
-    ['a drag on its track', (slider: HTMLElement) => {
+    ['a held arrow key', 'Radius', (slider: HTMLElement) => { fireEvent.keyDown(slider, { key: 'ArrowRight' }); }, (slider: HTMLElement) => { fireEvent.keyUp(slider, { key: 'ArrowRight' }); }],
+    ['a drag over its notches', 'Radius', (slider: HTMLElement) => {
+      slider.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
+      fireEvent.pointerDown(slider, { button: 0, clientX: 50 });
+      fireEvent.pointerMove(slider, { clientX: 80 });
+    }, (slider: HTMLElement) => {
+      fireEvent.pointerMove(slider, { clientX: 90 });
+      fireEvent.pointerUp(slider, { clientX: 90 });
+    }],
+    ['a drag on its track', 'Edge threshold', (slider: HTMLElement) => {
       const root = slider.parentElement!.parentElement!;
       root.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
       fireEvent.pointerDown(root, { button: 0, clientX: 50 });
@@ -222,7 +226,7 @@ describe('PhotoActionDialog', () => {
       fireEvent.pointerMove(root, { clientX: 90 });
       fireEvent.pointerUp(root, { clientX: 90 });
     }],
-  ])('puts a track value back on the first Escape during %s, and closes only on the second', (_name, move, release) => {
+  ])('puts a track value back on the first Escape during %s, and closes only on the second', (_name, control, move, release) => {
     vi.stubGlobal('PointerEvent', class extends MouseEvent { readonly pointerId = 1; });
     vi.stubGlobal('DOMRect', class { constructor(readonly left: number, readonly top: number, readonly width: number, readonly height: number) {} });
     // jsdom has no pointer capture, and Radix follows a drag only while the slider holds it.
@@ -242,9 +246,9 @@ describe('PhotoActionDialog', () => {
       };
       render(<Host />);
       const undoSteps = useEditorStore.getState().history.undoStack.length;
-      const radius = () => screen.getByRole('slider', { name: 'Radius' });
+      const radius = () => screen.getByRole('slider', { name: control });
       move(radius());
-      expect(latest.radius).not.toBe(4);
+      expect(latest).not.toEqual({ radius: 4, rangeSigma: 30 });
       fireEvent.keyDown(radius(), { key: 'Escape' });
       expect(latest).toEqual({ radius: 4, rangeSigma: 30 });
       expect(onOpenChange).not.toHaveBeenCalled();

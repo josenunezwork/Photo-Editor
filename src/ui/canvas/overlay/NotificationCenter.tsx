@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
@@ -8,11 +8,11 @@ import { isStandingNotification, type EditorNotification } from '@/lib/platform/
 import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from '@/lib/platform/notificationTiming';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
-import { ListMotion } from '@/ui/primitives/layoutMotion';
+import { ExitMotion, ListMotion } from '@/ui/primitives/layoutMotion';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';
+import { NOTIFICATION_TRIGGER_INSET_CLASS, NOTIFICATION_TRIGGER_SEAT_VARIABLE, NOTIFICATION_TRIGGER_WIDTH_REM } from './canvasCornerSeats';
 import { NOTIFICATION_CENTER_COPY, withFullStop } from './notificationCenterCopy';
 import { liveNotificationSlice } from './notificationCenterMount';
 import { NotificationAnnouncer } from './NotificationAnnouncer';
@@ -31,11 +31,16 @@ import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
 */
 
 // The whole card takes the pointer: its edge or icon let a press through to the photo or tile underneath.
-const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade pointer-events-auto';
+const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' mo-reveal pointer-events-auto border-border';
+/** A card arrives from the edge its seat hangs on: the top of the photo in the editor, the foot of the page in the hub. */
+const ARRIVES: Record<'down' | 'up', CSSProperties> = {
+  down: { '--mo-arrive': 'var(--mo-enter)', '--mo-rise': 'calc(-1 * var(--motion-distance))' } as CSSProperties,
+  up: { '--mo-arrive': 'var(--mo-enter)' } as CSSProperties,
+};
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
-  error: 'border-danger bg-danger-surface-strong font-medium',
-  info: 'border-border bg-panel',
-  success: 'border-success-border bg-success-surface',
+  error: 'bg-danger-surface-strong font-medium',
+  info: 'bg-panel',
+  success: 'bg-success-surface',
 };
 
 const AGE_REFRESH_MS = 30_000;
@@ -134,10 +139,10 @@ interface ToastTimer {
  * ones hidden beyond the live slice; condition-ended toasts never expire. Timers key
  * on id: a merged repeat carries a new id and so gets a fresh delay.
  */
-function useToastAutoDismiss(active: readonly EditorNotification[], paused: boolean, onDismiss: (id: number) => void) {
+function useToastAutoDismiss(active: readonly EditorNotification[], paused: boolean, onExpire: (id: number) => void) {
   const timers = useRef(new Map<number, ToastTimer>());
-  const onDismissRef = useRef(onDismiss);
-  useEffect(() => { onDismissRef.current = onDismiss; }, [onDismiss]);
+  const onExpireRef = useRef(onExpire);
+  useEffect(() => { onExpireRef.current = onExpire; }, [onExpire]);
 
   useEffect(() => {
     const map = timers.current;
@@ -161,7 +166,7 @@ function useToastAutoDismiss(active: readonly EditorNotification[], paused: bool
         timer.startedAt = now;
         timer.handle = window.setTimeout(() => {
           map.delete(id);
-          onDismissRef.current(id);
+          onExpireRef.current(id);
         }, timer.remaining);
       }
     }
@@ -201,7 +206,6 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const rows = useMemo(() => notificationRows({ active, activeDocumentId, history, readId }), [active, activeDocumentId, history, readId]);
   if (open && rows.length === 0) setOpen(false);
   const errorCount = rows.filter((row) => row.notification.tone === 'error').length;
-  const unseenErrorCount = rows.filter((row) => row.notification.tone === 'error' && row.notification.id > seenId).length;
   // Weight tells new from read, so it says nothing when every line is new.
   const marksUnread = rows.some((row) => !row.unread);
   const panelAvailable = historyVisible && rows.length > 0;
@@ -209,6 +213,28 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const clearable = history.some((item) => !isStandingNotification(item, activeIds));
   const current = notificationsForDocument(active, activeDocumentId);
   const live = liveNotificationSlice(current);
+  // The badge counts what waits behind the bell, not the error already on its card.
+  const unseenErrorCount = rows.filter(({ notification }) => notification.tone === 'error' && notification.id > seenId
+    && !live.shown.some((shown) => shown.id === notification.id)).length;
+  const hiddenError = current.some((item) => item.tone === 'error' && !live.shown.includes(item));
+  // Notices whose time ran out, as opposed to those a person closed or answered.
+  const [expired, setExpired] = useState<ReadonlySet<number>>(() => new Set());
+  const expire = useCallback((id: number) => {
+    setExpired((ids) => new Set(ids).add(id));
+    onDismiss(id);
+  }, [onDismiss]);
+  // The bell stands only while something waits behind it: a notice no card has room for, one that left unanswered, or
+  // a warning that may still hold. F8 opens the panel with or without it.
+  const bellShown = panelAvailable && (open || history.some((item) => item.id > readId && item.tone !== 'success' && !item.quiet
+    && item.tool === undefined && !live.shown.some((shown) => shown.id === item.id)
+    && (activeIds.has(item.id) || expired.has(item.id) || (item.tone === 'error' && item.ending.kind === 'condition'))));
+  const bellSeatRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!bellShown) return;
+    const { style } = document.documentElement;
+    style.setProperty(NOTIFICATION_TRIGGER_SEAT_VARIABLE, `${String(NOTIFICATION_TRIGGER_WIDTH_REM + 0.375)}rem`);
+    return () => { style.removeProperty(NOTIFICATION_TRIGGER_SEAT_VARIABLE); };
+  }, [bellShown]);
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [pointerInStack, setPointerInStack] = useState(false);
   const [focusInStack, setFocusInStack] = useState(false);
@@ -228,7 +254,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       setFocusInStack(false);
     }
   }, [active, stackShown]);
-  useToastAutoDismiss(active, pointerInStack || focusInStack || pageHidden, onDismiss);
+  useToastAutoDismiss(active, pointerInStack || focusInStack || pageHidden, expire);
   // The last control focused inside the stack. A toast removed under focus (dismissed,
   // its action run, re-keyed by a merged repeat or pushed out of the slice) drops focus
   // on body, so after that commit focus goes to the first remaining toast's action or
@@ -254,7 +280,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
     panelOrigin.current = null;
     setOpen(false);
     if (restoreFocus) {
-      window.requestAnimationFrame(() => (origin?.isConnected ? origin : triggerRef.current)?.focus());
+      window.requestAnimationFrame(() => (origin?.isConnected ? origin : triggerRef.current ?? document.getElementById('canvas-workspace'))?.focus());
     }
   }, []);
   // The stack precedes the workspace in tab order, many stops from the canvas, so F8 goes straight to
@@ -420,6 +446,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               // Not a live region: a card remounts when it returns to the slice or repeats, and would be read again.
               <div aria-labelledby={panelId + '-toast-' + notification.id.toString()} className="min-w-0 max-w-[min(100%,29rem)]" data-notification-tone={notification.tone} key={notification.id} role="group">
                 <NotificationToast
+                  arrives={historyVisible ? 'down' : 'up'}
                   messageId={panelId + '-toast-' + notification.id.toString()}
                   notification={notification}
                   onDismiss={onDismiss}
@@ -428,11 +455,26 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               </div>
             ))}
           </div>
+          {live.hidden > 0 && panelAvailable && !open ? (
+            <button
+              aria-label={NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden)}
+              className="btn focus-ring mo-press mo-reveal floating-material flex items-center gap-1.5 border border-border px-2.5 text-[12px] text-secondary hover:text-primary"
+              data-notice-overflow="true"
+              onClick={() => setOpen(true)}
+              // The seat gives every guest a card's height; a count is less than a card.
+              style={{ ...ARRIVES.down, height: '1.75rem' }}
+              type="button"
+            >
+              {hiddenError ? <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" /> : null}
+              <span className="numeric">{NOTIFICATION_CENTER_COPY.more(live.hidden)}</span>
+            </button>
+          ) : null}
         </EditorNotice>
       ) : null}
 
-      {panelAvailable ? (
-        <div data-canvas-notification-seat="true" className={'absolute right-3 z-page ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
+      <ExitMotion of={bellSeatRef} shown={bellShown} />
+      {bellShown ? (
+        <div data-canvas-notification-seat="true" className={'absolute right-3 z-page animate-pop-in ' + NOTIFICATION_TRIGGER_INSET_CLASS} ref={bellSeatRef}>
           {open ? (
             <div
               aria-label={NOTIFICATION_CENTER_COPY.title}
@@ -519,7 +561,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                           className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                           onClick={() => {
                             // Its card, if still up, offers the same thing; a standing condition keeps its card until it ends.
-                            if (notification.ending.kind === 'timed') onDismiss(notification.id);
+                            if (notification.ending.kind !== 'condition') onDismiss(notification.id);
                             notification.action?.run();
                           }}
                           type="button"
@@ -531,7 +573,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                         <button
                           className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
                           onClick={() => {
-                            if (notification.ending.kind === 'timed') onDismiss(notification.id);
+                            if (notification.ending.kind !== 'condition') onDismiss(notification.id);
                             notification.action?.second?.run();
                           }}
                           type="button"
@@ -553,7 +595,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               aria-label={'Recent notifications, ' + rows.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
               className="btn focus-ring mo-press floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               aria-keyshortcuts="F8"
-              onClick={() => { if (open) closePanel(false); else setOpen(true); }}
+              onClick={() => { if (open) closePanel(); else setOpen(true); }}
               ref={triggerRef}
               type="button"
             >
@@ -577,11 +619,13 @@ function RepeatCount({ className, count }: { className: string; count: number })
 }
 
 function NotificationToast({
+  arrives,
   messageId,
   notification,
   onDismiss,
   onShowDetails,
 }: {
+  arrives: 'down' | 'up';
   messageId: string;
   notification: EditorNotification;
   onDismiss: (id: number) => void;
@@ -618,7 +662,7 @@ function NotificationToast({
     </>
   );
   return (
-    <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
+    <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]} style={ARRIVES[arrives]}>
       {toneIcon(notification.tone, true)}
       {second ? (
         // Two buttons beside the sentence would squeeze it into a scrolling column, so they sit under it.

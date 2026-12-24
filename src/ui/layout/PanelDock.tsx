@@ -61,6 +61,7 @@ import {
   PRO_PANEL_DOCK_LOWER_PANEL_IDS,
   PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
   PRO_PANEL_DOCK_PANEL_HEADER_PX,
+  PRO_PANEL_DOCK_STACK_MIN_ROWS,
   type ProPanelDockLowerPanelId,
   type ProPanelDockRoom,
   visiblePanelDockPanelIds,
@@ -79,6 +80,7 @@ import {
   PRO_PANEL_DOCK_KEYBOARD_STEP,
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   PRO_PANEL_DOCK_STACK_GAPS_PX,
+  proPanelDockBelowHeight,
   proPanelDockColorHeight,
   proPanelDockHistoryHeight,
   proPanelDockHistorySlack,
@@ -89,6 +91,7 @@ import {
 import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
 import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
 import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
+import { layerFindHiddenHeight, layerToolsHeight } from '@/ui/panels/layerPanelHeights';
 import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
 import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
 import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
@@ -268,6 +271,10 @@ export function PanelDock({
   const [defaultStackHeight, setDefaultStackHeight] = useState<number | null>(null);
   /** The stack's height with the everyday layer rows: Adjust opening takes the rows past these and no more. */
   const [layerRowsHeight, setLayerRowsHeight] = useState(0);
+  /** The same with Layers' minimum rows: no panel opened below takes more than what is past these. */
+  const [layerFloorHeight, setLayerFloorHeight] = useState(0);
+  /** Pixels an open History gives up so Layers keeps those rows. */
+  const [historyYield, setHistoryYield] = useState(0);
   const [splitDragging, setSplitDragging] = useState(false);
   const [splitResets, setSplitResets] = useState(0);
   const [defaultSplitPercent, setDefaultSplitPercent] = useState(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
@@ -285,7 +292,7 @@ export function PanelDock({
   const colorPriority = !customProSplit && !collapsedPanels.color;
   // An open History below an open Layers keeps three whole rows and its counters line at the default
   // split and under a placed divider alike: the divider moves Layers' rows, never History's.
-  const historyReserve = !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight, historyFooterHeight) : null;
+  const historyReserve = !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight, historyFooterHeight) - (customProSplit ? 0 : historyYield) : null;
   // Folded Layers hands its minimum to Color, so the group keeps its height and the swatches come into view.
   const colorRoom = colorHeight + (collapsedPanels.layers ? PRO_PANEL_DOCK_LAYERS_MIN_PX - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
   const stackMinimum = (collapsedPanels.layers ? PRO_PANEL_DOCK_PANEL_HEADER_PX : PRO_PANEL_DOCK_LAYERS_MIN_PX) + (collapsedPanels.history || colorPriority ? PRO_PANEL_DOCK_PANEL_HEADER_PX : historyReserve ?? 84) + (collapsedPanels.color ? PRO_PANEL_DOCK_PANEL_HEADER_PX : colorRoom) + PRO_PANEL_DOCK_STACK_GAPS_PX;
@@ -298,26 +305,25 @@ export function PanelDock({
   const proDockRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const dock = proDockRef.current;
-    if (!dock || customProSplit) return;
+    if (!dock) return;
     const measure = () => {
-      setColorHeight(proPanelDockColorHeight(dock.clientHeight));
-      if (collapsedPanels.layers) return;
+      if (collapsedPanels.layers) { setColorHeight(proPanelDockColorHeight(dock.clientHeight)); return; }
       const list = dock.querySelector<HTMLElement>('[role="treegrid"][aria-label="Layers"]');
       const row = list?.querySelector<HTMLElement>('[data-layer-id]');
       const panel = list?.closest<HTMLElement>('[data-layer-search-query]');
       const footer = panel?.querySelector<HTMLElement>('.sticky.bottom-0');
       const viewport = list?.closest<HTMLElement>('[data-pro-dock-scroll]');
-      if (!list || !row || !panel || !footer || !viewport) return;
+      if (!list || !row || !panel || !footer || !viewport) { setColorHeight(proPanelDockColorHeight(dock.clientHeight)); return; }
       const listBox = list.closest('[data-layer-list-scroll]')?.parentElement ?? list.parentElement!;
       const panelStyle = getComputedStyle(panel);
       // Everything in the stack group that is not a layer row: the Layers header and controls
-      // above the list, the mask controls and closed Layer tools row below it, footer, padding and rule, and the History and
+      // above the list, the mask controls and Layer tools below it, footer, padding and rule, and the History and
       // Color headers below.
       // Color reserves its entry controls; History yields its body before Layers yields rows.
-      const toolsRow = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
+      const toolsRow = layerToolsHeight(panel);
       const maskSlot = panel.querySelector<HTMLElement>('[data-layer-mask-slot]')?.getBoundingClientRect().height ?? 0;
       const chrome = listBox.getBoundingClientRect().top + 1 - dock.getBoundingClientRect().top
-        + viewport.scrollTop + footer.getBoundingClientRect().height
+        + viewport.scrollTop + panel.scrollTop + layerFindHiddenHeight(panel) + footer.getBoundingClientRect().height
         + parseFloat(panelStyle.rowGap) + 1
         + (toolsRow ? toolsRow + 1 + 2 * parseFloat(panelStyle.rowGap) : 0)
         + (maskSlot ? maskSlot + parseFloat(panelStyle.rowGap) : 0)
@@ -326,13 +332,25 @@ export function PanelDock({
       const handle = dock.querySelector<HTMLElement>('[data-pro-dock-split-handle]')?.getBoundingClientRect().height ?? 12;
       const rowHeight = row.getBoundingClientRect().height;
       const historyRow = dock.querySelector<HTMLElement>('[data-pro-dock-scroll][aria-label="History"] [data-history-key]')?.getBoundingClientRect().height;
-      const height = proPanelDockStackHeight({
+      const input = {
         height: dock.clientHeight, handle, chrome, row: rowHeight, layerCount,
         floor: stackMinimum, colorOpen: !collapsedPanels.color, adjustmentSelected: prioritizeAdjustment, userSplit: customProSplit,
         historyRow: historyReserve === null ? undefined : historyRow || historyRowHeight,
         historyFooter: historyFooterHeight,
-      });
+      };
+      const rowsHeight = Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, layerCount) * rowHeight;
+      // A placed divider is the person's: it only stops where Layers' minimum rows would go.
+      if (customProSplit) {
+        setLayerFloorHeight(Math.ceil(Math.min(dock.clientHeight - handle - PRO_PANEL_DOCK_PANEL_HEADER_PX,
+          chrome + rowsHeight + userStackMinimum - proPanelDockUserStackMinimum({ layers: true, history: false, color: false, historyReserve: null }))));
+        return;
+      }
+      const height = proPanelDockStackHeight(input);
       if (height === null) return;
+      const below = proPanelDockBelowHeight(input);
+      setColorHeight(collapsedPanels.color ? proPanelDockColorHeight(dock.clientHeight) : below);
+      setHistoryYield(input.historyRow ? proPanelDockHistoryHeight(input.historyRow, historyFooterHeight) - below : 0);
+      setLayerFloorHeight(Math.min(height, Math.ceil(chrome + below - PRO_PANEL_DOCK_PANEL_HEADER_PX + rowsHeight)));
       setDefaultStackHeight(height);
       setLayerRowsHeight(historyReserve === null && collapsedPanels.color ? Math.min(height, Math.ceil(chrome + Math.min(PRO_PANEL_DOCK_LAYER_ROWS, layerCount) * rowHeight)) : 0);
       setDefaultSplitPercent(clampProPanelDockSplitPercent(height / (dock.clientHeight - handle) * 100));
@@ -350,7 +368,7 @@ export function PanelDock({
     const children = new MutationObserver(() => { observeChrome(); measure(); });
     children.observe(panel, { childList: true });
     return () => { observer.disconnect(); children.disconnect(); };
-  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, prioritizeAdjustment, collapsedPanels.color, historyReserve, historyRowHeight, historyFooterHeight]);
+  }, [customProSplit, experienceMode, collapsedPanels.layers, hasDocument, layerCount, activeLayerId, stackMinimum, userStackMinimum, prioritizeAdjustment, collapsedPanels.color, historyReserve, historyRowHeight, historyFooterHeight]);
   // History's row and counters line, measured under a placed divider too: the line wraps in a narrow dock.
   // Color's priority folds History and unmounts its body, so the measure follows that fold as well.
   useLayoutEffect(() => {
@@ -517,8 +535,8 @@ export function PanelDock({
         // Only content that has rendered says how much the panel needs.
         return { id, open, natural: content > 0 ? PRO_PANEL_DOCK_PANEL_HEADER_PX + content : undefined };
       });
-      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - Math.max(stackMinimum, focus === 'properties' ? layerRowsHeight : 0),
-        historySlack: stackRow === null || historyReserve === null ? 0 : proPanelDockHistorySlack(historyRowHeight), panels, focus });
+      const next = proPanelDockRoom({ groupHeight, stackSlack: stackRow === null ? 0 : stackRow - Math.max(stackMinimum, layerFloorHeight, focus === 'properties' ? layerRowsHeight : 0),
+        historySlack: stackRow === null || historyReserve === null ? 0 : Math.max(0, proPanelDockHistorySlack(historyRowHeight) - historyYield), panels, focus });
       for (const id of next?.collapse ?? []) {
         // Never close a panel the person opened in this very commit.
         if (id !== 'automation' && opened[id] && !collapsedPanels[id]) continue;
@@ -530,7 +548,7 @@ export function PanelDock({
     const observer = new ResizeObserver(measure);
     observer.observe(dock);
     return () => { live = false; observer.disconnect(); };
-  }, [roomFocus, experienceMode, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, layerRowsHeight, stackMinimum, historyReserve, historyRowHeight, togglePanel]);
+  }, [roomFocus, experienceMode, collapsedPanels, automationCollapsed, customProSplit, defaultStackHeight, layerRowsHeight, layerFloorHeight, stackMinimum, historyReserve, historyRowHeight, historyYield, togglePanel]);
   useLayoutEffect(() => {
     if (!room || !roomFocus) return;
     const viewport = proDockRef.current?.querySelector<HTMLElement>('[data-pro-dock-group="inspector"]');
@@ -942,7 +960,7 @@ export function PanelDock({
             : !customProSplit && defaultStackHeight !== null && !collapsedPanels.layers
               ? `${Math.max(defaultStackHeight, stackMinimum) - (room?.stackGive ?? 0)}px var(--pro-dock-split-handle-size) minmax(0, 1fr)`
             : `minmax(${
-              (customProSplit ? userStackMinimum : stackMinimum).toString() + 'px'
+              (customProSplit ? Math.max(userStackMinimum, collapsedPanels.layers ? 0 : layerFloorHeight) : stackMinimum).toString() + 'px'
             }, ${proSplitPercent}fr) var(--pro-dock-split-handle-size) minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -957,6 +975,7 @@ export function PanelDock({
           badge={panelDockBadgeMeta('layers', badgeInput)}
           collapsed={collapsedPanels.layers}
           headerButtonRef={panelHeaderRef('layers')}
+          leastHeight={customProSplit ? Math.max(PRO_PANEL_DOCK_LAYERS_MIN_PX, layerFloorHeight - (userStackMinimum - PRO_PANEL_DOCK_LAYERS_MIN_PX)) : undefined}
           onShowOnly={showOnlyPanel('layers')}
           onToggle={togglePanelHeader('layers')}
           title="Layers"

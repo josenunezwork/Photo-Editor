@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
-import { Lightbulb, MoreHorizontal, X } from 'lucide-react';
+import { Lightbulb, MoreHorizontal, Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { AskMark } from '@/ui/primitives/AskMark';
 
 import {
   CONTEXTUAL_ACTION_BAR_MAX_ITEMS,
-  CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS,
   contextualActionBarDisclosureMeta,
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
@@ -19,7 +18,10 @@ import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
-import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';
+import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS, PHOTO_BAR_SURFACE_CLASS } from './canvasCornerSeats';
+import { GLYPH_STEP_CLASS, STEP_GLYPH_SIZE, StepButton, StepDivider } from './StepButton';
+import { stepGlyph } from './stepGlyphs';
+import { useStepPreview } from './useStepPreview';
 
 export const CONTEXTUAL_ACTION_BAR_PORTAL_ID = 'contextual-action-bar-portal';
 
@@ -38,6 +40,8 @@ interface ContextualActionBarProps {
    */
   onPreview?: (suggestion: ContextualCommandSuggestion | null) => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
+  /** Every step waits under More. */
+  quiet?: boolean;
   suggestions: readonly ContextualCommandSuggestion[];
 }
 
@@ -48,9 +52,9 @@ interface ContextualActionBarProps {
   is written down. Fit measures this row in both disclosure states so hiding
   or showing the suggestions leaves the photo in place.
 
-  E2-1: one 36 px floating bar of 28 px ghost buttons, each as wide as its
-  label. The first suggestion carries primary text; "Ask…" is the one coral
-  item; "More" and a ghost close end the row. Shortcuts live in the tooltips.
+  One 36 px floating bar of 28 px buttons. The first step has its drawing and
+  its name, the rest are drawings named by the shared tooltip; "Ask…" is the one
+  coral item; More and a ghost close end the row.
 */
 const GHOST_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11';
 
@@ -58,8 +62,6 @@ const GHOST_BUTTON_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-7 sh
 const ARRIVE_CLASS = '[animation:mo-reveal_var(--mo-enter)_var(--ease-out)_backwards]';
 /** Shorter than one frame: development StrictMode runs every cleanup once at mount, before the strip was drawn. */
 const DRAWN_MS = 16;
-/** After one suggestion has shown itself, its neighbours answer at once for this long. */
-const PREVIEW_WARM_MS = 600;
 /** Two presses this close in time and place are one double-click. */
 const DOUBLE_PRESS_MS = 500;
 const DOUBLE_PRESS_PX = 5;
@@ -73,6 +75,7 @@ export function ContextualActionBar({
   onMoreActions,
   onPreview,
   onRun,
+  quiet = false,
   suggestions,
 }: ContextualActionBarProps) {
   const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
@@ -86,46 +89,18 @@ export function ContextualActionBar({
   const askShown = ask !== null && onAsk !== undefined;
   const askShortens = askShown && ask.label !== ask.shortLabel;
   const stepMetas = contextualActionBarItemMetas(suggestions);
-  const actionMetas = stepMetas.slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
+  const actionMetas = stepMetas.filter(({ suggestion }) => !quiet && !suggestion.inMenu)
+    .sort((a, b) => (a.suggestion.seat ?? 0) - (b.suggestion.seat ?? 0))
+    .slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
   const shownMetas = actionMetas.slice(0, fit.count);
   // What did not get a seat, a suggestion the canvas is too narrow for included.
-  const furtherMetas = stepMetas.slice(shownMetas.length);
+  const furtherMetas = stepMetas.filter((meta) => !shownMetas.includes(meta));
+  // Drawings in a menu only when every row has one, so its labels line up.
+  const furtherGlyphs = furtherMetas.map(({ suggestion }) => stepGlyph(suggestion));
+  const drawnRows = furtherGlyphs.every(Boolean);
   // With Ask in the row, suggestions drop first and Ask is the last chip standing.
   const fitFloor = 0;
-  const previewTimerRef = useRef<number | null>(null);
-  const previewingRef = useRef(false);
-  const previewEndedAtRef = useRef(-Infinity);
-  const onPreviewRef = useRef(onPreview);
-  onPreviewRef.current = onPreview;
-
-  const endPreview = useCallback(() => {
-    if (previewTimerRef.current !== null) {
-      window.clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-
-    if (previewingRef.current) {
-      previewingRef.current = false;
-      previewEndedAtRef.current = performance.now();
-      onPreviewRef.current?.(null);
-    }
-  }, []);
-
-  const schedulePreview = useCallback((suggestion: ContextualCommandSuggestion) => {
-    endPreview();
-
-    if (!suggestion.preview || !onPreviewRef.current) {
-      return;
-    }
-
-    const show = () => {
-      previewTimerRef.current = null;
-      previewingRef.current = true;
-      onPreviewRef.current?.(suggestion);
-    };
-    if (performance.now() - previewEndedAtRef.current < PREVIEW_WARM_MS) show();
-    else previewTimerRef.current = window.setTimeout(show, CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS);
-  }, [endPreview]);
+  const { endPreview, schedulePreview } = useStepPreview(onPreview);
 
   /*
     The first press of a double-click can change the row, which slides another
@@ -153,7 +128,7 @@ export function ContextualActionBar({
   // A changed set of suggestions, a collapse or an unmount ends any audition:
   // the photo never keeps showing something the strip no longer offers.
   useEffect(() => endPreview, [collapsed, endPreview, metasKey, fit.count]);
-  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
+  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, stepMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
 
   // The seat, not the bar: the portal it stands in stays when the strip goes.
@@ -178,7 +153,7 @@ export function ContextualActionBar({
     const arriving = !buttons.some((button) => drawn.has(button));
 
     for (const button of buttons) {
-      const text = button.textContent ?? '';
+      const text = (button.dataset.contextualAction ?? '') + (button.textContent ?? '');
       if (!arriving && drawn.get(button) !== text && !motionStill()) {
         button.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
       }
@@ -232,12 +207,11 @@ export function ContextualActionBar({
   const moreButton = (
     <button
       aria-label={hasFurtherSteps ? 'More actions' : moreActionsMeta.ariaLabel}
-      className={clsx(GHOST_BUTTON_CLASS, 'px-2 text-secondary hover:bg-button-fill hover:text-primary data-[state=open]:bg-button-fill data-[state=open]:text-primary')}
+      className={clsx(GLYPH_STEP_CLASS, 'data-[state=open]:bg-button-fill data-[state=open]:text-primary')}
       onClick={hasFurtherSteps ? undefined : onMoreActions}
       type="button"
     >
-      <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-      <span>More</span>
+      <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
     </button>
   );
 
@@ -248,14 +222,13 @@ export function ContextualActionBar({
           <button
             aria-expanded={false}
             aria-label={disclosureMeta.ariaLabel}
-            className={ARRIVE_CLASS + ' btn focus-ring mo-press floating-material pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-floating px-3 text-[12px] font-medium text-secondary shadow-xl shadow-black/25 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11'}
+            className={ARRIVE_CLASS + ' ' + PHOTO_BAR_SURFACE_CLASS + ' btn focus-ring mo-press pointer-events-auto inline-grid h-9 w-9 place-items-center text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11'}
             data-contextual-action-bar-collapsed="true"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={collapsedDisclosureRef}
             type="button"
           >
-            <Lightbulb aria-hidden="true" className="h-3.5 w-3.5" />
-            {disclosureMeta.label}
+            <Lightbulb aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
       </div>
@@ -263,54 +236,37 @@ export function ContextualActionBar({
   }
 
   const moreItems: DropdownItem[] = [
-    ...furtherMetas.map(({ label, shortcut, suggestion }): DropdownItem => ({
-      label,
-      // Its panel or dialog takes the focus; handing it back to More would close or strand it.
-      managesFocusOnClose: suggestion.command.managesFocusOnClose || suggestion.command.automation?.requiresInput,
-      onSelect: () => onRun(suggestion),
-      ...(suggestion.preview ? {
-        preview: { hide: () => onPreview?.(null), show: () => { onPreview?.(suggestion); return true; } },
-      } : {}),
-      ...(shortcut ? { shortcut } : {}),
-    })),
+    ...furtherMetas.map(({ label, shortcut, suggestion }, index): DropdownItem => {
+      const Glyph = drawnRows ? furtherGlyphs[index] : undefined;
+      return {
+        label,
+        // Its panel or dialog takes the focus; handing it back to More would close or strand it.
+        managesFocusOnClose: suggestion.command.managesFocusOnClose || suggestion.command.automation?.requiresInput,
+        onSelect: () => onRun(suggestion),
+        ...(Glyph ? { icon: <Glyph size={STEP_GLYPH_SIZE} /> } : {}),
+        ...(suggestion.preview ? {
+          preview: { hide: () => onPreview?.(null), show: () => { onPreview?.(suggestion); return true; } },
+        } : {}),
+        ...(shortcut ? { shortcut } : {}),
+      };
+    }),
     { label: '-' },
-    { label: 'Search Commands…', managesFocusOnClose: true, onSelect: onMoreActions, shortcut: SHORTCUTS.commandPalette },
+    { ...(drawnRows ? { icon: <Search aria-hidden="true" className="h-4 w-4" /> } : {}), label: 'Search Commands…', managesFocusOnClose: true, onSelect: onMoreActions, shortcut: SHORTCUTS.commandPalette },
   ];
 
   return (
     <div className={CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS} data-contextual-action-seat="true" ref={seatRef} {...seatPressGuard}>
       <section
         aria-label="Suggested canvas actions"
-        className={ARRIVE_CLASS + ' floating-material pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 rounded-floating p-1 shadow-xl shadow-black/25 ring-1 ring-inset ring-border'}
+        className={ARRIVE_CLASS + ' ' + PHOTO_BAR_SURFACE_CLASS + ' pointer-events-auto flex min-w-0 max-w-full items-center gap-0.5 p-1'}
         data-contextual-action-bar="true"
         ref={sectionRef}
       >
         {shownMetas.map((action, index) => (
-          <Tooltip content={action.tooltip} letterKeys key={'contextual-action-slot-' + index.toString()} side="top">
-            <button
-              aria-label={action.ariaLabel}
-              className={clsx(
-                GHOST_BUTTON_CLASS,
-                'hover:bg-button-fill hover:text-primary',
-                index === 0 ? 'text-primary' : 'text-secondary',
-              )}
-              data-contextual-action={action.id}
-              data-contextual-action-previews={action.suggestion.preview ? 'true' : undefined}
-              onBlur={endPreview}
-              onClick={() => {
-                endPreview();
-                onRun(action.suggestion);
-              }}
-              onFocus={() => schedulePreview(action.suggestion)}
-              onPointerEnter={(event) => {
-                if (event.pointerType !== 'touch') schedulePreview(action.suggestion);
-              }}
-              onPointerLeave={endPreview}
-              type="button"
-            >
-              {action.label}
-            </button>
-          </Tooltip>
+          <Fragment key={'contextual-action-slot-' + index.toString()}>
+            {index > 0 && action.suggestion.seat && !shownMetas[index - 1]!.suggestion.seat ? <StepDivider /> : null}
+            <StepButton endPreview={endPreview} meta={action} onRun={onRun} schedulePreview={schedulePreview} worded={index === 0} />
+          </Fragment>
         ))}
 
         {askShown ? (
@@ -329,7 +285,7 @@ export function ContextualActionBar({
         ) : null}
 
         {hasFurtherSteps ? (
-          <Dropdown align="end" items={moreItems} side="top" trigger={moreButton} />
+          <Dropdown align="end" items={moreItems} side="top" trigger={moreButton} triggerTooltip="More actions" triggerTooltipSide="top" />
         ) : (
           <Tooltip content={moreActionsMeta.tooltip} side="top">{moreButton}</Tooltip>
         )}
@@ -338,7 +294,7 @@ export function ContextualActionBar({
           <button
             aria-expanded
             aria-label={disclosureMeta.ariaLabel}
-            className={clsx(GHOST_BUTTON_CLASS, 'w-7 justify-center px-0 text-muted hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:w-11')}
+            className={clsx(GLYPH_STEP_CLASS, '!text-muted hover:!text-primary')}
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={expandedDisclosureRef}
             type="button"

@@ -8,6 +8,9 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { EffectParameterLabel, formatNumber, readUnitEntry, resetEffectParameter, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
+/** The slider's drawn thumb: a capsule whose grip line is the value. It narrows while it is held. */
+const GRIP_CLASS = 'grid place-items-center rounded-full bg-accent [box-shadow:var(--thumb-shadow)] transition-[background-color,box-shadow,transform] duration-[var(--mo-press)] ease-pro before:bg-[var(--on-accent)] before:opacity-70 before:content-[\'\'] group-hover/handle:bg-[var(--accent-hover)] group-active/handle:scale-90 group-focus-visible/handle:shadow-[0_0_0_1px_var(--bg-inset),0_0_0_3px_var(--accent-hover)]';
+
 /** One parameter the scope edits. `createGesture` opens one native gesture, so one drag is one History entry. */
 export interface WaveScopeAxis {
   label: string;
@@ -286,11 +289,11 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
     };
   };
 
-  const motion = 'transition-transform ease-pro motion-reduce:transition-none ' + (dragging ? 'duration-[var(--mo-press)]' : 'duration-150');
+  const motion = 'transition-transform ease-pro motion-reduce:transition-none ' + (dragging ? 'duration-0' : 'duration-[var(--mo-move)]');
   return (
     <div role="group" aria-label="Wave preview" className={'space-y-1.5 ' + (className ?? '')}>
       <div ref={stripRef} data-wavescope-strip="" data-dragging={dragging ? '' : undefined}
-        className={'group/scope relative h-16 touch-none select-none overflow-hidden rounded-floating bg-inset text-accent shadow-[inset_0_0_0_1px_var(--hairline)] transition-shadow duration-150 ease-pro motion-reduce:transition-none hover:shadow-[inset_0_0_0_1px_var(--accent),0_0_14px_var(--accent-veil)] data-[dragging]:shadow-[inset_0_0_0_1px_var(--accent),0_0_18px_var(--accent-veil)] [@media(pointer:coarse)]:h-[88px] ' + (dragging ? 'cursor-grabbing' : 'cursor-crosshair')}
+        className={'group/scope relative h-16 touch-none select-none overflow-hidden rounded-floating bg-inset text-accent shadow-[inset_0_0_0_1px_var(--hairline)] transition-shadow duration-[var(--mo-hover)] ease-pro motion-reduce:transition-none hover:shadow-[inset_0_0_0_1px_var(--control-edge)] data-[dragging]:shadow-[inset_0_0_0_1px_var(--accent)] [@media(pointer:coarse)]:h-[88px] ' + (dragging ? 'cursor-grabbing' : 'cursor-crosshair')}
         onPointerDown={onStripPointerDown} onPointerMove={onStripPointerMove}
         onPointerUp={event => onStripPointerEnd(event, false)}
         onPointerCancel={event => onStripPointerEnd(event, true)}
@@ -306,7 +309,7 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
             ) : null}
             <g className={motion} data-wave-scale="" style={{ transform: 'scale(' + geometry.scaleX + ', ' + Math.max(geometry.crestUnits, 0.05) + ')' }}>
               <g ref={driftRef}>
-                <path d={REFERENCE_PATH} fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                <path d={REFERENCE_PATH} fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
               </g>
             </g>
             <g className={motion + ' opacity-40'} style={{ transform: 'scaleY(' + Math.max(geometry.crestUnits, 0.05) + ')' }}>
@@ -322,14 +325,14 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
           className="group/handle absolute inset-y-0 right-0 w-6 cursor-ns-resize outline-none [@media(pointer:coarse)]:w-11">
           <div className={'flex size-full items-center justify-center ' + motion}
             style={{ transform: 'translateY(' + (-geometry.crest * (MAX_CREST / VIEW_H) * 100).toFixed(3) + '%)' }}>
-            <span className="size-2.5 rounded-full bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_1px_var(--bg-inset),0_0_0_3px_var(--accent-hover)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
+            <span className={GRIP_CLASS + ' h-2 w-4 before:h-px before:w-2'} />
           </div>
         </div>
         <div {...sliderProps('wavelength', 'horizontal')} data-wavescope-handle="wavelength"
           className="group/handle absolute inset-x-0 bottom-0 h-4 cursor-ew-resize outline-none [@media(pointer:coarse)]:h-11">
           <div className={'flex h-full w-full items-end pb-[3px] ' + motion}
             style={{ transform: 'translateX(' + (geometry.wavelengthShare * 100).toFixed(3) + '%)' }}>
-            <span className="-ml-1 h-2.5 w-2 rounded-[2px] bg-accent [box-shadow:var(--thumb-shadow)] transition-shadow duration-150 ease-pro motion-reduce:transition-none group-hover/handle:shadow-[0_0_0_4px_var(--accent-veil)] group-focus-visible/handle:shadow-[0_0_0_1px_var(--bg-inset),0_0_0_3px_var(--accent-hover)] group-data-[dragging]/scope:shadow-[0_0_0_5px_var(--accent-veil)]" />
+            <span className={GRIP_CLASS + ' -ml-1 h-3 w-2 before:h-1.5 before:w-px'} />
           </div>
         </div>
       </div>

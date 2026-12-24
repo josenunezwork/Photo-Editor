@@ -1,12 +1,13 @@
 import { useId, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
-import { ChevronDown, FoldVertical } from 'lucide-react';
+import { FoldVertical } from 'lucide-react';
 
 import { PANEL_DOCK_PANEL_LABELS } from '@/lib/shell/panelDock';
 import { panelDockBadgeShowsLabel } from '@/lib/shell/panelDockView';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
+import { FoldMark } from './controlMarks';
 import { PanelBodyMotion } from './layoutMotion';
 import { Tooltip } from './Tooltip';
 
@@ -21,9 +22,11 @@ interface PanelProps {
   headerButtonRef?: Ref<HTMLButtonElement>;
   children: ReactNode;
   workingHeight?: number;
+  /** The height a flexible panel never goes under, when its content asks for more than the class's own. */
+  leastHeight?: number;
 }
 
-export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerButtonRef, children, scrollGroup, workingHeight }: PanelProps) {
+export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerButtonRef, children, scrollGroup, workingHeight, leastHeight }: PanelProps) {
   const contentId = useId();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   // The Adjust panel (id `properties`) fills its group before the specialist panels that follow in the group scroll.
@@ -32,7 +35,7 @@ export function Panel({ title, badge, collapsed, onToggle, onShowOnly, headerBut
   const layoutClassName = scrollGroup ? ' flex flex-col ' + (collapsed ? 'shrink-0' : expandedClassName) : '';
 
   return (
-    <section className={'relative min-h-0 min-w-0 w-full overflow-clip transition-none graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName} style={scrollGroup && !collapsed && workingHeight ? { height: workingHeight } : undefined}>
+    <section className={'relative min-h-0 min-w-0 w-full overflow-clip transition-none graphite-panel rounded-panel border-b border-strong bg-panel' + layoutClassName} style={scrollGroup && !collapsed && (workingHeight || leastHeight) ? { height: workingHeight, minHeight: leastHeight } : undefined}>
       <PanelHeader
         badge={badge}
         collapsed={collapsed}
@@ -105,8 +108,7 @@ export function PanelHeader({ title, badge, collapsed, contentId, onShowOnly, on
             </span>
           ) : null}
           {/* Down is open, as in the sections inside a panel; folded points right. */}
-          <ChevronDown aria-hidden="true" className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted transition-[transform,opacity] duration-[var(--mo-move)] group-hover/header:opacity-100',
-            collapsed ? '-rotate-90 opacity-70' : 'opacity-50')} />
+          <FoldMark className={clsx('ml-auto h-3.5 w-3.5 shrink-0 text-muted group-hover/header:opacity-100', collapsed ? 'opacity-70' : 'opacity-50')} open={!collapsed} />
         </button>
       </Tooltip>
       {onShowOnly ? (

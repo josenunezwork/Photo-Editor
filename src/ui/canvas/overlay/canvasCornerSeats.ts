@@ -28,6 +28,9 @@
  * utilities it must emit, and an interpolated class name is invisible to it.
  */
 
+/** One surface for every bar standing on the photo, as the view bar and the text box's bar have it. */
+export const PHOTO_BAR_SURFACE_CLASS = 'floating-material rounded-floating shadow-xl shadow-black/25 ring-1 ring-inset ring-border';
+
 /**
  * CR1 — the phone peek strip publishes its measured border-box height into
  * `--agent-canvas-reply-peek-inset`. Outside peek the variable is `0px`, so
@@ -84,6 +87,9 @@ export const VIEW_BAR_WIDTH_VARIABLE = '--canvas-view-bar-w';
  */
 export const NOTIFICATION_TRIGGER_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))] sm:bottom-[calc(0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:coarse)]:bottom-[calc(1rem+var(--agent-canvas-reply-peek-inset,0px))] sm:right-[calc(0.75rem+var(--canvas-view-bar-w,0px)+0.375rem)]';
 
+/** The bell publishes the row it takes, its width and its air, on the root element; unset, it takes none. */
+export const NOTIFICATION_TRIGGER_SEAT_VARIABLE = '--canvas-bell-w';
+
 /** The bell's own width at `sm` and wider on a fine pointer: the 36 px floating capsule. */
 export const NOTIFICATION_TRIGGER_WIDTH_REM = 2.25;
 
@@ -104,12 +110,13 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS = {
 /**
  * Seat 3 on the row — at `sm` and wider on a fine pointer the Jobs launcher is
  * a 36 px capsule IN the bottom row, not a 44 px square above it. It shares
- * the view bar's inset and stands left of the bell: the bar's measured width,
- * 0.375 rem of air, the bell's 2.25 rem, and 0.375 rem more. On a coarse
+ * the view bar's inset and stands left of the bell while there is one: the
+ * bar's measured width, 0.375 rem of air, then {@link NOTIFICATION_TRIGGER_SEAT_VARIABLE},
+ * so no hole is left beside the bar while no notice waits. On a coarse
  * pointer it keeps the stacked seat and its 44 px floor. The strip's right
  * reserve ({@link JOBS_LAUNCHER_ROW_RESERVE_REM}) clears the capsule.
  */
-export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:fine)]:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+0.375rem+2.25rem+0.375rem)] sm:[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
+export const AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS = 'sm:[@media(pointer:fine)]:bottom-[calc(var(--editor-bottom-gutter,0px)+1px+0.75rem+var(--agent-canvas-reply-peek-inset,0px))] sm:[@media(pointer:fine)]:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+0.375rem+var(--canvas-bell-w,0px))] sm:[@media(pointer:coarse)]:bottom-[calc(var(--editor-bottom-gutter,0px)+8.25rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 /** Room the action bar leaves for the launcher capsule: its air plus the widest capsule (icon and count badge). */
 export const JOBS_LAUNCHER_ROW_RESERVE_REM = 4.5;
