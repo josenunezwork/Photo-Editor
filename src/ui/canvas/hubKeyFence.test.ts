@@ -34,6 +34,7 @@ const CANVAS_KEY_LISTENERS: Record<string, string> = {
   'SelectionRefinementMount.tsx#switchView': 'acts only on targets inside #canvas-workspace, which is inert behind the Hub',
   'document-close-review-lazy/useOpenDocumentCloseReview.ts#gesture': 'notes a user gesture so focus is not restored; changes nothing',
   'segmentation-lazy/subjectCutoutIdle.ts#activity': 'restarts an idle timer; changes nothing',
+  'hooks/photoColorPick.ts#onKey': 'Escape puts the photo eyedropper down; opening the Hub ends the pick and removes the listener',
   'hooks/useSubjectSelectionCommand.ts#track': 'records Shift and Alt for the next subject selection; changes nothing',
   'hooks/useWindowFileDrop.ts#key': 'Escape hides the file-drop hint',
   'hooks/useSelectionRefinementWorkflow.ts#abandonFocus': 'drops a pending focus move; changes nothing',
