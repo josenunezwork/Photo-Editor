@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type Keyboard
 
 import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
-import { navigatorViewSummary, type NavigatorPanDirection } from '@/lib/shell/navigator';
+import { navigatorViewSummary, wholePhotoInView, type NavigatorPanDirection } from '@/lib/shell/navigator';
 import {
   navigatorCenterPan,
   navigatorLookCloser,
@@ -11,7 +11,6 @@ import {
   navigatorRecenterPan,
   navigatorThumb,
   navigatorViewBox,
-  wholePhotoInView,
 } from '@/lib/shell/navigatorPanelView';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';

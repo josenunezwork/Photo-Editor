@@ -375,6 +375,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/viewportZoomNavigation.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/text.ts',
+  'src/lib/text/textFrame.ts',
   'src/lib/text/textOptions.ts',
   'src/lib/text/textRunFormatting.ts',
   'src/lib/text/textSelection.ts',

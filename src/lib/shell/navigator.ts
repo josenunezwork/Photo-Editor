@@ -239,3 +239,10 @@ export function navigatorFitRectViewport(
   const zoom = clampViewportZoom(Math.min(availableWidth / w, availableHeight / h));
   return { zoom, ...panCenteredOn(x + w / 2, y + h / 2, canvasWidth, canvasHeight, zoom) };
 }
+
+/** Whether every edge of the photo is on screen, so there is nowhere to move to. Half a pixel of rounding is not an edge. */
+export function wholePhotoInView(documentWidth: number, documentHeight: number, canvasWidth: number, canvasHeight: number, viewport: Viewport): boolean {
+  return viewport.panX >= -0.5 && viewport.panY >= -0.5
+    && viewport.panX + documentWidth * viewport.zoom <= canvasWidth + 0.5
+    && viewport.panY + documentHeight * viewport.zoom <= canvasHeight + 0.5;
+}
