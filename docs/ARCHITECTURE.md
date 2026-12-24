@@ -1285,7 +1285,7 @@ fixed stacking scale so a new overlay picks its tier deliberately instead of inv
 | Tier | `z-` | Occupants |
 |---|---|---|
 | Chrome accents | `z-10` | inline badges/accents that only need to clear their own row |
-| Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection HUD, next-steps strip |
+| Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection bar, next-steps strip |
 | Pages | `z-page` | `ProjectHub` (`absolute inset-0 bg-app`), the notification bell, drag-drop and zoom readouts |
 | Full-bleed modal layers | `z-cover` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
 | Notices | `z-notice` | the notice seat in `AppShell`, over the hub and Cull |
@@ -1299,11 +1299,11 @@ cover it completely.
 **Canvas-corner ownership.** The over-canvas widgets share four corners by a documented rule (mirrored in a
 comment block in `CanvasView.tsx`) so they never collide as the workspace narrows:
 - **Bottom-right** belongs to the zoom/view bar at `bottom-3`; the notification bell stacks **above** it at
-  `bottom-14 right-3` (the same offset idiom the selection HUD uses).
-- **Bottom-left** belongs to the next-steps strip / Pro selection HUD; its right offset reserves
+  `bottom-14 right-3` (the same offset idiom the selection bar uses).
+- **Bottom-left** belongs to the next-steps strip / Pro selection bar; its right offset reserves
   panel-width space only when panels are shown and the workspace is not narrow, so it does not leave a phantom
   gap on a narrow canvas.
-- The Essentials selection HUD moves to the upper-left (`left-3 top-14`) so it does not compete with the
+- The Essentials selection bar moves to the upper-left (`left-3 top-14`) so it does not compete with the
   bottom-left suggestion strip.
 
 ### Instant effect controls
@@ -1655,7 +1655,7 @@ the grid so the bar can account for toolbar and dock width without moving or shr
 focus; leaving, collapsing or replacing a suggestion clears that audition. The strip offers Ask
 when available and closed, and yields while a draft or reply occupies the photo. At narrow
 widths it removes whole trailing suggestions rather than clipping labels, retaining Ask when
-possible and leaving room for the view controls. CanvasView moves the Essentials selection HUD to the upper-left while retaining its Pro
+possible and leaving room for the view controls. CanvasView moves the Essentials selection bar to the upper-left while retaining its Pro
 bottom-left location, preventing the two overlays from competing. Stable positional keys preserve focus when a
 command changes the suggestion in its slot; the disclosure controls transfer focus to their replacement, and closing
 the command center returns focus to the visible top-bar launcher (or the canvas in Zen mode).

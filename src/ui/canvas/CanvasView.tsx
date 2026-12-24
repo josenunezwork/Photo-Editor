@@ -273,7 +273,7 @@ import {
   CANVAS_GUIDE_INSTRUCTIONS,
   scaleGuides,
 } from '@/lib/shell/guides';
-import { selectionHasOutline } from '@/lib/selection/selectionHud';
+import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
 import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
 import {
@@ -454,8 +454,8 @@ import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
-import { PHOTO_BAR_SURFACE_CLASS, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
-import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
+import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { SELECTION_BAR_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
   quadCentroid,
@@ -1568,12 +1568,12 @@ export function transformMeasurement(corners: TransformCorners): { w: number; h:
  * Both names are declared in `overlay/canvasCornerSeats.ts`, beside the bar
  * height they are derived from, and re-exported here because this module's
  * exports are the ones other files and a scanner name.
- * `SELECTION_HUD_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
+ * `SELECTION_BAR_BOTTOM_INSET_CLASS` is a class rather than an inline `style`
  * because an inline style cannot carry the coarse-pointer media query the
  * taller view bar needs.
  */
 export { CANVAS_PEEK_INSET_VARIABLE } from './overlay/canvasCornerSeats';
-const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_HUD_BOTTOM_INSET_CLASS;
+const CANVAS_BOTTOM_STACKED_INSET_CLASS = SELECTION_BAR_BOTTOM_INSET_CLASS;
 
 /** Quiet borderless action for notices and the inline text bar: control fill on hover, no hairline. */
 const QUIET_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex min-h-8 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
@@ -10120,8 +10120,8 @@ export function CanvasView() {
   const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
   const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
-  const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
-    ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
+  const selectionBarClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
+    ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_BAR_JOBS_CLEARANCE_CLASS}
     ${experienceMode === 'essentials'
       ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
       : ''}`;
@@ -11005,10 +11005,10 @@ export function CanvasView() {
         </div>
       </div>
       {document && transformingSelection ? (
-        <Suspense fallback={null}><TransformSelection barClassName={selectionHudClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
+        <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
       {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
-        <SelectionBar className={selectionHudClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
+        <SelectionBar className={selectionBarClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
           onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} registry={commandRegistry} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}

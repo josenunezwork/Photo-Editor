@@ -10,7 +10,7 @@ out of a photograph.
 Everything described here works in both the **Essentials** and **Pro** workspaces, in a local
 development build and in a hosted or static build, with no sign-in and no network access. Two
 presentation details differ by workspace and are called out where they apply: which tools sit
-directly on the toolbar, and where the on-canvas selection HUD is drawn. The retained editor selection controls work locally.
+directly on the toolbar, and where the on-canvas selection bar is drawn. The retained editor selection controls work locally.
 
 ## What a selection actually is
 
@@ -40,13 +40,13 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**), Quick Selection (**Q**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
-| On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
+| On-canvas selection bar | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
 | Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
 | Layer menu | Turn layer bounds, text outlines, or vector paths into a selection (layer alpha lives in the Select menu) |
 
 In **Essentials**, only the Marquee sits directly on the toolbar; Lasso, Magnetic Lasso, Magic
 Wand, and Quick Selection live behind the **More tools** menu at the bottom of the toolbar (their keyboard shortcuts
-still work). In **Pro**, all five are on the toolbar. The selection HUD is drawn at the top-left of
+still work). In **Pro**, all five are on the toolbar. The selection bar is drawn at the top-left of
 the canvas in Essentials and at the bottom-left in Pro.
 
 ## Local Subject, Background, and Sky selection
@@ -592,7 +592,7 @@ feather 4 px`, or `No selection`. The percentage is the bounding box's share of 
 selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
 canvas HUD reports the weighted coverage. Its tooltip adds the origin.
 
-The **on-canvas selection HUD** appears whenever the selection has bounds, and shows its size and any
+The **on-canvas selection bar** appears whenever the selection has bounds, and shows its size and any
 feather beside four buttons:
 
 - **Fit selection in view**

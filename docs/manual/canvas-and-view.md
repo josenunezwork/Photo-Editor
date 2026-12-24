@@ -26,7 +26,7 @@ behavior later in this chapter.
 | The overlay canvas | Marching ants, crop box, transform handles, brush cursor, symmetry axes, guides, pixel grid | No |
 | Ruler strips | The top and left rulers, drawn as panel chrome | No |
 | Annotation pins | DOM buttons anchored to document coordinates | No |
-| HUDs and readouts | Zoom bar, zoom readout, selection HUD, comparison labels, notifications | No |
+| HUDs and readouts | Zoom bar, zoom readout, selection bar, comparison labels, notifications | No |
 
 The pixel-output boundary in the code takes compositor bytes only. Exports, clipboard copies,
 flattened images, snapshots, history thumbnails, and agent preview captures are all fed from that
@@ -175,7 +175,7 @@ When a command cannot run it stays visible and explains itself:
 
 Three more routes to the same framing:
 
-- The **selection HUD**, visible whenever a selection exists, has a **Fit selection in view** button.
+- The **selection bar**, visible whenever a selection exists, has a **Fit selection in view** button.
   It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
 - The Navigator panel has **Fit Selection** and **Fit Layer** buttons for the same two targets.
 - **Fit layer in view** in a Layers-panel row's context menu frames that layer.

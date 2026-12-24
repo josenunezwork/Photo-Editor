@@ -354,7 +354,7 @@ message is announced once.
 
 At most two notifications are shown at once: errors first, then those with a button, then the newest.
 The rest wait in the bell's list. The same message again refreshes its card instead of adding another. Nothing is lost: every notification is in the bell's history either way. The stack
-also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
+also sits below the selection bar and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
 action button — for example an error that could not open the New Canvas setup offers **Try

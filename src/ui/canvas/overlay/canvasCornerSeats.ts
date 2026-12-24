@@ -211,7 +211,7 @@ export function askCardStandsOnCanvasCorner(
 }
 
 /**
- * The bottom-LEFT corner's one positioned member: the Pro selection HUD
+ * The bottom-LEFT corner's one positioned member: the Pro selection bar
  * (`CanvasView`), which renders in the SAME containing block as the view bar
  * (`#canvas-workspace`) and so clears the same two bar heights.
  *
@@ -222,11 +222,11 @@ export function askCardStandsOnCanvasCorner(
  * HUD bottom 685, bar top 675). An inline style cannot carry a media query, so
  * the seat is a class pair like seat 2's.
  */
-export const SELECTION_HUD_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
+export const SELECTION_BAR_BOTTOM_INSET_CLASS = 'bottom-[calc(3.5rem+var(--agent-canvas-reply-peek-inset,0px))] [@media(pointer:coarse)]:bottom-[calc(4.5rem+var(--agent-canvas-reply-peek-inset,0px))]';
 
 /**
- * A wrapped Pro selection HUD stays left of the Jobs launcher's stage-right
+ * A wrapped Pro selection bar stays left of the Jobs launcher's stage-right
  * seat, including its count badge. The reserved width includes both edge gaps;
  * the HUD keeps its natural width on a wide canvas.
  */
-export const SELECTION_HUD_JOBS_CLEARANCE_CLASS = 'max-w-[calc(100%-9.25rem)]';
+export const SELECTION_BAR_JOBS_CLEARANCE_CLASS = 'max-w-[calc(100%-9.25rem)]';

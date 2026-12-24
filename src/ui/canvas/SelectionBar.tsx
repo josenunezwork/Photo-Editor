@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react';
 
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudEmptySummary, selectionHudSummary } from '@/lib/selection/selectionHud';
+import { selectionBarActionLabel, selectionBarActionTooltip, selectionBarEmptySummary, selectionBarSummary } from '@/lib/selection/selectionBarCopy';
 import { nextStepsStripItemMetas, runNextStepsStripSuggestion } from '@/lib/shell/nextStepsStrip';
 import { selectionCoversWholeCanvas, selectionSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { SHORTCUTS } from '@/lib/shell/keymap';
@@ -106,19 +106,19 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
         className={clsx('numeric min-w-0 break-words pl-2 pr-1 text-[12px] text-secondary', !bounds && 'min-w-[min(12rem,100%)] flex-1')}
         role={!bounds ? 'status' : undefined}
       >
-        {bounds ? selectionHudSummary(bounds, selection.feather ?? 0, outlineShown) : selectionHudEmptySummary()}
+        {bounds ? selectionBarSummary(bounds, selection.feather ?? 0, outlineShown) : selectionBarEmptySummary()}
       </span>
       <div className="flex max-w-full shrink-0 flex-wrap items-center gap-0.5">
         {bounds ? (
           <>
-            <Tooltip content={selectionHudActionTooltip('fit')} side="top">
-              <button aria-label={selectionHudActionLabel('fit')} className={GLYPH_STEP_CLASS} onClick={onFit} type="button"><FitView size={STEP_GLYPH_SIZE} /></button>
+            <Tooltip content={selectionBarActionTooltip('fit')} side="top">
+              <button aria-label={selectionBarActionLabel('fit')} className={GLYPH_STEP_CLASS} onClick={onFit} type="button"><FitView size={STEP_GLYPH_SIZE} /></button>
             </Tooltip>
             <StepDivider />
             {button(FILL, true)}
             {button(AREA_STEPS[0]!)}
-            <Tooltip content={selectionHudActionTooltip('copy')} detail="What the photo shows inside the selection" side="top">
-              <button aria-label={selectionHudActionLabel('copy')} className={GLYPH_STEP_CLASS} onClick={onCopy} type="button"><Copy size={STEP_GLYPH_SIZE} /></button>
+            <Tooltip content={selectionBarActionTooltip('copy')} detail="What the photo shows inside the selection" side="top">
+              <button aria-label={selectionBarActionLabel('copy')} className={GLYPH_STEP_CLASS} onClick={onCopy} type="button"><Copy size={STEP_GLYPH_SIZE} /></button>
             </Tooltip>
             {AREA_STEPS.slice(1).flatMap((id) => button(id))}
             <StepDivider />
@@ -135,14 +135,14 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
             )}
           />
         ) : null}
-        <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
-          <button aria-label={selectionHudActionLabel('invert')} className={GLYPH_STEP_CLASS} onClick={onInvert} type="button"><InvertSelection size={STEP_GLYPH_SIZE} /></button>
+        <Tooltip content={selectionBarActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
+          <button aria-label={selectionBarActionLabel('invert')} className={GLYPH_STEP_CLASS} onClick={onInvert} type="button"><InvertSelection size={STEP_GLYPH_SIZE} /></button>
         </Tooltip>
-        <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
+        <Tooltip content={selectionBarActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
           {/* With nothing selected, leaving is the one thing to do here, so it says so. */}
-          <button aria-label={selectionHudActionLabel('deselect')} className={bounds ? GLYPH_STEP_CLASS : WORDED_STEP_CLASS} onClick={onDeselect} type="button">
+          <button aria-label={selectionBarActionLabel('deselect')} className={bounds ? GLYPH_STEP_CLASS : WORDED_STEP_CLASS} onClick={onDeselect} type="button">
             <Deselect size={STEP_GLYPH_SIZE} />
-            {bounds ? null : selectionHudActionLabel('deselect')}
+            {bounds ? null : selectionBarActionLabel('deselect')}
           </button>
         </Tooltip>
       </div>

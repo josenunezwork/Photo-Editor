@@ -2477,7 +2477,7 @@ function NarrowPanelDockSheet({
  * centre landed on the floating button instead, and at 375 and 480 the whole
  * right end of the tab row — the overflow chevron included — was unreachable.
  * 44 px clears the 32 px strip outright. Nothing else occupies that band: the
- * zoom readout is centred at `top-12` and the selection HUD is left-anchored at
+ * zoom readout is centred at `top-12` and the selection bar is left-anchored at
  * `top-14`, and all three surfaces are suppressed together in Zen and the Hub.
  */
 const STAGE_FLOATING_BUTTON_CLASS = 'absolute right-2 top-11 z-page';
