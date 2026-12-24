@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Spot, type SpotName } from '@/ui/primitives/Spot';
 import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
 
-/** One empty-state action: a label, an optional 14 px icon and ordinary button props (data attributes, disabled, title). */
+/** One empty-state action: a label, an optional 16 px icon and ordinary button props (data attributes, disabled, title). */
 export interface HubEmptyAction extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className'> {
   label: ReactNode;
   icon?: LucideIcon;
@@ -33,7 +33,7 @@ function ActionButton({ action, className }: { action: HubEmptyAction; className
   const { label, icon: Icon, ...buttonProps } = action;
   return (
     <button {...buttonProps} className={className} type="button">
-      {Icon ? <Icon aria-hidden="true" className="h-3.5 w-3.5" /> : null}
+      {Icon ? <Icon aria-hidden="true" className="h-4 w-4" /> : null}
       {label}
     </button>
   );

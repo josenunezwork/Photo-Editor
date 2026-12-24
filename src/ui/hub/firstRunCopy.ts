@@ -12,10 +12,9 @@ export const FIRST_RUN_COPY = Object.freeze({
   samplePhotoOpening: 'Opening…',
   sampleProject: 'Sample project · 6 photos',
   more: 'More ways to start',
-  groupProjects: 'Projects',
-  groupBlankCanvas: 'Without a project',
-  groupCatalogueTools: 'Catalog tools',
   groupSamples: 'Samples',
+  openSamplePhoto: 'Open Sample Photo',
+  openSampleProject: 'Open Sample Project',
   trySamples: 'Try a Sample Project',
   trySamplesHint: 'Makes a project from six product photos drawn on this device',
   /** The hint once this device has the sample project: the same button opens it instead of making a second one. */

@@ -122,11 +122,10 @@ The sample project's suggested look works without downloading the look model, be
 backgrounds. Two short tips show on it, one after the drafts are ready (**See Them Together** opens Review with the most
 different first) and one after the export. Each goes away for good once you use or dismiss it.
 
-**More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
-Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
-picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
-Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
-whether you left it open on this device.
+**More ways to start** is the **…** menu at the end of the drop area's buttons. It holds **New Project…**,
+**Import from Photos…** (desktop app only), **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
+picker), **Blank Canvas** (**Quick Canvas** and the preset sizes), **Make Marketplace-Ready Images…**, **Prepare
+Image Sizes…** and **Open Sample Document**, a layered demo.
 
 **Search.** A search box sits in the header and appears only once your library has content
 — at least one project or one recent file. Below 640 px it collapses to a magnifier icon
@@ -225,8 +224,8 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort** control once there are two projects (named *Sort projects* for screen readers), **New Project…**,
-**Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort projects** menu once there are two projects, **Brand Kits**, **Storage**, in a hosted build with a signed-in account a **Refresh cloud projects** button, then **New Project…** and
+**Import Folder…** (the one filled button). All but the last are icons; rest the pointer on one to read its name.
 Once a color filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
 account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). The
 **Storage** drive icon just after **Brand Kits** shows how much this app has stored here and about how much is left,

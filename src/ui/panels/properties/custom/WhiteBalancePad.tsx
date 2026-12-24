@@ -239,7 +239,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
   const fy = (tintRange.max - tint) / (tintRange.max - tintRange.min);
   const x = clamp(Number.isFinite(fx) ? fx : 0.5, 0, 1);
   const y = clamp(Number.isFinite(fy) ? fy : 0.5, 0, 1);
-  const motion = reduced || dragging ? '' : ' transition-transform duration-150 ease-pro';
+  const motion = reduced || dragging ? '' : ' transition-transform duration-[var(--mo-move)] ease-pro';
   const haloMotion = reduced ? '' : ' transition-[transform,opacity] duration-[var(--motion-base)] ease-pro';
   const temperatureText = withUnit(formatNumber(shown(temperature), shown(temperatureRange.step)), unit);
   const tintText = withUnit(formatNumber(shown(tint), shown(tintRange.step)), unit);
@@ -302,8 +302,8 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
               data-dragging={dragging ? '' : undefined}
               style={{ borderColor: 'rgba(255, 255, 255, 0.25)', opacity: dragging ? 1 : 0, transform: dragging ? 'scale(1.5)' : 'scale(0.6)' }} />
             <svg aria-hidden="true" className={'absolute inset-0 h-full w-full drop-shadow' + (focused ? ' text-white' : ' text-accent')} fill="none" viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="5" fill={fieldColorAt(x, y)} stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-              <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              <circle cx="12" cy="12" r="5" fill={fieldColorAt(x, y)} stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+              <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
             </svg>
             <div className="pointer-events-none absolute inset-0">
               {slider('temperature')}

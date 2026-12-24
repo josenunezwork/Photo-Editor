@@ -84,7 +84,7 @@ export function SeedControl({ label, value, min, max, step = 1, defaultValue, cr
 
   const iconProps = { absoluteStrokeWidth: true, 'aria-hidden': true, size: 16, strokeWidth: 1 } as const;
   const text = formatNumber(value, step);
-  const button = 'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-floating bg-control-fill transition-[color,box-shadow] duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 hover:shadow-[0_0_0_1px_var(--accent),0_0_10px_var(--accent-veil)]';
+  const button = 'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-floating bg-control-fill transition-[color,background-color] duration-[var(--mo-hover)] ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 hover:bg-control-fill-hover';
   const field = 'min-w-0 [&_input]:h-8 [&_input]:w-24 [&_input]:font-mono [@media(pointer:coarse)]:[&_input]:h-11'
     + (locked ? ' [&_input]:bg-accent-surface' : '');
 

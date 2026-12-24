@@ -191,7 +191,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
     if (typed !== null && Number.isFinite(typed)) applyOnce(snapTo(clampFinite(typed, min, max), min, max, step / 1000));
   };
 
-  const motion = reduced ? '' : 'transition-[transform] duration-150 ease-pro';
+  const motion = reduced ? '' : 'transition-[transform] duration-[var(--mo-move)] ease-pro';
   // About 35% accent on average, brighter toward the leading edge; the marker line carries the exact value.
   const mix = (colour: string, percent: number) => 'color-mix(in srgb, ' + colour + ' ' + percent + '%, transparent)';
   const positiveColour = tintColour ?? 'var(--accent)';
@@ -218,8 +218,8 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
         aria-valuetext={formatted}
         className={clsx(
           'relative flex h-full w-full touch-none select-none items-center justify-between overflow-hidden rounded-floating border border-border bg-inset px-2 text-[11px]',
-          reduced ? '' : 'transition-shadow duration-150 ease-pro',
-          disabled ? 'cursor-default text-muted' : 'focus-ring cursor-ew-resize hover:shadow-[0_0_10px_var(--accent-surface-strong)]',
+          reduced ? '' : 'transition-shadow duration-[var(--mo-hover)] ease-pro',
+          disabled ? 'cursor-default text-muted' : 'focus-ring cursor-ew-resize hover:shadow-[inset_0_0_0_1px_var(--control-edge)]',
           dragging ? 'shadow-[0_0_0_2px_var(--accent)]' : '',
         )}
         data-dragging={dragging ? '' : undefined}

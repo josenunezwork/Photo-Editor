@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type PointerEvent } from 'react';
+import { useId, useRef, useState } from 'react';
 import { RotateCw } from 'lucide-react';
 
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -8,8 +8,9 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, DraftNumberInput, Slider, ToggleGroup } from '@/ui/primitives';
+import { Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { Dial } from '@/ui/primitives/Dial';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FRAME_SHEET_WIDTH_CLASS, PhotoSample, usePhotoThumbnail } from './FrameMiniature';
@@ -127,7 +128,7 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3">
             <div className="w-24 shrink-0">
               <DraftNumberInput
                 aria-label="Angle in degrees"
@@ -143,9 +144,6 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
                 value={Math.round(angle * 100) / 100}
               />
             </div>
-            <div className="min-w-0 flex-1">
-              <Slider label="Angle" max={180} min={0} onChange={choose} value={shown} />
-            </div>
             <ToggleGroup items={DIRECTION_ITEMS} label="Direction" onValueChange={(next) => setDirection(next as Direction)} value={direction} />
           </div>
           <ClampNotice text={notice} />
@@ -160,21 +158,12 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
   );
 }
 
-const DIAL = 196;
-const RING = 88;
-/** A turn this close to a right angle lands on it, where every pixel is kept. */
-const CATCH_DEGREES = 2;
-const SHIFT_STEP = 15;
-
-/** A turn as -180 to 180 whole degrees, with 180 never written as -180. */
-function wholeTurn(degrees: number): number {
-  const turn = ((Math.round(degrees) % 360) + 360) % 360;
-  return turn > 180 ? turn - 360 : turn;
-}
+/** The width the turned photo may span inside the dial, corner to corner. */
+const PHOTO_SPAN = 148;
 
 /**
- * The turned photo on the canvas that will hold it, inside a dial: a drag anywhere on it turns the photo by as much as
- * the pointer goes round. Shift steps by 15°. The Angle field and slider are the same value for the keyboard.
+ * The turned photo on the canvas that will hold it, inside the dial: a drag anywhere on it turns the photo by as much
+ * as the pointer goes round.
  */
 function TurnDial({ degrees, onTurn, photo, size, thumbnail }: {
   degrees: number;
@@ -183,64 +172,28 @@ function TurnDial({ degrees, onTurn, photo, size, thumbnail }: {
   size: { height: number; width: number };
   thumbnail: ScopeSourceData | null;
 }) {
-  const drag = useRef<{ id: number; last: number; turned: number } | null>(null);
-  const pointerAngle = (event: PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    return (Math.atan2(event.clientX - box.left - box.width / 2, box.top + box.height / 2 - event.clientY) * 180) / Math.PI;
-  };
-  const release = () => { drag.current = null; };
   // One scale for every angle, so the photo turns in place instead of growing and shrinking.
-  const scale = (2 * (RING - 14)) / Math.hypot(photo.width, photo.height);
+  const scale = PHOTO_SPAN / Math.hypot(photo.width, photo.height);
   return (
-    <div
-      aria-hidden="true"
-      className="relative mx-auto cursor-grab touch-none select-none active:cursor-grabbing"
-      data-turned-miniature
-      onLostPointerCapture={release}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { id: event.pointerId, last: pointerAngle(event), turned: degrees };
-      }}
-      onPointerMove={(event) => {
-        const held = drag.current;
-        if (!held || held.id !== event.pointerId) return;
-        const at = pointerAngle(event);
-        let step = at - held.last;
-        if (step > 180) step -= 360;
-        else if (step < -180) step += 360;
-        held.last = at;
-        held.turned += step;
-        const square = Math.round(held.turned / 90) * 90;
-        onTurn(wholeTurn(event.shiftKey ? Math.round(held.turned / SHIFT_STEP) * SHIFT_STEP
-          : Math.abs(held.turned - square) <= CATCH_DEGREES ? square : held.turned));
-      }}
-      onPointerUp={release}
-      style={{ height: DIAL, width: DIAL }}
-    >
-      <svg className="absolute inset-0 text-muted" height={DIAL} viewBox={`${String(-DIAL / 2)} ${String(-DIAL / 2)} ${String(DIAL)} ${String(DIAL)}`} width={DIAL}>
-        {Array.from({ length: 360 / SHIFT_STEP }, (_, index) => index * SHIFT_STEP).map((tick) => (
-          <line
-            key={tick} stroke="currentColor" strokeWidth={tick % 90 === 0 ? 2 : 1} transform={`rotate(${String(tick)})`}
-            y1={-RING} y2={-RING + (tick % 90 === 0 ? 8 : 4)}
-          />
-        ))}
-        <g transform={`rotate(${String(degrees)})`}>
-          <circle cy={-RING} fill="var(--accent)" r={6} stroke="var(--bg-elevated)" strokeWidth={2} />
-        </g>
-      </svg>
-      <div
-        className="checkerboard absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
-        style={{ boxShadow: '0 0 0 1.5px var(--accent)', height: size.height * scale, width: size.width * scale }}
+    <div className="flex justify-center" data-turned-miniature>
+      <Dial
+        amount
+        createGesture={() => ({ preview: (next) => { onTurn(next); return true; }, commit: () => undefined, cancel: () => { onTurn(degrees); } })}
+        defaultValue={0} grip="turn" label="Turn" max={180} min={-180} size="stage" turns="clockwise" value={degrees} zero="up"
       >
         <div
-          className="absolute left-1/2 top-1/2"
-          style={{ height: photo.height * scale, transform: `translate(-50%, -50%) rotate(${String(degrees)}deg)`, width: photo.width * scale }}
+          aria-hidden="true"
+          className="checkerboard pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden"
+          style={{ boxShadow: '0 0 0 1.5px var(--accent)', height: size.height * scale, width: size.width * scale }}
         >
-          <PhotoSample sample={thumbnail} />
+          <div
+            className="absolute left-1/2 top-1/2"
+            style={{ height: photo.height * scale, transform: `translate(-50%, -50%) rotate(${String(degrees)}deg)`, width: photo.width * scale }}
+          >
+            <PhotoSample sample={thumbnail} />
+          </div>
         </div>
-      </div>
+      </Dial>
     </div>
   );
 }

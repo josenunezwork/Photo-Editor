@@ -1642,7 +1642,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (!reuseEmptyTab && !hasDocumentTabCapacity(documentTabsRef.current)) {
         if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
-        showToast(documentTabLimitMessage(), 'error');
+        showToast(documentTabLimitMessage(), 'info');
         if (options.failureFeedback) options.failureFeedback.reported = true;
         return false;
       }
@@ -3810,8 +3810,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const assertSource = () => {
         const current = useEditorStore.getState();
         if (signal?.aborted) throw new Error(LAYERED_EXPORT_COPY.retired);
-        if (current.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked, 'error');
-        if (current.opacityDraft) throw new LayeredExportPreflightRefusal(LAYER_OPACITY_DRAFT_COPY.blocked, 'error');
+        if (current.effectDraft) throw new LayeredExportPreflightRefusal(EFFECT_DRAFT_COPY.blocked, 'info');
+        if (current.opacityDraft) throw new LayeredExportPreflightRefusal(LAYER_OPACITY_DRAFT_COPY.blocked, 'info');
         if (current.document !== sourceDocument || current.documentReplacementEpoch !== sourceEpoch
           || activeDocumentTabIdRef.current !== sourceTabId || compositorRef.current !== compositor || compositor.isContextLost()
           || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0
@@ -4240,7 +4240,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const refuseAtTabLimit = useCallback((): boolean => {
     const active = documentTabsRef.current.find((tab) => tab.id === activeDocumentTabIdRef.current);
     if (active?.kind === 'empty' || hasDocumentTabCapacity(documentTabsRef.current)) return false;
-    showToast(documentTabLimitMessage(), 'error');
+    showToast(documentTabLimitMessage(), 'info');
     return true;
   }, [activeDocumentTabIdRef, documentTabsRef, showToast]);
 

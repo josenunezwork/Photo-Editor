@@ -350,18 +350,17 @@ export function inspectorDisclosurePrefsWith(
 export function proPanelDockStackHeight(input: ProPanelDockStackInput): number | null {
   if (input.userSplit) return null;
   const { height, handle, row, layerCount, floor } = input;
-  const chrome = input.chrome + (input.colorOpen ? proPanelDockColorHeight(height) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0)
-    + (input.historyRow ? proPanelDockHistoryHeight(input.historyRow, input.historyFooter) - PRO_PANEL_DOCK_PANEL_HEADER_PX : 0);
+  const chrome = input.chrome + proPanelDockBelowHeight(input) - PRO_PANEL_DOCK_PANEL_HEADER_PX;
   // Whole pixels, rounded up: the Layers viewport reports an integer height, so a fractional
   // stack under fractional chrome would come up a hair short of its last row.
   const rowsFirst = Math.ceil(defaultProPanelDockStackHeight(height, handle, chrome, row, layerCount));
+  // On a desktop dock Layers keeps its minimum rows whatever else is open, even where that leaves the
+  // Inspector only its header: the Inspector scrolls, and the divider gives it more.
+  const minimum = height < 600 ? 0 : Math.min(
+    Math.max(0, height - handle - PRO_PANEL_DOCK_PANEL_HEADER_PX),
+    Math.ceil(chrome + Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, layerCount) * row)
+  );
   if (!input.adjustmentSelected || height < 600) {
-    // On a desktop dock Layers keeps its minimum rows even where that leaves the Inspector only its
-    // header: the Inspector scrolls, and the divider gives it more. An open Color keeps its own offer.
-    const minimum = height < 600 || input.colorOpen ? 0 : Math.min(
-      Math.max(0, height - handle - PRO_PANEL_DOCK_PANEL_HEADER_PX),
-      Math.ceil(chrome + Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, layerCount) * row)
-    );
     return Math.max(floor, rowsFirst, minimum);
   }
   const available = Math.max(0, height - handle);
@@ -370,10 +369,31 @@ export function proPanelDockStackHeight(input: ProPanelDockStackInput): number |
     PRO_PANEL_DOCK_LAYER_ROWS,
     rowsWithin(available - PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX)
   );
-  return Math.max(floor, Math.ceil(Math.min(ceiling, chrome + Math.min(rows, kept) * row)));
+  return Math.max(floor, minimum, Math.ceil(Math.min(ceiling, chrome + Math.min(rows, kept) * row)));
 }
 
 // The spectrum gains 56 px across desktop heights while HEX and RGB keep their working space.
+
+/**
+ * The height, header included, of the one panel that can be open below Layers: Color or History. Layers' minimum rows
+ * come first. In a dock too short for everything Color scrolls down to a working height while the Inspector keeps its
+ * first controls; then the Inspector is left its header; then this panel goes on down. History's rows are its working height.
+ */
+export function proPanelDockBelowHeight(input: ProPanelDockStackInput): number {
+  const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
+  const { height, handle, historyRow } = input;
+  if (!input.colorOpen && !historyRow) return header;
+  const full = historyRow ? proPanelDockHistoryHeight(historyRow, input.historyFooter) : proPanelDockColorHeight(height);
+  if (height < 600) return full;
+  const least = historyRow ? full - proPanelDockHistorySlack(historyRow) : COLOR_LEAST_PX;
+  const working = historyRow ? full : COLOR_WORKING_PX;
+  const others = input.chrome - header + Math.min(PRO_PANEL_DOCK_STACK_MIN_ROWS, input.layerCount) * input.row;
+  const left = height - handle - Math.ceil(others);
+  return Math.max(least, Math.min(full, left - header, Math.max(working, left - PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX)));
+}
+/** Color's field and the two colors in use; below that, the field alone. */
+const COLOR_WORKING_PX = 160;
+const COLOR_LEAST_PX = 84;
 
 export function proPanelDockColorHeight(height: number): number {
   return Math.round(Math.min(296, Math.max(232, 232 + (height - 612) * 64 / 180)));

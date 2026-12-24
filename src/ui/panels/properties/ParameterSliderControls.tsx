@@ -9,7 +9,9 @@ import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, Slider } from '@/ui/primitives';
+import { sliderKindOfParam, type SliderKind } from '@/ui/primitives/sliderArt';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { Stepper, fitsStepper } from '@/ui/primitives/Stepper';
 
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
@@ -32,12 +34,22 @@ interface EffectDraftSliderProps {
   trackSpan?: readonly [number, number];
   /** Gives the low end of a wide range most of the track (see `Slider`). */
   eased?: boolean;
+  /** What the value means, drawn as the track; and where its default is ticked (see `Slider`). */
+  kind?: SliderKind;
+  defaultValue?: number;
+  /** A gradient drawn as the track (see `Slider`). */
+  trackGradient?: string;
   /** Double-click on the thumb, e.g. reset to the default. */
   onThumbDoubleClick?: () => void;
 }
 
+/** A small count in the slider's place: same value, same callbacks, one notch per whole number. */
+const NotchTrack: typeof Slider = ({ disabled, label, max = 12, min = 1, onChange, onCommit, onThumbDoubleClick, value, valueText }) => (
+  <Stepper disabled={disabled} label={label} max={max} min={min} onChange={onChange} onCommit={onCommit} onNotchesDoubleClick={onThumbDoubleClick} value={value} valueText={valueText} />
+);
+
 /** Start before the first changed value; finish once per drag or held keyboard gesture. */
-export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, eased, onThumbDoubleClick }: EffectDraftSliderProps) {
+export function EffectDraftSlider({ createGesture, constrain, label, max, min, step, value, valueText, origin, trackSpan, eased, kind, defaultValue, trackGradient, onThumbDoubleClick }: EffectDraftSliderProps) {
   const gesture = useRef<{ handle: EffectGesture<number> | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean }>({ handle: null, keys: new Set(), pointer: null, attempted: false, refused: false });
   // Unmounting mid-gesture (F hides the panel while an arrow key is held) cancels only this
   // slider's own token; a committed or refused gesture already dropped its handle.
@@ -68,6 +80,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     return finish();
   };
 
+  const Track = fitsStepper({ max, min, step }) ? NotchTrack : Slider;
   return <div
     onKeyDownCapture={event => {
       // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
@@ -110,8 +123,8 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     onPointerCancelCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
     onLostPointerCapture={(event) => { if (gesture.current.pointer === event.pointerId) endGesture(); }}
   >
-    <Slider deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
-      origin={origin} trackSpan={trackSpan} eased={eased} onThumbDoubleClick={onThumbDoubleClick}
+    <Track deferKeyboardCommit fineDrag label={label} max={max} min={min} step={step} value={value} valueText={valueText}
+      origin={origin} trackSpan={trackSpan} eased={eased} kind={kind} defaultValue={defaultValue} trackGradient={trackGradient} onThumbDoubleClick={onThumbDoubleClick}
       onChange={next => {
         const constrained = constrain?.(next) ?? next;
         if (constrained === value) return;
@@ -277,7 +290,10 @@ export function sliderOrigin(spec: { min: number; max: number }): number | undef
 export function readUnitEntry(unit: string | undefined): (text: string, current: number) => number | null {
   return (text, current) => {
     const trimmed = text.trim();
-    const bare = unit && trimmed.toLowerCase().endsWith(unit.toLowerCase()) ? trimmed.slice(0, -unit.length) : trimmed;
+    // The field prints "1 stop" and "2 stops"; either word may be typed at any value.
+    const typed = [unit, unitFor('1', unit), 'stops'.startsWith(unit ?? '-') ? 'stops' : unit]
+      .find((word) => word && trimmed.toLowerCase().endsWith(word.toLowerCase()));
+    const bare = typed ? trimmed.slice(0, -typed.length) : trimmed;
     return evaluateNumberExpression(bare, current);
   };
 }
@@ -397,12 +413,12 @@ export function ScalarSliderControl({ bands = false, createGesture, mark, spec, 
         </span>
         <EffectNumberInput createGesture={gesture} flush inline label={spec.label + ' value'} max={max} min={min}
           onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, unit))}
-          onSet={(next) => { setClampNotice(null); onSet(stored(next)); }} step={step} unit={unit} value={shown} />
+          onSet={(next) => { setClampNotice(null); onSet(stored(next)); }} step={step} unit={unitFor(formatNumber(shown, step), unit)} value={shown} />
       </div>
       {bands ? <div className="pb-1.5"><ToneBands count={value} /></div> : null}
       <div className={tint ? 'tinted-track' : undefined} style={tint ? { '--track-tint': tint } as CSSProperties : undefined}>
         <EffectDraftSlider createGesture={gesture} label={spec.label} max={max} min={min} step={step} value={shown}
-          eased={origin === undefined && !span && easesTrack(spec)} origin={origin} trackSpan={span}
+          eased={origin === undefined && !span && easesTrack(spec)} origin={origin} trackSpan={span} kind={tint ? undefined : sliderKindOfParam(spec.name)} defaultValue={defaultValue}
           valueText={withUnit(formatNumber(shown, step), unit)}
           onThumbDoubleClick={() => resetEffectParameter(gesture, defaultValue, shown)} />
       </div>
@@ -413,7 +429,12 @@ export function ScalarSliderControl({ bands = false, createGesture, mark, spec, 
 
 /** "50%", "45°", "8 px": a word is set off by a space, a sign is not. */
 export function withUnit(figure: string, unit: string | undefined): string {
-  return unit ? figure + (/^[A-Za-z]/.test(unit) ? ' ' : '') + unit : figure;
+  return unit ? figure + (/^[A-Za-z]/.test(unit) ? ' ' : '') + unitFor(figure, unit) : figure;
+}
+
+/** "1 stop", "2 stops". */
+function unitFor(figure: string, unit: string | undefined): string | undefined {
+  return unit === 'stops' && /^[-\u2212]?1$/.test(figure) ? 'stop' : unit;
 }
 
 const MAX_BANDS = 64;

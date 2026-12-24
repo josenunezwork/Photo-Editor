@@ -28,6 +28,8 @@ export interface ContextualEditorContext {
    * (an undo, another edit). Read from state, not from a timer.
    */
   readonly newestChangeLabel?: string | null;
+  /** More than one layer is picked, so a step for one of them is not what is in hand. */
+  readonly severalLayers?: boolean;
   /** The selection leaves no unselected pixel on the canvas (Select All). */
   readonly selectionCoversCanvas?: boolean;
 }
@@ -46,8 +48,17 @@ export type ContextualSuggestionPreview =
   | { readonly kind: 'auto'; readonly auto: 'color' | 'contrast' | 'white-balance' }
   | { readonly kind: 'place'; readonly place: ContextualPlacePreview };
 
+interface StepPlace {
+  /** What the Adjust panel step edits, for its drawing. */
+  readonly edits?: 'adjustment' | 'shape' | 'text';
+  /** Always under the strip's More, however much room there is. */
+  readonly inMenu?: true;
+  /** Seats run 0 (left out), 1, 2, so a step that comes and goes moves none before it; a hairline parts 0 from the rest. */
+  readonly seat?: 1 | 2;
+}
+
 /** A live command from the canonical palette plus concise, contextual guidance. */
-export interface ContextualCommandSuggestion {
+export interface ContextualCommandSuggestion extends StepPlace {
   readonly command: PaletteCommand;
   /** Optional outcome-first copy for the compact canvas surface. */
   readonly label?: string;
@@ -56,7 +67,7 @@ export interface ContextualCommandSuggestion {
   readonly rationale: string;
 }
 
-interface Candidate {
+interface Candidate extends StepPlace {
   readonly id: string;
   readonly label?: string;
   /** The History label this command writes, so "just run" is read off the undo stack. */
@@ -67,12 +78,13 @@ interface Candidate {
   readonly wouldFail?: (context: ContextualEditorContext) => boolean;
 }
 
-/** The strip's seats. Steps past them are the thing's next ones, for the strip's More menu. */
+/** How many steps lead: Search Commands shows these, and general steps fill up to this many. */
 export const MAX_CONTEXTUAL_COMMANDS = 3;
 const MAX_CONTEXTUAL_STEPS = 8;
 
 const SAVE_PROJECT: Candidate = {
   id: 'editor.file.save-project',
+  seat: 2,
   rationale: 'Save your latest edits as an editable project.',
 };
 
@@ -127,6 +139,7 @@ const SELECTION: readonly Candidate[] = [
   },
   {
     id: 'editor.select.feather',
+    inMenu: true,
     label: 'Feather…',
     rationale: 'Soften the selection edge.',
   },
@@ -139,17 +152,20 @@ const SELECTION: readonly Candidate[] = [
   },
   {
     id: 'editor.select.invert',
+    seat: 1,
     label: 'Invert Selection',
     rationale: 'Select everything else instead.',
     wouldFail: (context) => context.selectionCoversCanvas === true,
   },
   {
     id: 'editor.view.fit-selection',
+    inMenu: true,
     label: 'Zoom to Selection',
     rationale: 'Fill the view with the selected area.',
   },
   {
     id: 'editor.select.none',
+    seat: 1,
     label: 'Deselect',
     rationale: 'Drop the selection and keep the photo as it is.',
   },
@@ -168,6 +184,15 @@ const NO_ACTIVE_LAYER: readonly Candidate[] = [
     id: 'editor.file.place-as-layer',
     rationale: 'Bring another image into this document.',
   },
+];
+
+/** Only commands that act on the whole set: the menus' Align and photo corrections change the active layer alone. */
+const SEVERAL_LAYERS: readonly Candidate[] = [
+  { id: 'editor.layer.group-selected-layers', label: 'Group Layers', rationale: 'Keep these layers together as one.' },
+  { id: 'editor.layer.duplicate-selected-layers', rationale: 'Make a second copy of each.' },
+  { id: 'editor.layer.toggle-selected-layers', rationale: 'Show or hide them together.' },
+  { id: 'editor.layer.toggle-selected-layer-locks', inMenu: true, rationale: 'Lock or unlock them together.' },
+  { id: 'editor.layer.merge-layers', inMenu: true, rationale: 'Turn these layers into one.' },
 ];
 
 const LOCKED_LAYER: readonly Candidate[] = [
@@ -205,6 +230,7 @@ const AUTO_WHITE_BALANCE: Candidate = {
 };
 const VIVID: Candidate = {
   id: 'preset:look:vivid',
+  label: 'Vivid Look',
   historyLabel: 'Apply Vivid',
   preview: { kind: 'look', presetId: 'vivid' },
   rationale: 'Boost color and contrast.',
@@ -213,7 +239,7 @@ const CORRECTIONS = [AUTO_CONTRAST, AUTO_COLOR, AUTO_WHITE_BALANCE, VIVID];
 const RASTER_LAYER: readonly Candidate[] = [
   AUTO_CONTRAST,
   VIVID,
-  { id: 'editor.layer.add-text-layer', label: 'Add Text', rationale: 'Add editable type over the image.' },
+  { id: 'editor.layer.add-text-layer', label: 'Add Text', seat: 1, rationale: 'Add editable type over the image.' },
   AUTO_COLOR,
   AUTO_WHITE_BALANCE,
 ];
@@ -221,6 +247,7 @@ const RASTER_LAYER: readonly Candidate[] = [
 const DUPLICATE: Candidate = {
   id: 'editor.layer.duplicate-layer',
   label: 'Duplicate',
+  seat: 1,
   rationale: 'Make a second copy to change on its own.',
 };
 
@@ -228,6 +255,7 @@ const TEXT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
+    edits: 'text',
     rationale: 'Edit the text, its font, and its color in the Adjust panel.',
   },
   {
@@ -244,6 +272,7 @@ const TEXT_LAYER: readonly Candidate[] = [
   DUPLICATE,
   {
     id: 'editor.layer.copy-text-html-and-css',
+    inMenu: true,
     rationale: 'Hand off this editable type for the web.',
   },
 ];
@@ -252,6 +281,7 @@ const VECTOR_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Fill and Stroke',
+    edits: 'shape',
     rationale: 'Change the color and outline of the shape in the Adjust panel.',
   },
   {
@@ -268,6 +298,7 @@ const VECTOR_LAYER: readonly Candidate[] = [
   DUPLICATE,
   {
     id: 'editor.layer.rasterize-vector-layer',
+    inMenu: true,
     label: 'Rasterize',
     rationale: 'Turn the shape into pixels you can paint on.',
   },
@@ -277,6 +308,7 @@ const ADJUSTMENT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Adjustment',
+    edits: 'adjustment',
     rationale: 'Fine-tune this adjustment in the Adjust panel.',
   },
   {
@@ -369,6 +401,10 @@ function candidatePlan(context: ContextualEditorContext): CandidatePlan {
     return { steps: SELECTION, fill: [...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS] };
   }
 
+  if (context.severalLayers) {
+    return { steps: SEVERAL_LAYERS, fill: [] };
+  }
+
   if (context.isFreshBlankCanvas || context.activeLayerType === null) {
     // Saving or applying photo corrections to a canvas with no authored
     // content is a dead-end first step. Keep the launch choices creative and
@@ -395,6 +431,41 @@ function candidatePlan(context: ContextualEditorContext): CandidatePlan {
   // default slot for protecting unsaved work. Missing/disabled candidates are
   // filtered later, so the remaining primary and fallback actions can fill in.
   return { steps: [...primary.slice(0, 2), SAVE_PROJECT, ...primary.slice(2)], fill: FALLBACKS };
+}
+
+function suggestionFor(candidate: Candidate, command: PaletteCommand): ContextualCommandSuggestion {
+  const { edits, inMenu, label, preview, rationale, seat } = candidate;
+  return {
+    command,
+    ...(edits ? { edits } : {}),
+    ...(inMenu ? { inMenu } : {}),
+    ...(label ? { label } : {}),
+    ...(preview ? { preview } : {}),
+    ...(seat ? { seat } : {}),
+    rationale,
+  };
+}
+
+/** What the Pro selection bar adds to the strip's own selection steps: the rest of the Select menu's work on an edge. */
+const SELECTION_EDGE: readonly Candidate[] = [
+  { id: 'editor.layer.layer-via-copy', label: 'Layer via Copy', rationale: 'Put a copy of the selected area on its own layer.' },
+  { id: 'editor.select.grow', label: 'Grow…', rationale: 'Move the edge outward.' },
+  { id: 'editor.select.shrink', label: 'Shrink…', rationale: 'Move the edge inward.' },
+  { id: 'editor.select.smooth', label: 'Smooth…', rationale: 'Round off jagged corners.' },
+  { id: 'editor.select.border', label: 'Border…', rationale: 'Select a band along the edge.' },
+  { id: 'editor.select.refine-edge', label: 'Refine Edge…', rationale: 'Clean up hair and soft edges.' },
+  { id: 'editor.select.transform-selection', label: 'Transform Selection', rationale: 'Move, scale or turn the outline, not the photo.' },
+];
+
+/** Every step for a selection that can run now, by command id. */
+export function selectionSteps(context: ContextualEditorContext, commands: readonly PaletteCommand[]): ReadonlyMap<string, ContextualCommandSuggestion> {
+  const wanted = new Map([...SELECTION, ...SELECTION_EDGE].filter((candidate) => !candidate.wouldFail?.(context)).map((candidate) => [candidate.id, candidate]));
+  const steps = new Map<string, ContextualCommandSuggestion>();
+  for (const command of commands) {
+    const candidate = wanted.get(command.id);
+    if (candidate && command.enabled && !steps.has(command.id)) steps.set(command.id, suggestionFor(candidate, command));
+  }
+  return steps;
 }
 
 /**
@@ -447,12 +518,7 @@ export function resolveContextualCommands(
       continue;
     }
 
-    suggestions.push({
-      command,
-      ...(candidate.label ? { label: candidate.label } : {}),
-      ...(candidate.preview ? { preview: candidate.preview } : {}),
-      rationale: candidate.rationale,
-    });
+    suggestions.push(suggestionFor(candidate, command));
   }
 
   return suggestions;

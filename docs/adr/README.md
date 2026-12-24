@@ -426,3 +426,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2101 | [Filters are set on the photo](2101-filters-are-set-on-the-photo.md) |
 | 2102 | [Draft: the Pro tool rail is one column of shared slots](2102-draft-the-pro-tool-rail-is-one-column-of-shared-slots.md) |
 | 2103 | [The install JavaScript ceiling is 2,650 kB](2103-the-install-javascript-ceiling-is-2-650-kb.md) |
+| 2104 | [The slider is drawn: a capsule, a track that says what it measures, a plate while dragging](2104-the-slider-is-drawn-a-capsule-a-track-that-says-what-it.md) |

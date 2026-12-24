@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' = 'exposure') {
+function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-filter' | 'oil-paint' = 'exposure') {
   const store = useEditorStore.getState();
   store.newDocument(40, 30, 'transparent');
   useEditorStore.getState().addEffectToActiveLayer(type);
@@ -56,23 +56,6 @@ function fixture(type: 'exposure' | 'color-balance' | 'gradient-map' | 'photo-fi
   return { begin, commit, value, slider, spec };
 }
 const historySize = () => useEditorStore.getState().history.undoStack.length;
-
-describe('Colour Balance track appearance', () => {
-  it('paints opposing endpoints and a neutral centre without changing the value', () => {
-    const control = fixture('color-balance');
-    expect(screen.getByText(control.spec.label).closest('.bg-inset')).not.toBeNull();
-    const tracks = document.querySelectorAll<HTMLElement>('[data-color-balance-axis="cyanRed"]');
-    expect(tracks).toHaveLength(3);
-    for (const track of tracks) {
-      expect(track.style.getPropertyValue('--balance-gradient')).toContain('#00dce5');
-      expect(track.style.getPropertyValue('--balance-gradient')).toContain('#f04444');
-      expect(track.querySelector('[data-balance-neutral]')).toBeTruthy();
-      expect(track.querySelector('[data-slider-track]')).toBeTruthy();
-    }
-    expect(control.value()).toEqual([0, 0, 0]);
-    expect(historySize()).toBe(0);
-  });
-});
 
 describe('property slider native history gestures', () => {
   it('records the Exposure keyboard nudge as one undoable command with the original value', async () => {
@@ -416,4 +399,20 @@ describe('effect colour picker history', () => {
     expect(after.stops.some(stop => stop.color === '#330000')).toBe(true);
     act(() => useEditorStore.getState().undo()); expect(control.value()).toEqual(before);
   });
+});
+
+it('makes one History step per press on a small count, and none for a press at its end', () => {
+  const control = fixture('oil-paint');
+  const press = (end: string) => {
+    const target = document.querySelector(`[data-stepper-end="${end}"]`)!;
+    fireEvent.pointerDown(target, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(target, { button: 0, pointerId: 1 });
+  };
+  press('more');
+  expect([control.value(), historySize()]).toEqual([5, 1]);
+  press('more');
+  press('more');
+  expect([control.value(), historySize()]).toEqual([6, 2]);
+  act(() => { useEditorStore.getState().undo(); });
+  expect(control.value()).toBe(5);
 });

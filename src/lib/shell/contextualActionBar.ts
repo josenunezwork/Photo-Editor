@@ -1,7 +1,6 @@
 import type { ContextualCommandSuggestion, ContextualSuggestionPreview } from './contextualCommands';
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 import type { HistogramData } from '@/model/Histogram';
-import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
 import { countNoun } from './copyFormat';
 import { menuEffectPreviewPreset } from './menuEffectPreview';
 import type { ExperienceMode } from './experienceMode';
@@ -9,7 +8,8 @@ import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 
-export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = MAX_CONTEXTUAL_COMMANDS;
+/** One worded step and the drawings beside it. */
+export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = 6;
 
 /**
  * How long a pointer rests on a suggestion before it is auditioned on the
@@ -79,9 +79,9 @@ export interface ContextualActionBarItemMeta {
   emphasis: ContextualActionBarEmphasis;
   id: string;
   label: string;
+  rationale: string;
   shortcut: string | null;
   suggestion: ContextualCommandSuggestion;
-  tooltip: string;
 }
 
 export interface ContextualActionBarMoreActionsMeta {
@@ -91,7 +91,6 @@ export interface ContextualActionBarMoreActionsMeta {
 
 export interface ContextualActionBarDisclosureMeta {
   ariaLabel: string;
-  label: string;
   nextCollapsed: boolean;
   tooltip: string;
 }
@@ -170,6 +169,11 @@ export function toolHidesContextualActionBar(tool: ToolId): boolean {
   return toolHasFamily(tool, 'direct-manipulation');
 }
 
+/** With a brush in hand nothing on the strip acts or shows itself on the photo by a stray pass: its steps wait under More. */
+export function toolQuietsContextualActionBar(tool: ToolId): boolean {
+  return toolHasFamily(tool, 'brush-cursor') && !toolHasFamily(tool, 'selection');
+}
+
 export function contextualActionBarVisibilityMeta(
   input: ContextualActionBarVisibilityInput,
 ): ContextualActionBarVisibilityMeta {
@@ -206,14 +210,13 @@ export function contextualActionBarItemMetas(
     const shortcutSentence = shortcut ? ' Shortcut ' + shortcut + '.' : '';
 
     return {
-      ariaLabel: 'Run ' + label + '. ' + rationale + shortcutSentence,
+      ariaLabel: 'Run ' + label.replace(/…$/, '') + '. ' + rationale + shortcutSentence,
       emphasis: index === 0 ? 'primary' : 'secondary',
       id: command.id,
       label,
+      rationale,
       shortcut,
       suggestion,
-      tooltip: rationale.replace(/[.!?]$/, '')
-        + (shortcut ? ' (' + shortcut + ')' : ''),
     };
   });
 }
@@ -233,33 +236,22 @@ export function contextualActionBarMoreActionsMeta(
   };
 }
 
-/**
- * WCAG 2.5.3, Label in Name: the words printed on each control must appear in
- * its accessible name, or a speech-input user saying what they can see operates
- * nothing and a screen-reader user hears a name their sighted colleague is not
- * using. Both labels were previously dead — the collapsed pill rendered the
- * suggestion count while being named "Show contextual actions", and the
- * expanded control rendered a literal "Hide" while being named "Collapse
- * contextual actions" — so the count comes in as a parameter and each `label`
- * is now the visible text, quoted inside its own `ariaLabel`.
- */
+/** Both states are drawings, so the accessible name carries the count the pill once printed. */
 export function contextualActionBarDisclosureMeta(collapsed: boolean, suggestionCount: number): ContextualActionBarDisclosureMeta {
   if (collapsed) {
     const countLabel = contextualActionBarSuggestionCountLabel(suggestionCount);
 
     return {
       ariaLabel: 'Show contextual actions, ' + countLabel,
-      label: countLabel,
       nextCollapsed: false,
-      tooltip: 'Show suggested actions for the current document',
+      tooltip: 'Show next steps',
     };
   }
 
   return {
     ariaLabel: 'Hide contextual actions',
-    label: 'Hide',
     nextCollapsed: true,
-    tooltip: 'Collapse suggested actions to a compact control',
+    tooltip: 'Hide next steps',
   };
 }
 

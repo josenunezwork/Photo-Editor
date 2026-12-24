@@ -1,7 +1,8 @@
-import { forwardRef, useCallback, useEffect, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { forwardRef, useCallback, useEffect, useRef, type CSSProperties, type InputHTMLAttributes, type ReactNode, type Ref } from 'react';
 
 import { clsx } from 'clsx';
 
+import './controlMarks.css';
 import { useLabelScrub } from './labelScrub';
 import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInputMeta';
 import { Tooltip } from './Tooltip';
@@ -94,6 +95,20 @@ function spinValue({ max, min, value }: Pick<NumberInputProps, 'max' | 'min' | '
   return { 'aria-valuemax': number(max), 'aria-valuemin': number(min), 'aria-valuenow': number(value) };
 }
 
+/** Past this many steps a range is a safety limit (a 30,000 px width), not a scale worth showing a place on. */
+const MOST_RANGE_STEPS = 2000;
+
+/** Where the figure sits between its ends, as the two edges of the bar's fill; a range across zero fills from zero. */
+function rangeBar({ max, min, step, value }: Pick<NumberInputProps, 'max' | 'min' | 'step' | 'value'>): CSSProperties | null {
+  if (max === undefined || min === undefined || value === undefined || value === '') return null;
+  const [low, high, at, by] = [Number(min), Number(max), Number(value), Number(step ?? 1) || 1];
+  if (![low, high, at].every(Number.isFinite) || high <= low || (high - low) / by > MOST_RANGE_STEPS) return null;
+  const place = (number: number) => (Math.min(1, Math.max(0, (number - low) / (high - low))) * 100);
+  const origin = place(Math.max(low, Math.min(high, 0)));
+  const edges = [low < 0 ? origin : 0, place(at)].sort((a, b) => a - b);
+  return { '--range-from': `${edges[0]!.toFixed(2)}%`, '--range-to': `${edges[1]!.toFixed(2)}%` } as CSSProperties;
+}
+
 function swallowEdit(event: { preventDefault: () => void }): void {
   event.preventDefault();
 }
@@ -135,6 +150,8 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
   const labelScrub = useLabelScrub(fieldRef, scrub && !disabled && label !== '');
   // A field that brings its own pointer handling (an effect's live gesture) keeps it.
   const fieldScrub = useLabelScrub(fieldRef, scrubField && !disabled && !props.readOnly && !props.onPointerDown, true);
+  // Inline, the slider under the figure already says where it sits.
+  const range = variant === 'field' && (labelScrub || fieldScrub) ? rangeBar(props) : null;
   const inputClassName = clsx(
     'control-field focus-ring numeric text-right text-[12px] tabular-nums transition-colors duration-150 ease-pro placeholder:text-muted',
     // Refused text keeps its colour (danger red is under the text contrast floor); the ring carries the state.
@@ -143,6 +160,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
     // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
     fieldScrub && 'cursor-ew-resize focus:cursor-text',
     'data-[scrubbing]:!cursor-ew-resize data-[scrubbing]:select-none data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
+    range && 'number-range',
     disabled && DISABLED_CLASS[variant],
     variant === 'inline' && flush && !unit && '-mr-1.5',
     className,
@@ -199,7 +217,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       } : onKeyDown}
       onWheel={ariaDisabled ? undefined : onWheel}
       readOnly={ariaDisabled || readOnly}
-      style={unit ? { paddingRight: unitRoom(unit, variant === 'inline' ? 6 : 8), ...props.style } : props.style}
+      style={unit || range ? { ...(unit ? { paddingRight: unitRoom(unit, variant === 'inline' ? 6 : 8) } : null), ...range, ...props.style } : props.style}
     />
   );
   // The tooltip is anchored on the <input>, the element that takes focus, so the focused

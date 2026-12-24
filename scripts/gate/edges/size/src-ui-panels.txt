@@ -2,4 +2,4 @@
 2324 src/ui/panels/HistoryPanel.tsx
 3001 src/ui/panels/AutomationPanel.tsx
 4008 src/ui/panels/PropertiesPanel.tsx
-4261 src/ui/panels/LayersPanel.tsx
+4123 src/ui/panels/LayersPanel.tsx

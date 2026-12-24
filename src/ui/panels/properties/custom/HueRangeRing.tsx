@@ -181,7 +181,7 @@ export function HueRangeRing({ label, value, min, max, step, defaultValue, creat
                 'after:absolute after:-inset-2.5 after:rounded-full after:content-[""]',
                 selected === index ? 'z-10 border-accent' : 'border-panel-raised',
                 active && 'cursor-grabbing',
-                !reduced && !active && 'transition-[transform,box-shadow] duration-150 ease-pro hover:shadow-[0_0_0_4px_var(--accent-veil)] motion-reduce:transition-none',
+                !reduced && !active && 'transition-[transform,box-shadow] duration-[var(--mo-hover)] ease-pro hover:shadow-[0_0_0_4px_var(--accent-veil)] motion-reduce:transition-none',
                 !reduced && active && 'shadow-[0_0_0_6px_var(--accent-veil)]',
               )}
               style={{ transform: 'translate(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px)', background: index === 0 ? 'conic-gradient(from 0deg, hsl(0 85% 55%), hsl(60 85% 55%), hsl(120 85% 55%), hsl(180 85% 55%), hsl(240 85% 55%), hsl(300 85% 55%), hsl(360 85% 55%))' : hueColor(BASE_HUE[index]!) }}

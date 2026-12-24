@@ -201,7 +201,7 @@ describe('useLayerMergeActions', () => {
 
     result.current.cropToSelection();
 
-    expect(showToast).toHaveBeenCalledWith('No active selection to crop.', 'error');
+    expect(showToast).toHaveBeenCalledWith('No active selection to crop.', 'info');
     expect(commitCrop).not.toHaveBeenCalled();
   });
 
@@ -213,7 +213,7 @@ describe('useLayerMergeActions', () => {
 
     result.current.cropToSelection();
 
-    expect(showToast).toHaveBeenCalledWith('No active selection to crop.', 'error');
+    expect(showToast).toHaveBeenCalledWith('No active selection to crop.', 'info');
     expect(commitCrop).not.toHaveBeenCalled();
   });
 
@@ -260,7 +260,7 @@ describe('useLayerMergeActions', () => {
     await result.current.runMultiLayerMerge('exposure-fusion');
 
     expect(deferHeavyWork).not.toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledWith(expect.any(String), 'error');
+    expect(showToast).toHaveBeenCalledWith(expect.any(String), 'info');
   });
 
   it('starts no multi-layer merge at all while the engine is still starting', async () => {
@@ -310,7 +310,7 @@ describe('useLayerMergeActions', () => {
 
       result.current.mergeDown();
 
-      expect(showToast).toHaveBeenCalledWith('Unlock “Lower” first to merge down.', 'error');
+      expect(showToast).toHaveBeenCalledWith('Unlock “Lower” first to merge down.', 'info');
       expect(compositor.readCompositePixelsSrgb).not.toHaveBeenCalled();
       expect(useEditorStore.getState().history.undoStack).toEqual([]);
       expect(useEditorStore.getState().document?.layers.map((layer) => layer.id)).toEqual(['lower', 'upper']);

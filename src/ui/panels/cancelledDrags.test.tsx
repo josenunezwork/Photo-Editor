@@ -69,10 +69,12 @@ function cancelDragOf(target: Element): void {
   const way = max !== null && max === target.getAttribute('aria-valuenow') ? -1 : 1;
   // A curve point moves by the pointer's travel, so the one already at the bottom has to be dragged up.
   const up = /output 0$/.test(name(target)) ? -1 : 1;
-  const point = (travel: number) => at(100 + way * travel, 100 + up * travel / 2);
+  // A dial is taken by its ring: from its middle this path has one direction, which is one value.
+  const start = target.hasAttribute('data-dial') ? 160 : 100;
+  const point = (travel: number) => at(start + way * travel, 100 + up * travel / 2);
   expectEscapeLeavesNoTrace({
     drag: () => {
-      press(target, 100);
+      press(target, start, 100);
       fireEvent.pointerMove(target, point(20));
       fireEvent.pointerMove(target, point(45));
     },

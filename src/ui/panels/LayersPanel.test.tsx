@@ -39,8 +39,6 @@ import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as MERGE_COPY } from './layerPho
 import { LAYER_NAMING_WORKFLOW_COPY as NAMING_COPY } from './layerNamingWorkflowCopy';
 import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmentWorkflowCopy';
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
-import { LAYER_CLIPPING_WORKFLOW_COPY as CLIPPING_COPY } from './layerClippingWorkflowCopy';
-import { MASK_REUSE_LAUNCH_COPY as MASK_REUSE_COPY } from './maskReuseCopy';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { confirmLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewConfirm';
@@ -455,7 +453,6 @@ describe('LayersPanel document and row presentation', () => {
     expect(screen.getByRole('button', { name: FIND_COPY.reveal })).toBeTruthy();
     revealFindLayers();
     await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    expect(screen.getByRole('button', { name: 'Copy Summary' }).getAttribute('aria-disabled')).toBe('true');
     // One "more" entry only: the header's "More layer actions" button is gone.
     expect(screen.queryByRole('button', { name: 'More layer actions' })).toBeNull();
     await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
@@ -1191,8 +1188,6 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(row('Hero Glow').getAttribute('title')).toBe('Clear filters to reorder layers');
     expect(screen.getByText('1/4')).toBeTruthy();
     expect(screen.queryByRole('row', { name: 'Background Plate' })).toBeNull();
-    await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    expect(screen.getByRole('button', { name: 'Copy Summary' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Clear layer search' }));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -1493,7 +1488,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     revealFindLayers();
 
     await user.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    await user.click(await screen.findByRole('button', { name: 'Copy Summary' }));
+    await user.click(screen.getByRole('button', { name: 'More layer tools' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writtenText[0]).toContain('Document: Campaign Board');
     expect(writtenText[0]).toContain('Visible layers: 3');
@@ -1501,7 +1497,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(showToast).toHaveBeenCalledWith('Copied layer stack summary (4 layers).', 'success');
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'hero');
-    await user.click(await screen.findByRole('button', { name: 'Copy Summary' }));
+    await user.click(screen.getByRole('button', { name: 'More layer tools' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Copy Summary' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writtenText[1]).toContain('Stack scope: Filtered layers (1/4 rows)');
     expect(writtenText[1]).not.toContain('Background Plate');
@@ -1893,13 +1890,13 @@ describe('LayersPanel accessible names', () => {
     renderPanel();
     revealFindLayers();
     fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
-    for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY, CLIPPING_COPY]) {
+    for (const copy of [MERGE_COPY, NAMING_COPY, ALIGNMENT_COPY, STYLE_SELECTION_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
       expect(launcher.hasAttribute('disabled')).toBe(false);
       act(() => launcher.focus());
       expect(document.activeElement).toBe(launcher);
-      expect((await screen.findByRole('tooltip')).textContent).toBe(copy.unavailable);
+      expect((await screen.findByRole('tooltip')).textContent).toContain(copy.unavailable);
       await user.keyboard('{Enter} ');
       fireEvent.click(launcher);
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -1917,7 +1914,7 @@ describe('LayersPanel accessible names', () => {
     expect(useEditorStore.getState().document).toBeNull();
   });
 
-  it('keeps an unavailable merge and multi-selection mask reuse focusable without opening a review', async () => {
+  it('keeps an unavailable merge focusable without opening a review', async () => {
     const fixture = installStandardDocument();
     useEditorStore.setState({ selectedLayerIds: [fixture.hero.id, fixture.base.id] });
     const before = useEditorStore.getState();
@@ -1925,7 +1922,7 @@ describe('LayersPanel accessible names', () => {
     revealFindLayers();
     fireEvent.click(screen.getByText('Layer tools', { selector: 'summary' }));
     const user = userEvent.setup();
-    for (const copy of [MERGE_COPY, MASK_REUSE_COPY]) {
+    for (const copy of [MERGE_COPY]) {
       const launcher = screen.getByRole('button', { name: copy.launcher });
       expect(launcher.getAttribute('aria-disabled')).toBe('true');
       act(() => launcher.focus());
@@ -1968,7 +1965,6 @@ describe('LayersPanel calm by default (UX10)', () => {
     const search = screen.getByRole('searchbox', { name: 'Search layers' });
     await waitFor(() => expect(document.activeElement).toBe(search));
     expect(screen.getByLabelText(/^Layer stack status:/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: SELECTION_COPY.select })).toBeTruthy();
     expect(screen.queryByRole('button', { name: FIND_COPY.reveal })).toBeNull();
 
     // Clearing the query closes Find and restores its header button.

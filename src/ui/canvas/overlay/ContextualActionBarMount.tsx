@@ -11,25 +11,16 @@ import {
   contextualPreviewPreset,
   loadContextualActionBarCollapsed,
   persistContextualActionBarCollapsed,
+  toolQuietsContextualActionBar,
 } from '@/lib/shell/contextualActionBar';
-import type { ContextualCommandSuggestion, ContextualPlacePreview } from '@/lib/shell/contextualCommands';
+import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
-
-const COPY_SELECTED_ID = 'strip.copy-selected-pixels';
-
-/** The marks are drawn by code that loads on the first hover, which may end before it arrives. */
-function auditionPlace(place: ContextualPlacePreview): { hide: () => void } {
-  let hidden = false;
-  let hide: (() => void) | null = null;
-  void import('./placePreview').then(({ showPlacePreview }) => {
-    if (!hidden) hide = showPlacePreview(place);
-  }).catch(() => undefined);
-  return { hide: () => { hidden = true; hide?.(); } };
-}
+import { COPY_SELECTED_ID } from './stepGlyphs';
+import { auditionPlace } from './useStepPreview';
 
 interface ContextualActionBarMountProps {
   commandCount: number;
@@ -81,6 +72,7 @@ export function ContextualActionBarMount({
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
+  const brushInHand = useEditorStore((state) => toolQuietsContextualActionBar(state.activeTool));
   // Offered only where it opens something: not while a live run holds the
   // workspace, and not while Ask is already open beside the photo.
   const askAvailable = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && !state.liveRunGuard
@@ -92,14 +84,18 @@ export function ContextualActionBarMount({
   const placeRef = useRef<{ hide: () => void } | null>(null);
 
   // Copying only the selected area has no menu command of its own, so the strip is where it is offered.
-  const steps = useMemo((): readonly ContextualCommandSuggestion[] => (hasSelection ? [...suggestions.slice(0, 2), {
-    command: {
-      id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
-      run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
-    },
-    label: 'Copy',
-    rationale: 'Copy what the photo shows inside the selection.',
-  }, ...suggestions.slice(2)] : suggestions), [hasSelection, suggestions]);
+  const steps = useMemo((): readonly ContextualCommandSuggestion[] => {
+    if (!hasSelection) return suggestions;
+    const at = suggestions.findIndex(({ command }) => command.id === 'editor.layer.add-mask-from-selection') + 1;
+    return [...suggestions.slice(0, at), {
+      command: {
+        id: COPY_SELECTED_ID, title: CLIPBOARD_SELECTION_COPY.action, group: 'Edit', enabled: true,
+        run: () => canvasActionsRef.current?.copyCompositeToClipboard(undefined, 'selection'),
+      },
+      label: CLIPBOARD_SELECTION_COPY.action,
+      rationale: 'Copy what the photo shows inside the selection.',
+    }, ...suggestions.slice(at)];
+  }, [hasSelection, suggestions]);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
@@ -169,6 +165,7 @@ export function ContextualActionBarMount({
         if (suggestion.command.id === COPY_SELECTED_ID) void suggestion.command.run();
         else onRun(suggestion);
       }}
+      quiet={brushInHand && !hasSelection}
       suggestions={steps}
     />,
     portal,

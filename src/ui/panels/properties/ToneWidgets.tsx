@@ -402,7 +402,7 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
       {/* One arrow key press on an endpoint is one level, as on the handles above. */}
       <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
         label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={level ? 1 / TONE_LEVEL_MAX : step}
-        value={current[name]} valueText={String(shown(current[name]))}
+        defaultValue={defaultValue} value={current[name]} valueText={String(shown(current[name]))}
         onThumbDoubleClick={() => resetEffectParameter(gesture, defaultValue, current[name])} />
     </div>;
   };

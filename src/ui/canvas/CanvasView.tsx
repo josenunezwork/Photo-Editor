@@ -159,7 +159,7 @@ import { DOCUMENT_DEPTH_COPY } from './hooks/projectSaveCopy';
 import { planGeometryOfSettled, reportLostMasks, settleMissingMasks, settleRestoredMasks } from './missingLayerMasks';
 import { prepareRecoveryProjectLink } from './recoveryProjectLink';
 import { installRecoveredDocument } from './recoverySessionView';
-import { useShowNotification } from './hooks/useShowNotification';
+import { useShowNotification, useToolNotification } from './hooks/useShowNotification';
 import { registerRecoveryCheckpointWriter, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
@@ -454,7 +454,7 @@ import { SelectionBar } from './SelectionBar';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame, TRANSFORM_MARKS, type FrameMarks } from './madeFrame';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
-import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
+import { PHOTO_BAR_SURFACE_CLASS, SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
@@ -5408,6 +5408,7 @@ export function CanvasView() {
   }, []);
 
   const showToast = useShowNotification(document?.id ?? null, setToasts, setNotificationHistory);
+  const showToolToast = useToolNotification(showToast);
   // The grid only draws close up, so turning it on from further out would look broken.
   const pixelGridWasShownRef = useRef(showPixelGrid);
   useEffect(() => {
@@ -7271,7 +7272,7 @@ export function CanvasView() {
     const bounds = document?.selection?.bounds;
 
     if (!document || !bounds) {
-      showToast('Make a selection before fitting the view to it.', 'error');
+      showToast('Make a selection before fitting the view to it.', 'info');
       return;
     }
 
@@ -7301,7 +7302,7 @@ export function CanvasView() {
     const layer = activeRasterLayer(currentDocument);
 
     if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to cut pixels.', 'error');
+      showToast('Select an unlocked raster layer to cut pixels.', 'info');
       return;
     }
     const blocked = fullResolutionBlockReason(currentDocument.id);
@@ -7545,7 +7546,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
-        showToast(messages.noLayer, 'error');
+        showToast(messages.noLayer, 'info');
         return canvasActionNoOp(messages.noLayer, revisionBefore);
       }
       if (!layerHasVisibleAncestry(currentDocument, layer)) {
@@ -8139,7 +8140,7 @@ export function CanvasView() {
         return canvasActionNoOp(QUICK_MASK_LAYER_EDIT_REFUSAL, revisionBefore);
       }
       if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
-        showToast(noLayerMsg, 'error');
+        showToast(noLayerMsg, 'info');
         return canvasActionNoOp(noLayerMsg, revisionBefore);
       }
       const sourceRefusal = bakedFilterSourceRefusal(layer);
@@ -8287,7 +8288,7 @@ export function CanvasView() {
     }
     if (!compositor || !currentDocument || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer) {
       const reason = 'Select an unlocked raster layer to match.';
-      showToast(reason, 'error');
+      showToast(reason, 'info');
       return canvasActionNoOp(reason, revisionBefore);
     }
     const sourceRefusal = bakedFilterSourceRefusal(layer);
@@ -8399,7 +8400,7 @@ export function CanvasView() {
       const runtime = compositorRef.current;
       const bridge = initial.resourceBridge;
       if (!beforeDocument || !runtime || !bridge || !renderPrecision || sourceDocumentEditIsActive()) {
-        showToast(geometryEditNotReadyMessage, 'error');
+        showToast(geometryEditNotReadyMessage, 'info');
         return;
       }
       let documentGeometryModule: typeof import('@/lib/document/documentGeometry');
@@ -8782,7 +8783,7 @@ export function CanvasView() {
 
     if (!compositor || !currentDocument) {
       const reason = 'Open an image to extract a palette.';
-      showToast(reason, 'error');
+      showToast(reason, 'info');
       return canvasActionNoOp(reason, revisionBefore, 'workspace');
     }
 
@@ -10019,7 +10020,7 @@ export function CanvasView() {
     setViewport,
     showGuides,
     showRulers,
-    showToast,
+    showToast: showToolToast,
     showZoomReadout,
     snapToGuides,
     state: canvasInteractionState,
@@ -10119,7 +10120,7 @@ export function CanvasView() {
   const askHidesStrip = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && state.open && state.surface === 'ask' && !state.editorPanelsVisible);
   const stripHoldsSelection = experienceMode === 'essentials' && !zenMode && !askHidesStrip;
   const shownCursorClass = (madeFrameOffered && !interaction ? madeFrameCursor : null) ?? cursorClass;
-  const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 rounded-floating border border-border floating-material p-1 shadow-xl shadow-black/20
+  const selectionHudClass = `absolute ${showRulers ? 'left-10' : 'left-3'} z-20 flex flex-wrap items-center gap-1 p-1 ${PHOTO_BAR_SURFACE_CLASS}
     ${CANVAS_BOTTOM_STACKED_INSET_CLASS} ${showRulers ? 'max-w-[calc(100%-9.25rem-28px)]' : SELECTION_HUD_JOBS_CLEARANCE_CLASS}
     ${experienceMode === 'essentials'
       ? `[:not(:has(>[data-ask-draft-bar]))>&]:top-14 [:not(:has(>[data-ask-draft-bar]))>&]:bottom-auto ${showRulers ? '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-52px)]' : '[:not(:has(>[data-ask-draft-bar]))>&]:max-w-[calc(100%-24px)]'}`
@@ -11008,7 +11009,7 @@ export function CanvasView() {
       ) : null}
       {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection ? (
         <SelectionBar className={selectionHudClass} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}
-          onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} selection={document.selection!} />
+          onFit={fitSelectionFromHud} onInvert={invertSelection} outlineShown={quickMaskActive || selectionHasOutline(document.selection)} registry={commandRegistry} selection={document.selection!} />
       ) : null}
       {selectionRefinement.view ? <Suspense fallback={null}><SelectionRefinementMount workflow={selectionRefinement} /></Suspense> : null}
       {subjectSelection.review ? (
