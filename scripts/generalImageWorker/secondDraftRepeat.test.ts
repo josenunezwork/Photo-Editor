@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { removalMaskStyle } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { repeatsPaidRemovalRequest } from '@/automationRuntime/generalImage/secondDraftRepeat';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
+import { PAID_SECOND_TRY_REASONS, paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createGeminiFullFrameImageService } from './geminiImageService';
 import { createOpenAIImageService } from './openAIImageService';
@@ -83,6 +83,23 @@ describe('a second removal draft that would post the first request again', () =>
     // Refused although the bodies differ: Nano Banana 3 told the same target, on a crop that only shows more around it.
     else expect(repeats).toBe(name === 'gemini-nano-banana-3' && soft);
   });
+});
+
+describe('a second removal draft that says what was wrong with the first', () => {
+  it.each(SERVICES)('%s: every reason reaches the body it posts, within the same hold, so the same mask is no repeat', async name => {
+    const first = removal(barMark(16), 32), bodies = [(await posted(name, first.request)).body];
+    expect(bodies[0]).not.toContain('An earlier try');
+    for (const reason of PAID_SECOND_TRY_REASONS) {
+      const prompt = paidPatchPrompt(PROMPT, { kind: 'remove', secondTry: reason });
+      const sentence = / An earlier try [^.]+\./u.exec(prompt)![0];
+      // As the plug-in sends it: re-framed at the crop's size.
+      const { body, style } = await posted(name, { ...first.request, prompt: paidPatchPrompt(prompt, { kind: 'remove', width: 192, height: 104 }) });
+      expect(body).toContain(sentence);
+      expect(repeatsPaidRemovalRequest(first.made, { ...first.made, prompt }, style)).toBe(false);
+      bodies.push(body);
+    }
+    expect(new Set(bodies).size).toBe(PAID_SECOND_TRY_REASONS.length + 1);
+  }, 60_000);
 });
 
 describe('the engine refuses an automatic second try whose final body it has just posted', () => {

@@ -1,6 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { LayerProgramWirePart } from './layerProgramContract';
 import type { MatteExpr, PixelRect } from './layerProgramTypes';
+import type { PaidSecondTryReason } from './paidPatchPrompt';
 import { shortenRemovalTarget } from './removalTargetWords';
 import { normalizedBoxToPixelBox } from './sceneModelAnalysis';
 
@@ -104,4 +105,66 @@ export function paidRemovalBrief(fields: PaidRemovalBriefFields): string {
     if (brief.length <= PAID_REMOVAL_BRIEF_MAX_CHARS) return brief;
   }
   return base;
+}
+
+/**
+ * Why the image service's own check refused a paid removal it had received, from its fixed failure reason. `named`: the
+ * service tells an invented detail from a changed surround under 'protected-product-check-failed' (Gemini runs only the
+ * first of those checks); elsewhere that reason means either, so it says nothing.
+ */
+export function secondTryReasonOfRefusal(refusal: string | null | undefined, named: boolean): PaidSecondTryReason | null {
+  switch (refusal) {
+    case 'overlay-structure-changed':
+    case 'boundary-spill-rejected': return 'neighbour-changed';
+    case 'misaligned-candidate': return 'picture-moved';
+    case 'protected-product-check-failed': return named ? 'something-new' : null;
+    default: return null;
+  }
+}
+
+/** What the device measured on a paid removal that came back and was not used. */
+export interface PaidRemovalLoss {
+  /** The comparison's reason (`paidPatchWins`), or the device rule that decided before it. */
+  readonly comparison: string;
+  /** The lettering edit's own check, when that is what refused it (`RegionalRepairCoverCheck['check']`). */
+  readonly coverCheck?: string;
+  /** The object's outline still shows in the paid draft by the app's contour limit. */
+  readonly outlineKept: boolean;
+  /** The removal witness's defect kinds for the paid draft; empty when it was not read. */
+  readonly defects: readonly string[];
+}
+
+/** Why a paid removal lost on the device; null when the checks name no single plain cause. */
+export function secondTryReasonOfLoss({ comparison, coverCheck, outlineKept, defects }: PaidRemovalLoss): PaidSecondTryReason | null {
+  switch (coverCheck) {
+    case 'lettering-left': return 'still-there';
+    case 'covers-product':
+    case 'detail-lost': return 'neighbour-changed';
+    case 'off-grid': return 'picture-moved';
+    default:
+  }
+  switch (comparison) {
+    case 'no-op-on-source':
+    case 'retained-mark-contour':
+    case 'residual-ink-chroma':
+    case 'mark-removal-regressed': return 'still-there';
+    case 'landmark-corrupted': return 'neighbour-changed';
+    case 'hallucination-flagged': return 'something-new';
+    default:
+  }
+  if (outlineKept || defects.includes('contour')) return 'still-there';
+  return defects.includes('cast-shadow') ? 'shadow-left' : null;
+}
+
+const SECOND_TRY_LOST: Readonly<Record<PaidSecondTryReason, string>> = {
+  'still-there': 'still showed what you asked to remove',
+  'neighbour-changed': 'changed details it should have left alone',
+  'something-new': 'drew something new in the area',
+  'picture-moved': 'did not line up with your photo',
+  'shadow-left': 'left a shadow behind',
+};
+
+/** What the person reads when the removal's second and last paid try is not used either. */
+export function secondTryLostNote(reason: PaidSecondTryReason | null): string {
+  return `The second paid try ${reason ? SECOND_TRY_LOST[reason] : 'did not pass the checks'}, so it was not used. Nothing more was sent for this removal.`;
 }

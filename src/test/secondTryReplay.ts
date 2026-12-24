@@ -6,7 +6,7 @@ import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerP
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -70,6 +70,12 @@ interface Run {
   readonly engineRefusesRepeat?: boolean;
   /** The second draft loses its comparison too. */
   readonly secondLoses?: boolean;
+  /** The comparison's reason when a draft loses; the default is one no check result has. */
+  readonly lostReason?: string;
+  /** The service's reason for refusing the first picture. */
+  readonly refusal?: GeneralImageServiceFailureReason;
+  /** The second picture is refused by the service for this reason. */
+  readonly secondRefusal?: GeneralImageServiceFailureReason;
   /** The turn was shown as one call: no extra slot is declared. */
   readonly oneCall?: boolean;
   /** What the refused first picture is charged; above the hold the service must stop. */
@@ -115,7 +121,11 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
     if (requests.length === 1 && (options.first === 'refused' || options.first === 'blocked')) {
       const receipt = { chargedMicros: options.charge ?? CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
         ...(options.first === 'blocked' ? { upstreamFailure: { httpStatus: 200, blockReason: 'SAFETY' } } : {}) };
-      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.first === 'refused' ? 'overlay-structure-changed' : undefined, receipt);
+      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.first === 'refused' ? options.refusal ?? 'overlay-structure-changed' : undefined, receipt);
+    }
+    if (requests.length === 2 && options.secondRefusal) {
+      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.secondRefusal,
+        { chargedMicros: CHARGE, costStatus: 'actual', reservedMicros: request.maxCostMicros });
     }
     if (requests.length === 1 && options.first === 'unknown') throw new GeneralImageImageServiceError('unknown', 'unknown');
     if (requests.length === 2 && options.engineRefusesRepeat) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'repeated-request');
@@ -169,7 +179,7 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
   const probe = (residual.y + (residual.height >> 1)) * size.width + residual.x + (residual.width >> 1);
   vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockImplementation(async () =>
     (requests.length === 1 ? options.first === 'lost' : options.secondLoses === true)
-      ? { winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' }
+      ? { winner: 'local', rankCalls: 0, reason: options.lostReason ?? 'paid-worse-residual' }
       : { winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
   const journal: string[] = [];
 

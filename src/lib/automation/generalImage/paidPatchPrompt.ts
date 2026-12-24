@@ -34,7 +34,23 @@ export interface PaidPatchPromptOptions {
    * focusWindowFrameCutSides): a neighbour cut there cannot be framed whole or left out, so removal briefs name it.
    */
   readonly frameEdges?: readonly PaidFrameEdge[];
+  /** Why the app dropped this removal's first paid try; set on its second try only, never on a first request. */
+  readonly secondTry?: PaidSecondTryReason;
 }
+
+/**
+ * What the app's own check found wrong with a removal's first paid try, and the one fixed sentence its second request
+ * adds for it. The words come from this list alone, never from a model's reply or the person's request.
+ */
+const SECOND_TRY_SENTENCES = {
+  'still-there': 'An earlier try left it there; remove all of it.',
+  'neighbour-changed': 'An earlier try changed other details; keep them.',
+  'something-new': 'An earlier try drew something new; add nothing.',
+  'picture-moved': 'An earlier try moved the picture; keep it still.',
+  'shadow-left': 'An earlier try left a shadow; remove it too.',
+} as const;
+export type PaidSecondTryReason = keyof typeof SECOND_TRY_SENTENCES;
+export const PAID_SECOND_TRY_REASONS = Object.freeze(Object.keys(SECOND_TRY_SENTENCES) as PaidSecondTryReason[]);
 
 export const PAID_FRAME_EDGES = ['top', 'right', 'bottom', 'left'] as const;
 export type PaidFrameEdge = (typeof PAID_FRAME_EDGES)[number];
@@ -104,6 +120,12 @@ function readFrameEdges(text: string): Readonly<{ body: string; edges: readonly 
   const found = FRAME_EDGE_RE.exec(text);
   if (!found) return { body: text, edges: [] };
   return { body: text.slice(0, found.index), edges: PAID_FRAME_EDGES.filter(side => found[1]!.includes(side)) };
+}
+
+/** The second-try sentence at the end of a removal request, once its frame-edge sentence is off. */
+function readSecondTry(text: string): Readonly<{ body: string; reason?: PaidSecondTryReason }> {
+  const reason = PAID_SECOND_TRY_REASONS.find(item => text.endsWith(` ${SECOND_TRY_SENTENCES[item]}`));
+  return reason ? { body: text.slice(0, -SECOND_TRY_SENTENCES[reason].length - 1), reason } : { body: text };
 }
 
 const TONE_ANCHOR = 'Match the unmasked surround’s brightness, contrast, and white balance.';
@@ -263,11 +285,12 @@ function parsePaidPatchPrompt(text: string): ParsedPaidPatchPrompt | undefined {
 
   const { body, edges } = readFrameEdges(text.slice(lead[0].length));
   const frameEdges = edges.length > 0 ? { frameEdges: edges } : {};
-  const removal = REMOVAL_REQUEST_RE.exec(body);
+  const { body: request, reason: secondTry } = readSecondTry(body);
+  const removal = REMOVAL_REQUEST_RE.exec(request);
   if (removal) {
     const [, target, kept, surface] = removal;
     const detail = `${surface ?? SURROUND} continuing unbroken where ${target!} was${kept ? `, and ${kept} left intact` : ''}`;
-    return { kind: 'remove', ...promptDimensions(lead), detail, ...frameEdges };
+    return { kind: 'remove', ...promptDimensions(lead), detail, ...frameEdges, ...(secondTry ? { secondTry } : {}) };
   }
   for (const kind of PAID_PATCH_KINDS) {
     for (const template of [TEMPLATES[kind], ...(LEGACY_TEMPLATES[kind] ?? [])]) {
@@ -462,7 +485,8 @@ export function paidPatchPrompt(
   const dims = validDimension(width) && validDimension(height) ? `${width}x${height} px ` : '';
   const lead = `Edit Image 1 in place to return the ${dims}photograph.`;
   if (kind === 'remove' && !merged.taskClass && !parsed?.classed) {
-    const edges = frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges);
+    const reason = merged.secondTry ?? parsed?.secondTry;
+    const edges = (reason ? ` ${SECOND_TRY_SENTENCES[reason]}` : '') + frameEdgeSentence(merged.frameEdges ?? parsed?.frameEdges);
     const asked = parsed?.kind === kind ? parsed.detail ?? '' : parsed ? '' : raw;
     return `${lead} ${removalRequest(asked, PAID_PATCH_PROMPT_LIMIT - lead.length - 1 - edges.length)}${edges}`;
   }
