@@ -14,11 +14,11 @@ export interface ObjectModelAskProps {
   readonly ask?: ObjectModelAskModel;
   /** The question for another on-device model; its own `ask` carries that model's size. Defaults to the look model's. */
   readonly question?: (megabytes: number) => string;
-  /** Set where the person was stopped by the question: offers Not Now beside Download, which leaves everything as it was. */
+  /** Set where the person was stopped by the question: offers Not Now beside Download. What they had pressed may then go on without the model. */
   readonly onNotNow?: () => void;
   /** The view around the question already has its one filled button (Ask's Send, the selection bar's Ask, a band's or dialog's own primary), so this one takes the quiet fill. */
   readonly quiet?: boolean;
-  /** The model is here, so what the question held back can go on. Never starts it for the person. */
+  /** The model is here, so what the person had pressed before the question goes on. */
   readonly onReady?: () => void;
 }
 

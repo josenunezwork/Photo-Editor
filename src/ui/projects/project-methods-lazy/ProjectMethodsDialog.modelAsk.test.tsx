@@ -64,7 +64,7 @@ async function pressApply() {
   await screen.findByRole('button', { name: 'Download' });
 }
 
-it('asks with a Download button, starts nothing by itself, and Not Now leaves everything as it was', async () => {
+it('asks with a Download button and starts nothing by itself; Not Now applies the look without the model', async () => {
   await pressApply();
   expect(document.body.textContent).toContain(SENTENCE);
   // The question takes focus, not Download: the key that pressed Apply cannot also say yes.
@@ -73,16 +73,15 @@ it('asks with a Download button, starts nothing by itself, and Not Now leaves ev
   await settle();
   expect(ports.fetchEarly).not.toHaveBeenCalled();
   fireEvent.click(button('Not Now'));
-  await waitFor(() => expect(document.activeElement).toBe(button(COPY.run(5))));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  await settle();
   expect(document.body.textContent).not.toContain('176 MB');
-  expect(document.body.textContent).toContain('Apply works without the download. Photos that need it will wait for a check.');
-  expect(button(COPY.run(5)).disabled).toBe(false);
+  expect(ports.submit).toHaveBeenCalledTimes(1);
   expect(ports.fetchEarly).not.toHaveBeenCalled();
-  expect(ports.submit).not.toHaveBeenCalled();
   expect(localStorage.getItem(YES)).toBeNull();
 });
 
-it('downloads on the click with real progress, then gives Apply back without pressing it', async () => {
+it('downloads on the click with real progress, then goes on with the Apply the person pressed, once', async () => {
   await pressApply();
   fireEvent.click(button('Download'));
   await vi.waitFor(() => expect(ports.fetchEarly).toHaveBeenCalledTimes(1));
@@ -90,13 +89,12 @@ it('downloads on the click with real progress, then gives Apply back without pre
   expect(document.body.textContent).toContain('Downloading the look model (176 MB, once)… 40%');
   expect(button(COPY.run(5)).disabled).toBe(true);
   held = true;
-  act(() => reportObjectModelDownload(null, 'ready'));
-  await waitFor(() => expect(button(COPY.run(5)).disabled).toBe(false));
-  await settle();
-  expect(document.body.textContent).not.toContain('176 MB');
   expect(ports.submit).not.toHaveBeenCalled();
-  fireEvent.click(button(COPY.run(5)));
+  act(() => reportObjectModelDownload(null, 'ready'));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  await settle();
+  expect(ports.submit).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).not.toContain('176 MB');
 });
 
 it('cancels back to the question with no yes left on record', async () => {
@@ -112,6 +110,7 @@ it('cancels back to the question with no yes left on record', async () => {
   expect(localStorage.getItem(YES)).toBeNull();
   await settle();
   expect(ports.fetchEarly).toHaveBeenCalledTimes(1);
+  expect(ports.submit).not.toHaveBeenCalled();
 });
 
 it('says a failed download did not finish and downloads again only on Try Again', async () => {
@@ -128,7 +127,7 @@ it('says a failed download did not finish and downloads again only on Try Again'
   expect(ports.submit).not.toHaveBeenCalled();
 });
 
-it('Not Now after a failed download takes the earlier yes back, and the next Apply runs without downloading', async () => {
+it('Not Now after a failed download takes the earlier yes back, and the look goes on without downloading', async () => {
   await pressApply();
   fireEvent.click(button('Download'));
   await vi.waitFor(() => expect(ports.fetchEarly).toHaveBeenCalledTimes(1));
@@ -137,7 +136,6 @@ it('Not Now after a failed download takes the earlier yes back, and the next App
   await screen.findByRole('button', { name: 'Try Again' });
   fireEvent.click(button('Not Now'));
   expect(localStorage.getItem(YES)).toBeNull();
-  fireEvent.click(button(COPY.run(5)));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   expect(ports.fetchEarly).toHaveBeenCalledTimes(1);
   expect(localStorage.getItem(YES)).toBeNull();
