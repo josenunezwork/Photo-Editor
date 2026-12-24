@@ -84,8 +84,11 @@ export function recordProjectCollectionSave(
   // Kept with the version: a later whole capture clears the document's flag before its own row is written, and may fail.
   receipts.set(document, Object.freeze({ ...receipt, ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}) }));
   const live = useEditorStore.getState();
-  if (savedWithEdits.get(document) ?? (live.document === document && live.dirty)) versionsWithEdits.set(document.id, receipt.tileDocumentId);
-  else versionsWithEdits.delete(document.id);
+  // Undo and Redo record the same version again for the picture they bring back; the first word on it stands.
+  if (versionsWithEdits.get(document.id) !== receipt.tileDocumentId) {
+    if (savedWithEdits.get(document) ?? (live.document === document && live.dirty)) versionsWithEdits.set(document.id, receipt.tileDocumentId);
+    else versionsWithEdits.delete(document.id);
+  }
   useProjectCollectionSaveStore.setState((state) => ({ epoch: state.epoch + 1 }));
 }
 
