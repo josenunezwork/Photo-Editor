@@ -199,7 +199,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     paletteCommands.push({
       ...meta,
       run: () => {
-        const refusal = putLookOn(preset);
+        const refusal = putLookOn(preset, 1, undefined, actions?.smallPhotoSource);
         if (refusal) actions?.showToast(refusal, 'refused');
       },
     });

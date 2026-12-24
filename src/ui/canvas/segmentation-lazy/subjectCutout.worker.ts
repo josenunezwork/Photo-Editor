@@ -122,6 +122,7 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     let faceGrid: FaceConfidenceGridV1 | null = null;
     let refusalReason: SubjectCutoutRefusalReason | null = null;
     let busyScene = null as BusySubjectSceneEvidence | null;
+    let faceUnchecked = false;
     const result = data.kind === 'warm'
       ? (await warmSubjectCutoutRuntime(controller.signal), null)
       : await computeSubjectCutout(data.source, controller.signal, undefined, {
@@ -129,6 +130,7 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
           onFaceGrid: face => { faceGrid = face; },
           onRefusalReason: reason => { refusalReason = reason; },
           ...(data.litBackdrop ? { litBackdrop: true } : {}),
+          onFaceUnchecked: () => { faceUnchecked = true; },
           ...(data.reportBusyScene ? { onBusyScene: scene => { busyScene = scene; } } : {}),
           // Copied by the cutout for this caller alone, so its buffer moves to the page instead of being cloned.
           ...(data.reportPersonMatte ? { onPersonMatte: matte => { personMatte = matte; } } : {}),
@@ -139,6 +141,7 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
       result,
       ...(faceGrid ? { faceGrid } : {}),
       ...(refusalReason ? { refusalReason } : {}),
+      ...(faceUnchecked ? { faceUnchecked: true as const } : {}),
       ...(busyScene ? { busyScene } : {}),
       ...(data.kind === 'cutout' && data.reportPersonMatte ? { personMatte } : {}),
     };
