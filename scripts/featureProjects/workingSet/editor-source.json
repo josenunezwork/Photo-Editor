@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "76afd3e0195aadff6b20e749ef9fbaa88c20af1d",
-  "editorRevision": "76afd3e0195aadff6b20e749ef9fbaa88c20af1d",
+  "qualifiedBase": "0caa15d9dce9d18d2d2e2c852161caa3987f334c",
+  "editorRevision": "0caa15d9dce9d18d2d2e2c852161caa3987f334c",
   "files": [
     {
       "path": "index.html",
@@ -1816,8 +1816,8 @@
     },
     {
       "path": "scripts/generalImageWorker/sam31Runner.ts",
-      "sha256": "8f4ec755498c60afa640ecfd2fa787d563e9051b94140b1ac7ad96db5a214f34",
-      "bytes": 26025
+      "sha256": "25b00d0761eddbd0a44fde00a88f3f953fb985d7b432a9a7845b726f127f9393",
+      "bytes": 26026
     },
     {
       "path": "scripts/generalImageWorker/samCleanup.ts",
@@ -7396,8 +7396,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPhotoPrepare.ts",
-      "sha256": "8580d95f8e2de9ddf305e03bbcab0025edbc6b6c6c86c334b5c6372d39cb103e",
-      "bytes": 9128
+      "sha256": "45af98d0ff956ee8cbe4b7158e32c51542108751df7efcf07eecf24f433d1798",
+      "bytes": 9228
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPlan.ts",
@@ -7406,8 +7406,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodPrepareItem.ts",
-      "sha256": "056b0f4a6ffa9ba310221f5eac3063ab4e8337b14a846786d74efae137a507d9",
-      "bytes": 7434
+      "sha256": "3331944896f60f137aa892e79fcc56345d104af0a940847df561efc70d36421d",
+      "bytes": 8147
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodResources.ts",
@@ -7436,8 +7436,8 @@
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodSourceReader.ts",
-      "sha256": "9f6b1922cd28a989bd62a085465ae631ebb405fa1a29eee347284eabba11183c",
-      "bytes": 9500
+      "sha256": "22df3635cba2bebdb5dd130b7ea5e2326ecaeef9f1d9e8f7143f6bb31c56bc23",
+      "bytes": 9753
     },
     {
       "path": "src/lib/automation/project/jobs/projectMethodStaleResult.ts",
@@ -10863,6 +10863,11 @@
       "path": "src/lib/platform/gpuTextureLimits.ts",
       "sha256": "124d4925515d06f042d619aa09eeb33817deb1ff37e814c5e54fa2e4f37169c4",
       "bytes": 2146
+    },
+    {
+      "path": "src/lib/platform/host/appPageOrigin.ts",
+      "sha256": "9c432fa10b6a72a36d89be808aab7651b6668fcaf2fbeb57567b794588bffba4",
+      "bytes": 580
     },
     {
       "path": "src/lib/platform/host/desktopBridgeContract.ts",
@@ -15301,8 +15306,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts",
-      "sha256": "cd1b96bdbbdbc17b978d24c575a0b97bab127707f1e7eec17c1f88ac941e946b",
-      "bytes": 17072
+      "sha256": "4aac7cafe85c9bab186f2d0e0b67c3511ec0aa265539446b6af27b4a1b70aaf3",
+      "bytes": 17173
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts",

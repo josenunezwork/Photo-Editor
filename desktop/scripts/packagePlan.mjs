@@ -86,9 +86,14 @@ export function packagePlan(options) {
       cwd: out,
       env: {},
       expectJson: true,
-      // Checks that must be present and true, not merely absent: the bundled engine's own smoke,
-      // and file access (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show.
-      requireChecks: ['section:engine:bundled-engine-smoke', 'dropped-file-readable', 'second-page-stops-file-access'],
+      // Checks that must be present and true, not merely absent: the bundled engine's own smoke; file access
+      // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; and a Look run on a linked
+      // folder and the engine panel (desktop/src/smokeRealUse.ts).
+      requireChecks: [
+        'section:engine:bundled-engine-smoke',
+        'dropped-file-readable', 'second-page-stops-file-access',
+        'linked-folder-look', 'engine-panel-opens',
+      ],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
     // environment and no shell PATH. `open` runs it detached from this process, so its one JSON

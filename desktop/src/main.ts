@@ -29,6 +29,7 @@ import {
 } from './ipcRouter';
 import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
+import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
 import {
   APP_ENTRY_URL,
@@ -530,12 +531,15 @@ async function run(): Promise<void> {
     setTimeout(() => {
       process.stdout.write(`${JSON.stringify({ ok: false, checks: { timeout: false } })}\n`);
       finish(1);
-    }, 90_000).unref();
+    }, SMOKE_TIMEOUT_MS).unref();
   }
   await window.loadURL(APP_ENTRY_URL + hash);
 }
 
 // --- Smoke -----------------------------------------------------------------------------------
+
+/** Long enough for the real-use checks on a busy Mac; package.mjs waits longer than this for each smoke. */
+const SMOKE_TIMEOUT_MS = 150_000;
 
 /** Runs in the page's main world. Returns named booleans; never throws. */
 export function rendererChecks(workerUrl: string | null): string {
@@ -641,6 +645,17 @@ async function runSmoke(
   }
   Object.assign(checks, await fileAccessSmoke(window));
   checks['window-open-denied-by-handler'] = (denials['window-open'] ?? 0) >= 1;
+  Object.assign(checks, await realUseChecks({
+    page: {
+      run: script => window.webContents.executeJavaScript(script, true) as Promise<unknown>,
+      reload: () => new Promise((resolve) => {
+        window.webContents.once('did-finish-load', () => resolve());
+        window.webContents.reload();
+      }),
+    },
+    dialog,
+    log: (line) => { process.stderr.write(`${line}\n`); },
+  }));
 
   // Chromium asks will-frame-navigate first; a refusal there means will-navigate never fires.
   const navigationDenials = () => (denials.navigate ?? 0) + (denials['frame-navigate'] ?? 0);
