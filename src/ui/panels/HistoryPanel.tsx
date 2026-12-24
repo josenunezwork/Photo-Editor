@@ -1,5 +1,4 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
-import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
@@ -9,14 +8,9 @@ import {
   Bookmark,
   BookmarkPlus,
   CircleHelp,
-  FileText,
   History as HistoryPanelIcon,
-  Layers,
   LocateFixed,
   MoreHorizontal,
-  Move,
-  MousePointerSquareDashed,
-  SquareDashed,
   RotateCcw,
   RotateCw,
   Search,
@@ -24,11 +18,9 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
-import { Brush, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 import {
-  Fragment,
-  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -42,6 +34,7 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { clsx } from 'clsx';
 
@@ -72,7 +65,6 @@ import {
 import {
   HISTORY_THUMBNAIL_CACHE_MAX_BYTES,
   historyThumbnailKey,
-  type HistoryThumbnailStatus,
 } from '@/lib/history/historyVisuals';
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { useEditorStore } from '@/state/editorStore';
@@ -80,10 +72,7 @@ import {
   type Command,
   currentHistoryIndex,
   historyCommandTitle,
-  historyEntryPhase,
-  type HistoryEntryPhase,
   type HistoryIcon,
-  historyIconForCommand,
   type HistoryPanelActionMeta,
   type HistoryPanelEmptyState,
   historyTimelineEntries,
@@ -102,6 +91,7 @@ import {
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
+import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
@@ -146,10 +136,10 @@ import {
   HISTORY_RECORDING_BAR_LABEL,
   HISTORY_RECORD_NO_DOCUMENT_HINT,
   HISTORY_SEARCH_CLEAR_LABEL,
-  HISTORY_THUMBNAIL_PLACEHOLDER_LABEL,
-  HISTORY_THUMBNAIL_UNAVAILABLE_LABEL,
   HISTORY_TIMELINE_LABEL,
-  HISTORY_UNDONE_DIVIDER,
+  HISTORY_NO_EDITS_BODY,
+  HISTORY_NO_EDITS_TITLE,
+  historyUndoneNote,
   historyBookmarkDeleteLabel,
   historyBookmarkJumpLabel,
   historyBookmarkJumpTooltip,
@@ -209,9 +199,11 @@ import {
   historySnapshotRevealLabel,
   historySnapshotRevealTooltip,
   historyStaleSnapshotNotice,
-  historyTimelineRowTooltip,
 } from './historyPanelCopy';
 import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
+import { HistoryRow, historyRowPropsAreEqual, HistoryRunToggle, iconComponentForHistoryIcon, type HistoryRowAnnotationV1 } from './HistoryRow';
+import { groupHistoryRuns, historyRunText, historyTimelineRows, type HistoryRun } from './historyRuns';
+import { useHistoryScrub } from './useHistoryScrub';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
@@ -236,7 +228,7 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
 //   2. History panel orchestration — Timeline navigation, thumbnail requests, bookmarks, and dialogs share one document-scoped lifecycle.
 //   3. Snapshot and action controls — Toast helpers and supporting controls present bookmark, action, and memory state.
-//   4. Timeline rows and visuals — Roving focus, preview, thumbnail, and phase rendering stay with each history row.
+// The rows are in HistoryRow.tsx.
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -283,18 +275,12 @@ type HistoryBookmarkDialogState =
 // can still say "this row was not you".
 // ---------------------------------------------------------------------------
 
-/** What one installed source may say about one History row. */
-export interface HistoryRowAnnotationV1 {
-  /** Short visible marker, e.g. a badge word. Rendered `aria-hidden`. */
-  readonly badge: string;
-  /** Appended to the row's accessible name, so AT is told the same thing. */
-  readonly accessibleSuffix: string;
-}
+export type { HistoryRowAnnotationV1 };
 
 /** Pure and side-effect free: it must never mint an identity while rendering. */
 export type HistoryRowAnnotationSourceV1 = (command: Command) => HistoryRowAnnotationV1 | null;
 
-export { historyStepTimeLabel, stampHistoryCommands };
+export { HistoryRow, historyRowPropsAreEqual, historyStepTimeLabel, stampHistoryCommands };
 
 let historyRowAnnotationSource: HistoryRowAnnotationSourceV1 | null = null;
 let historyRowAnnotationVersion = 0;
@@ -427,7 +413,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // Re-render when the row-annotation slot is installed or released. The
   // version integer is the whole snapshot: the projection itself is read per
   // row during render, from a source that mints nothing.
-  useSyncExternalStore(
+  const annotationVersion = useSyncExternalStore(
     subscribeHistoryRowAnnotations,
     historyRowAnnotationSnapshot,
     historyRowAnnotationSnapshot,
@@ -528,22 +514,42 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       : snapshotDiscovery.entries),
     [recordingFolds, snapshotDiscovery.entries],
   );
+  const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
+  const recordingHere = recordedSession !== null && recordedSession.documentId === documentId;
+  // An annotated step says who made it, so it is never folded away.
+  // A search shows every match, and a recording shows the steps Stop will save, so neither folds.
+  const runs = useMemo(
+    () => groupHistoryRuns(filteredEntries, (command) => !filtering && !recordingHere && historyRowAnnotation(command) === null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The version is the annotation source's whole snapshot.
+    [annotationVersion, filteredEntries, filtering, recordingHere],
+  );
+  // Held by command, so a run stays open while it grows and while old steps fall off its front.
+  const openRunsRef = useRef(new WeakSet<Command>());
+  const [openRunsTick, setOpenRunsTick] = useState(0);
+  const rows = useMemo(
+    () => historyTimelineRows(runs, currentIndex, (run) => run.entries.some(({ command }) => command && openRunsRef.current.has(command))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The tick stands for the ref's contents.
+    [currentIndex, openRunsTick, runs],
+  );
+  const bookmarkedIndexes = useMemo(() => new Set(resolvedBookmarks.map((bookmark) => bookmark.entryIndex)), [resolvedBookmarks]);
+  const rowEntries = useMemo(() => rows.map((row) => row.entry), [rows]);
   const focusedHistoryEntry = documentId !== null && focusedHistoryTarget?.documentId === documentId
-    ? filteredEntries.find((entry) => (
+    ? rowEntries.find((entry) => (
         historyThumbnailKey(documentId, entry.command, entry.index) === focusedHistoryTarget.thumbnailKey
       ))
     : undefined;
   const focusableHistoryIndex = focusedHistoryEntry
     ? focusedHistoryEntry.index
-    : filteredEntries.find((entry) => entry.index === currentIndex)?.index
-      ?? filteredEntries[0]?.index
+    : rowEntries.find((entry) => entry.index === currentIndex)?.index
+      ?? rowEntries[0]?.index
       ?? null;
-  const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
-  const historyFindBelowThreshold = entries.length < HISTORY_FIND_ENTRY_THRESHOLD;
+  // Counted as if every run were folded, so opening one cannot bring the search box in above it.
+  const historyFindBelowThreshold = (filtering ? entries.length
+    : runs.reduce((count, run) => count + (run.folds ? 1 : run.entries.length), 0)) < HISTORY_FIND_ENTRY_THRESHOLD;
   // A search or kind filter that is narrowing the timeline is never hidden behind Find.
   const historyFindVisible = filtering || historyFindOpen || !historyFindBelowThreshold;
   const currentEntry = entries.find((entry) => entry.index === currentIndex);
-  const firstUndoneIndex = filteredEntries.find((entry) => entry.index > currentIndex)?.index ?? null;
+  const undoneShown = filteredEntries.some((entry) => entry.index > currentIndex);
   const currentStateHidden = filtering && !filteredEntries.some((entry) => entry.index === currentIndex);
   const stats = useMemo(() => historyTimelineStats(history), [history]);
   const kindFilterCounts = useMemo(
@@ -671,7 +677,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       )
     );
 
-    if (following && !filtering && !suppressReveal && currentRow) {
+    if (following && !filtering && !suppressReveal && !scrubbingRef.current && currentRow) {
       const viewport = timeline.getBoundingClientRect();
       const currentBounds = currentRow.getBoundingClientRect();
       if (currentBounds.top < viewport.top) {
@@ -735,36 +741,66 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     });
     return () => cleanups.forEach(cleanup => cleanup());
   }, [active, documentId]);
-  // Stable while the filtered list is: a row only re-renders when roving focus genuinely moved.
+  const toggleRun = useCallback((run: HistoryRun, open: boolean, fade = false) => {
+    const refocus = Boolean(historyTimelineRef.current?.contains(globalThis.document.activeElement));
+    const shown = new Set([...historyTimelineRef.current?.querySelectorAll('[data-history-key]') ?? []]);
+    for (const { command } of run.entries) {
+      if (!command) continue;
+      if (open) openRunsRef.current.add(command); else openRunsRef.current.delete(command);
+    }
+    flushSync(() => setOpenRunsTick((tick) => tick + 1));
+    // Only for the pointer: the keys want the rows at once, and a bookmark's step must be visible to be shown.
+    if (fade && open && !motionStill()) {
+      for (const row of historyTimelineRef.current?.querySelectorAll<HTMLElement>('[data-history-key]') ?? []) {
+        if (!shown.has(row)) row.animate?.([{ opacity: 0 }, {}], { duration: MOTION_MS.swap, easing: MOTION_EASE.out });
+      }
+    }
+    // The focused row went with the change; its place is the run's first row, or the folded row.
+    if (refocus && !historyTimelineRef.current?.contains(globalThis.document.activeElement)) {
+      historyTimelineRef.current?.querySelector<HTMLElement>(`[data-history-run="${String(run.entries[0]!.index)}"]`)?.focus({ preventScroll: true });
+    }
+  }, []);
+  // Stable while the rows are: a row only re-renders when roving focus genuinely moved.
   const handleHistoryRowKeyDown = useCallback((entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
-    const currentPosition = filteredEntries.findIndex((entry) => entry.index === entryIndex);
+    const currentPosition = rowEntries.findIndex((entry) => entry.index === entryIndex);
     if (currentPosition < 0) return;
+
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      const run = runs.find((candidate) => candidate.folds && candidate.entries.some((entry) => entry.index === entryIndex));
+      const folded = rows[currentPosition]!.folded;
+      if (!run || folded !== (event.key === 'ArrowRight')) return;
+      event.preventDefault();
+      toggleRun(run, folded);
+      return;
+    }
 
     let nextPosition: number;
     if (event.key === 'ArrowUp') {
       nextPosition = Math.max(0, currentPosition - 1);
     } else if (event.key === 'ArrowDown') {
-      nextPosition = Math.min(filteredEntries.length - 1, currentPosition + 1);
+      nextPosition = Math.min(rowEntries.length - 1, currentPosition + 1);
     } else if (event.key === 'Home') {
       nextPosition = 0;
     } else if (event.key === 'End') {
-      nextPosition = filteredEntries.length - 1;
+      nextPosition = rowEntries.length - 1;
     } else {
       return;
     }
 
     event.preventDefault();
-    const nextEntry = filteredEntries[nextPosition];
+    const nextEntry = rowEntries[nextPosition];
     if (nextEntry && nextEntry.index !== entryIndex) focusHistoryRow(nextEntry.index);
-  }, [filteredEntries, focusHistoryRow]);
+  }, [focusHistoryRow, rowEntries, rows, runs, toggleRun]);
 
   // Filled by the row loop below, so the hover card shows the row's own picture without a second cache read.
   const rowPictures = new Map<number, string | null>();
   const hoverStepAt = (index: number): HistoryHoverStep | null => {
-    const entry = index === currentIndex ? undefined : filteredEntries.find((candidate) => candidate.index === index);
-    if (!entry) return null;
+    const row = index === currentIndex ? undefined : rows.find((candidate) => candidate.entry.index === index);
+    if (!row) return null;
+    const { entry } = row;
+    const text = row.folded && row.run ? historyRunText(row.run, currentIndex) : null;
     return {
-      name: (entry.command && historyCommandTitle(entry.command)) ?? entry.label,
+      name: text ? text.name + ', ' + text.detail : (entry.command && historyCommandTitle(entry.command)) ?? entry.label,
       detail: historyEntryActionLabel(index, currentIndex),
       time: historyStepTimeLabel(entry.command) ?? null,
       picture: rowPictures.get(index) ?? null,
@@ -799,6 +835,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   const jumpToRow = useCallback((index: number) => {
     textDraftRef.current.runEdit(() => returnToRow(index));
   }, [returnToRow]);
+  const scrubbing = useHistoryScrub(historyTimelineRef, active, {
+    admit: () => textDraftRef.current.admitEdit(),
+    land: jumpToRow,
+  });
+  const scrubbingRef = useRef(scrubbing);
+  scrubbingRef.current = scrubbing;
   const returnNeedsAttention = historyTimelineReturnNeedsAttention(timelineReturn.outcome);
 
   // Stable across revisions so a memoized row sees byte-identical props on a drag-preview frame.
@@ -1098,10 +1140,13 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       setBookmarkNotice(HISTORY_SNAPSHOT_REVEAL_UNAVAILABLE_NOTICE);
       return;
     }
+    // A bookmark on a step inside a folded run opens the run: the step needs a row of its own to be shown.
+    const run = runs.find((candidate) => candidate.folds && candidate.entries.includes(entry));
+    if (run && !rowEntries.includes(entry)) toggleRun(run, true);
     const key = historyThumbnailKey(documentId, entry.command, entry.index);
-    const rows = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')]
+    const matches = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')]
       .filter((candidate) => candidate.dataset.historyKey === key);
-    const row = rows[0];
+    const row = matches[0];
     const view = ownerDocument.defaultView;
     const visible = (element: HTMLElement): boolean => {
       if (!view || !element.isConnected || element.getClientRects().length === 0) return false;
@@ -1114,7 +1159,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       return true;
     };
     if (
-      rows.length !== 1 || !row || row.disabled || row.ownerDocument !== ownerDocument ||
+      matches.length !== 1 || !row || row.disabled || row.ownerDocument !== ownerDocument ||
       row.dataset.historyIndex !== entry.index.toString() || row.getAttribute('role') !== 'option' ||
       !visible(origin) || !visible(timeline) || !visible(row)
     ) {
@@ -1527,7 +1572,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       <div
         aria-label={HISTORY_TIMELINE_LABEL}
         aria-orientation={emptyState ? undefined : 'vertical'}
-        className="rounded-floating bg-control-fill pb-1"
+        className={clsx('select-none', scrubbing && '[&_[data-history-phase]:not([aria-current])]:!bg-transparent cursor-ns-resize [&_*]:!cursor-ns-resize [&_*]:!transition-none')}
+        data-history-scrubbing={scrubbing ? '' : undefined}
         onBlur={(event) => {
           const nextTarget = event.relatedTarget;
           if (nextTarget instanceof Node) {
@@ -1562,41 +1608,55 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 (historyVisuals.ts:62-69), so the least-recently-SHOWN thumbnail is the one evicted;
                 hoisting these behind the row memo would silently change eviction order. Pinned by
                 'keeps the thumbnail lookup on the render path so cache recency stays timeline order'. */}
-            {filteredEntries.map((entry) => {
+            {rows.map(({ entry, folded, jumpIndex, run }, position) => {
               const thumbnailKey = documentId !== null ? historyThumbnailKey(documentId, entry.command, entry.index) : '';
               const thumbnail = documentId !== null ? thumbnailCache.thumbnail(thumbnailKey) : null;
               rowPictures.set(entry.index, thumbnail?.dataUrl ?? null);
-              return <Fragment key={thumbnailKey}>{entry.index === firstUndoneIndex ? <HistoryUndoneDivider /> : null}<HistoryRow
+              const text = folded && run ? historyRunText(run, currentIndex) : null;
+              // A folded row keeps its element while History moves inside it: named by the run, not by the step it shows.
+              const rowKey = text && documentId !== null ? 'run:' + historyThumbnailKey(documentId, run!.entries[0]!.command, run!.entries[0]!.index) : thumbnailKey;
+              return <div className="relative" key={rowKey} role="presentation"><HistoryRow
                 annotation={withRecordingMerge(historyRowAnnotation(entry.command), recordingFolds?.merged.get(entry.index))}
+                bookmarked={folded && run ? run.entries.some(({ index }) => bookmarkedIndexes.has(index)) : bookmarkedIndexes.has(entry.index)}
                 command={entry.command}
                 currentIndex={currentIndex}
+                first={position === 0}
                 focusable={entry.index === focusableHistoryIndex}
                 index={entry.index}
-                label={entry.label}
+                jumpIndex={jumpIndex}
+                label={text ? text.name : entry.label}
+                last={position === rows.length - 1}
                 onFocus={handleHistoryRowFocus}
                 onKeyDown={handleHistoryRowKeyDown}
                 onRequestThumbnail={requestThumbnail}
                 onJump={jumpToRow}
+                runDetail={text?.detail}
+                runStart={run?.entries[0]!.index}
                 thumbnail={thumbnail}
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
                 timeLabel={historyStepTimeLabel(entry.command)}
-              /></Fragment>;
+              />{run ? <HistoryRunToggle folded={folded} onToggle={toggleRun} run={run} /> : null}</div>;
             })}
           </>
         )}
       </div>
+      {undoneShown ? <p className="px-0.5 text-[11px] leading-4 text-muted" data-history-undone-note="">{historyUndoneNote(stats.redoCount)}</p> : null}
       {hasDocument ? <HistoryHoverCard active={active} currentIndex={currentIndex} stepAt={hoverStepAt} timelineRef={historyTimelineRef} /> : null}
-      {hasDocument && !filtering && entries.length === 1 ? <div className="py-2 text-[11px] leading-4 text-secondary" data-history-first-edit="true">
-              <p>{FIRST_RUN_EMPTY_COPY.historyFirstEdit}</p>
-              {__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
-                onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : null}
-            </div> : null}
+      {hasDocument && !filtering && entries.length === 1 ? <div data-history-first-edit="true">
+        <DockPanelEmpty
+          action={__AGENT_RUNS__ ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+            onClick={() => openAskEntry(__AGENT_RUNS__)}>{FIRST_RUN_EMPTY_COPY.historyAsk}</button> : undefined}
+          body={HISTORY_NO_EDITS_BODY}
+          spot="historySteps"
+          title={HISTORY_NO_EDITS_TITLE}
+        />
+      </div> : null}
       {/* With only the opening step there is nothing to count or bookmark yet, so the footer counts and the Bookmarks card wait for the first edit. */}
-      {hasDocument ? (
+      {hasDocument && entries.length > 1 ? (
         <div aria-label="History statistics" className="flex scroll-mb-2 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" ref={historyStatsRef} role="group">
           {/* Words name the two counters ("12 undo · 3 redo"); a side with no steps is left out. */}
-          {entries.length === 1 ? <span /> : <span className="whitespace-nowrap">
+          <span className="whitespace-nowrap">
             {stats.undoCount > 0 ? <span title={historyFooterUndoTitle(stats.undoCount)}>
               <span className="numeric text-secondary">{stats.undoCount.toString()}</span> {HISTORY_FOOTER_UNDO_LABEL}
             </span> : null}
@@ -1604,7 +1664,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             {stats.redoCount > 0 ? <span title={historyFooterRedoTitle(stats.redoCount)}>
               <span className="numeric text-secondary">{stats.redoCount.toString()}</span> {HISTORY_FOOTER_REDO_LABEL}
             </span> : null}
-          </span>}
+          </span>
           <HistoryMemoryStat meta={memoryMeta} />
           {stats.undoCount >= stats.maxDepth ? <p className="basis-full text-secondary">{historyStepLimitNote(stats.maxDepth)}</p> : null}
         </div>
@@ -2262,237 +2322,4 @@ function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
       {meta.releaseWarning ? <p className="basis-full text-secondary">{meta.releaseWarning}</p> : null}
     </>
   );
-}
-
-// ── 4. Timeline rows and visuals ─────────────────────────────────────────────
-
-interface HistoryRowProps {
-  /** Supplied by the installed slot as data; `null` is the shipped default. */
-  annotation: HistoryRowAnnotationV1 | null;
-  command: Command | null;
-  currentIndex: number;
-  focusable: boolean;
-  index: number;
-  label: string;
-  onJump: (index: number) => void;
-  onFocus: (index: number, key: string) => void;
-  onKeyDown: (index: number, event: KeyboardEvent<HTMLButtonElement>) => void;
-  onRequestThumbnail: (index: number, key: string) => void;
-  thumbnail: { dataUrl: string } | null;
-  thumbnailKey: string;
-  thumbnailStatus: HistoryThumbnailStatus;
-  /** When the step first showed up in this session; null for the opening state. */
-  timeLabel?: string | null;
-}
-
-function HistoryRowBase({
-  annotation,
-  command,
-  currentIndex,
-  focusable,
-  index,
-  label,
-  onJump,
-  onFocus,
-  onKeyDown,
-  onRequestThumbnail,
-  thumbnail,
-  thumbnailKey,
-  thumbnailStatus,
-  timeLabel = null,
-}: HistoryRowProps) {
-  const ask = isAskStepLabel(label);
-  const Icon = ask ? Sparkles : iconComponentForHistoryIcon(historyIconForCommand(command));
-  const phase = historyEntryPhase(index, currentIndex);
-  const actionLabel = historyEntryActionLabel(index, currentIndex);
-  const current = phase === 'current';
-
-  return (
-    <Tooltip
-      // Every other row says this on its card (HistoryHoverCard), beside its picture.
-      content={current ? historyTimelineRowTooltip(index, (command && historyCommandTitle(command)) ?? label, actionLabel)
-        + (timeLabel ? ' · ' + timeLabel : '') : null}
-      side="left"
-    >
-      <button
-        aria-current={current ? 'step' : undefined}
-        aria-label={actionLabel + ': ' + label + (annotation ? '. ' + annotation.accessibleSuffix : '')}
-        aria-selected={current}
-        className={clsx(
-          'focus-ring relative flex min-h-10 w-full items-center gap-2 px-2.5 text-left [@media(pointer:coarse)]:min-h-11',
-          'transition-[background-color,color,opacity] duration-150 ease-pro motion-reduce:transition-none hover:bg-control-fill-hover hover:text-primary',
-          current ? 'bg-accent-surface text-primary' : 'text-secondary',
-          // Undone steps recede but stay readable; hover or focus brings one back to full strength.
-          phase === 'future' && 'opacity-70 hover:opacity-100 focus-visible:opacity-100',
-        )}
-        data-history-index={index}
-        data-history-phase={phase}
-        data-history-key={thumbnailKey}
-        onClick={() => onJump(index)}
-        onFocus={() => onFocus(index, thumbnailKey)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onRequestThumbnail(index, thumbnailKey);
-            onJump(index);
-            return;
-          }
-          onKeyDown(index, event);
-        }}
-        onKeyUp={(event) => {
-          // The key already jumped on its way down; a button's own click on the way up would jump again.
-          if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
-        }}
-        onMouseEnter={() => onRequestThumbnail(index, thumbnailKey)}
-        role="option"
-        tabIndex={focusable ? 0 : -1}
-        type="button"
-      >
-        {current ? (
-          <span
-            aria-hidden="true"
-            className="absolute inset-y-1 left-0 w-[3px] rounded-r-full bg-accent"
-            data-history-current-bar=""
-          />
-        ) : null}
-        {/* The step number belongs to the row it numbers. On the current row it stays `text-primary`
-            so it always clears AA contrast on `bg-accent-surface` (and never uses muted prose on
-            elevated/active surfaces). */}
-        <span className={clsx('numeric w-5 shrink-0 text-right text-[11px]', current ? 'font-medium text-primary' : 'text-muted')}>{index + 2}</span>
-        <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
-        <Icon
-          aria-hidden="true"
-          className={clsx('h-3.5 w-3.5 shrink-0', current ? 'text-accent' : 'text-muted')}
-          data-history-ask-step={ask ? '' : undefined}
-        />
-        <span className={clsx('min-w-0 flex-1 truncate text-[12px]', current && 'font-medium')}>{label}</span>
-        {annotation ? (
-          <span
-            aria-hidden="true"
-            className="shrink-0 rounded border border-hairline bg-control-fill px-1 text-[11px] uppercase tracking-wide text-muted"
-            data-history-row-annotation="true"
-          >
-            {annotation.badge}
-          </span>
-        ) : null}
-        <HistoryPhaseBadge phase={phase} />
-      </button>
-    </Tooltip>
-  );
-}
-
-export function historyRowPropsAreEqual(previous: HistoryRowProps, next: HistoryRowProps): boolean {
-  // Annotation producers may return equal new objects. Compare their displayed
-  // values so row memoization does not depend on annotation object identity.
-  if (previous.annotation?.badge !== next.annotation?.badge) return false;
-  if (previous.annotation?.accessibleSuffix !== next.annotation?.accessibleSuffix) return false;
-  return previous.command === next.command
-    && previous.currentIndex === next.currentIndex   // phase: aria-current / aria-selected / opacity
-    && previous.focusable === next.focusable
-    && previous.index === next.index
-    && previous.label === next.label
-    && previous.thumbnail === next.thumbnail
-    && previous.thumbnailKey === next.thumbnailKey
-    && previous.thumbnailStatus === next.thumbnailStatus
-    && (previous.timeLabel ?? null) === (next.timeLabel ?? null)
-    && previous.onJump === next.onJump
-    && previous.onFocus === next.onFocus
-    && previous.onKeyDown === next.onKeyDown
-    && previous.onRequestThumbnail === next.onRequestThumbnail;
-}
-
-export const HistoryRow = memo(HistoryRowBase, historyRowPropsAreEqual);
-
-function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string } | null; status: HistoryThumbnailStatus }) {
-  if (thumbnail) {
-    return (
-      <img
-        alt=""
-        aria-hidden="true"
-        className="h-7 w-9 shrink-0 rounded bg-canvas object-cover"
-        src={thumbnail.dataUrl}
-      />
-    );
-  }
-
-  return (
-    <span
-      aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className="relative h-7 w-9 shrink-0 overflow-hidden rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill"
-      data-history-thumbnail-status={status}
-      role="img"
-    >
-      {status === 'pending' ? <span className="wait-quiet absolute inset-0"><SkeletonSheen /></span> : null}
-    </span>
-  );
-}
-
-function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
-  if (phase === 'current') {
-    return (
-      <span className="inline-flex shrink-0 items-center text-accent" data-history-phase-badge="current">
-        <span className="sr-only">Current</span>
-      </span>
-    );
-  }
-
-  // A past row says "Undo" through its order and its accessible name; a pill on
-  // every row only took width from the label.
-  if (phase === 'past') return null;
-
-  return (
-    <span className="sr-only" data-history-phase-badge="future">Redo</span>
-  );
-}
-
-/** Said once above the undone steps instead of an arrow on each. Hidden from screen readers: each row's name says "Redo to this step". */
-function HistoryUndoneDivider() {
-  return (
-    <div aria-hidden="true" className="mt-1 truncate border-t border-hairline px-2.5 pb-1 pt-1.5 text-[11px] leading-4 text-muted" data-history-undone-divider="" title={HISTORY_UNDONE_DIVIDER}>
-      {HISTORY_UNDONE_DIVIDER}
-    </div>
-  );
-}
-
-/** Every Keep from Ask is named "Ask: …" (askDraftBarCopy, generalImageCanvasHost); its guessed kind would hide who made it. */
-function isAskStepLabel(label: string): boolean {
-  return /^ask: /i.test(label);
-}
-
-function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
-  if (icon === 'brush') {
-    return Brush;
-  }
-
-  if (icon === 'fill') {
-    return PaintBucket;
-  }
-
-  if (icon === 'layer') {
-    return Layers;
-  }
-
-  // The Layers panel's add-mask button; the Eraser's glyph made a mask step read as an erase.
-  if (icon === 'mask') {
-    return SquareDashed;
-  }
-
-  if (icon === 'adjustment') {
-    return SlidersHorizontal;
-  }
-
-  if (icon === 'selection') {
-    return MousePointerSquareDashed;
-  }
-
-  if (icon === 'transform') {
-    return Move;
-  }
-
-  if (icon === 'file') {
-    return FileText;
-  }
-
-  // Not an arrow: beside the Undo button, a counter-clockwise arrow on a row reads as a control.
-  return Pencil;
 }

@@ -1,7 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const toolGeometryDraftCopy = {
-  position: 'Position',
   angle: 'Angle',
   retired: 'The layer or editing context changed. Enter a fresh value.',
   invalid: 'Enter a number, at most ' + countNoun(32, 'character') + '.',

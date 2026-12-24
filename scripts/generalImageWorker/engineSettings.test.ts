@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -169,6 +169,8 @@ describe('engine settings', () => {
     expect(recorded.OPENAI_API_KEY).toBeUndefined();
     expect(recorded.CODEX_HOME).toBe(join(folder, 'codex-home'));
     expect(recorded.NO_COLOR).toBe('1');
+    // An npm copy needs the `node` beside the name it was asked for by.
+    expect(recorded.PATH?.split(':')[0]).toBe(await realpath(folder));
     // A tool that is replaced while it is being asked is not accepted as the build that was measured.
     await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').appendFileSync(__filename, '//');\nconsole.log('codex-cli 0.0.0');\n`);
     await expect(installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH })).rejects.toThrow('changed');

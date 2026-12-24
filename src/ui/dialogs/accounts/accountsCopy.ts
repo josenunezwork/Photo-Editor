@@ -32,13 +32,13 @@ export const ACCOUNTS_COPY = Object.freeze({
   choiceFailed: 'Couldn’t save this choice. Try again.',
   savingChoice: 'Saving…',
   restarting: 'Restarting…',
-  nextStart: 'Takes effect the next time the engine starts.',
+  nextStart: 'Your change applies the next time the engine starts.',
   keyHeld: 'The engine keeps using this key until it restarts.',
   oldKeyHeld: 'The engine keeps using the old key until it restarts.',
   restartEngine: 'Restart Engine',
   /** Beside that button, when it could not restart. */
-  engineBusy: 'The engine is busy, so it will restart with your change the next time it starts.',
-  restartLater: 'This window can’t restart the engine now. Your change applies the next time the engine starts.',
+  engineBusy: 'The engine is busy. Your change applies the next time it starts.',
+  restartLater: 'This window can’t restart the engine now. Your change applies the next time it starts.',
   restartAloneFailed: 'The image engine didn’t restart. Turn it on again from Ask.',
   restartFailed: 'Saved, but the image engine didn’t restart. Turn it on again from Ask.',
   picturesNoKey: 'Its key is gone, so pictures are off',
@@ -73,6 +73,9 @@ export const ACCOUNTS_COPY = Object.freeze({
   notSignedIn: 'Not signed in',
   cantTell: 'Sign-in not confirmed',
   notInstalled: 'Not installed',
+  refusedTool: 'Can’t be used',
+  /** `at` is a folder, or now and then a file or link: the words fit each. Finder, not chmod: its list also holds access-list entries. */
+  refusedToolWhy: (at: string) => `It is on this Mac, but other accounts can change ${at}. In Finder, choose Go > Go to Folder and enter that path, then choose File > Get Info and, under Sharing & Permissions, set everyone except you to Read only.`,
   signIn: 'Sign In…',
   signInOpened: 'Finish signing in in Terminal, then come back here.',
   signInFailed: 'Couldn’t open Terminal to sign in.',
@@ -130,7 +133,7 @@ export function cantTellNextStep(id: DesktopAccountCliId): string {
   return `Open Terminal and run ${CLI_COMMAND[id]} once to sign in.`;
 }
 
-type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown' };
+type CliState = { readonly id: DesktopAccountCliId; readonly installed: boolean; readonly signedIn: 'yes' | 'no' | 'unknown'; readonly refusedAt?: string };
 
 /**
  * Whether Ask has a planner that is confirmed to work, and if not, why and what the person can do.
@@ -218,12 +221,13 @@ export const PICTURE_SOURCES = Object.freeze({
   none: { id: 'none', name: 'Off', cost: 'Only free tools on this Mac', account: null },
 } satisfies { readonly [Id in DesktopEnginePictures]: PowerSource<Id> });
 
-export type SourceState = 'ready' | 'unconfirmed' | 'not-signed-in' | 'not-installed' | 'no-key' | 'key-refused' | 'unreadable' | 'checking';
+export type SourceState = 'ready' | 'unconfirmed' | 'not-signed-in' | 'not-installed' | 'refused' | 'no-key' | 'key-refused' | 'unreadable' | 'checking';
 export const SOURCE_STATE_COPY = Object.freeze({
   ready: ACCOUNTS_COPY.ready,
   unconfirmed: ACCOUNTS_COPY.cantTell,
   'not-signed-in': ACCOUNTS_COPY.notSignedIn,
   'not-installed': ACCOUNTS_COPY.notInstalled,
+  refused: ACCOUNTS_COPY.refusedTool,
   'no-key': ACCOUNTS_COPY.notSaved,
   'key-refused': ACCOUNTS_COPY.keyRefused,
   unreadable: ACCOUNTS_COPY.keyUnreadable,
@@ -249,7 +253,7 @@ export function accountState(account: SourceAccount, facts: AccountFacts): Sourc
   if (facts.clis === undefined) return 'checking';
   const cli = facts.clis?.find(entry => entry.id === account.cli);
   if (cli === undefined) return 'unconfirmed';
-  return !cli.installed ? 'not-installed' : cli.signedIn === 'yes' ? 'ready' : cli.signedIn === 'no' ? 'not-signed-in' : 'unconfirmed';
+  return !cli.installed ? (cli.refusedAt === undefined ? 'not-installed' : 'refused') : cli.signedIn === 'yes' ? 'ready' : cli.signedIn === 'no' ? 'not-signed-in' : 'unconfirmed';
 }
 
 /**

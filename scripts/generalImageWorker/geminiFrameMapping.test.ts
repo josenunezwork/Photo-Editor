@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { filtersWasmCallCount, setFiltersWasmEnabled } from '@/lib/pixelOps/filtersWasm';
 import {
   createGeminiFrameMapping,
   GEMINI_FOCUS_WINDOW_LIMITS,
@@ -9,6 +11,7 @@ import {
   pasteGeminiFullFrame,
   planGeminiFocusWindow,
   prepareGeminiFullFrame,
+  prepareGeminiFullFrameMask,
   registerGeminiCarrierFrame,
   restoreGeminiFullFrame,
   cropGeminiFocusWindow,
@@ -16,6 +19,7 @@ import {
   geminiFocusWindowMeasurements,
   pasteGeminiFocusWindow,
   type GeminiFocusWindow,
+  type GeminiFrameMapping,
 } from './geminiFrameMapping';
 import {
   alignCandidateToSourceOutsideMask,
@@ -632,5 +636,153 @@ describe('paidFocusWindow', () => {
     for (let y = 0; y < 934; y++) for (let x = 0; x < 934; x++) mask[(y * side + x) * 4 + 3] = 255;
     const focus = planOpenAIFocusWindow(mask, side, side, { width: 1024, height: 1024 }, true);
     expect(focus).toMatchObject({ x: 0, y: 0, width: 1014, height: 1014 });
+  });
+});
+
+describe('sharper transport resize', () => {
+  type Shade = (x: number, y: number) => number;
+  /** A drawn photo: `shade` averaged over 4x4 points per pixel, as a camera pixel does. */
+  function draw(w: number, h: number, shade: Shade): Uint8Array {
+    const out = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) sum += shade(x + (i + 0.5) / 4, y + (j + 0.5) / 4);
+      out.set([Math.round(sum / 16), Math.round(sum / 16), Math.round(sum / 17), 255], (y * w + x) * 4);
+    }
+    return out;
+  }
+  const GLYPHS = ['111100111001111', '101101101101111', '111010010010111', '111010010010010', '111100111100111', '111001111100111', '010110010010111', '101101111001001'];
+  /** Bands of fine slanted lines, thin rules and 13 px lettering ("SUIT E214") on a softly shaded surface. */
+  const print: Shade = (x, y) => {
+    const band = y % 72, paper = 214 + 12 * Math.sin(x / 40);
+    if (band < 20) return (x + y * 0.3) % 7 < 2 ? 60 : paper;
+    if (band < 34) return band % 6 < 1.5 ? 70 : paper;
+    const row = Math.floor((band - 38) / 2.6), column = Math.floor(x / 2.6), glyph = GLYPHS[Math.floor(column / 4) % 8]!;
+    return band >= 38 && row < 5 && column % 4 < 3 && glyph[row * 3 + column % 4] === '1' ? 40 : paper;
+  };
+  /** The share of the original's finest texture that survives in place, and the mean error in levels. */
+  function kept(original: Uint8Array, result: Uint8Array, w: number, h: number): { detail: number; error: number } {
+    let own = 0, shared = 0, error = 0;
+    const fine = (bytes: Uint8Array, at: number) => bytes[at]! - (bytes[at - 4]! + bytes[at + 4]! + bytes[at - w * 4]! + bytes[at + w * 4]!) / 4;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const at = (y * w + x) * 4, a = fine(original, at);
+      own += a * a; shared += a * fine(result, at); error += Math.abs(original[at]! - result[at]!);
+    }
+    return { detail: shared / own, error: error / ((w - 2) * (h - 2)) };
+  }
+  const roundTrip = (pixels: Uint8Array, frame: GeminiFrameMapping) => mapGeminiFullFrame(prepareGeminiFullFrame(pixels, frame), frame);
+  const plain = <T>(run: () => T): T => {
+    const before = filtersWasmCallCount();
+    setFiltersWasmEnabled(false);
+    try { return run(); } finally { setFiltersWasmEnabled(true); expect(filtersWasmCallCount(), 'the plain path ran').toBe(before); }
+  };
+  const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
+
+  it.each([
+    // Two taps kept 59%, 58% and 52%, with mean errors of 8.8, 8.9 and 10.4 levels.
+    [312, 208, 624, 416, 0.69, 4.5], [400, 400, 512, 512, 0.68, 5.5], [600, 400, 632, 424, 0.62, 7],
+  ] as const)('keeps fine lines and small print through a send and a return: %i x %i at %i x %i', (w, h, cw, ch, detail, error) => {
+    const photo = draw(w, h, print), result = kept(photo, roundTrip(photo, createGeminiFrameMapping(w, h, cw, ch)!), w, h);
+    expect(result.detail).toBeGreaterThan(detail);
+    expect(result.error).toBeLessThan(error);
+  });
+
+  it('puts no halo beside a hard edge or lettering: every value stays between the two it was drawn with', () => {
+    for (const [cw, ch] of [[128, 96], [150, 110], [240, 180], [80, 60]] as const) for (const [low, high] of [[0, 255], [40, 210], [250, 255]] as const) {
+      const frame = createGeminiFrameMapping(120, 90, cw, ch)!;
+      const shapes: Shade[] = [x => x < 53 ? low : high, (x, y) => x + y < 97 ? high : low, (x, y) => print(x, y) < 80 ? low : high];
+      for (const shape of shapes) {
+        const photo = new Uint8Array(120 * 90 * 4);
+        for (let y = 0; y < 90; y++) for (let x = 0; x < 120; x++) photo.set([shape(x, y), shape(x, y), shape(x, y), 255], (y * 120 + x) * 4);
+        for (const pixels of [prepareGeminiFullFrame(photo, frame), roundTrip(photo, frame)]) {
+          let least = 255, most = 0;
+          for (let at = 0; at < pixels.length; at += 4) { least = Math.min(least, pixels[at]!); most = Math.max(most, pixels[at]!); }
+          expect([least, most], `${cw}x${ch} ${low}-${high}`).toEqual([low, high]);
+        }
+      }
+      // Across the straight edge the sent values only rise: no dark or light line on either side.
+      const edge = new Uint8Array(120 * 90 * 4);
+      for (let pixel = 0; pixel < 120 * 90; pixel++) edge.set([pixel % 120 < 53 ? low : high, 0, 0, 255], pixel * 4);
+      const sent = prepareGeminiFullFrame(edge, frame);
+      for (let x = 1; x < cw; x++) expect(sent[(5 * cw + x) * 4]!).toBeGreaterThanOrEqual(sent[(5 * cw + x - 1) * 4]!);
+    }
+  });
+
+  it('never lets the hidden colour of a transparent pixel into the picture, and keeps a cut-out its own colour to the edge', () => {
+    const cutOut = (hidden: number) => Uint8Array.from({ length: width * height * 4 }, (_, index) => {
+      const x = (index >> 2) % width, y = Math.floor((index >> 2) / width), alpha = Math.hypot(x - 18, y - 14) < 9 ? 255 : Math.hypot(x - 18, y - 14) < 10.5 ? 120 : 0;
+      return index % 4 === 3 ? alpha : alpha ? [180, 90, 30][index % 4]! : hidden;
+    });
+    for (const send of [(pixels: Uint8Array) => prepareGeminiFullFrame(pixels, mapping), (pixels: Uint8Array) => roundTrip(pixels, mapping)]) {
+      const sent = send(cutOut(255));
+      expect(same(sent, send(cutOut(0)))).toBe(true);
+      expect(same(sent, plain(() => send(cutOut(77))))).toBe(true);
+      let partial = 0;
+      for (let at = 0; at < sent.length; at += 4) {
+        if (sent[at + 3]! > 0 && sent[at + 3]! < 255) partial++;
+        if (sent[at + 3]! >= 16) for (const [channel, value] of [180, 90, 30].entries()) expect(Math.abs(sent[at + channel]! - value)).toBeLessThanOrEqual(1);
+        if (sent[at + 3] === 0) expect([sent[at], sent[at + 1], sent[at + 2]]).toEqual([0, 0, 0]);
+      }
+      expect(partial).toBeGreaterThan(20);
+    }
+  });
+
+  it('gives the same bytes with and without WASM, enlarging, reducing and with transparency', () => {
+    for (const [w, h, cw, ch] of [[37, 29, 64, 48], [200, 160, 256, 192], [240, 160, 253, 170], [256, 256, 163, 170], [300, 200, 100, 70]] as const) {
+      for (const opaque of [true, false]) {
+        const frame = createGeminiFrameMapping(w, h, cw, ch)!;
+        const photo = Uint8Array.from({ length: w * h * 4 }, (_, index) => index % 4 === 3 && (opaque || index % 5 === 0) ? 255 : random());
+        const before = filtersWasmCallCount(), sent = prepareGeminiFullFrame(photo, frame), back = mapGeminiFullFrame(sent, frame);
+        expect(filtersWasmCallCount(), 'both resizes ran in WASM').toBe(before + 2);
+        expect(same(sent, plain(() => prepareGeminiFullFrame(photo, frame))), `${w}x${h} sent, opaque ${opaque}`).toBe(true);
+        expect(same(back, plain(() => mapGeminiFullFrame(sent, frame))), `${w}x${h} returned, opaque ${opaque}`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the guide mask nearest-neighbour: only values the mask holds, each from the nearest pixel', () => {
+    const guide = prepareGeminiFullFrameMask(mask, mapping);
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 64; x++) {
+      const from = mask[(Math.floor((y + 0.5) * height / 48) * width + Math.floor((x + 0.5) * width / 64)) * 4 + 3]!;
+      expect(Array.from(guide.subarray((y * 64 + x) * 4, (y * 64 + x) * 4 + 4))).toEqual([from, from, from, 255]);
+    }
+  });
+
+  describe('a moved reply', () => {
+    const w = 240, h = 180;
+    const scene: Shade = (x, y) => 120 + 40 * Math.sin(x / 11 + y / 23) + 25 * Math.sin(y / 8) + ((Math.floor(x / 23) * 3 + Math.floor(y / 17) * 2) % 7 < 2 ? -50 : 0);
+    const photo = draw(w, h, scene);
+    const permission = Uint8Array.from({ length: photo.length }, (_, index) => {
+      const x = (index >> 2) % w, y = Math.floor((index >> 2) / w);
+      return x >= 100 && x < 140 && y >= 75 && y < 105 ? 255 : 0;
+    });
+    const register = (cw: number, ch: number, regional: boolean) => {
+      const frame = createGeminiFrameMapping(w, h, cw, ch)!;
+      // Drawn afresh at the reply's size, so no resize of ours made it.
+      const moved = draw(cw, ch, (x, y) => scene(x * w / cw - 1.5, y * h / ch + 1));
+      return registerGeminiCarrierFrame({ candidate: moved, candidateWidth: cw, candidateHeight: ch, reference: roundTrip(photo, frame), mask: permission,
+        targetWidth: w, targetHeight: h, mapping: frame, requireFarAgreement: regional });
+    };
+    it('is put back in one sharp pass, the same with and without WASM', () => {
+      const result = register(384, 288, false), again = plain(() => register(384, 288, false));
+      expect(result.reRegistered).toBe(true);
+      expect([result.shiftX, result.shiftY]).toEqual([1.5, -1]);
+      const inner = (pixels: Uint8Array) => Uint8Array.from({ length: 200 * 140 * 4 }, (_, index) => {
+        const pixel = index >> 2;
+        return pixels[((Math.floor(pixel / 200) + 20) * w + pixel % 200 + 20) * 4 + index % 4]!;
+      });
+      expect(kept(inner(photo), inner(result.pixels), 200, 140).detail).toBeGreaterThan(0.85);
+      expect(same(result.pixels, again.pixels)).toBe(true);
+    });
+    it('leaves a removal on the tagged mask, sent and returned at its own size, byte for byte as it was', () => {
+      const native = createGeminiFrameMapping(w, h, w, h)!, before = filtersWasmCallCount();
+      expect(same(prepareGeminiFullFrame(photo, native), photo)).toBe(true);
+      expect(same(mapGeminiFullFrame(photo, native), photo)).toBe(true);
+      // The moved reply too: this hash is from before the sharper resize.
+      const result = register(w, h, true);
+      expect(result.reRegistered).toBe(true);
+      expect(createHash('sha256').update(result.pixels).digest('hex')).toBe('1cd7cf63f60865a245b1b35d69ccb85c9aa26f36f7e2dda48f317adf1d6ca7d9');
+      expect(filtersWasmCallCount()).toBe(before);
+    });
   });
 });

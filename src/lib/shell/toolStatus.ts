@@ -23,7 +23,7 @@ export { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN };
 //   3. Control Catalogs                 — Compact number, slider, and toggle-item builders every Tool Options control reads.
 //   4. Label Formatters                 — Private rounding, percentage, and phrase helpers shared by the guide text below.
 //   5. Paint Status Chips               — The canvas paint chip sentence and the chip label beside it.
-//   6. Status Bar Field Density         — Rank, breakpoint, and visibility class for every gated status-bar field.
+//   6. Status Bar Field Density         — The visibility class of every gated status-bar field.
 //   7. Paint and Picker Guides          — Fixed behaviors, the clone and heal pills, and the picker intent and sampling metas.
 //   8. Selection, Fill, and Text Guides — Guide text for the selection, wand, bucket, gradient, and text tools.
 //   9. Layer Geometry Guides            — The move tool geometry pill and the numeric x, y, and angle controls beside it.
@@ -114,13 +114,6 @@ export interface ToolSliderMeta {
   tooltip: string;
 }
 
-export type GeometryControlField = 'angle' | 'x' | 'y';
-
-export interface GeometryControlMeta {
-  ariaLabel: string;
-  tooltip: string;
-}
-
 /** One on/off option drawn as a single pressed button; the tooltip is the on-state sentence. */
 export interface ToolSwitchOptionMeta {
   label: string;
@@ -174,11 +167,6 @@ const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   justify: 'Justify',
   left: 'Left',
   right: 'Right',
-};
-const GEOMETRY_CONTROL_LABELS: Record<GeometryControlField, string> = {
-  angle: 'rotation angle',
-  x: 'X position',
-  y: 'Y position',
 };
 const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumberMeta> = {
   'bucket-threshold': {
@@ -912,88 +900,21 @@ export function paintToolStatusLabel(activeTool: ToolId): string | null {
 // ── 6. Status Bar Field Density ──────────────────────────────────────────────
 
 /**
- * Status-bar field density for the Pro workspace.
- *
- * The Pro bar is a single 26 px row (`--statusbar-h`) asked to carry fourteen
- * readouts, so visibility is data here rather than a per-field breakpoint —
- * a per-field guess has no way to check the sum against the width of the bar:
- *
- * - `rank` is the demotion order. Rank 1 survives the narrowest bar; the
- *   highest rank is the first field to go. The save state is deliberately
- *   absent — it is never gated. Zoom, the document name and the tool are not
- *   fields at all: the view bar, the document tab and the tool rail
- *   hold them.
- * - `minWidth` is the viewport width the field appears at. It must never
- *   decrease as rank rises: a more important field can never demand a wider
- *   window than a less important one.
- * - `className` holds the *literal* Tailwind classes. It has to be literal
- *   text in this file, because Tailwind's scanner reads source: a class
- *   assembled at runtime (`'min-[' + width + 'px]:flex'`) emits no CSS and the
- *   field would simply never appear. Its width must equal `minWidth`.
- *
- * The widths come from a fit budget: at each step the unshrinkable fields plus
- * the Hint's minimum slot must fit inside the
- * bar, leaving the shrinkable key/value fields to truncate into their tooltips.
- * 1280 keeps the Hint's 380 px floor beside the layer and image size, so the
- * active-work readouts (target, selection, picker, cursor) wait for 1440, the
- * pipeline/DPI/paint readouts wait for 1536, structure and memory wait for
- * 1760, and geometry waits for 1920. Nothing is ever removed; a field renders
- * with its full text and accessible name once the bar is wide enough to state
- * it honestly.
+ * Which status readouts give way in a narrow window. The save state, the size, the zoom and the "?" are never gated.
+ * The classes are literal text because Tailwind's scanner reads source: one assembled at runtime emits no CSS.
  */
-export type StatusBarFieldId =
-  | 'color-pipeline'
-  | 'cursor'
-  | 'document-dpi'
-  | 'document-size'
-  | 'effect-comparison'
-  | 'geometry'
-  | 'hint'
-  | 'layer'
-  | 'memory'
-  | 'paint'
-  | 'picker'
-  | 'selection'
-  | 'structure'
-  | 'target';
-
-export interface StatusBarFieldMeta {
-  /** Literal Tailwind visibility classes; never build these at runtime. */
-  className: string;
-  /** Viewport width in px at which the field becomes visible. */
-  minWidth: number;
-  /** Demotion order; rank 1 is the last field to be hidden. */
-  rank: number;
-}
-
-const STATUS_BAR_FIELD_META: Record<StatusBarFieldId, StatusBarFieldMeta> = {
-  'color-pipeline': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 9 },
-  cursor: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 8 },
-  'document-dpi': { className: 'hidden shrink-0 min-[1536px]:inline', minWidth: 1536, rank: 10 },
-  'document-size': { className: 'hidden shrink-0 min-[1280px]:inline', minWidth: 1280, rank: 4 },
-  'effect-comparison': { className: 'hidden shrink-0 min-[700px]:inline', minWidth: 700, rank: 1 },
-  geometry: { className: 'hidden min-[1920px]:flex', minWidth: 1920, rank: 14 },
-  hint: { className: 'hidden min-[1024px]:flex', minWidth: 1024, rank: 3 },
-  layer: { className: 'hidden min-[768px]:flex', minWidth: 768, rank: 2 },
-  memory: { className: 'hidden shrink-0 min-[1760px]:inline', minWidth: 1760, rank: 13 },
-  paint: { className: 'hidden min-[1536px]:flex', minWidth: 1536, rank: 11 },
-  picker: { className: 'hidden min-[1440px]:flex', minWidth: 1440, rank: 7 },
-  selection: { className: 'hidden min-[1440px]:flex', minWidth: 1440, rank: 6 },
-  structure: { className: 'hidden min-[1760px]:flex', minWidth: 1760, rank: 12 },
-  target: { className: 'hidden shrink-0 min-[1440px]:inline', minWidth: 1440, rank: 5 },
-};
-
-export function statusBarFieldIds(): StatusBarFieldId[] {
-  return Object.keys(STATUS_BAR_FIELD_META) as StatusBarFieldId[];
-}
-
-export function statusBarFieldMeta(field: StatusBarFieldId): StatusBarFieldMeta {
-  return STATUS_BAR_FIELD_META[field];
-}
+const STATUS_BAR_FIELD_CLASS = {
+  'effect-comparison': 'hidden shrink-0 min-[700px]:inline',
+  target: 'hidden shrink-0 min-[768px]:inline',
+  hint: 'hidden min-[760px]:flex',
+  selection: 'hidden shrink-0 min-[1024px]:inline',
+  picker: 'hidden shrink-0 min-[1120px]:flex',
+  cursor: 'hidden shrink-0 min-[1024px]:inline',
+} as const;
 
 /** Visibility classes for a gated status-bar field; compose sizing classes around it. */
-export function statusBarFieldClass(field: StatusBarFieldId): string {
-  return STATUS_BAR_FIELD_META[field].className;
+export function statusBarFieldClass(field: keyof typeof STATUS_BAR_FIELD_CLASS): string {
+  return STATUS_BAR_FIELD_CLASS[field];
 }
 
 // ── 7. Paint and Picker Guides ───────────────────────────────────────────────
@@ -1152,36 +1073,6 @@ export function geometryToolGuideTooltip(activeTool: ToolId, layer: GeometryGuid
     layer.name,
     geometryLabel(layer, activeTool === 'transform'),
   ].join(' · ');
-}
-
-export function geometryControlMeta(field: GeometryControlField, layer: GeometryGuideLayer | null): GeometryControlMeta {
-  const target = GEOMETRY_CONTROL_LABELS[field];
-
-  if (!layer) {
-    return {
-      ariaLabel: 'Select a raster layer to edit ' + target,
-      tooltip: 'Select an unlocked raster layer to edit ' + target + '.',
-    };
-  }
-
-  if (layer.type !== 'raster') {
-    return {
-      ariaLabel: 'Select a raster layer to edit ' + target,
-      tooltip: layer.name + ' cannot use numeric geometry controls; select an unlocked raster layer to edit ' + target + '.',
-    };
-  }
-
-  if (layer.locked) {
-    return {
-      ariaLabel: 'Unlock ' + layer.name + ' to edit ' + target,
-      tooltip: 'Unlock ' + layer.name + ' to edit ' + target + '.',
-    };
-  }
-
-  return {
-    ariaLabel: 'Set ' + target + ' for ' + layer.name,
-    tooltip: 'Set ' + target + ' for ' + layer.name + '.',
-  };
 }
 
 // ── 10. Vector and Crop Guides ───────────────────────────────────────────────

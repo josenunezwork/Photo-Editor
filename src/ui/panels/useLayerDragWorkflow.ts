@@ -6,6 +6,7 @@ import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { LAYER_DRAG_COPY, layerDragActionText, layerDragDestinationText } from './layerDragCopy';
+import { setLayerDragGhost } from './layerDragGhost';
 import type { SpringOpenGroups } from './useSpringOpenGroups';
 import { captureLayerMoveOwner, layerMoveOwnerIsCurrent, performLayerDuplicate, performLayerMove, type LayerMoveOwner } from './layerMoveWorkflow';
 
@@ -319,6 +320,7 @@ export function useLayerDragWorkflow(
       return;
     }
     publishNotice(null);
+    setLayerDragGhost(event, document?.layers.find((layer) => layer.id === layerId)?.name ?? '', owner.selectedLayerIds.length);
     setPresentation({ ...EMPTY_PRESENTATION, ids: owner.selectedLayerIds });
   };
 

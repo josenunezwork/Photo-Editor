@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react';
-import { Crop, Link2, TriangleAlert, Unlink2 } from 'lucide-react';
+import { ArrowUp, Crop, Link2, TriangleAlert, Unlink2 } from 'lucide-react';
 
 import { hexToRgba } from '@/lib/color/color';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -17,8 +17,10 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FRAME_SHEET_WIDTH_CLASS, FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
+import { FrameOnPhoto } from './PhotoFramePreview';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
 import {
   anchorAfterKey, displayInUnit, pixelsPerUnit, readSizeEntry, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, type SizeSource, type SizeUnit,
@@ -52,7 +54,7 @@ export const CANVAS_SIZE_COPY = {
   edgeReading: 'Reading the edge color…',
   edgeSeeThrough: 'The photo’s edges are see-through, so they have no color.',
   fillFirst: 'Make the canvas larger to choose what fills the new space.',
-  fillLayer: 'Goes on its own layer under the photo, so see-through areas show it too.',
+  fillLayer: 'Goes on its own layer under the photo.',
   hidden: 'Layers that reach past the canvas show in the new space.',
   unchanged: 'Change the size first.',
 } as const;
@@ -127,6 +129,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
   const firstField = useRef<HTMLInputElement>(null);
   const actions = useCanvasActions();
   const thumbnail = usePhotoThumbnail(open);
+  const sheetStyle = usePhotoSheetStyle(open);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
@@ -169,11 +172,16 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
     onOpenChange(false);
   };
 
+  const frame = { height: target.height, width: target.width, x: -changes.left, y: -changes.top };
+  const fillCss = fills && color ? rgbCss(color) : undefined;
+
   return (
+    <>
+    {open && lines.length > 0 ? <FrameOnPhoto cuts={cuts} fill={fillCss} frame={frame} photo={document} /> : null}
     <Dialog
       footer={(
         <FrameDialogFooter
-          actionLabel="Resize Canvas"
+          actionLabel={disabledReason ? 'Resize Canvas' : `Resize to ${dimensionText(target.width, target.height, '')}`}
           atStart={JSON.stringify(draft) === JSON.stringify(startingDraft(document))}
           disabledReason={disabledReason}
           formId={formId}
@@ -186,11 +194,13 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
       onOpenChange={onOpenChange}
       open={open}
       subtitle={`${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`}
-      surfaceWidthClass="w-[min(520px,calc(100vw-24px))]"
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      surfaceStyle={sheetStyle}
+      surfaceWidthClass={FRAME_SHEET_WIDTH_CLASS}
       title="Canvas Size"
       tone="tool"
     >
-      <form className="space-y-4" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
+      <form className="space-y-3.5" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <ToggleGroup
@@ -211,31 +221,31 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
           <ToggleGroup items={SHAPE_ITEMS} label="Shape" onValueChange={(shape) => change({ shape: shape as Shape })} value={draft.shape} />
         </div>
         <div className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Anchor</div>
-          <div className="flex items-center gap-4">
-            <AnchorPad anchor={draft.anchor} onChange={(anchor) => change({ anchor })} />
+          <div className="flex items-center gap-3 rounded-floating bg-control-fill p-3">
+            <AnchorPad anchor={draft.anchor} changes={changes} onChange={(anchor) => change({ anchor })} />
             <FrameMiniature
               cuts={cuts}
-              fill={fills && color ? rgbCss(color) : undefined}
-              frame={{ height: target.height, width: target.width, x: -changes.left, y: -changes.top }}
-              height={112}
+              fill={fillCss}
+              frame={frame}
+              height={104}
               photo={document}
               thumbnail={thumbnail}
-              width={150}
+              width={244}
             />
-            <div aria-live="polite" className="min-w-0 flex-1 space-y-1 text-[12px] leading-4 text-secondary">
+          </div>
+          {/* One line for every side, so the dialog holds still while a figure is typed. */}
+          <div aria-live="polite" className="min-h-9 text-[12px] leading-4 text-secondary">
               <div className="numeric font-medium text-primary">
                 {lines.length === 0 ? dimensionText(document.width, document.height)
                   : arrowText(dimensionText(document.width, document.height, ''), dimensionText(target.width, target.height))}
               </div>
-              {lines.map((line) => (
+              <div className="mt-0.5 flex flex-wrap gap-x-3">{lines.map((line) => (
                 <div className="flex items-start gap-1" key={line.text}>
                   {line.cuts ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
                   <span className="min-w-0">{line.text}</span>
                 </div>
-              ))}
-              {tooLarge ? <div className="text-warn">{disabledReason}</div> : null}
-            </div>
+              ))}</div>
+              {tooLarge ? <div className="mt-0.5 text-warn">{disabledReason}</div> : null}
           </div>
           <SizeFacts size={target} source={document} unit={draft.unit} />
         </div>
@@ -249,10 +259,12 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
                 { icon: <FillSwatch style={{ background: '#ffffff' }} />, label: 'White', value: 'white' },
                 { icon: <FillSwatch style={{ background: backgroundColor }} />, label: 'Background', tooltip: 'Background color ' + backgroundColor.toUpperCase(), value: 'background' },
                 {
+                  ariaLabel: 'Edge color',
                   disabled: bands !== null && edge === null,
                   disabledReason: CANVAS_SIZE_COPY.edgeSeeThrough,
                   icon: <FillSwatch style={edge ? { background: rgbCss(edge) } : TRANSPARENT_SWATCH} />,
-                  label: 'Edge color',
+                  label: 'Edge',
+                  tooltip: 'The main color along the photo’s edges',
                   value: 'edge',
                 },
               ]}
@@ -261,16 +273,31 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               value={draft.fill}
             />
           </div>
-          <p className="min-h-8 text-[11px] leading-4 text-muted">{growing.length > 0 ? notes.join(' ') : CANVAS_SIZE_COPY.fillFirst}</p>
+          <p className="min-h-4 text-[11px] leading-4 text-muted">{growing.length > 0 ? notes.join(' ') : CANVAS_SIZE_COPY.fillFirst}</p>
         </div>
         {/* Lets Enter in a number field submit while the visible action sits in the pinned footer. */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
+    </>
   );
 }
 
-function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anchor: CanvasAnchor) => void }) {
+/** The way the edge beside an anchor's neighbour moves: out as canvas is added, in as it is cut. Null where it holds still. */
+function anchorArrow(index: number, anchor: CanvasAnchor, changes: Record<FrameSide, number>): number | null {
+  const at = ANCHORS.findIndex(({ value }) => value === anchor);
+  const across = (index % 3) - (at % 3);
+  const down = Math.floor(index / 3) - Math.floor(at / 3);
+  if (Math.abs(across) > 1 || Math.abs(down) > 1) return null;
+  const acrossChange = across === 0 ? 0 : changes[across > 0 ? 'right' : 'left'];
+  const downChange = down === 0 ? 0 : changes[down > 0 ? 'bottom' : 'top'];
+  if (acrossChange === 0 && downChange === 0) return null;
+  return (Math.atan2(across * Math.sign(acrossChange), -down * Math.sign(downChange)) * 180) / Math.PI;
+}
+
+function AnchorPad({ anchor, changes, onChange }: {
+  anchor: CanvasAnchor; changes: Record<FrameSide, number>; onChange: (anchor: CanvasAnchor) => void;
+}) {
   const cells = useRef<(HTMLButtonElement | null)[]>([]);
   const move = (from: number, event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -281,9 +308,10 @@ function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anch
     onChange(next);
   };
   return (
-    <div aria-label="Anchor" className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]" role="group">
+    <div aria-label="Anchor" className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded bg-button-fill p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]" role="group">
       {ANCHORS.map(({ label, value }, index) => {
         const selected = value === anchor;
+        const arrow = anchorArrow(index, anchor, changes);
         return (
           <Tooltip content={label} key={value} side="bottom">
             <button
@@ -297,7 +325,9 @@ function AnchorPad({ anchor, onChange }: { anchor: CanvasAnchor; onChange: (anch
               tabIndex={selected ? 0 : -1}
               type="button"
             >
-              <span className={selected ? 'h-2 w-2 rounded-[2px] bg-current' : 'h-1.5 w-1.5 rounded-full bg-current opacity-70'} />
+              {!selected && arrow !== null
+                ? <ArrowUp aria-hidden="true" size={13} strokeWidth={2} style={{ transform: `rotate(${String(arrow)}deg)` }} />
+                : <span className={selected ? 'h-2.5 w-2.5 rounded-[2px] bg-current' : 'h-1 w-1 rounded-full bg-current opacity-70'} />}
             </button>
           </Tooltip>
         );

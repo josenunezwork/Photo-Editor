@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
 import { clampFinite } from '@/lib/mathUtils';
 import { isScrubGesture, scrubMultiplier, scrubValue } from '@/lib/shell/scrub';
 
+import { clampNoticeText } from './clampNotice';
+import { DraftNumberInput } from './DraftNumberInput';
 import { Tooltip } from './Tooltip';
 
 interface ScrubTransaction {
@@ -51,6 +53,11 @@ interface ScrubValueProps {
   createGesture?: () => ScrubTransaction | null;
 }
 
+/** A second click this soon after the one that opened the field is a double-click: reset, not typing. */
+const DOUBLE_CLICK_MS = 500;
+/** How long the reason for a clamped number stays under the figure. */
+const CLAMP_NOTICE_MS = 4000;
+
 function defaultFormat(value: number): string {
   if (Math.abs(value) >= 10) {
     return value.toFixed(1);
@@ -62,7 +69,8 @@ function defaultFormat(value: number): string {
 /**
  * A draggable numeric readout ("scrubby slider"): horizontal drag scrubs the value
  * (Shift = coarse ×10, Alt = fine ×0.1), double-click resets to `defaultValue`, and
- * arrow keys nudge for keyboard users. `begin`/`preview`/`commit` are the host's preview
+ * arrow keys nudge for keyboard users. A plain click turns the figure into a field to type in
+ * ("64", "*2", "50%"), unless the host opens its own (`createGesture`) or the grip shows a label (`display`). `begin`/`preview`/`commit` are the host's preview
  * transaction; `begin` fires only once a real scrub starts, so plain clicks and
  * double-clicks never open a stray transaction. stopPropagation on pointer-down lets this
  * live inside a container that also starts a transaction on pointer-down (e.g. a slider box).
@@ -87,6 +95,28 @@ export function ScrubValue({
 }: ScrubValueProps) {
   const dragRef = useRef<{ startX: number; startValue: number; scrubbing: boolean; pointerId: number; handle: ScrubTransaction | null; retire?: () => void } | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
+  const typeable = !createGesture && display === undefined;
+  const [typing, setTyping] = useState(false);
+  const typingSince = useRef(0);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const readoutRef = useRef<HTMLSpanElement>(null);
+  // Enter and Escape close the field. Focus then rests on the figure, where tool shortcuts work: left on the page body it
+  // would be sent on to the slider (`watchLostFocus`), whose tooltip opens on focus. The figure's own stays shut until
+  // the pointer leaves.
+  const closedByKey = useRef(false);
+  const [quiet, setQuiet] = useState(false);
+  useLayoutEffect(() => {
+    if (typing || !closedByKey.current) return;
+    closedByKey.current = false;
+    setQuiet(true);
+    readoutRef.current?.focus({ preventScroll: true });
+  }, [typing]);
+  const [clampNotice, setClampNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (clampNotice === null) return undefined;
+    const timer = window.setTimeout(() => { setClampNotice(null); }, CLAMP_NOTICE_MS);
+    return () => { window.clearTimeout(timer); };
+  }, [clampNotice]);
   useEffect(() => () => { dragRef.current?.retire?.(); dragRef.current = null; }, []);
 
   const handlePointerDown = (event: PointerEvent<HTMLSpanElement>) => {
@@ -94,6 +124,7 @@ export function ScrubValue({
       return;
     }
 
+    setClampNotice(null);
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = { startX: event.clientX, startValue: value, scrubbing: false, pointerId: event.pointerId, handle: null };
@@ -155,9 +186,10 @@ export function ScrubValue({
     if (drag.scrubbing) {
       if (drag.handle) drag.handle.commit(); else commit?.();
       setScrubbing(false);
+    } else if (typeable && event.type === 'pointerup') {
+      typingSince.current = event.timeStamp;
+      setTyping(true);
     }
-
-    dragRef.current = null;
   };
 
   const resetToDefault = () => {
@@ -210,7 +242,10 @@ export function ScrubValue({
   };
 
   const formatted = format(value) + suffix;
-  const resetHint = defaultValue === undefined ? '' : ' · double-click to reset to ' + format(defaultValue) + suffix;
+  // "px" of "64 px": the format owns the unit, so the field asks it for the word to print and to accept.
+  const unit = formatted.replace(/^[-\d.,\s]+/, '') || undefined;
+  const help = (display === undefined ? 'Drag or type' : 'Drag to change')
+    + (defaultValue === undefined ? '' : ', double-click for ' + format(defaultValue) + suffix);
 
   // Under `pointerOnly` the sibling Slider owns the keyboard and the accessible
   // name, so publishing a second slider identity here is what produced two
@@ -232,7 +267,8 @@ export function ScrubValue({
       {...identity}
       aria-disabled={disabled || undefined}
       className={clsx(
-        'numeric focus-ring select-none rounded px-1 tabular-nums transition-colors duration-150 ease-pro',
+        'numeric select-none rounded px-1 tabular-nums transition-colors duration-150 ease-pro',
+        pointerOnly ? 'outline-none' : 'focus-ring',
         disabled
           ? 'cursor-not-allowed text-muted'
           : 'cursor-ew-resize hover:bg-hover hover:text-primary',
@@ -240,11 +276,14 @@ export function ScrubValue({
         className,
       )}
       data-scrub-readout={label}
+      ref={readoutRef}
+      onBlur={() => { setQuiet(false); }}
       onDoubleClick={resetToDefault}
       onKeyDown={pointerOnly ? (event) => { if (event.key === 'Escape') handleKeyDown(event); } : handleKeyDown}
       onPointerCancel={endDrag}
       onLostPointerCapture={createGesture ? endDrag : undefined}
       onPointerDown={handlePointerDown}
+      onPointerLeave={() => { setQuiet(false); }}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
     >
@@ -256,9 +295,48 @@ export function ScrubValue({
     return readout;
   }
 
+  if (typing) {
+    return (
+      <span
+        className={clsx('relative inline-flex h-6 items-center', className)}
+        onDoubleClick={(event) => {
+          if (event.timeStamp - typingSince.current > DOUBLE_CLICK_MS) return;
+          setTyping(false);
+          resetToDefault();
+        }}
+      >
+        {/* Hung out by the field's extra side padding, so the figure does not move when it becomes a field. */}
+        <span className="absolute -left-0.5 top-0">
+          <DraftNumberInput
+            aria-label={label}
+            autoFocus
+            className="!text-[11px]"
+            label=""
+            max={max}
+            min={min}
+            onBlur={() => { setTyping(false); }}
+            onClamp={(typed, kept) => { setClampNotice(clampNoticeText(label, typed, kept, unit)); }}
+            onCommit={(next) => { begin?.(); preview?.(next); commit?.(); }}
+            // Closed by Enter, the field drops focus and the tool shortcuts answer again.
+            // Left on the next microtask, once the committed draft is gone, or leaving would commit it again.
+            inputRef={fieldRef}
+            onKeyDown={(event) => { closedByKey.current = event.key === 'Enter' || event.key === 'Escape'; }}
+            onEnterCommit={() => { queueMicrotask(() => fieldRef.current?.blur()); }}
+            step={step}
+            unit={unit}
+            value={Number(value.toFixed(3))}
+            variant="inline"
+          />
+        </span>
+      </span>
+    );
+  }
+
+  // The reason for a clamped number takes the tooltip's place: the options row clips anything drawn inside it.
   return (
-    <Tooltip content={'Drag to scrub' + resetHint} open={scrubbing ? false : undefined} side="left">
-      {readout}
-    </Tooltip>
+    <>
+      <Tooltip content={clampNotice ?? help} open={clampNotice !== null ? true : scrubbing || quiet ? false : undefined} side="bottom">{readout}</Tooltip>
+      {clampNotice === null ? null : <span className="sr-only" role="status">{clampNotice}</span>}
+    </>
   );
 }

@@ -15,8 +15,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const TOOLBAR_COPY = {
   keyboardInstructions: 'Up and Down or Home and End explore tools. Enter or Space chooses a tool. Esc returns to the canvas.',
-  /** The two-column rail (Pro on a short window) also moves Left and Right across columns. */
-  keyboardInstructionsGrid: 'Arrow keys move between tools; Home and End reach the first and last. Enter or Space chooses a tool. Esc returns to the canvas.',
+  /** The Pro rail, where one button can hold several tools. */
+  keyboardInstructionsSlots: 'Up and Down or Home and End explore tools. Right opens the other tools of a button. Enter or Space chooses a tool. Esc returns to the canvas.',
+  /** Under a shared slot's tooltip, naming the tools behind it. */
+  slotHold: (labels: readonly string[]) => 'Hold for ' + labels.join(', '),
+  slotMenu: (label: string) => label + ' and related tools',
   next: 'Show more tools',
   /**
    * Why every tool and the More menu are inert with no document. Worded exactly as the

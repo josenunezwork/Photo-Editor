@@ -167,6 +167,9 @@ describe('anchored lasso completion', () => {
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     screen.getByRole('toolbar', { name: 'Editor tools' }).scrollTo = vi.fn();
     canvas.setPointerCapture = vi.fn(); canvas.hasPointerCapture = () => true; canvas.releasePointerCapture = vi.fn();
+    // The slot shows the tool used last in it, so use this one once and put it down.
+    act(() => useEditorStore.getState().setActiveTool(TOOLS.find(([, label]) => label === name)![0]));
+    act(() => useEditorStore.getState().setActiveTool('hand'));
     const button = screen.getByRole('button', { name });
     act(() => button.focus());
     if (how === 'Enter' || how === 'Space') { if (fireEvent.keyDown(button, { key: how === 'Enter' ? 'Enter' : ' ' })) fireEvent.click(button); } else fireEvent.click(button);

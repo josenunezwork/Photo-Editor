@@ -35,9 +35,11 @@ export function sliderDetent(value: number, origin: number | undefined, min: num
   return Math.abs(value - origin) <= (max - min) * 0.01 ? origin : value;
 }
 
-/** One step of a pointer drag: the pointer's travel in value units, a quarter of it when fine, kept on the track. */
-export function sliderFineDragValue(current: number, rawDelta: number, fine: boolean, min: number, max: number): number {
-  return Math.min(max, Math.max(min, current + rawDelta * (fine ? 0.25 : 1)));
+/** The track position that puts a dot of width `dot` with its centre `x` px from the track's left edge. */
+export function sliderPressPosition(x: number, width: number, dot: number, min: number, max: number): number {
+  const travel = width - dot;
+  if (!(travel > 0)) return min;
+  return min + Math.min(1, Math.max(0, (x - dot / 2) / travel)) * (max - min);
 }
 
 /** A held thumb: where the pointer and the thumb were when it was picked up, or when Shift last changed. */
