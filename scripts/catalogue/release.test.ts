@@ -999,7 +999,7 @@ describe('releasePersonCheck', () => {
       const big = square(0, 0, 32, 32);
       const yes = port({ animal: answer([{ mask: big, score: 0.9 }]) });
       expect(await samSeesPersonOrAnimal(yes.port, source)).toBe(true);
-      expect(yes.segment.mock.calls.map(([request]) => request.text).slice(0, 2)).toEqual(['person', 'animal']);
+      expect(yes.segment.mock.calls.map(([request]) => request.text)).toEqual(['person', 'animal', 'toy', 'sculpture']);
       expect(await samSeesPersonOrAnimal(port({ person: answer([{ mask: big, score: 0.3 }]) }).port, source)).toBe(false);
       expect(await samSeesPersonOrAnimal(port({}).port, source)).toBe(false);
     });
