@@ -765,7 +765,8 @@ export function commandPaletteKeywordCue(match: PaletteCommandMatch): string | n
     return whole;
   }
 
-  return needle.split(/\s+/).filter(Boolean).map((part) => words.find((word) => word.includes(part)) ?? part).join(' ');
+  // The start of a word only: "it" is not a typed part of "white".
+  return needle.split(/\s+/).filter(Boolean).map((part) => (part.length > 2 ? words.find((word) => word.startsWith(part)) : null) ?? part).join(' ');
 }
 
 export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {

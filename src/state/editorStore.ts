@@ -165,8 +165,8 @@ import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { formatTextRuns, type TextFormatRange, type TextRunFormatChange, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
-import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
+import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
@@ -1183,7 +1183,9 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   /** Restore an effect preview exactly, without creating a history command. */
   cancelEffectParamChange: (token: EffectDraftToken) => EffectDraftResult;
   keepEffectDraftCurrentState: (token: EffectDraftToken) => EffectDraftResult;
-  replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null) => boolean;
+  /** Without a target the active layer keeps the subject. One Undo takes back the mask, the backdrop and any group made for them. */
+  replaceLayerBackground: (source: Document, expectedBridge: LayerResourceBridge, subject: Selection | null, color: string | null,
+    target?: PhotoMaskTarget, label?: string) => boolean;
   /**
    * Menu selection commands report empty coverage; an explicit combine mode
    * also permits clearing a selection by intersecting with an empty mask.
@@ -8257,32 +8259,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       } catch { /* Only the live publication determines whether recovery succeeded. */ }
       return { status: settledEffectTokens.has(token) ? 'kept' : 'refused' };
     },
-    replaceLayerBackground: (source, expectedBridge, subject, color) => {
+    replaceLayerBackground: (source, expectedBridge, subject, color, target, label = BACKGROUND_REPLACEMENT_COPY.history) => {
       const state = get();
-      const layer = activeLayerOf(source);
+      const layer = target?.layer ?? activeLayerOf(source);
       if (state.document !== source || state.resourceBridge !== expectedBridge || hasPendingRasterCommit()
-        || !layer || layer.type !== 'raster' || layer.locked || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)
-        || (color !== null && !/^#[0-9a-f]{6}$/i.test(color))) return false;
-      if (!layer.hasMask && (!subject?.bounds || subject.width !== source.width || subject.height !== source.height)) return false;
-      if (layer.hasMask && color === null) return false;
+        || !layer || !canReplaceBackground(source, layer, subject, color, target)) return false;
 
-      const backdrop = color === null ? null : createRasterLayer({
-        name: layerName(source, BACKGROUND_REPLACEMENT_COPY.layer),
-        width: source.width, height: source.height, parentId: layer.parentId,
-      });
-      const fill = color === null ? undefined : rgbaToLinearTuple(hexToRgba(color));
-      const layers = source.layers.map(candidate => candidate !== layer || layer.hasMask ? candidate : {
-        ...candidate, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined,
-      });
-      if (backdrop) layers.splice(source.layers.indexOf(layer), 0, backdrop);
+      const { backdrop, fill, layers } = planNewBackground(source, layer, color, layerName(source, BACKGROUND_REPLACEMENT_COPY.layer), target);
       const after = replaceLayers(source, layers, layer.id);
       if (!admitDocumentGrowthOrWarn(source, after)) return false;
       const coverage = !layer.hasMask && subject ? documentSelectionToSource(subject, layer) : null;
-      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : state.activeEditTarget;
+      const chosen = layer.id === source.activeLayerId;
+      const afterTarget: ActiveEditTarget | null = coverage ? { kind: 'mask', layerId: layer.id } : chosen ? state.activeEditTarget : null;
+      const afterSelected = chosen ? state.selectedLayerIds : [layer.id];
+      const releaseMask = (bridge: LayerResourceBridge) => { if (layer.type === 'raster') bridge.deleteMask(layer.id); else bridge.disposeLayer(layer.id); };
       if (get().document !== source || get().resourceBridge !== expectedBridge) return false;
 
       executeCommand({
-        label: BACKGROUND_REPLACEMENT_COPY.history,
+        label,
         memoryBytes: coverage?.data.byteLength ?? 0,
         do: () => {
           const bridge = get().resourceBridge;
@@ -8298,19 +8292,19 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             if (get().resourceBridge !== bridge) throw new Error('The backdrop backing store changed.');
           } catch (error) {
             if (maskAttempted) {
-              try { bridge.deleteMask(layer.id); } catch { /* Preserve the install failure. */ }
+              try { releaseMask(bridge); } catch { /* Preserve the install failure. */ }
             }
             if (backdrop) {
               try { bridge.disposeLayer(backdrop.id); } catch { /* Preserve the install failure. */ }
             }
             throw error;
           }
-          setDocumentFromCommand(after, undefined, state.selectedLayerIds, afterTarget);
+          setDocumentFromCommand(after, undefined, afterSelected, afterTarget);
         },
         undo: () => {
           const bridge = get().resourceBridge;
           if (!bridge) throw new Error('The backdrop backing store is unavailable.');
-          if (coverage) bridge.deleteMask(layer.id);
+          if (coverage) releaseMask(bridge);
           if (backdrop) bridge.disposeLayer(backdrop.id);
           setDocumentFromCommand(source, undefined, state.selectedLayerIds, state.activeEditTarget);
         },

@@ -1,12 +1,17 @@
+import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
+import type { PhotoNotTakenError } from '@/ui/canvas/hooks/photoAtSave';
 
 export const PROJECT_LINKED_COPY = {
   alreadySaved: 'Already saved',
   alreadySavedIn: (name: string) => `Already saved in ${name}`,
+  savedIn: (name: string) => `Saved in ${name}`,
+  notSavedTo: (photoName: string, projectName: string, reason: string) => `“${photoName}” was not saved to ${projectName}. ${reason}`,
   photoRemoved: (name: string) => `This photo is no longer in ${name}.`,
   saveFromEditor: (name: string) => `Return to the editor to save to ${name}.`,
   project: 'Project',
+  projects: 'Projects',
   saveMenu: 'Save',
   saveToProjects: 'Save to Projects',
   saveOpenedProjectFile: 'Save Project',
@@ -64,6 +69,12 @@ export function projectLinkedFailureMessage(error: unknown, fallback = PROJECT_L
   if (isUnreadableProjectRefusal(error)) return PROJECT_LINKED_COPY.unreadableProject;
   // Matched by name, so that this copy never loads the engine.
   if (error instanceof Error && error.name === 'AdjustmentAreaRefusedError') return PROJECT_LINKED_COPY.pictureRefused;
+  if (error instanceof Error && error.name === 'PhotoNotTakenError') {
+    const words: Record<PhotoNotTakenError['reason'], string> = {
+      changed: PROJECT_LINKED_COPY.changed, 'not-drawn': PROJECT_LINKED_COPY.pictureRefused, 'not-loaded': FULL_RESOLUTION_COPY.failed,
+    };
+    return words[(error as PhotoNotTakenError).reason];
+  }
   if (error instanceof Error && [
     PROJECT_LINKED_COPY.changed,
     PROJECT_LINKED_COPY.firstSaveChanged,

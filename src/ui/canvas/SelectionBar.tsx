@@ -20,6 +20,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { useCanvasActions } from './CanvasActionsContext';
 import { GLYPH_STEP_CLASS, STEP_GLYPH_SIZE, StepButton, StepDivider, WORDED_STEP_CLASS } from './overlay/StepButton';
+import { maskStepOnPhoto } from './overlay/maskStepOnPhoto';
 import { stepGlyph } from './overlay/stepGlyphs';
 import { auditionPlace, useStepPreview } from './overlay/useStepPreview';
 
@@ -74,7 +75,7 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
     // The strip's own admission: a quick preview of a large photo is never edited in the original's place.
     const blocked = fullResolutionBlockReason(useEditorStore.getState().document?.id);
     if (blocked) actions?.showToast(blocked, 'info');
-    else runNextStepsStripSuggestion(suggestion);
+    else runNextStepsStripSuggestion(maskStepOnPhoto(suggestion, () => actions));
   };
   const present = (ids: readonly string[]) => ids.flatMap((id) => steps.get(id) ?? []);
   const button = (id: string, worded = false) => nextStepsStripItemMetas(present([id])).map((meta) => (

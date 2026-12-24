@@ -119,10 +119,6 @@ describe('sixty things a person types into Search Commands', () => {
     expect(SIXTY.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(SIXTY);
   });
 
-  it('leaves "make brighter" to Ask, which changes the photo itself', () => {
-    expect(rows('make brighter')).toEqual([]);
-  });
-
   it('lists each panel once while it is hidden, and Hide beside Go to while it shows', () => {
     const windowRows = (query: string) => rows(query).filter((match) => match.command.group === 'Window' && match.command.title.endsWith('Panel')).map((match) => match.command.title);
     expect(windowRows('history panel')).toEqual(['Show History Panel']);

@@ -14,10 +14,11 @@ const FIELDS: Readonly<Record<NumericColorFormat, ReadonlyArray<readonly [letter
 };
 
 /** The color picker's three number fields. */
-export function ColorChannelInputs({ color, format, onChange, onDone }: {
+export function ColorChannelInputs({ color, format, onChange, onConfirm, onDone }: {
   color: HsvTriple;
   format: NumericColorFormat;
   onChange: (next: HsvTriple) => void;
+  onConfirm?: () => void;
   onDone?: () => void;
 }) {
   const exact = colorChannels(color, format);
@@ -35,6 +36,7 @@ export function ColorChannelInputs({ color, format, onChange, onDone }: {
             next[index] = value;
             onChange(colorFromChannels(next, format, color));
           }}
+          onConfirm={onConfirm}
           onDone={onDone}
           value={exact[index]!}
         />
@@ -48,13 +50,15 @@ export function ColorChannelInputs({ color, format, onChange, onDone }: {
  * Escape puts it back, and Enter with nothing pending is the caller's `onDone`. Up and Down step by 1, with Shift by 10.
  * Dragging the letter applies every step, and Escape then puts back the value the drag began with.
  */
-export function ColorNumberField({ className, letter, max, min, name, onChange, onDone, value }: {
+export function ColorNumberField({ className, letter, max, min, name, onChange, onConfirm, onDone, value }: {
   className?: string;
   letter: string;
   max: number;
   min: number;
   name: string;
   onChange: (value: number) => void;
+  /** Enter took what was typed or dragged; runs after its `onChange`. */
+  onConfirm?: () => void;
   onDone?: () => void;
   value: number;
 }) {
@@ -65,13 +69,17 @@ export function ColorNumberField({ className, letter, max, min, name, onChange, 
   const shown = Math.round(value) + 0;
 
   const apply = (next: number) => onChange(Math.min(max, Math.max(min, Math.round(next))));
-  const settle = () => {
+  /** True when the field held a value to take. */
+  const settle = (): boolean => {
     const scrubbed = scrubbedFrom.current !== null;
     scrubbedFrom.current = null;
-    if (draft === null) return;
+    if (draft === null) return false;
     setDraft(null);
     const typed = Number(draft.trim().replace(/^\u2212/, '-').replace(/[%°]$/, ''));
-    if (!scrubbed && draft.trim() !== '' && Number.isFinite(typed) && Math.round(typed) !== shown) apply(typed);
+    if (scrubbed) return true;
+    if (draft.trim() === '' || !Number.isFinite(typed)) return false;
+    if (Math.round(typed) !== shown) apply(typed);
+    return true;
   };
 
   return (
@@ -102,8 +110,8 @@ export function ColorNumberField({ className, letter, max, min, name, onChange, 
           if (event.nativeEvent.isComposing) return;
           if (event.key === 'Enter') {
             event.preventDefault();
-            if (draft !== null) settle();
-            else onDone?.();
+            if (draft === null) onDone?.();
+            else if (settle()) onConfirm?.();
           } else if (event.key === 'Escape') {
             if (scrubbedFrom.current !== null) apply(scrubbedFrom.current);
             scrubbedFrom.current = null;

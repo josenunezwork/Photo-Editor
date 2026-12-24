@@ -27,6 +27,7 @@ import { FindFieldKeyCap, focusFindField, isFindFieldKey } from '@/ui/projects/f
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
 import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
@@ -41,13 +42,15 @@ import { ContinueStrip } from './ContinueStrip';
 import { OpenDocumentsButton } from '@/ui/layout/OpenDocumentsButton';
 import { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
-import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
+import { useWaitingRecovery } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
 import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useStartRecentProjects } from './startRecentProjects';
 import { focusHubCards } from './hubCardKeys';
+import { existingSampleProject } from './hubSampleExisting';
+import { recentWork } from './recentWork';
 import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionProps } from './RecentsSection';
 import { SAMPLE_PHOTO } from './samplePhoto';
 import { StartSection, type StartSectionProps } from './StartSection';
@@ -137,7 +140,9 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
   extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject' | 'recent'>,
-    Omit<RecentsSectionProps, 'onOpenFilePicker' | 'onOpenProjects'> {
+    Omit<RecentsSectionProps, 'onOpenFilePicker' | 'onOpenProjects' | 'works' | 'onRestoreUnsaved' | 'onShowTab'> {
+  /** Recent-file entries, newest first (cap enforced by the caller). */
+  recentPreview: RecentFileEntry[];
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -297,7 +302,7 @@ export function ProjectHub(props: ProjectHubProps) {
     ? (reportedProjectsCount !== undefined ? reportedProjectsCount : fallbackProjectsCount)
     : null;
   const searchVisible = showHubSearch(searchableProjects.length, props.recentPreview.length);
-  const recoverable = useRecoveryCheckpointsWaiting(props.onReviewRecovery !== undefined, props.continueTabs);
+  const { waiting: recoverable, copies: recoveryCopies } = useWaitingRecovery(props.onReviewRecovery !== undefined, props.continueTabs);
   const liveDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const tabSessions = useDocumentTabsStore((state) => state.tabs);
   const projectLinkEpoch = useProjectDocumentLinkStore((state) => state.epoch);
@@ -807,8 +812,14 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
 
+  const recentWorks = useMemo(() => recentWork(props.recentPreview, allProjects, recoveryCopies, continueTabs),
+    [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
   // Trying the sample photo leaves someone new: Start keeps offering the sample project until a file of their own is recent.
-  const ownRecents = useMemo(() => props.recentPreview.filter((entry) => entry.name !== SAMPLE_PHOTO.fileName), [props.recentPreview]);
+  const ownRecents = useMemo(() => {
+    const sample = existingSampleProject(allProjects);
+    return recentWork(props.recentPreview.filter((entry) => entry.name !== SAMPLE_PHOTO.fileName), allProjects.filter(project => project !== sample), recoveryCopies, continueTabs)
+      .filter(work => work.kind !== 'project' && !SAMPLE_PHOTO.fileName.startsWith(`${work.name}.`));
+  }, [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
   // The link goes with the page it is on, so focus moves to the rail item for the page that replaces it.
   const showAllRecents = () => {
     navigate('recents');
@@ -896,6 +907,8 @@ export function ProjectHub(props: ProjectHubProps) {
     }
     return false;
   };
+  const showTab = (tabId: string) => { void handleContinue(tabId); };
+  const restoreUnsaved = props.recoveryNotice?.onRestore ?? props.onReviewRecovery;
 
   const activeMeta =
     HUB_SECTION_METAS.find((meta) => meta.section === shownSection) ??
@@ -1314,7 +1327,9 @@ export function ProjectHub(props: ProjectHubProps) {
                 onOpenProjects={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
-                recentPreview={props.recentPreview}
+                onRestoreUnsaved={restoreUnsaved}
+                onShowTab={showTab}
+                works={recentWorks}
               />
             </div>
           ) : (
@@ -1335,7 +1350,7 @@ export function ProjectHub(props: ProjectHubProps) {
                 pasteMeta={props.pasteMeta}
                 quickCanvasRequest={props.quickCanvasRequest}
                 recent={ownRecents.length > 0 || ownProjects.length > 0 ? <>
-                  {ownRecents.length > 0 ? <StartRecentRow count={ownProjects.length > 0 ? 4 : 8} entries={ownRecents} onOpenRecent={props.onOpenRecent} onShowAll={showAllRecents} recentAssets={props.recentAssets} /> : null}
+                  {ownRecents.length > 0 ? <StartRecentRow count={ownProjects.length > 0 ? 4 : 8} works={ownRecents} onOpenRecent={props.onOpenRecent} onRestoreUnsaved={restoreUnsaved} onShowTab={showTab} onShowAll={showAllRecents} recentAssets={props.recentAssets} /> : null}
                   {ownProjects.length > 0 ? <Suspense fallback={START_PROJECT_ROW_SEAT}><StartProjectRow onShowAll={showAllProjects} projects={ownProjects} /></Suspense> : null}
                 </> : undefined}
                 sampleMeta={props.sampleMeta}

@@ -88,6 +88,28 @@ export function operationNotificationPolicy(documentId: string | null, tone: Not
   };
 }
 
+const failedSaves = new Set<string>();
+
+/** Names one photo's save to one place, so a later save there that works takes the failure away. */
+export function saveOperation(documentId: string, place: string): string {
+  return `save:${documentId}:${place}`;
+}
+
+/** For news of a photo's save while another photo or Projects is on screen: its card shows there too. */
+export function shownEverywhere(policy: NotificationPolicy, key: string): NotificationPolicy {
+  return { ...policy, subject: { kind: 'application', key } };
+}
+
+export function saveFailedPolicy(documentId: string, operation: string): NotificationPolicy {
+  failedSaves.add(operation);
+  return operationNotificationPolicy(documentId, 'error', operation);
+}
+
+/** For a save that worked: the policy that ends its earlier failure, or undefined when it had none. */
+export function saveRecoveredPolicy(documentId: string, operation: string): NotificationPolicy | undefined {
+  return failedSaves.delete(operation) ? operationNotificationPolicy(documentId, 'success', operation) : undefined;
+}
+
 /** An outcome the screen already shows, kept so it can be heard and looked up. */
 export function quietNotificationPolicy(documentId: string | null, operation?: string): NotificationPolicy {
   return { ...operationNotificationPolicy(documentId, 'success', operation), quiet: true };
@@ -121,8 +143,8 @@ export function recoveryStorageFullPolicy(documentId: string): NotificationPolic
 }
 
 /** A save refused for want of room. It takes the recovery notice's place, so a full device is one notice. */
-export function saveStorageFullPolicy(documentId: string): NotificationPolicy {
-  return { ...operationNotificationPolicy(documentId, 'error'), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
+export function saveStorageFullPolicy(documentId: string, operation?: string): NotificationPolicy {
+  return { ...operationNotificationPolicy(documentId, 'error', operation), replaceKey: STORAGE_FULL_REPLACE_KEY, leads: true };
 }
 
 export interface EditorNotification extends NotificationPolicy {
