@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6ec75e7e4e9e2071a1355fad1d17683884872378",
-  "editorRevision": "6ec75e7e4e9e2071a1355fad1d17683884872378",
+  "qualifiedBase": "85904c22e3ef8214cca5b7edf3cf9d59dddb5590",
+  "editorRevision": "85904c22e3ef8214cca5b7edf3cf9d59dddb5590",
   "files": [
     {
       "path": "index.html",
@@ -19751,8 +19751,8 @@
     },
     {
       "path": "src/ui/panels/LayerOpacityControl.tsx",
-      "sha256": "f26faf1f598d98ae164c6b6d969407bdac64d0e524725f236738002ce7bff796",
-      "bytes": 11767
+      "sha256": "bd3b3f85af566002fc971bd1551b4a3f629842bed8e6bfb8bc18424fd89eb9fa",
+      "bytes": 11958
     },
     {
       "path": "src/ui/panels/LayerOpacityRecovery.tsx",
