@@ -380,7 +380,7 @@ function AnchorPad({ anchor, changes, onChange }: {
             >
               {selected ? null : arrow !== null
                 ? <ArrowUp aria-hidden="true" size={13} strokeWidth={2} style={{ transform: `rotate(${String(arrow)}deg)` }} />
-                : <span className="h-1 w-1 rounded-full bg-current opacity-70" />}
+                : <span className="h-1 w-1 rounded-full bg-current" />}
             </button>
           </Tooltip>
         );

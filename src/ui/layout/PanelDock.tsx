@@ -1049,7 +1049,7 @@ export function PanelDock({
             tabIndex={0}
           >
             {splitFixed ? null : <>
-              <span aria-hidden="true" className="h-[3px] w-8 rounded-full bg-accent opacity-30 transition-opacity duration-[var(--mo-hover)] group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[dragging]:opacity-100" />
+              <span aria-hidden="true" className="h-[3px] w-8 rounded-full bg-accent opacity-60 transition-opacity duration-[var(--mo-hover)] group-hover:opacity-100 group-focus-visible:opacity-100 group-data-[dragging]:opacity-100" />
               {/* The whole seam lights: a hint under the pointer, full ink while it is held. */}
               <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 rounded-full bg-accent opacity-0 transition-opacity duration-[var(--mo-hover)] group-hover:opacity-40 group-focus-visible:opacity-40 group-data-[dragging]:!opacity-100" />
             </>}
@@ -1358,7 +1358,7 @@ function EssentialsFocusDock({
                   className="flex w-2.5 touch-none select-none bg-panel p-0.5"
                   orientation="vertical"
                 >
-                  <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
+                  <ScrollArea.Thumb className="relative flex-1 rounded-full bg-[var(--scroll-thumb)]" />
                 </ScrollArea.Scrollbar>
               </ScrollArea.Root>
             </Tabs.Content>

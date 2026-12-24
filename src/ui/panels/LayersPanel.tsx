@@ -3076,7 +3076,7 @@ export function LayersPanel() {
         )}
         </ScrollArea.Viewport>
         <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none p-0.5 [[data-list-overflows='false']_&]:hidden" orientation="vertical">
-          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
+          <ScrollArea.Thumb className="relative flex-1 rounded-full bg-[var(--scroll-thumb)]" />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
 

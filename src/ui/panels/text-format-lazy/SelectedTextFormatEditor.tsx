@@ -108,7 +108,7 @@ function TextFormatScrub({ field, label, value, disabled, onChange }: {
       role="slider" tabIndex={disabled ? -1 : 0}>
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 bg-accent opacity-25"
         data-scrub-fill={field} style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />
-      {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-strong opacity-60" style={{ left: `${origin * 100}%` }} /> : null}
+      {origin > 0 ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-px bg-primary opacity-50" style={{ left: `${origin * 100}%` }} /> : null}
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-1 w-[3px] -translate-x-1/2 rounded-full bg-accent"
         style={{ left: `${fraction * 100}%` }} />
     </div>
