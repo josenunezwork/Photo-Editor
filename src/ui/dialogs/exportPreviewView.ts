@@ -1,5 +1,7 @@
 export interface PreviewBox { readonly width: number; readonly height: number }
 
+export interface PreviewRect extends PreviewBox { readonly left: number; readonly top: number }
+
 export interface ExportPreviewViewState {
   readonly mode: 'fit' | 'free';
   /** Screen pixels per pixel of the exported file; used in free mode. */
@@ -29,6 +31,10 @@ export interface ExportPreviewView {
   /** Reported by the frame: where Fit is, so stepping out ends there. */
   setFitZoom: (zoom: number) => void;
   getZoom: () => number;
+  /** The part of the file inside the frame, in the file's pixels; reported by the frame, null until it is measured. */
+  getShown: () => PreviewRect | null;
+  setShown: (shown: PreviewRect | null) => void;
+  subscribeShown: (listener: () => void) => () => void;
 }
 
 const MAX_ZOOM = 8;
@@ -39,6 +45,8 @@ const FIT: ExportPreviewViewState = { mode: 'fit', zoom: 1, x: 0.5, y: 0.5, glid
 export function createExportPreviewView(): ExportPreviewView {
   let state = FIT;
   let fitZoom = 1;
+  let shown: PreviewRect | null = null;
+  const shownListeners = new Set<() => void>();
   const listeners = new Set<() => void>();
   const publish = () => { for (const listener of [...listeners]) listener(); };
   const set = (next: ExportPreviewViewState) => {
@@ -65,6 +73,14 @@ export function createExportPreviewView(): ExportPreviewView {
       publish();
     },
     getZoom,
+    getShown: () => shown,
+    setShown: (next) => {
+      if (next === shown || (next && shown && next.left === shown.left && next.top === shown.top
+        && next.width === shown.width && next.height === shown.height)) return;
+      shown = next;
+      for (const listener of [...shownListeners]) listener();
+    },
+    subscribeShown: (listener) => { shownListeners.add(listener); return () => shownListeners.delete(listener); },
   };
 }
 
@@ -108,4 +124,21 @@ export function exportPreviewZoomAt(layout: ExportPreviewLayout, frame: PreviewB
     x: centre(frame.width, point.x - (point.x - layout.left) * ratio, picture.width * zoom),
     y: centre(frame.height, point.y - (point.y - layout.top) * ratio, picture.height * zoom),
   };
+}
+
+/** The part of the picture inside the frame, in the frame's pixels; null when too little shows to compare. */
+export function exportPreviewSpan(layout: ExportPreviewLayout, frame: PreviewBox, picture: PreviewBox): PreviewRect | null {
+  const left = Math.max(0, layout.left), top = Math.max(0, layout.top);
+  const width = Math.min(frame.width, layout.left + picture.width * layout.zoom) - left;
+  const height = Math.min(frame.height, layout.top + picture.height * layout.zoom) - top;
+  return width >= 48 && height >= 48 ? { left, top, width, height } : null;
+}
+
+/** The compare divider's slider keys: arrows step 2% (10% with Shift), Home and End go to the ends. Null for any other key. */
+export function exportDividerKey(fraction: number, key: string, shift: boolean): number | null {
+  const step = shift ? 0.1 : 0.02;
+  if (key === 'Home') return 0;
+  if (key === 'End') return 1;
+  const by = key === 'ArrowLeft' || key === 'ArrowDown' ? -step : key === 'ArrowRight' || key === 'ArrowUp' ? step : null;
+  return by === null ? null : Math.min(1, Math.max(0, Math.round((fraction + by) * 100) / 100));
 }
