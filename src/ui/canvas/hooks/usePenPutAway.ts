@@ -8,11 +8,14 @@ import type { Size } from '@/model/types';
 import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { penPathLeftBehindMessage } from '@/ui/canvas/textEditCopy';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 
 import type { CanvasInteraction, PenDraftAnchor, PenInteraction } from './interactionTypes';
 
 /** The Pen, and the tools that only move the view: an unfinished path stays up under them, as an open crop does. */
-export const SHOWS_PEN_PATH: ReadonlySet<ToolId> = new Set(['pen', 'hand', 'zoom']);
+export function showsPenPath(tool: ToolId): boolean {
+  return tool === 'pen' || TOOL_CANVAS[tool].onlyMovesView;
+}
 
 interface KeptPath { readonly path: PenInteraction; readonly size: Size }
 interface PointStep { readonly move: CanvasPointMove; readonly way: 'forward' | 'back' }
@@ -126,7 +129,7 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
     drawnOnRef.current = documentId;
     const open = interactionRef.current;
     if (open?.type === 'pen') {
-      if (drawnOn === documentId && SHOWS_PEN_PATH.has(activeTool)) return;
+      if (drawnOn === documentId && showsPenPath(activeTool)) return;
       if (open.drag && containerRef.current?.hasPointerCapture(open.drag.pointerId)) containerRef.current.releasePointerCapture(open.drag.pointerId);
       const drawnPhoto = [photoRef.current, leftRef.current].find((photo) => photo?.id === drawnOn);
       if (drawnPhoto) keptRef.current.set(drawnPhoto.id, { path: { ...open, cursor: null, drag: undefined }, size: drawnPhoto.size });

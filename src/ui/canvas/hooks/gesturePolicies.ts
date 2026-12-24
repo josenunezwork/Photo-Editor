@@ -23,6 +23,7 @@ import {
 import type { ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import { cropFrameAtRest } from './useCropPreviewEntry';
 import type { CanvasInteraction, TransformInteraction } from './interactionTypes';
@@ -46,11 +47,6 @@ export function rulerOrientationAt(point: LocalPoint): GuideOrientation | null {
   if (point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH) return 'horizontal';
   return point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT ? 'vertical' : null;
 }
-
-/** Tools whose drag may start beside the photo and work from where it enters. */
-export const OFF_PHOTO_DRAG_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'gradient', 'quickSelect',
-]);
 
 /**
  * Where a stroke starts on its drawable, which may be beside it. A perspective
@@ -205,16 +201,6 @@ export const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = 
   toolsInFamily('quick-mask-paused'),
 );
 
-/** Tools whose dabs the GPU evaluates once `Compositor.loadGpuPaint` has fetched the evaluator. */
-export const GPU_DAB_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set(['brush', 'pencil', 'eraser', 'clone', 'dodgeBurn', 'sponge', 'blurSharpen']);
-
-/** Tools whose first stroke is pre-warmed on hover: the GPU dab tools plus the stroke tools that stage a backup. */
-export const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  ...GPU_DAB_TOOLS,
-  'smudge',
-  'heal',
-]);
-
 /**
  * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
  * contract the marker buys — transforms, adjustments, masks, styles, opacity, and blend mode are
@@ -223,12 +209,11 @@ export const STROKE_BACKUP_WARM_TOOLS: ReadonlySet<EditorState['activeTool']> = 
  * Gesture admission reports the refusal and keeps drawable geometry available
  * to restore an in-progress stroke after its layer is hidden.
  */
-export const LAYER_RASTER_MUTATION_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  ...QUICK_MASK_REFUSED_TOOLS,
-  'brush',
-  'pencil',
-  'eraser',
-]);
+export function isProtectedLayerRasterMutationTool(
+  activeTool: EditorState['activeTool'],
+): boolean {
+  return TOOL_CANVAS[activeTool].changesPixels;
+}
 
 /**
  * The Color Picker's loupe reads the GPU when the pointer settles on a new
@@ -239,12 +224,6 @@ export const LAYER_RASTER_MUTATION_TOOLS: ReadonlySet<EditorState['activeTool']>
  */
 export const PICKER_LOUPE_SETTLE_MS = 60;
 export const PICKER_LOUPE_MOVING_MS = 250;
-
-export function isProtectedLayerRasterMutationTool(
-  activeTool: EditorState['activeTool'],
-): boolean {
-  return LAYER_RASTER_MUTATION_TOOLS.has(activeTool);
-}
 
 export function documentDrawableIsHidden(source: EditorDocument | null, layerId = source?.activeLayerId): boolean {
   if (!source || !layerId) return false;
