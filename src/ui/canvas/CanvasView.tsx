@@ -11,6 +11,7 @@ import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
+import { ArrivingPhoto } from './overlay/ArrivingPhoto';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { InlineTextStrip } from './overlay/InlineTextStrip';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
@@ -9428,22 +9429,7 @@ export function CanvasView() {
         key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
-      {!hubOpen && document && hubOpenTransitionFrame ? (
-        <img
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute z-[1] select-none"
-          data-hub-open-preview="true"
-          draggable={false}
-          src={hubOpenTransitionFrame.src}
-          style={{
-            left: hubOpenTransitionFrame.viewport?.panX ?? viewport.panX,
-            top: hubOpenTransitionFrame.viewport?.panY ?? viewport.panY,
-            width: (hubOpenTransitionFrame.width || document.width) * (hubOpenTransitionFrame.viewport?.zoom ?? viewport.zoom),
-            height: (hubOpenTransitionFrame.height || document.height) * (hubOpenTransitionFrame.viewport?.zoom ?? viewport.zoom),
-          }}
-        />
-      ) : null}
+      {!hubOpen && document && hubOpenTransitionFrame ? <ArrivingPhoto document={document} frame={hubOpenTransitionFrame} viewport={viewport} /> : null}
       {historyScrubPreview ? (
         <img
           alt=""

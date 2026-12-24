@@ -5,7 +5,9 @@ export interface HubOpenTransitionFrame {
   readonly width: number;
   readonly height: number;
   readonly revokeOnClear?: boolean;
+  /** Where the picture stands until `documentId` is the open document; from then on it follows the live view. */
   readonly viewport?: Readonly<{ panX: number; panY: number; zoom: number }>;
+  readonly documentId?: string;
 }
 
 const warmupCallbacks = new Set<() => void>();
