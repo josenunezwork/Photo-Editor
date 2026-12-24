@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1b08c46607e790aa90eec9f037e4c432e4a31d9d",
-  "editorRevision": "1b08c46607e790aa90eec9f037e4c432e4a31d9d",
+  "qualifiedBase": "2eb56fb4924f8320d06c182d83eb351ccdb8e702",
+  "editorRevision": "2eb56fb4924f8320d06c182d83eb351ccdb8e702",
   "files": [
     {
       "path": "index.html",
@@ -17201,13 +17201,13 @@
     },
     {
       "path": "src/ui/canvas/overlay/CropActionStrip.tsx",
-      "sha256": "0b2cd4d0906851ed3bb3fbbd4ddd57a837b0dcb584b2a274de5747e0b496b0e8",
-      "bytes": 15947
+      "sha256": "668ff69154764742acb1eec1242f2790c507dd0aaf1315d72d27935cbee2fd80",
+      "bytes": 18224
     },
     {
       "path": "src/ui/canvas/overlay/CropGeometryInput.tsx",
-      "sha256": "ce09add8ccfc5fc507367b50252bfa4145a1305d64da8015d4f77ee1c5b0c8b4",
-      "bytes": 3729
+      "sha256": "3b473853092e18e95cedfb8b3c76cfd02ee51e8c1c7fcf6337b9eafc8f21ca7e",
+      "bytes": 3659
     },
     {
       "path": "src/ui/canvas/overlay/GradientLineOverlay.tsx",
@@ -17346,8 +17346,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/cropActionStripCopy.ts",
-      "sha256": "c97254be6dfde1b305dfbb5cb80ce2c4faf47bb56bb531c64c790456a5e39a43",
-      "bytes": 1966
+      "sha256": "de5b452992012f79ebf5485bd1aa20537e31eb20500f3b0572ea4d808f101f2e",
+      "bytes": 2163
     },
     {
       "path": "src/ui/canvas/overlay/draftShapePainter.ts",
@@ -17381,8 +17381,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/handleChromeYield.ts",
-      "sha256": "320d1e79c28db594bb004913f88b0804202cc20e089675337a724bf66ee40c86",
-      "bytes": 4776
+      "sha256": "9b62302f97ed9e194e52fc504644f43e048e1226864ad29693a63f9628614543",
+      "bytes": 4996
     },
     {
       "path": "src/ui/canvas/overlay/handleClearance.ts",
