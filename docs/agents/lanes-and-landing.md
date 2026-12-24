@@ -25,6 +25,7 @@ A lane does not run the full gate, and does not push or merge unless its brief s
 
 1. Merge the ready lanes into one branch from the current `main`. Settle a conflict by what each lane
    meant, not by taking one side whole.
+   `node scripts/gate/merge-branch.mjs <branch> [...]` merges them in order and settles the two generated files itself.
 2. Run `npm run pins` on the merged tree. Generated records are written again there, so whose copy the
    merge kept does not matter.
 3. Run the fast checks on the merged tree: both type checks, lint on the changed files, `docs:check`, the
