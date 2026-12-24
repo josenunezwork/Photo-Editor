@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1d74e60a43559f4578f344737f9ab8c079f7aac6",
-  "editorRevision": "1d74e60a43559f4578f344737f9ab8c079f7aac6",
+  "qualifiedBase": "f238f857910bc90c1d4012deffe646657c6bbe15",
+  "editorRevision": "f238f857910bc90c1d4012deffe646657c6bbe15",
   "files": [
     {
       "path": "index.html",
@@ -16261,8 +16261,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "5154e03bbb78ec53f5fc3163b747b926dbc67384a915540cb4d7a7683cd34494",
-      "bytes": 546600
+      "sha256": "856bdfd20031282050eb9a4aa2e18cd377abfa6dde1286ae55e76ae180d4e804",
+      "bytes": 530937
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -17571,8 +17571,8 @@
     },
     {
       "path": "src/ui/canvas/overlay/cropFramePainters.ts",
-      "sha256": "17863946908cfb233f5287298d6d3196c108e750b89c939cfee057f5574c352e",
-      "bytes": 7055
+      "sha256": "0b8364bcad93fbd200c05f32b6a46af95c8ab5f3f711a523e2dab6a7c63e202e",
+      "bytes": 8072
     },
     {
       "path": "src/ui/canvas/overlay/draftShapePainter.ts",
@@ -17598,6 +17598,11 @@
       "path": "src/ui/canvas/overlay/guideEditRequest.ts",
       "sha256": "fb6c3da85948c34c8c77f38cebfc6b8d1af6939697d10ae07bbcf2670bd6e8d5",
       "bytes": 570
+    },
+    {
+      "path": "src/ui/canvas/overlay/guidePainters.ts",
+      "sha256": "d33bfcd4aaeee291083832b1d1824531b7100be03a9c5109b47160f25baee7e2",
+      "bytes": 7883
     },
     {
       "path": "src/ui/canvas/overlay/guideWorkflowLauncherCopy.ts",
@@ -17665,9 +17670,19 @@
       "bytes": 2198
     },
     {
+      "path": "src/ui/canvas/overlay/overlayPaintFrame.ts",
+      "sha256": "a75ecf423b3a11352238cafed2e71602da7dae27b6b9b84254c4ee6dd591d325",
+      "bytes": 1670
+    },
+    {
       "path": "src/ui/canvas/overlay/overlayPainters.tsx",
       "sha256": "370aaafcd25156a1b75b1eb7b04fbb0f136fa415646ae01f92f1bcfdc9aa8b90",
       "bytes": 20148
+    },
+    {
+      "path": "src/ui/canvas/overlay/pickerSamplePainters.ts",
+      "sha256": "c5d034887aed0966e7251a57f01bd28ef1098ae84dc79935b855635921439853",
+      "bytes": 4698
     },
     {
       "path": "src/ui/canvas/overlay/pixelGridPainter.ts",
@@ -17693,6 +17708,11 @@
       "path": "src/ui/canvas/overlay/quickMaskOverlay.ts",
       "sha256": "34077038e12460e23d32aec5efd0f444d6677c4490195df3d030d425f461b2e7",
       "bytes": 16552
+    },
+    {
+      "path": "src/ui/canvas/overlay/rectMeasurementPainters.ts",
+      "sha256": "ae5ef55654dd4e729f11af539563ebee9ed44c5fcfe4e996f8440829467e38c8",
+      "bytes": 1601
     },
     {
       "path": "src/ui/canvas/overlay/rectMeasurementPlacement.ts",
@@ -17728,6 +17748,11 @@
       "path": "src/ui/canvas/overlay/straightPaintCopy.ts",
       "sha256": "d17391479b4cfc5e46147f7e7b9d0c9be1e6d86b15e950bfd1f4d8fe4ae90d6b",
       "bytes": 454
+    },
+    {
+      "path": "src/ui/canvas/overlay/transformFramePainter.ts",
+      "sha256": "40579c792351f8ddee35929fcc16d0a646772ab78d12bfdd18a4955c93408f91",
+      "bytes": 3070
     },
     {
       "path": "src/ui/canvas/overlay/useCanvasNavigator.ts",
