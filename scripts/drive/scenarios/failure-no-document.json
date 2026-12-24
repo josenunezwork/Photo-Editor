@@ -8,7 +8,7 @@
     { "step": "idle", "timeoutMs": 120000 },
     { "step": "clearToasts" },
     { "step": "click", "role": "menuitem", "name": "File", "exact": false },
-    { "step": "click", "role": "menuitem", "name": "Close Document", "exact": false },
+    { "step": "click", "role": "menuitem", "name": "Close Photo", "exact": false },
     { "step": "wait", "text": "Drop photos here", "timeoutMs": 30000 },
     { "step": "pause", "ms": 500 },
     { "step": "views", "name": "no-document" }
