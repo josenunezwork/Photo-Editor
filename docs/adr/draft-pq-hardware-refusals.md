@@ -18,8 +18,13 @@ Keep the rule. Two kinds of evidence were examined:
 - **Part of the rim shows.** A rule that admitted the reply when it closed the visible circle was built and measured.
   - Asking for a third of the rim admitted wrong replies: an added lever, plate or second knob, another finish, a faint
     button, a bar pull or half-moon plate returned as a knob.
-  - Asking for more than half the rim, matching colour and untouched ground around it admitted no wrong reply on the drawn
-    scenes, but saved almost no correct one: 0 of 214, 12 of 1,634 and 37 of 1,060 refused on three drawn sets.
+  - Asking for more than half the rim, matching colour and untouched ground around it still admitted wrong replies: a
+    round plate with one side cut off, its cut under the mark, returned as a whole knob (4 of 1,920 wrong replies in the
+    review's scenes). The visible rim cannot rule that shape out.
+  - It also saved almost no correct reply. Of the correct replies the check refused, it saved 0 of 214, 12 of 1,634,
+    37 of 1,060 and 10 of 468 on four drawn sets.
+  - It admitted no wrong reply on the other three sets. Limits: the low-contrast part of one sweep stopped at 3,168 of
+    4,410 rows, and 15 rows of that sweep with a hole drawn outside the edited area were left out.
 
 That gain does not pay for the code or for the risk of an invented part on a product photo.
 
