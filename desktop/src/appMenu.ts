@@ -3,7 +3,7 @@
 // while it reloads, the bar holds the system's own items only.
 //
 // Keys belong to the page. Chromium offers every key to the page first and to the menu only when the page leaves it, so a
-// page's row chosen by its key does nothing here, or the command would run twice.
+// page's row chosen by its key does nothing here, or the command would run twice. Close Photo is this file's own: no page hears Cmd+W.
 //
 // Undo to Select All are this file's own rows, words and keys. The page cannot draw, name or key anything that edits text
 // or pastes; it says only whether a text field has the keyboard (`window.editing`).
@@ -32,6 +32,8 @@ const EDIT_ROWS: readonly (EditRow | null)[] = [
   { action: 'delete', label: 'Delete' },
   { action: 'selectAll', label: 'Select All', key: 'Command+A', onPhoto: 'editor.select.all' },
 ];
+/** The page's row for closing the photo on screen. It sends the row only while there is one; switched off, a dialog covers it. */
+const CLOSE_PHOTO = 'editor.file.close-document';
 const editRowId = (row: EditRow) => `text.${row.action}`;
 /** Before the page has spoken every editing row works on whatever has the keyboard, as in any Mac app. */
 const TEXT_ONLY: DesktopEditing = { typing: true, marked: false, on: [] };
@@ -73,6 +75,20 @@ function editItem(row: EditRow, editing: () => DesktopEditing, actions: AppMenuA
   };
 }
 
+/**
+ * Cmd+W closes the photo's tab and Shift+Cmd+W the window, as in every Mac app with tabs; with no photo Cmd+W is the
+ * window's. The page has no use for either key, so these two do answer a key. Behind a dialog Cmd+W does nothing.
+ */
+function closeItems(photo: DesktopMenuCommand | undefined, actions: AppMenuActions): MenuItemConstructorOptions[] {
+  return [
+    {
+      id: CLOSE_PHOTO, label: 'Close Photo', enabled: photo?.enabled === true, ...(photo ? { accelerator: 'Command+W' } : {}),
+      click: () => actions.choose(CLOSE_PHOTO),
+    },
+    { role: 'close', label: 'Close Window', accelerator: photo ? 'Shift+Command+W' : 'Command+W' },
+  ];
+}
+
 /** Rows to items: `folder` becomes submenus, each where its first row stands. */
 function menuItems(rows: Rows, actions: AppMenuActions): MenuItemConstructorOptions[] {
   const top = [] as MenuItemConstructorOptions[];
@@ -87,6 +103,7 @@ function menuItems(rows: Rows, actions: AppMenuActions): MenuItemConstructorOpti
     return submenu;
   };
   for (const row of rows) {
+    if (row?.id === CLOSE_PHOTO) continue;
     if (row === null) {
       if (top.length > 0 && top.at(-1)!.type !== 'separator') top.push({ type: 'separator' });
     } else inside(row.folder?.split(' › ') ?? []).push(commandItem(row, actions));
@@ -109,7 +126,7 @@ function appMenuTemplate(menus: ReadonlyMap<DesktopMenu, Rows>, editing: () => D
   const editRows = EDIT_ROWS.map((row): MenuItemConstructorOptions => (row === null ? { type: 'separator' } : editItem(row, editing, actions)));
   const photoEditRows = rows('Edit');
   const template: Record<DesktopMenu, MenuItemConstructorOptions> = {
-    File: { label: 'File', submenu: [...withRule(rows('File')), { role: 'close', label: 'Close Window' }] },
+    File: { label: 'File', submenu: [...withRule(rows('File')), ...closeItems(menus.get('File')?.find(row => row?.id === CLOSE_PHOTO) ?? undefined, actions)] },
     Edit: { label: 'Edit', submenu: [...editRows, ...(photoEditRows.length > 0 ? [{ type: 'separator' as const }, ...photoEditRows] : [])] },
     Image: { label: 'Image', submenu: rows('Image') },
     Layer: { label: 'Layer', submenu: rows('Layer') },
@@ -195,7 +212,9 @@ export function createAppMenu(
     const layout = JSON.stringify([...menus].map(([menu, rows]) => [menu, rows.map(row => (row === null ? null : [row.id, row.label, row.folder, row.shortcut]))]));
     const editRows = EDIT_ROWS.filter(row => row !== null);
     // macOS learns that a greyed row is on again only when its menu opens, and until then drops its key. A new bar has every key.
-    const keyComesBack = editRows.some(row => editRowOn(row, editing) && shown?.getMenuItemById(editRowId(row))?.enabled === false);
+    const wasOff = (id: string) => shown?.getMenuItemById(id)?.enabled === false;
+    const keyComesBack = editRows.some(row => editRowOn(row, editing) && wasOff(editRowId(row)))
+      || (wasOff(CLOSE_PHOTO) && menus.get('File')?.some(row => row?.id === CLOSE_PHOTO && row.enabled) === true);
     if (shown === null || layout !== shownLayout || keyComesBack) build();
     else {
       const set = (id: string, enabled: boolean) => { const item = shown?.getMenuItemById(id); if (item) item.enabled = enabled; };

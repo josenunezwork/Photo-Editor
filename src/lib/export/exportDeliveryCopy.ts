@@ -14,6 +14,7 @@ export const EXPORT_DELIVERY_COPY = {
   deepUnavailable: 'This device cannot export at 16-bit color. Your photo is unchanged. Choose 8-bit to export here.',
   webpTooLarge: `WebP can be at most ${MAX_WEBP_DIMENSION.toLocaleString('en-US')} px on each side. Choose a smaller size, or save as PNG or JPEG.`,
   reducedToFit: (finished: string, size: string) => `${finished}. The size was reduced to ${size}, the largest that can be saved.`,
+  smaller: (finished: string, size: string, source: string) => `${finished}. ${size}, smaller than the ${source}.`,
   deepNative: '16-bit TIFF exports use the photo’s original size. Keep that size or choose 8-bit to resize the export.',
   canceled: 'Export canceled. Your photo is unchanged.',
   tooLarge: (size: number, limit: number) => `This file is ${exportSizeAgainstLimit(size, limit)}, so it was not downloaded. Lower the quality or size, or raise the limit.`,
