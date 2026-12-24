@@ -174,6 +174,12 @@ export function downsamplePreviewRgba(
   return { width, height, data: out };
 }
 
+export interface PreviewFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray | Uint8Array;
+}
+
 /** Draws sRGB bytes onto a preview canvas, sizing it to them; nothing happens where there is no 2D context. */
 export function paintPreviewPixels(
   canvas: HTMLCanvasElement | null,

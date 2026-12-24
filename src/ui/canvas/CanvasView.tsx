@@ -10488,7 +10488,7 @@ export function CanvasView() {
           <button className={QUIET_ACTION_CLASS} onClick={() => { setPerfHudUnavailable(false); setPerfHudAttempt((attempt) => attempt + 1); }} type="button">Try Again</button>
         </div>
       ) : null}
-      {transientDocumentPreviewState ? (
+      {transientDocumentPreviewState?.visualLabel ? (
         <div
           aria-hidden="true"
           className={EDITOR_NOTICE_CLASS + ' border-ask bg-ask-muted'}
