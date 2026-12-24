@@ -7,9 +7,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isChecked, readRecords, SIZE_ALLOWANCE, SIZE_LIMIT, SIZE_SLACK } from './gate/edges/edges.mjs';
 import { findUnregisteredTreeWalkingTests, isTreeWalkingTestSource, loadContractLinks } from './gate/contractLinks.mjs';
 
 const LINKS = 'scripts/gate/contractLinks.json';
+const EDGES = 'scripts/gate/edges';
 const DECLARE = 'scripts/methodLocalDigest/entries/declare';
 /** The landing writes these again from the merged tree, so whose copy a merge keeps does not matter. */
 const PINS = new Set(['scripts/bundle-baseline.json', 'scripts/featureProjects/workingSet/editor-source.json']);
@@ -212,6 +214,36 @@ export function staticCheck(name, { status, output }) {
   return found;
 }
 
+/** @param {string} root */
+const edgeRecords = root => existsSync(join(root, EDGES)) ? readRecords(join(root, EDGES)) : { imports: new Map(), network: new Map(), size: new Map() };
+
+/** `--shrink` drops the records of a path that is gone. After a rename a person has to carry them to the new path, so
+ * they must still be there. @param {string} root @param {ReturnType<typeof edgeRecords>} records */
+const everyRecordHasItsFile = (root, { imports, network, size }) =>
+  [...imports.keys(), ...[...imports.values()].flatMap(targets => [...targets.keys()]), ...network.keys(), ...size.keys()].every(file => existsSync(join(root, file)));
+
+/** @param {string} root @param {ReturnType<typeof edgeRecords>} before the records as they were before `edges:check -- --shrink` */
+function loweredRecords(root, before) {
+  const found = nothing(), after = edgeRecords(root);
+  for (const [file, limit] of before.size) {
+    const now = after.size.get(file);
+    if (now !== limit) found.fixed.push(`${file}: size record ${now ? `lowered from ${limit} to ${now}` : `of ${limit} dropped, it is no longer a giant`}.`);
+  }
+  const links = (/** @type {typeof before} */ { imports, network }) => JSON.stringify([[...imports].map(([file, to]) => [file, ...to]), [...network].map(([file, { uses }]) => [file, ...uses])]);
+  if (links(after) !== links(before)) found.fixed.push(`${EDGES}: dropped the import and network records the code no longer needs.`);
+  return found;
+}
+
+/** Lines left in each giant file, or nearly giant one, that the branch changes. @param {string} root @param {readonly string[]} changed */
+function linesLeft(root, changed) {
+  const found = nothing(), { size } = edgeRecords(root);
+  for (const file of changed.filter(isChecked)) {
+    const lines = read(root, file).replace(/\n$/, '').split('\n').length, limit = (size.get(file) ?? SIZE_LIMIT) + SIZE_ALLOWANCE;
+    if (lines <= limit && (size.has(file) || lines > SIZE_LIMIT - SIZE_SLACK)) found.notes.push(`${file}: ${limit - lines} line${limit - lines === 1 ? '' : 's'} left (${lines} of ${limit}).`);
+  }
+  return found;
+}
+
 /** @param {string} base @param {Finished} listing */
 export function longTests(base, { status, output }) {
   const found = nothing();
@@ -252,13 +284,17 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
   const changed = changedFiles(root, base);
   add(await folderListingTests(root, fix));
   add(await changedText(root, changed));
+  const records = edgeRecords(root);
+  const shrink = fix && everyRecordHasItsFile(root, records);
   const [look, long, ...statics] = await Promise.all([
     run(process.execPath, LOOK_CHECK),
     run(process.execPath, ['scripts/test-heavy.mjs', '--list', '--changed', base]),
-    ...STATIC_CHECKS.map(name => run('npm', ['run', '-s', name])),
+    ...STATIC_CHECKS.map(name => run('npm', ['run', '-s', name, ...(shrink && name === 'edges:check' ? ['--', '--shrink'] : [])])),
   ]);
   add(savedLookDeclaration(root, look, fix));
   statics.forEach((result, at) => add(staticCheck(STATIC_CHECKS[at], result)));
+  if (shrink) add(loweredRecords(root, records));
+  add(linesLeft(root, changed));
   add(longTests(base, long));
   add(uncommitted(root, base));
   return all;
