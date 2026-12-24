@@ -598,3 +598,68 @@ describe('hardware is never invented or deleted: bounded audit, lattice, opaque 
     });
   });
 });
+
+describe('a round part the mark only partly covered', () => {
+  const w = 240, h = 180;
+  type Part = Readonly<{ x: number; y: number; r: number; keyhole?: boolean }>;
+  const knob: Part = { x: 120, y: 90, r: 18 };
+  const scene = (parts: readonly Part[]): Raster => {
+    const image = makePanel(w, h, (x, y) => { const n = ((x * 37 + y * 53) % 7) - 3; return [186 + n, 184 + n, 180 + n]; });
+    for (const { x: cx, y: cy, r, keyhole } of parts) {
+      for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+        const d = Math.hypot(x - cx, y - cy) / r;
+        if (d > 1) continue;
+        const tone = keyhole && Math.abs(x - cx - 7) <= 2 && Math.abs(y - cy) <= 7 ? 8 : d > 0.82 ? 34 : 78;
+        image.data.set([tone, tone + 2, tone + 6, 255], (y * w + x) * 4);
+      }
+    }
+    return image;
+  };
+  const plane = (x0: number, y0: number, x1: number, y1: number) => {
+    const m = new Uint8Array(w * h);
+    for (let y = y0; y < y1; y++) m.fill(255, y * w + x0, y * w + x1);
+    return m;
+  };
+  /** Pastes `reply` over a photo of `parts` with an opaque sticker from `left` rightward, 6 px beyond the sticker. */
+  const audit = (parts: readonly Part[], reply: readonly Part[], left: number, markKnown = true, acceptVisibleCompletions = true) => {
+    const mark = plane(left, 50, 190, 130), auth = plane(left - 6, 44, 196, 136);
+    const source = compositeTranslucentInk(scene(parts), mark, [206, 40, 44], 1.0);
+    const drawn = scene(reply), draft: Raster = { width: w, height: h, data: source.data.slice() };
+    for (let p = 0; p < w * h; p++) if (auth[p]) draft.data.set(drawn.data.subarray(p * 4, p * 4 + 4), p * 4);
+    return auditHardwareInventory({
+      source, draft, authorizedWriteMask: auth, overlayMask: auth, markCore: markKnown ? mark : new Uint8Array(w * h),
+      ...(acceptVisibleCompletions ? { acceptVisibleCompletions } : {}),
+    });
+  };
+
+  it.each([[true, 120], [true, 126], [false, 130]] as const)('admits the true knob when half its rim shows (mark known: %s, mark from x = %i)', (known, left) => {
+    const today = audit([knob], [knob], left, known, false);
+    expect(today.stats.opaqueInvented).toBeGreaterThanOrEqual(1);
+    expect(today.admitted).toBe(false);
+    const result = audit([knob], [knob], left, known);
+    expect(result.stats.opaqueCompleted).toBeGreaterThanOrEqual(1);
+    expect(result.stats.opaqueInvented).toBe(0);
+    expect(result.admitted).toBe(true);
+  });
+
+  it.each<[string, readonly Part[]]>([
+    ['moved', [{ ...knob, x: 126 }]],
+    ['larger', [{ ...knob, r: 24 }]],
+    ['smaller', [{ ...knob, r: 13 }]],
+    ['doubled', [knob, { x: 165, y: 90, r: 18 }]],
+    ['doubled, touching', [knob, { x: 150, y: 90, r: 18 }]],
+    ['given a keyhole', [{ ...knob, keyhole: true }]],
+  ])('still refuses the knob when it is %s', (_name, reply) => {
+    const today = audit([knob], reply, 120, true, false);
+    expect(today.admitted).toBe(false);
+    const result = audit([knob], reply, 120);
+    expect(result.stats.opaqueInvented).toBeGreaterThanOrEqual(1);
+    expect(result.admitted).toBe(false);
+  });
+
+  it('still refuses a knob where the photo shows no rim, or too little of one', () => {
+    expect(audit([], [knob], 90).admitted).toBe(false); // nothing beside the mark
+    expect(audit([knob], [knob], 90).admitted).toBe(false); // wholly hidden: the same photo as the line above
+    expect(audit([knob], [knob], 108).admitted).toBe(false); // a sliver shows
+  });
+});

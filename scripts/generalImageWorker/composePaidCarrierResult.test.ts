@@ -367,6 +367,26 @@ describe('paid removals never invent or delete product hardware', () => {
   });
 });
 
+it('keeps a paid removal that uncovers the rest of a knob showing beside the mark, and refuses the knob moved', () => {
+  const scene = (cx: number) => raster((x, y) => {
+    const d = Math.hypot(x - cx, y - 128) / 18, n = ((x * 7 + y * 13) % 17) - 8;
+    const tone = d > 1 ? 184 + n : d > 0.82 ? 34 : 78;
+    return [tone, tone, tone, 255];
+  });
+  const source = scene(92);
+  for (let y = 104; y < 152; y++) for (let x = 104; x < 152; x++) source.set([206, 40, 44, 255], (y * width + x) * 4);
+  const { measurements } = compose(source, scene(92));
+  expect(measurements.hardwareInventoryChecked).toBe(1);
+  expect(measurements.hardwareCompleted).toBeGreaterThanOrEqual(1); // the evidence rule decided it
+  const audit = (reply: Uint8Array) => {
+    const pasted = source.slice();
+    for (let i = 0; i < width * height; i++) if (mask[i * 4 + 3]) pasted.set(reply.subarray(i * 4, i * 4 + 4), i * 4);
+    return refuseChangedHardware(source, pasted, mask, width, height, { frame: source, frameWidth: width, frameHeight: height, focus: null, core: null });
+  };
+  expect(audit(scene(92)).hardwareCompleted).toBeGreaterThanOrEqual(1);
+  expect(() => audit(scene(100))).toThrow(/check hardware-inventory: .*invented=/);
+});
+
 describe('composePaidCarrierResult.collateralDraft', () => {
 // The composer's object-level collateral check (removalCollateralDraft.ts) on synthetic scenes: the round-1 and round-2
 // reviewer scenes of lane q5-collateral, written as ordinary passing tests. A removal zone (x 100..399, y 180..339 unless
