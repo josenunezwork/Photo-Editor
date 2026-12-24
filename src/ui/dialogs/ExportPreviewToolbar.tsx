@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { Minus, Plus } from 'lucide-react';
 
+import { Compare } from '@/ui/icons/glyphs/correct';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { TooltipIconButton } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -11,7 +12,8 @@ interface ExportPreviewToolbarProps {
   view: ExportPreviewView;
   actualPixelsUnavailable: string | null;
   /** Absent when the file keeps every pixel, so there is nothing to compare. */
-  original: { disabledReason: string | null; prepare: () => void; hold: (held: boolean) => void } | null;
+  original: { disabledReason: string | null; prepare: () => void; hold: (held: boolean) => void;
+    split: boolean; toggleSplit: () => void } | null;
   children?: ReactNode;
 }
 
@@ -35,6 +37,10 @@ export function ExportPreviewToolbar({ view, actualPixelsUnavailable, original, 
         </TooltipIconButton>
       </div>
       {children}
+      {original ? <TooltipIconButton active={original.split} label={COPY.compareOriginal} onClick={original.toggleSplit}
+        onPointerEnter={original.prepare} side="top" size="sm" tooltip={COPY.compareOriginal}>
+        <Compare aria-hidden="true" className="h-4 w-4" />
+      </TooltipIconButton> : null}
       {original ? <button
         aria-disabled={original.disabledReason !== null || undefined}
         className={BUTTON_SECONDARY}
