@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 import { createOncePerFrame } from '@/lib/platform/oncePerFrame';
-import { isScrubGesture, scrubMultiplier } from '@/lib/shell/scrub';
+import { isScrubGesture, scrubMultiplier } from '@/lib/shell/scrubGesture';
 import { finishViewportGlide, glideViewportChange } from '@/lib/shell/viewportGlide';
 import { clampViewportZoom } from '@/lib/shell/viewportZoom';
 import { zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';

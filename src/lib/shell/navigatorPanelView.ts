@@ -168,13 +168,6 @@ export function navigatorMapBox(documentWidth: number, documentHeight: number, m
   return { w: Math.max(MAP_MIN_EDGE, Math.round(w)), h: Math.max(MAP_MIN_EDGE, Math.round(h)) };
 }
 
-/** Whether every edge of the photo is on screen, so there is nowhere to move to. Half a pixel of rounding is not an edge. */
-export function wholePhotoInView(documentWidth: number, documentHeight: number, canvasWidth: number, canvasHeight: number, viewport: Viewport): boolean {
-  return viewport.panX >= -0.5 && viewport.panY >= -0.5
-    && viewport.panX + documentWidth * viewport.zoom <= canvasWidth + 0.5
-    && viewport.panY + documentHeight * viewport.zoom <= canvasHeight + 0.5;
-}
-
 /** A press on the map while the whole photo is in view goes there at real pixels, or twice as close where real pixels would be no closer look. */
 export function navigatorLookCloser(thumb: NavigatorThumb, mapX: number, mapY: number, canvasWidth: number, canvasHeight: number, viewport: Viewport): Viewport {
   const zoom = clampViewportZoom(viewport.zoom < 0.8 ? 1 : viewport.zoom * 2);
