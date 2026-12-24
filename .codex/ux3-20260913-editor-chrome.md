@@ -278,8 +278,8 @@ docs/manual/layers.md — if it quotes the row meta format, update the example.
 
 Owns: `tailwind.config.js`, `scripts/check-ui-contract.ts`, `scripts/check-ui-
 contract.test.ts`, `src/ui/primitives/Select.tsx`, `src/ui/primitives/SearchInput.tsx`,
-`src/ui/primitives/ToggleGroup.tsx`, `src/ui/panels/properties/ParamControl.tsx`,
-`src/ui/panels/properties/ToneWidgets.tsx` and 27 more.
+`src/ui/primitives/ToggleGroup.tsx`, `src/ui/panels/adjust/ParamControl.tsx`,
+`src/ui/panels/adjust/LevelsAndCurves.tsx` and 27 more.
 Docs to apply at integration: CHANGELOG [Unreleased]: field and control borders render
 their token on every surface; the Circle It review strip gains focus indication;
 provenance and proposal readouts gain their backgrounds; a contract rule now rejects
@@ -296,7 +296,7 @@ colour utilities that emit no CSS.
 - D8-4: Pressing B, E or V announces the tool it switched to.
 
 Owns: `src/ui/layout/StatusBar.tsx`, `StatusBar.test.tsx`,
-`src/lib/shell/toolStatus.ts`, `src/lib/shell/toolStatus.test.ts`,
+`src/lib/shell/toolOptionControls.ts`, `src/lib/shell/toolStatus.test.ts`,
 `src/lib/shell/statusBar.ts`, `src/lib/shell/statusHints.ts`,
 `src/ui/layout/ToolOptionsBar.tsx`, `ToolOptionsBar.test.tsx` and 2 more.
 Docs to apply at integration: docs/manual/accessibility.md — add the tool-switch
@@ -712,9 +712,9 @@ verbatim so the spec stays the historical record the playbook requires.
 > cannot ship.** The brief instructed running the enumeration against the unmodified tree first;
 > I did, over every `F-<name>` in every `.ts`/`.tsx` line. The leftovers are not Tailwind
 > keywords — they are project vocabulary that happens to collide with a colour family: `ring-
-> assist` (a tool id, src/lib/shell/toolStatus.ts:157,463), `'shadow-zone brightness'` (a
+> assist` (a tool id, src/lib/shell/toolOptionControls.ts:157,463), `'shadow-zone brightness'` (a
 > display name, src/ui/automation/agentRun/agentProposalHumanization.ts:47), `outline-style` (a
-> word in a command description, src/lib/shell/opSearch.ts:137), `text-anchor` / `fill-opacity`
+> word in a command description, src/lib/shell/adjustmentSearch.ts:137), `text-anchor` / `fill-opacity`
 > / `stroke-width` / `stroke-dasharray` (SVG attribute names,
 > src/lib/automation/studio/delivery/svgHandoff.ts and src/lib/text/textCss.ts:255), `border-
 > radius` / `border-left` / `text-align` (CSS property names,
@@ -860,6 +860,6 @@ verbatim so the spec stays the historical record the playbook requires.
 > deliberately.** The new cheat-sheet rows use `Alt+click`, as the brief specified and as the
 > sheet's own chord column requires — every other chord in that column joins with `+`, including
 > the existing `Shift+drag`. Product prose spells the same gesture `Alt-click`
-> (`src/lib/shell/statusHints.ts:69,77,141,145`; `src/lib/shell/toolStatus.ts:103,677,1042`). The
+> (`src/lib/shell/statusHints.ts:69,77,141,145`; `src/lib/shell/toolOptionControls.ts:103,677,1042`). The
 > split is column-vs-prose, not drift, and the `option`→`alt` search alias means a reader finds
 > the rows by either name. Flagged for lane C / root in case the round wants one spelling.

@@ -314,7 +314,7 @@ There are **62** registered operations in eight categories. The searchable Add l
 show 61 because 3D LUT uses the separate local-import path above. The counts and labels below come
 from the registry (`src/engine/ops/registry.ts`); `npm run stats` regenerates the registry total.
 
-Descriptions reproduce `src/lib/shell/opSearch.ts` verbatim. For the 61 searchable operations, this is the
+Descriptions reproduce `src/lib/shell/adjustmentSearch.ts` verbatim. For the 61 searchable operations, this is the
 text rendered under the Add row; 3D LUT has metadata there but no rendered search row. Ranges are the
 slider bounds; defaults are what a fresh node starts with. Operations marked with a seed spawn with a
 random seed so two instances do not look identical.

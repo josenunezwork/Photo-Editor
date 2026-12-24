@@ -126,7 +126,7 @@ Inspector shows for every layer, and for no layer at all.
 - e1-effect-card-permanent-copy: The effects card stacks two permanent copy blocks,
 including a second empty state under the first.
 
-Owns: `src/ui/panels/PropertiesPanel.tsx`, `src/state/editorStore.ts`,
+Owns: `src/ui/panels/AdjustPanel.tsx`, `src/state/editorStore.ts`,
 `src/lib/layer/layerStyleMeta.ts`.
 
 ### Lane B — Inspector parameter fields, and the label that calls live text “Raster” (M)
@@ -144,8 +144,8 @@ Inspector's two most-used numeric cells.
 - E6-1: Live text and shape layers stop being called “Raster layer”.
 
 Owns: `src/ui/primitives/NumberInput.tsx`,
-`src/ui/panels/properties/ParameterSliderControls.tsx`,
-`src/ui/panels/properties/ParamControl.tsx`, `src/lib/layer/layerMeta.ts`,
+`src/ui/panels/adjust/ParameterSliderControls.tsx`,
+`src/ui/panels/adjust/ParamControl.tsx`, `src/lib/layer/layerMeta.ts`,
 `src/lib/layer/layerMeta.test.ts`, `src/lib/layer/layerStackSummary.ts` and 1 more.
 
 ### Lane C — Export for Web and the shell: state the result, offer the exit (L)
@@ -208,7 +208,7 @@ import.
 
 Owns: `scripts/check-ui-contract.ts`, `src/ui/panels/ColorPanel.tsx`,
 `src/ui/panels/HistoryPanel.tsx`, `src/ui/panels/LayersPanel.tsx`,
-`src/ui/panels/FontBrowser.tsx`, `src/ui/panels/properties/GradientRampWidget.tsx` and
+`src/ui/panels/FontBrowser.tsx`, `src/ui/panels/adjust/GradientRampWidget.tsx` and
 17 more.
 
 ### Lane G — Precision panels: the eyeball, the minimap and the empty state (M)
@@ -252,7 +252,7 @@ never states its precondition.
 - e7-brush-size-clamp-split: ] runs the brush to 512 px while the only slider stops at
 256, and one ArrowDown then halves it.
 
-Owns: `src/lib/shell/toolHints.ts`, `src/lib/shell/toolStatus.ts`,
+Owns: `src/lib/shell/toolHints.ts`, `src/lib/shell/toolOptionControls.ts`,
 `src/lib/shell/brushCursor.ts`, `src/lib/shell/keymap.ts`,
 `src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/StatusBar.tsx` and 1 more.
 
@@ -461,8 +461,8 @@ was resumed in place.
 > **DEVIATION (evidence, 2026-09-14): the brief's grep for `Duplicate node|Delete node` was
 > wrong.** It claimed "only these four lines; no copy constant, test pin or e2e selector depends
 > on them". Four other sites cite the strings:
-> `src/ui/panels/PropertiesPanel.effectStack.test.tsx:204` (`getAllByRole('button', { name:
-> 'Delete node' })`), `src/ui/panels/PropertiesPanel.admission.test.tsx:36`
+> `src/ui/panels/AdjustPanel.effectStack.test.tsx:204` (`getAllByRole('button', { name:
+> 'Delete node' })`), `src/ui/panels/AdjustPanel.admission.test.tsx:36`
 > (`getByRole('button', { name: 'Delete node' })`), and `docs/manual/adjustments.md:464-465`
 > (both strings, in the effect-row control table). Both tests were updated to the new names as
 > part of the item; the manual lines are root-owned and are reported under manualUpdates, as the
@@ -520,9 +520,9 @@ was resumed in place.
 > do not delete it.' `ScalarSliderControl` has a second consumer the brief does not mention:
 > `ToneWidgets.tsx:62` renders it for the Levels **Gamma** row. Two unit assertions and one
 > browser assertion therefore drive a now-drafting field with `change`/`fill` and expect an
-> immediate commit: `src/ui/panels/properties/ToneWidgets.test.tsx:117` ('settles an active
+> immediate commit: `src/ui/panels/adjust/LevelsAndCurves.test.tsx:117` ('settles an active
 > Gamma slider before its direct numeric command'),
-> `src/ui/panels/PropertiesPanel.effectStack.test.tsx:192` ('edits the selected node parameter
+> `src/ui/panels/AdjustPanel.effectStack.test.tsx:192` ('edits the selected node parameter
 > through the numeric control', which reaches the field by walking up from a slider to
 > `input[type="number"]`), and `tests/e2e/levels-slider.editor-canary.spec.ts:255` ('Gamma blur
 > commits its slider before the direct numeric command'). All three are one-line mechanical

@@ -6,7 +6,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ROW_CHECKER_CLASS } from './LayerRowParts';
-import { useSmallPicture, type SmallPictureShelf } from './properties/useSmallPhotoPictures';
+import { useSmallPicture, type SmallPictureShelf } from './adjust/useSmallPhotoPictures';
 
 /** The box of `MenuPicture`, in CSS pixels. */
 const PICTURE = { width: 36, height: 24 } as const;

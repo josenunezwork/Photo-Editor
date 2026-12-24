@@ -94,7 +94,7 @@ import {
   quickSelectModeToggleItems,
   quickSelectSampleSourceToggleItems,
   wandScopeToggleItems,
-} from '@/lib/shell/toolStatus';
+} from '@/lib/shell/toolOptionControls';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';

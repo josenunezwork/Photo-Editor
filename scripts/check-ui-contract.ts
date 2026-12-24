@@ -1635,7 +1635,7 @@ export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
   // the wrong number.
   // `N of M layer styles presets visible`: the counted noun is `presets`, which
   // the file already inflects — `layer styles` is the modifier in front of it.
-  'src/ui/panels/PropertiesPanel.tsx': 1,
+  'src/ui/panels/AdjustPanel.tsx': 1,
 };
 
 /**
