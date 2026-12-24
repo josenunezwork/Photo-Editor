@@ -206,7 +206,6 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const rows = useMemo(() => notificationRows({ active, activeDocumentId, history, readId }), [active, activeDocumentId, history, readId]);
   if (open && rows.length === 0) setOpen(false);
   const errorCount = rows.filter((row) => row.notification.tone === 'error').length;
-  const unseenErrorCount = rows.filter((row) => row.notification.tone === 'error' && row.notification.id > seenId).length;
   // Weight tells new from read, so it says nothing when every line is new.
   const marksUnread = rows.some((row) => !row.unread);
   const panelAvailable = historyVisible && rows.length > 0;
@@ -214,6 +213,9 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const clearable = history.some((item) => !isStandingNotification(item, activeIds));
   const current = notificationsForDocument(active, activeDocumentId);
   const live = liveNotificationSlice(current);
+  // The badge counts what waits behind the bell, not the error already on its card.
+  const unseenErrorCount = rows.filter(({ notification }) => notification.tone === 'error' && notification.id > seenId
+    && !live.shown.some((shown) => shown.id === notification.id)).length;
   const hiddenError = current.some((item) => item.tone === 'error' && !live.shown.includes(item));
   // Notices whose time ran out, as opposed to those a person closed or answered.
   const [expired, setExpired] = useState<ReadonlySet<number>>(() => new Set());

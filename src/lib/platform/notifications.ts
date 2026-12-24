@@ -1,4 +1,3 @@
-import type { ToolId } from '@/model/toolRegistry';
 import type { Command } from '@/state/history';
 
 export type NotificationTone = 'error' | 'info' | 'success';
@@ -37,8 +36,8 @@ export interface NotificationPolicy {
   /** Listed in the panel and read aloud, with no card: the screen already shows the result. */
   readonly quiet?: true;
   readonly undoCommand?: WeakRef<Command>;
-  /** Advice about using this tool: its card leaves when the tool is put down. */
-  readonly tool?: ToolId;
+  /** Advice about using this tool (its id): the card leaves when the tool is put down. */
+  readonly tool?: string;
 }
 
 export type ShowNotification = (

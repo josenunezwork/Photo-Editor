@@ -11,14 +11,14 @@ export function shouldMountNotificationCenter(
 export const MAX_LIVE_NOTIFICATIONS = 2;
 
 /**
- * Errors lead, then notices with a button, then the newest. Errors stand until dismissed, so they hold one place at
- * most while anything else waits: two of them would hide every Undo.
+ * The newest error leads, then notices with a button, then the newest. Errors stand until dismissed, so they hold one
+ * place at most while anything else waits: two of them would hide every Undo.
  */
 export function liveNotificationSlice(active: readonly EditorNotification[]): {
   hidden: number;
   shown: readonly EditorNotification[];
 } {
-  const rank = (item: EditorNotification) => (item.tone === 'error' ? 2 : 0) + (item.action ? 1 : 0);
+  const rank = (item: EditorNotification) => item.tone === 'error' ? 2 : item.action ? 1 : 0;
   const ordered = [...active].sort((a, b) => rank(b) - rank(a)
     || b.createdAt - a.createdAt || b.id - a.id);
   const other = ordered.find((item) => item.tone !== 'error');
