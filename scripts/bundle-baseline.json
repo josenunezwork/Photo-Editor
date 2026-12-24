@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "mode": "standalone",
-  "editorRevision": "ee406941a67da2baffc57c53df127481d5b660e0",
+  "editorRevision": "420d26c0be15187f673d417d02d25ea504fa2618",
   "runtime": {
     "node": "v24.20.0",
     "zlib": "pako-2.1.0/level-6"
