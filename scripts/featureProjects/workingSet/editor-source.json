@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "59c01957f93176eab730a4790ae8e8a92a38578d",
-  "editorRevision": "59c01957f93176eab730a4790ae8e8a92a38578d",
+  "qualifiedBase": "72214aa05de2b682d86550a8df6e29b50c09da66",
+  "editorRevision": "72214aa05de2b682d86550a8df6e29b50c09da66",
   "files": [
     {
       "path": "index.html",
@@ -12181,8 +12181,8 @@
     },
     {
       "path": "src/lib/shell/shortcutHelp.ts",
-      "sha256": "34069a5cce889a76e289f0989fe2c0c5f9886131c29a7e388eca5100f5e472e7",
-      "bytes": 27280
+      "sha256": "26515f2bc11bacff82ed4aef9fdaf2b2e25d119c9b5190fceae286b6c9501c58",
+      "bytes": 27366
     },
     {
       "path": "src/lib/shell/shortcutLabels.ts",
@@ -12201,13 +12201,13 @@
     },
     {
       "path": "src/lib/shell/statusHintText.ts",
-      "sha256": "42384d657273f799894bc5eae8ac3141122d4b9e72559de62b3e16787a3a8881",
-      "bytes": 15058
+      "sha256": "c22bc5069be8115c1118e536f4268452f32a9d7c2eb647d4d0cf90507b465fc8",
+      "bytes": 15553
     },
     {
       "path": "src/lib/shell/statusHints.ts",
-      "sha256": "110d0e87bb0ed74121bcd86202d1b95f2c9a9874323f5ee4c0f623d0748a358c",
-      "bytes": 5580
+      "sha256": "f766197b14dfdd20216ad238010816f3b4d3e875751ddca6a1b8b03f39a6d755",
+      "bytes": 5680
     },
     {
       "path": "src/lib/shell/timeFormat.ts",
@@ -16896,8 +16896,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentIoContracts.ts",
-      "sha256": "61e73bc9934e38dc82dacef9949ac238cf4c076b14b7fa309692a154c1dd905d",
-      "bytes": 9782
+      "sha256": "83ef07f3848ecffd4d16cbe4e0710714ca8ace4eec71aa2c96f890092476d487",
+      "bytes": 9807
     },
     {
       "path": "src/ui/canvas/hooks/documentIoErrorCopy.ts",
@@ -17166,8 +17166,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "bb1876aa037a26f378ab18bd75c9bffcb9c6414c76c784f21eea57c1e0a0f652",
-      "bytes": 263734
+      "sha256": "811a1d6c61f4e8c82437ee978ec27148eb047a33ade3d262d7ed099b7d32e405",
+      "bytes": 264738
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -19751,8 +19751,8 @@
     },
     {
       "path": "src/ui/layout/LazySurfaceBoundary.tsx",
-      "sha256": "1087391b16f47666794a25348f841105ac06e7dccbab2700322a3027b22f6f49",
-      "bytes": 17690
+      "sha256": "528211842745bf9522d39420d69ac19ece4ba2bdd7abde613f64a6cad9d9c47e",
+      "bytes": 18148
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
@@ -19816,13 +19816,13 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "0aa2660bec517eecd3f15f8f901a043f94e7a2708319ff3aa6da88caab64f144",
-      "bytes": 25091
+      "sha256": "8b8522aa614391766d27d41cad60169cda4cb81fa913cd04776f6ca18d446ab7",
+      "bytes": 25124
     },
     {
       "path": "src/ui/layout/StatusPopovers.tsx",
-      "sha256": "cad9859b03917739365df702bf2dce72e83f0084102e74c10f78c89089c1a448",
-      "bytes": 6659
+      "sha256": "a4e7eb90ac757e7372fd93d2c29b4c5680bde66020893f455452d54dcea91506",
+      "bytes": 7164
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
@@ -20096,8 +20096,8 @@
     },
     {
       "path": "src/ui/layout/useAfterFirstScreen.ts",
-      "sha256": "27d456b531451ecba508ce8391f1ef5e44c626db4239ee3fcc9471adae04dcae",
-      "bytes": 1556
+      "sha256": "42d4601ec0878d960e86b267b1ff28d075bcb3355192cb24b85dc607130bbfb6",
+      "bytes": 2541
     },
     {
       "path": "src/ui/layout/useAskStageFit.ts",
@@ -20186,8 +20186,8 @@
     },
     {
       "path": "src/ui/panels/ColorPanel.tsx",
-      "sha256": "427151836587301376027abafde3cfd8a7178035d5cf580c71f740376011fb30",
-      "bytes": 90778
+      "sha256": "905e131522120bef216ed05e8baa035488195cd29ad391ce48726df015cbb4f8",
+      "bytes": 92814
     },
     {
       "path": "src/ui/panels/DockPanelEmpty.tsx",
@@ -20281,8 +20281,8 @@
     },
     {
       "path": "src/ui/panels/LayersPanel.tsx",
-      "sha256": "971b0fed03dd1a9663d919f7416ed07c1d7381ee0a77452bf690d25e50aa01a4",
-      "bytes": 215848
+      "sha256": "267f160d2b6adf7ec64a7bc842a1b7fb5eeecf6e2cc13b70851723f30701281a",
+      "bytes": 216548
     },
     {
       "path": "src/ui/panels/MaskProperties.tsx",
@@ -21651,8 +21651,8 @@
     },
     {
       "path": "src/ui/primitives/NumberInput.tsx",
-      "sha256": "ba5ddc7daadee8795b28d84ebd73a328b177ba497363bba831a327b10bf4ff28",
-      "bytes": 13070
+      "sha256": "2d6ef122453caa5d7a8d2aafb1690832ec831429df88138bcf8f07ddc4497e55",
+      "bytes": 13161
     },
     {
       "path": "src/ui/primitives/Panel.tsx",
@@ -21966,8 +21966,8 @@
     },
     {
       "path": "src/ui/primitives/textFieldClass.ts",
-      "sha256": "55a9b5df679fb691d2631f668bf72b23fde7ec164204552aece074e910d462c2",
-      "bytes": 2666
+      "sha256": "61312fe6407b832a6f57fdefcb494ffa05b46e7b525c258521751aeda239b094",
+      "bytes": 2717
     },
     {
       "path": "src/ui/primitives/tooltipPlacement.ts",

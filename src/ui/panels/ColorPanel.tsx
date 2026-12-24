@@ -130,6 +130,32 @@ const COLOR_SWATCHES = [
   '#1e3a8a',
 ];
 
+// When the body under the header is shorter than `COMPACT_BODY_PX` the full-size field fills it and
+// pushes the hue strip out of sight. A compact panel sizes the field so the field and the hue both show whole, with
+// the colour chips beside them; the rest of the panel scrolls below.
+const COMPACT_BODY_PX = 180;
+// The hue's 24 px hit box, its 6 px gap above, the 4 px top padding and a 6 px peek of the row below.
+const COMPACT_FIELD_ALLOWANCE_PX = 40;
+const COMPACT_FIELD_MIN_PX = 32;
+
+function useCompactFieldHeight(root: HTMLElement | null, enabled: boolean): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const body = enabled ? root?.closest<HTMLElement>('[data-pro-dock-scroll]') : null;
+    if (!body || typeof ResizeObserver === 'undefined') { setHeight(null); return; }
+    // The dock sizes this body from its flex share, not from what is inside, so measuring it cannot loop.
+    const measure = () => {
+      const available = body.clientHeight;
+      setHeight(available > 0 && available < COMPACT_BODY_PX ? Math.max(COMPACT_FIELD_MIN_PX, available - COMPACT_FIELD_ALLOWANCE_PX) : null);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [enabled, root]);
+  return height;
+}
+
 // ── 2. Color Panel Closure ────────────────────────────────────────────────────
 
 function ColorPanelBody() {
@@ -173,6 +199,8 @@ function ColorPanelBody() {
   const swapColors = useEditorStore((state) => state.swapColors);
   const experienceMode: ExperienceMode = useEditorStore((state) => state.experienceMode);
   const essentials = experienceMode === 'essentials';
+  const [panelRoot, setPanelRoot] = useState<HTMLDivElement | null>(null);
+  const compactFieldHeight = useCompactFieldHeight(panelRoot, !essentials);
   const [moreOpen, setMoreOpen] = useState(loadColorPanelMoreOpen);
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
@@ -624,21 +652,26 @@ function ColorPanelBody() {
     </>
   );
 
+  const targetChips = <ColorTargetChips active={activeColorTarget} backgroundColor={backgroundColor} foregroundColor={foregroundColor} onSelect={selectColorTarget} />;
   return (
-    <div className={essentials ? 'space-y-3 p-3' : 'space-y-2 px-3 pb-3 pt-1'}>
-      <div className="grid grid-cols-1">
-        <ColorSpectrumControl
-          hsv={hsv}
-          onBegin={colorEntryController.beginSpectrum}
-          onCancel={colorEntryController.cancelSpectrum}
-          onChange={colorEntryController.changeSpectrum}
-          onCommit={colorEntryController.commitSpectrum}
-          target={activeColorTarget}
-        />
+    <div className={essentials ? 'space-y-3 p-3' : 'space-y-2 px-3 pb-3 pt-1'} ref={setPanelRoot}>
+      <div className={compactFieldHeight === null ? 'grid grid-cols-1' : 'flex items-start gap-2.5'}>
+        {compactFieldHeight === null ? null : targetChips}
+        <div className="min-w-0 flex-1">
+          <ColorSpectrumControl
+            fieldHeight={compactFieldHeight}
+            hsv={hsv}
+            onBegin={colorEntryController.beginSpectrum}
+            onCancel={colorEntryController.cancelSpectrum}
+            onChange={colorEntryController.changeSpectrum}
+            onCommit={colorEntryController.commitSpectrum}
+            target={activeColorTarget}
+          />
+        </div>
       </div>
 
       <div className="flex items-center gap-2.5">
-        <ColorTargetChips active={activeColorTarget} backgroundColor={backgroundColor} foregroundColor={foregroundColor} onSelect={selectColorTarget} />
+        {compactFieldHeight === null ? targetChips : null}
         <div className="grid min-w-0 flex-1 gap-1">
           <div className="flex h-6 items-center gap-1">
             <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary">{activeColorName}</span>
@@ -1068,6 +1101,7 @@ const SPECTRUM_NAVIGATION_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 
 const SPECTRUM_KEY_RUN_IDLE_MS = 700;
 
 function ColorSpectrumControl({
+  fieldHeight,
   hsv,
   onBegin,
   onCancel,
@@ -1075,6 +1109,8 @@ function ColorSpectrumControl({
   onCommit,
   target,
 }: {
+  /** A compact panel's field height in px; `null` keeps the full-size field. */
+  fieldHeight: number | null;
   hsv: HsvColor;
   onBegin: (target: ColorTarget, input: HTMLButtonElement) => ColorSpectrumEntry | null;
   onCancel: (entry: ColorSpectrumEntry) => void;
@@ -1284,7 +1320,7 @@ className={clsx(COLOR_SQUARE_CLASS, 'h-[clamp(76px,calc(28vh-124px),176px)] [[da
           onLostPointerCapture={cancelDrag}
           onPointerUp={endDrag}
           role="slider"
-          style={colorSquareStyle(hueColor)}
+          style={fieldHeight === null ? colorSquareStyle(hueColor) : { ...colorSquareStyle(hueColor), height: fieldHeight }}
           type="button"
         >
           <span

@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import './controlMarks.css';
 import { useLabelScrub } from './labelScrub';
 import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInputMeta';
+import { FIELD_FOCUS_CLASS } from './textFieldClass';
 import { Tooltip } from './Tooltip';
 
 export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
@@ -61,7 +62,7 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 }
 
 // dialog-language.md "Controls": filled (`control-fill`), no border, 8px radius, right-aligned figures; hover lifts the
-// fill, focus draws the accent ring and keeps the fill.
+// fill, focus draws the same hairline as a text field and keeps the fill.
 // The enabled face is kept apart from the shape: Tailwind orders classes by name, not by use, so a disabled fill named
 // beside an enabled one could lose to it.
 const SHAPE_CLASS = {
@@ -156,7 +157,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
     'control-field focus-ring numeric text-right text-[12px] tabular-nums transition-colors duration-150 ease-pro placeholder:text-muted',
     // Refused text keeps its colour (danger red is under the text contrast floor); the ring carries the state.
     'aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger',
-    disabled ? SHAPE_CLASS[variant] : [SHAPE_CLASS[variant], FACE_CLASS[variant]],
+    disabled ? SHAPE_CLASS[variant] : [SHAPE_CLASS[variant], FACE_CLASS[variant], FIELD_FOCUS_CLASS],
     // A scrub in progress tints the field (`labelScrub` sets the attribute) and keeps the resize cursor over it.
     fieldScrub && 'cursor-ew-resize focus:cursor-text',
     'data-[scrubbing]:!cursor-ew-resize data-[scrubbing]:select-none data-[scrubbing]:bg-accent-surface data-[scrubbing]:text-primary',
