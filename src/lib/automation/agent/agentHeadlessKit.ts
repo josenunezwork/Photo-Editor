@@ -76,6 +76,9 @@ separate, explicitly requested local-file path, not extra browser authority.
   words to a provider without the person's explicit visible choice and spending
   limit. Do not call a paid model/image service unless explicitly asked. A coding
   CLI's own authorized model session does not authorize an image service call.
+  If a command asks how photos should be finished, never answer for the person:
+  ask them. A run you start uses the answer they saved for that folder as it is.
+  Add --paid-outline only when they asked for it in this session.
 - Nothing changes an editor document without the person's action on that change.
   Previews write no History; one Keep is one History command with exact Undo.
   Adjustments remain non-destructive nodes. Never bypass publication checks.

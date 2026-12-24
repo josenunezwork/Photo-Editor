@@ -32,7 +32,7 @@ export const RUN_OUTCOMES = {
   catalogueRelease: { released: pass, held: held() },
   releasePersonCheck: { clear: pass, 'set-aside': pass, person: held('person-in-photo'), unavailable: held('check-unavailable') },
   /** `admitted` is a reply that fits the photo, not a finished picture: nothing says that the outline holds the whole product. */
-  paidOutline: { admitted: look(), refused: held('service-refused'), failed: failed('service-failed'), 'not-sent': held('spending-limit'), 'outcome-unknown': failed('outcome-unknown') },
+  paidOutline: { admitted: look(), refused: held('service-refused'), failed: failed('service-failed'), 'not-sent': held('spending-limit'), 'kept-here': held(), 'outcome-unknown': failed('outcome-unknown') },
   methodRun: { planned: null, written: pass, 'needs-check': held() },
   catalogueTone: { ok: pass, held: held(), error: failed() },
   recordedRun: { released: pass, held: held() },
@@ -135,7 +135,7 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
   ...each('spending-limit', 'paid-outline-not-sent', 'spend-cap', 'photo-limit'),
   // Checks nothing finer is known about
   ...each('check-not-passed', 'method-check-failed', 'failed-checks', 'capability-verdict', 'srgb', 'outside-method-threshold', 'measurement-unavailable'),
-  ...each('needs-a-look', 'held', 'prepared'),
+  ...each('needs-a-look', 'held', 'prepared', 'paid-outline-kept-here'),
 ]);
 
 /** Sentences written without a code, by how they begin. The tools should send codes instead; then these can go. */
