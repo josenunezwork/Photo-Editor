@@ -22,8 +22,8 @@ the same `{"ok":true}` line, then checks that the app has no auto-update (no `ap
 `electron-updater` in the asar) and that a second instance on the same data folder exits at once.
 
 The smoke also uses the app as a person does (`src/smokeRealUse.ts`): it imports a folder of drawn photos,
-makes a Look and applies it to all of them, then opens the engine panel. The package fails unless every
-photo gets a result and the panel shows. A step that does not happen is named on stderr.
+makes a Look and applies it to all of them, answers Not Now to the model question, then opens the engine panel.
+The package fails unless the run goes on by itself, every photo gets a result and the panel shows. A step that does not happen is named on stderr.
 
 To run without packaging:
 
@@ -48,6 +48,10 @@ window is the only page in its session. A second page in the default session, ev
 it closes, so give a helper page a session of its own (`src/windowPolicy.ts`, `isAppPageAlone`). The rule matches the
 values one Electron version sends. After an Electron update the smoke's `dropped-file-readable` says whether they
 still hold.
+
+Chromium itself blocks some folders and asks the shell about them. The app allows the Desktop, Documents and Downloads.
+The home folder and system folders are refused with a message, as they are for a linked folder
+(`applyRestrictedPickPolicy`). The smoke checks both with this Mac's own folders and reads only their names.
 
 ## The image engine
 
