@@ -2608,6 +2608,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     return undoDocument;
   };
 
+  /** The document the held run of step keys began on, while the run's entry tops History. */
+  const stepKeyRunStart = (): Document | undefined => {
+    const top = get().history.undoStack.at(-1);
+    return top?.coalesceKey !== undefined && top.coalesceKey === heldStepKeyRun() ? gestureUndoDocuments.get(top) : undefined;
+  };
+
   const commandWithFreshCanvasLifecycle = (
     command: Command,
     options: DocumentMutationOptions | undefined,
@@ -4761,7 +4767,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const draft = currentOwnedMaskPropertiesDraft(token);
       if (!draft) return maskDraftRefusal(token);
       const after = get().document!;
-      const planned = planCommit(draft.before, after, draft.layerId);
+      const runStart = stepKeyRunStart();
+      const runUnchanged = runStart !== undefined && planCommit(runStart, after, draft.layerId) === null;
+      const planned = runUnchanged ? null : planCommit(draft.before, after, draft.layerId);
       if (!planned) {
         if (after === draft.before) {
           activeMaskPropertiesDraft = null;
@@ -4777,6 +4785,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             historyThumbnailCaptureTarget: null,
           };
         });
+        if (runUnchanged && settledMaskDraftTokens.has(token)) {
+          get().undo();
+          return { status: 'unchanged', undoReady: true };
+        }
         return maskDraftRefusal(token);
       }
       const before = draft.before;
@@ -6777,12 +6789,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!draft) return opacityDraftRefusal(token);
       const ownerAdmissionGeneration = opacityAdmissionGeneration;
       const after = get().document!;
-      if (!layerOpacityDraftChanged(draft, after)) {
+      const runStart = stepKeyRunStart();
+      const runUnchanged = runStart !== undefined && !layerOpacityDraftChanged({ ...draft, before: runStart }, after);
+      if (runUnchanged || !layerOpacityDraftChanged(draft, after)) {
         settleOpacityState(draft, (state) => {
           if (!ownsLayerOpacityDraft(draft, state)) return state;
           recordIsolationDocument(state, undefined, draft.before);
           return { ...setDocumentForLayerMutation(draft.before, state, draft.beforeSelectedLayerIds), opacityDraft: null };
         });
+        if (runUnchanged && settledOpacityTokens.has(token)) {
+          get().undo();
+          return { status: 'unchanged', undoReady: true };
+        }
         return opacityDraftRefusal(token);
       }
       const before = draft.before;
@@ -8177,7 +8195,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const committed = committedRevisionAfterPreview(after, draft.before);
       const beforeNode = findLayerEffect(draft.before, draft.layerId, draft.nodeId);
       const afterNode = findLayerEffect(after, draft.layerId, draft.nodeId);
-      if (effectNodesEqualByValue(beforeNode, afterNode)) {
+      // Taps that came back to where their run began are not an edit: the run's step goes, as a drag's would.
+      const runStart = stepKeyRunStart();
+      const runUnchanged = runStart !== undefined
+        && effectNodesEqualByValue(findLayerEffect(runStart, draft.layerId, draft.nodeId), afterNode);
+      if (runUnchanged || effectNodesEqualByValue(beforeNode, afterNode)) {
         settleEffectState(draft, (state) => {
           if (!ownsEffectDraft(draft, state)) return state;
           recordIsolationDocument(state, undefined, draft.before);
@@ -8187,6 +8209,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             historyThumbnailCaptureTarget: null,
           };
         });
+        if (runUnchanged && settledEffectTokens.has(token)) {
+          get().undo();
+          return { status: 'unchanged', undoReady: true };
+        }
         return effectDraftRefusal(token);
       }
       const before = draft.before;

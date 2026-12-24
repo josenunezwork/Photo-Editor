@@ -196,10 +196,10 @@ export function Dial({ createGesture, label, value, min, max, step = 1, defaultV
         disabled ? 'cursor-not-allowed opacity-dim' : held === 'pointer' ? 'cursor-grabbing' : 'cursor-grab')}
       data-dial={size}
       data-held={held ?? undefined}
-      onBlur={() => { if (gesture.current.keys.size > 0) settle(); endStepKeyRun(surface); }}
+      onBlur={(event) => { if (gesture.current.keys.size > 0) settle(); endStepKeyRun(event.target); }}
       onDoubleClick={reset}
-      onKeyDown={(event) => { pressStepKey(surface, event.key); onKeyDown(event); }}
-      onKeyUp={(event) => { onKeyUp(event); releaseStepKey(surface, event.key); }}
+      onKeyDown={(event) => { pressStepKey(event.target, event.key); onKeyDown(event); }}
+      onKeyUp={(event) => { onKeyUp(event); releaseStepKey(event.target, event.key); }}
       onLostPointerCapture={onPointerEnd(false)}
       onPointerCancel={onPointerEnd(true)}
       onPointerDown={onPointerDown}

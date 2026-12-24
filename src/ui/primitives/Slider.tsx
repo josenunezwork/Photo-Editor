@@ -142,7 +142,7 @@ export function Slider({
     setPlate((shown) => (shown === null ? null : 'leaving'));
     lingerTimer.current = setTimeout(() => { setPlate(null); }, MOTION_MS.exit);
   };
-  useEffect(() => () => { clearLinger(); endStepKeyRun(root); }, []);
+  useEffect(() => clearLinger, []);
   // A reset applies at once; only the thumb and the fill travel to where the value already is.
   useLayoutEffect(() => {
     const from = travelFrom.current;
@@ -271,7 +271,8 @@ export function Slider({
         if (event.button !== 0) return;
         // macOS sends no keyup for a key released under Cmd; a stale one must not swallow this drag's commit.
         heldKeys.current.clear();
-        endStepKeyRun(root);
+        const focusable = event.currentTarget.querySelector('[role="slider"]');
+        if (focusable) endStepKeyRun(focusable);
         clearLinger();
         setHeld(true);
         // A press on the thumb keeps the value; a press on the track brings the thumb's centre under the pointer (Radix's own
@@ -348,17 +349,17 @@ export function Slider({
         const caught = start ? drag.current.caught : null;
         send(caught ?? (start && grab ? roundToStep(grab.value, trackStep, trackMin) : raw), caught);
       }}
-      onBlurCapture={() => {
+      onBlurCapture={(event) => {
         const keyGesture = heldKeys.current.size > 0;
         heldKeys.current.clear();
         // Focus left with a step key still down: its release lands elsewhere, so the gesture ends here.
         if (keyGesture && !disabled && !deferKeyboardCommit) onCommit?.(value);
-        endStepKeyRun(root);
+        endStepKeyRun(event.target);
         setHeld(false);
         hidePlate();
       }}
       onKeyDown={(event) => {
-        pressStepKey(root, event.key);
+        pressStepKey(event.target, event.key);
         if (keyboardSteps.includes(event.key)) {
           heldKeys.current.add(event.key);
           if (!disabled) {
@@ -398,7 +399,7 @@ export function Slider({
           // their host transaction even when that rerender detaches the thumb.
           onCommit?.(value);
         }
-        releaseStepKey(root, event.key);
+        releaseStepKey(event.target, event.key);
       }}
       step={trackStep}
       value={[shownValue]}

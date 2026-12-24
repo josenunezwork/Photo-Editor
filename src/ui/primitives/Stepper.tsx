@@ -96,9 +96,9 @@ export function Stepper({ disabled = false, label, max, min, onChange, onCommit,
         aria-valuetext={valueText}
         className={'focus-ring focus-visible:!outline-offset-1 flex h-5 min-w-0 flex-1 touch-none items-center rounded ' + (disabled ? 'cursor-not-allowed opacity-dim' : 'cursor-pointer')}
         onDoubleClick={() => { if (!disabled && stood.current.every(Boolean)) onNotchesDoubleClick?.(); }}
-        onBlur={() => { endStepKeyRun(notchesRef); }}
-        onKeyDown={(event) => { pressStepKey(notchesRef, event.key); stepWithKey(event); }}
-        onKeyUp={(event) => { releaseStepKey(notchesRef, event.key); }}
+        onBlur={(event) => { endStepKeyRun(event.target); }}
+        onKeyDown={(event) => { pressStepKey(event.target, event.key); stepWithKey(event); }}
+        onKeyUp={(event) => { releaseStepKey(event.target, event.key); }}
         onLostPointerCapture={end}
         onPointerCancel={end}
         onPointerDown={(event) => {

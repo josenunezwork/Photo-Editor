@@ -1,4 +1,5 @@
 import type { OpPreset } from '@/engine/ops/presets';
+import { heldStepKeyRun } from '@/lib/history/stepKeyRun';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { activeLayerOf } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
@@ -17,6 +18,9 @@ export function putLookOn(preset: OpPreset | null, strength = 1, label = 'Apply 
   if (!placed.ok) return placed.message;
   if (preset) rememberLook({ preset, strength, photo, nodes: placed.nodes });
   // The selected adjustment stays selected, so nothing above the Looks opens, closes or moves.
-  state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision });
+  // Taps of an arrow on Strength are one step.
+  const coalesceKey = heldStepKeyRun();
+  state.commitDocumentChange(label, before, { ...placed.document, revision: before.revision },
+    coalesceKey === undefined ? undefined : { coalesceKey, undoDocument: before });
   return '';
 }
