@@ -13,9 +13,11 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
-import { Separator, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+import { AlignLayers } from '@/ui/icons/glyphs/layer';
+import { Separator, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 import { moveArrangeCopy as COPY } from './moveArrangeCopy';
+import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 
 const ICONS: Record<LayerArrangeKind, LucideIcon> = {
   left: AlignStartVertical,
@@ -124,18 +126,21 @@ export function MoveAlignControls(props: AlignReferenceProps) {
 
 /** The same controls behind one button, for a single layer. It stays open, so left and then top is two clicks. */
 export function MoveAlignMenu(props: AlignReferenceProps) {
+  const [open, setOpen] = useState(false);
   return (
-    <Popover.Root>
-      <Popover.Trigger asChild>
-        <button
-          className="btn btn-quiet focus-ring mo-press flex h-7 shrink-0 items-center gap-1.5 rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover data-[state=open]:bg-button-fill-hover"
-          type="button"
-        >
-          <AlignStartVertical aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
-          {COPY.menu}
-          <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
-        </button>
-      </Popover.Trigger>
+    <Popover.Root onOpenChange={setOpen} open={open}>
+      <Tooltip content={COPY.menuLabel} open={open ? false : undefined} side="bottom">
+        <Popover.Trigger asChild>
+          <button
+            aria-label={COPY.menu}
+            className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1' + (open ? ' bg-active text-primary' : '')}
+            type="button"
+          >
+            <AlignLayers aria-hidden="true" size={16} />
+            <ChevronDown aria-hidden="true" className="h-3 w-3 text-muted" />
+          </button>
+        </Popover.Trigger>
+      </Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="start"
