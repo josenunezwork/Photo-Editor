@@ -71,7 +71,7 @@ import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePa
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 
 import { Eye, GripVertical } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
@@ -322,7 +322,6 @@ import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { CanvasGuideStrips } from '@/ui/canvas/overlay/CanvasGuideStrips';
-import { PhotoPlate } from '@/ui/canvas/overlay/PhotoPlate';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -507,6 +506,7 @@ export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsRead
 import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, normalizeProjectFileName } from './canvasFileRouting';
 import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
 import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
+import { CanvasZoomReadout } from './overlay/CanvasZoomReadout';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy surfaces and inline projection      — Deferred UI and a cached projection hide live text without mutating the canonical document.
@@ -527,7 +527,7 @@ import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepa
 // 2026-12-24 (ADR 2105, split into named parts): moved out unchanged, imported back here —
 // LocalSelectionFirstUse.tsx, canvasActionOutcomes.ts, compositeSnapshotIdentity.ts,
 // placeDocumentCompositeCopy.ts, canvasFileRouting.ts, canvasIdleRenderController.ts,
-// overlay/overlayLiveSignature.ts.
+// overlay/overlayLiveSignature.ts, overlay/CanvasZoomReadout.tsx.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Lazy surfaces and inline projection ───────────────────────────────────
@@ -822,41 +822,6 @@ export function refuseLayerEditDuringQuickMask(
   showToast(QUICK_MASK_LAYER_EDIT_REFUSAL, 'info');
   return true;
 }
-
-const CanvasZoomReadout = memo(function CanvasZoomReadout({
-  controllerRef,
-}: {
-  controllerRef: { current: ((zoom: number) => void) | null };
-}) {
-  const [zoomReadout, setZoomReadout] = useState<number | null>(null);
-  const timeoutRef = useRef<number | null>(null);
-
-  useLayoutEffect(() => {
-    controllerRef.current = (zoom: number) => {
-      setZoomReadout(zoom);
-      if (timeoutRef.current !== null) {
-        window.clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
-    };
-
-    return () => {
-      controllerRef.current = null;
-      if (timeoutRef.current !== null) {
-        window.clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
-    };
-  }, [controllerRef]);
-
-  if (zoomReadout === null) {
-    return null;
-  }
-
-  return (
-    <PhotoPlate className="absolute left-1/2 top-9 z-[12] -translate-x-1/2" text={Math.round(zoomReadout * 100).toString() + '%'} />
-  );
-});
 
 export interface RectMeasurementBox {
   readonly height: number;
