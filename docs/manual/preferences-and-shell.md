@@ -111,7 +111,7 @@ touch the document, and it does not delete presets or saved colors.
 
 In the desktop app, the **Ask** section has one more row, *What does the thinking, what makes pictures, and your
 accounts.*, with a **Power…** button at its right edge. The button closes Preferences and opens the **Power**
-screen, the same one **Settings…** and the engine panel's **Set up accounts…** open.
+screen, the same one **Settings…** and the engine panel's **Power…** open.
 
 - **Thinking** and **Pictures** are the two large cards. Each names what is used now and what it costs. Click a card to
   see every source, then click one to use it. A source that isn't ready stays in the list with its one next step:
@@ -125,6 +125,7 @@ screen, the same one **Settings…** and the engine panel's **Set up accounts…
   key for Thinking. **Use This Setup** chooses it.
 - If the image engine has nothing open and hasn't been used for five minutes, it restarts by itself to use the new choice.
   Otherwise the choice is saved and the screen says *Takes effect the next time the engine starts.*
+  A Method run or an export in progress counts as open, in any window.
 - **Your accounts** shows each AI tool and key with its state. Paste a key and choose **Save**; it stays in this Mac's
   keychain and is never shown again, only its last four characters. **Test** checks a key at no cost.
 - **Forget** is in a key's **…** menu and asks first: *Forget the … key on this Mac?* Choose **Forget** to confirm or

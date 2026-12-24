@@ -507,6 +507,69 @@ describe('Power screen choices', () => {
     expect(document.querySelector('[data-key-held]')).toBeNull();
   });
 
+  it('[R2-1] a key replaced after this screen restarted the engine with it: the old one is said to be held', async () => {
+    const f = await start(FREE, PAID);
+    f.actions.restartEngine.mockImplementation(async () => {
+      f.engine.setup.mockResolvedValue({ ok: true as const, value: { ...PAID, keysInUse: ['openai'] } } as never);
+      return 'restarted';
+    });
+    fireEvent.click(card('pictures'));
+    fireEvent.click(choice('openai'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.useKey })); });
+    await flush();
+    await refuseAndReplace(f);
+    expect(row('[data-key-held="openai"]').textContent).toContain(COPY.oldKeyHeld);
+  });
+
+  it('[R2-2] focus stays on the source after its key is replaced', async () => {
+    const f = await start(FREE);
+    await refuseAndReplace(f);
+    expect(document.activeElement).toBe(choice('openai'));
+  });
+
+  it('[R2-2] focus stays on the source after Check Again reads its key', async () => {
+    const f = fakeHost();
+    f.engine.setup.mockResolvedValue({ ok: true as const, value: FREE } as never);
+    f.store.list.mockResolvedValueOnce(null);
+    await mount(f);
+    fireEvent.click(card('pictures'));
+    const again = within(row('[data-power-choice="openai"]')).getByRole('button', { name: COPY.checkAgain });
+    again.focus();
+    await act(async () => { fireEvent.click(again); });
+    await flush();
+    expect(document.activeElement).toBe(choice('openai'));
+  });
+
+  it('[R2-2] focus stays on the source after Check Again finds its tool signed in, unless the person moved on', async () => {
+    for (const moved of [false, true]) {
+      const f = await start({ ...FREE, planner: { chosen: 'claude-cli', choices: ['claude-cli', 'agy-cli'], saved: 'claude-cli' } });
+      fireEvent.click(card('thinking'));
+      const again = within(row('[data-power-choice="agy-cli"]')).getByRole('button', { name: COPY.checkAgain });
+      f.accounts.refresh.mockResolvedValue({ ok: true as const, value: { clis: LIST.clis.map(cli => (cli.id === 'agy' ? { ...cli, installed: true, signedIn: 'yes' as const } : cli)) } });
+      again.focus();
+      fireEvent.click(again);
+      if (moved) choice('claude-cli').focus();
+      await flush();
+      expect(document.activeElement).toBe(choice(moved ? 'claude-cli' : 'agy-cli'));
+      cleanup();
+    }
+  });
+
+  it('[R2-3] a restart the engine is too busy for says so beside its button, and nowhere else', async () => {
+    const f = await start({ ...FREE, keysInUse: ['gemini'] });
+    const held = () => row('[data-key-held="gemini"]');
+    for (const [outcome, line] of [['busy', COPY.engineBusy], ['next-start', COPY.restartLater]] as const) {
+      f.actions.restartEngine.mockResolvedValue(outcome);
+      const button = within(held()).getByRole('button', { name: COPY.restartEngine });
+      button.focus();
+      await act(async () => { fireEvent.click(button); });
+      await flush();
+      expect(held().textContent).toContain(line);
+      expect(document.querySelector('[data-power-note]')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    }
+  });
+
   it('[R1-1] an older setup with both keys on: picking one saves it and says the other stops', async () => {
     const both: DesktopEngineSetup = { ...FREE, pictures: { chosen: 'gemini', choices: ['gemini', 'openai', 'none'], saved: null }, keyUse: { openai: true, gemini: true } };
     const f = fakeHost({ saved: ['openai', 'gemini'] });
@@ -586,6 +649,19 @@ describe('Power screen choices', () => {
     try { expect(card('pictures').textContent).toContain(COPY.paidImagesOff); }
     finally { act(() => { usePaidImageGenerationPreference.setState({ choice: null }); localStorage.clear(); }); }
   });
+
+  /** Test refuses the OpenAI key, then a new one is pasted from the Pictures list. */
+  const refuseAndReplace = async (f: ReturnType<typeof fakeHost>) => {
+    f.actions.testProviderKey.mockResolvedValue('rejected');
+    await act(async () => { fireEvent.click(within(row('[data-key-row="openai"]')).getByRole('button', { name: COPY.test })); });
+    await flush();
+    fireEvent.click(card('pictures'));
+    await act(async () => { fireEvent.click(within(row('[data-power-choice="openai"]')).getByRole('button', { name: COPY.replaceKey })); });
+    const field = within(row('[data-power-choice="openai"]')).getByLabelText('OpenAI API key') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: FAKE_KEY } });
+    await act(async () => { fireEvent.submit(field.form!); });
+    await flush();
+  };
 
   describe('the suggestion', () => {
     const none: DesktopEngineSetup = { ...SETUP, planner: { chosen: null, choices: ['claude-cli', 'codex-cli', 'openai', 'gemini'] }, pictures: { chosen: null, choices: ['gemini', 'openai', 'none'], saved: null } };

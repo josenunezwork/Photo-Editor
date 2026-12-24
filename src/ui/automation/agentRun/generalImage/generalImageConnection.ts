@@ -229,14 +229,15 @@ export const generalImageConnection = {
     return this.connect();
   },
   /**
-   * True only when the engine itself says nothing is open, and from then on it refuses new work for a few seconds. An
-   * engine that is busy, too old to know the question, or silent is a no.
+   * `held` only when the engine itself says nothing is open, and from then on it refuses new work for a few seconds.
+   * `unknown` for an engine too old to know the question, or a silent one.
    */
-  async holdForRestart(): Promise<boolean> {
+  async holdForRestart(): Promise<'held' | 'busy' | 'unknown'> {
     const token = heldLink();
-    if (token === null) return false;
+    if (token === null) return 'unknown';
     const answer = await probeEngineConnection({ kind: 'restart-hold', token });
-    return answer?.kind === 'response' && answer.status === 200;
+    const status = answer?.kind === 'response' ? answer.status : null;
+    return status === 200 ? 'held' : status === 409 ? 'busy' : 'unknown';
   },
   setWorking(working: boolean) { if (current.working !== working) publish({ ...current, working }); },
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },

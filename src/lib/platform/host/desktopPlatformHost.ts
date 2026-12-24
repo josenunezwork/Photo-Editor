@@ -62,7 +62,7 @@ export async function createDesktopPlatformHost(bridge: DesktopBridge): Promise<
       ? Object.freeze({ focus: () => { void callDesktop(bridge, 'window.focus', {}); } })
       : webPlatformHost.window,
     background: has('awake')
-      ? Object.freeze({ hold: call('awake.hold'), release: call('awake.release') })
+      ? Object.freeze({ hold: call('awake.hold'), release: call('awake.release'), status: call('awake.status') })
       : null,
     folders: has('folders')
       ? Object.freeze({

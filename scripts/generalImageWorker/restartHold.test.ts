@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { RESTART_HOLD_MS, RESTART_QUIET_MS, createRestartHold, type OpenEngineWork } from './restartHold';
+import { RESTART_COOLDOWN_MS, RESTART_HOLD_MS, RESTART_QUIET_MS, createRestartHold, type OpenEngineWork } from './restartHold';
 
 const NONE: OpenEngineWork = { requests: 0, tasks: 0, settlingTasks: 0, sets: 0, paidCalls: 0 };
 
@@ -18,6 +18,21 @@ it('waits out the gap between two requests of a batch', () => {
   time += RESTART_QUIET_MS - 1;
   expect(hold.take()).toBe(false);
   time += 1;
+  expect(hold.take()).toBe(true);
+});
+
+it('[R2-a] asking again neither lengthens a hold nor starts the next one at once', () => {
+  let time = 1_000;
+  const hold = createRestartHold(() => NONE, () => time);
+  expect(hold.take()).toBe(true);
+  // A page asking every second: work is refused for one hold, then served for the whole cooldown.
+  let refused = 0;
+  for (const end = time + RESTART_COOLDOWN_MS; time < end; time += 1_000) {
+    if (time > 1_000) expect(hold.take()).toBe(false);
+    if (hold.held()) refused += 1_000;
+  }
+  expect(refused).toBe(RESTART_HOLD_MS);
+  time += RESTART_HOLD_MS;
   expect(hold.take()).toBe(true);
 });
 

@@ -58,14 +58,14 @@ it('[R1-3] holds the engine for a restart only on its own yes', async () => {
   const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
   const answer = vi.fn(async () => new Response('{"held":true}'));
   vi.stubGlobal('fetch', answer);
-  expect(await connection.holdForRestart()).toBe(false);
+  expect(await connection.holdForRestart()).toBe('unknown');
   expect(answer).not.toHaveBeenCalled();
   setup.offer('c'.repeat(64));
-  expect(await connection.holdForRestart()).toBe(true);
+  expect(await connection.holdForRestart()).toBe('held');
   // Busy, an engine from before the question existed, and silence.
-  for (const status of [409, 404, 503]) { answer.mockResolvedValueOnce(new Response('{}', { status })); expect(await connection.holdForRestart(), String(status)).toBe(false); }
+  for (const status of [409, 404, 503]) { answer.mockResolvedValueOnce(new Response('{}', { status })); expect(await connection.holdForRestart(), String(status)).toBe(status === 409 ? 'busy' : 'unknown'); }
   answer.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-  expect(await connection.holdForRestart()).toBe(false);
+  expect(await connection.holdForRestart()).toBe('unknown');
 });
 it('reports an absent worker and drops an expired connection without assuming consent', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => { throw Error('offline'); }));

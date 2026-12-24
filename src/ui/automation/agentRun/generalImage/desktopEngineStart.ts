@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { getPlatformHost, type EngineRestartOutcome, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type EngineRestartOutcome, type PlatformBackgroundSection, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import { generalImageConnection } from './generalImageConnection';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
@@ -50,7 +50,7 @@ export const DESKTOP_ENGINE_COPY = Object.freeze({
   stopping: 'Stopping the image engine…',
   stopFailed: 'The image engine didn’t stop. Try again, or quit and reopen the app.',
   needsAccount: 'The image engine needs an AI tool or an API key to plan with.',
-  setUpAccounts: 'Set up accounts…',
+  setUpAccounts: 'Open Power…',
 });
 
 /** How long a restart waits for the engine to report stopped: above the shell's own 135-second drain wait. */
@@ -256,17 +256,26 @@ export const desktopEngineStart: DesktopEngineStart = createDesktopEngineStart({
 
 /**
  * Restarts for a choice just saved on the Power screen, only once the engine itself agreed that nothing is open
- * (`holdForRestart`). This page's own `working` covers Ask's task panel alone, so it can say no but never yes.
+ * (`holdForRestart`). This page's own `working` covers Ask's task panel alone, so it can say no but never yes. The engine
+ * cannot see a Method run that works on the device between two of its requests, so the shell is asked for open runs first.
  */
 export async function restartEngineForChoice(
   click: PersonClick, store: DesktopEngineStart = desktopEngineStart,
   connection: Pick<typeof generalImageConnection, 'get' | 'discover' | 'holdForRestart'> = generalImageConnection,
+  background: Pick<PlatformBackgroundSection, 'status'> | null = getPlatformHost().background,
 ): Promise<EngineRestartOutcome> {
   const { phase, working } = connection.get();
   const moving = () => store.get().pending || store.get().stopping;
-  if (working === true || phase !== 'connected' || moving() || click?.type !== 'click') return 'next-start';
+  if (click?.type !== 'click') return 'next-start';
+  if (working === true) return 'busy';
+  if (phase !== 'connected' || moving()) return 'next-start';
+  const runs = await background?.status?.({});
+  if (!runs?.ok) return 'next-start';
+  if (runs.value.held) return 'busy';
   // A Start or Restart pressed while the engine answered has its own way to go.
-  if (!await connection.holdForRestart() || moving()) return 'next-start';
+  const hold = await connection.holdForRestart();
+  if (hold === 'busy') return 'busy';
+  if (hold !== 'held' || moving()) return 'next-start';
   await store.restart(click, () => void connection.discover());
   // `restart` resolves once the start was asked for; the engine then still has to run and pair.
   await new Promise<void>(resolve => {

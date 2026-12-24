@@ -34,8 +34,12 @@ key for planning also allowed it for paid pictures.
   engine (`POST /v1/restart-hold`, `restartHold.ts`). It says yes only with no request being served (a Method being written
   is one), no live task (one waiting for an answer is live), no open set, no paid call still settling, and no request in the
   last five minutes, since a batch works on the device between two requests. A yes also makes it refuse new work for 15
-  seconds, so nothing can be sent between the answer and the stop. A no, an engine too old for the question, silence, or a
+  seconds, so nothing can be sent between the answer and the stop. Asking again does not lengthen that, and the next yes
+  comes five minutes later at the earliest, so no page can keep an idle engine refusing work. A no, an engine too old for the question, silence, or a
   window that is not connected all mean no restart: the choice is used at the next start and the screen says so.
+- **A Method run is open work for as long as it runs.** It may work on the device for longer than five minutes between two
+  requests, which the engine cannot see. Every such run already takes the shell's `awake` hold, so the page asks the shell
+  (`awake.status`) before it asks the engine. An export takes the same hold and counts too.
 - Ask hands the host the restart (`engine.windowRestart`), because the screen may not import Ask. Until Ask has loaded
   nothing restarts.
 - **A forgotten key stays with the engine until it restarts, and the screen says so.** The shell reports which providers'

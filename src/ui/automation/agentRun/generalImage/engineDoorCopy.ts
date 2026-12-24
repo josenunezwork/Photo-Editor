@@ -77,7 +77,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
     connect: 'Connect Image Engine',
     reconnect: RECONNECT_LABEL,
     restart: 'Restart Image Engine',
-    accounts: 'Open Accounts…',
+    accounts: 'Open Power…',
     checkAgain: CHECK_AGAIN_LABEL,
     useOnDevice: 'Use On-Device Steps',
     done: 'Done',
@@ -89,7 +89,7 @@ export const ENGINE_DOOR_COPY = Object.freeze({
   planner: (name: string) => `Planner: ${name}`,
   usualTime: (minutes: number) => `An edit usually takes about ${minutes <= 1 ? 'a minute' : `${String(minutes)} minutes`}.`,
   spend: (spent: string, limit: string) => `Last 24 hours: ${spent} of ${limit}`,
-  accounts: 'Accounts…',
+  accounts: 'Power…',
   disconnect: 'Disconnect',
   /** The engine address field, kept only inside a fix state of the door. */
   address: 'Image Engine Address',

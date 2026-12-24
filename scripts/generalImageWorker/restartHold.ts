@@ -7,9 +7,11 @@
  */
 export const RESTART_HOLD_PATH = '/v1/restart-hold';
 export const RESTART_HOLD_MS = 15_000;
+/** From one yes to the next. Asking again must not keep an idle engine refusing work; a restarted engine starts afresh. */
+export const RESTART_COOLDOWN_MS = 5 * 60_000;
 /**
- * How long after its last request the engine still counts as in use. A batch or a Method works on the device between two
- * requests, and in that gap the engine holds nothing that would show it.
+ * How long after its last request the engine still counts as in use. Work on the device between two requests shows nothing
+ * here; for a Method run or an export, however long the gap, the app window asks the shell first (`awake.status`).
  */
 export const RESTART_QUIET_MS = 5 * 60_000;
 
@@ -28,18 +30,19 @@ export interface OpenEngineWork {
 
 export function createRestartHold(openWork: () => OpenEngineWork, now: () => number = () => Date.now()) {
   let lastRequest = null as number | null;
-  let heldUntil = 0;
+  let heldFrom = null as number | null;
+  const since = (from: number | null): number => (from === null ? Infinity : now() - from);
   return {
     /** A request for work arrived or finished. */
     used(): void { lastRequest = now(); },
     /** True while new work must be refused. */
-    held: (): boolean => now() < heldUntil,
+    held: (): boolean => since(heldFrom) < RESTART_HOLD_MS,
     /** Takes the hold and answers true only when nothing is open. Synchronous, so no request can come in between. */
     take(): boolean {
       const work = openWork();
       const open = work.requests + work.tasks + work.settlingTasks + work.sets + work.paidCalls;
-      if (open !== 0 || (lastRequest !== null && now() - lastRequest < RESTART_QUIET_MS)) return false;
-      heldUntil = now() + RESTART_HOLD_MS;
+      if (open !== 0 || since(lastRequest) < RESTART_QUIET_MS || since(heldFrom) < RESTART_COOLDOWN_MS) return false;
+      heldFrom = now();
       return true;
     },
   };

@@ -36,6 +36,10 @@ export const ACCOUNTS_COPY = Object.freeze({
   keyHeld: 'The engine keeps using this key until it restarts.',
   oldKeyHeld: 'The engine keeps using the old key until it restarts.',
   restartEngine: 'Restart Engine',
+  /** Beside that button, when it could not restart. */
+  engineBusy: 'The engine is busy, so it will restart with your change the next time it starts.',
+  restartLater: 'This window can’t restart the engine now. Your change applies the next time the engine starts.',
+  restartAloneFailed: 'The image engine didn’t restart. Turn it on again from Ask.',
   restartFailed: 'Saved, but the image engine didn’t restart. Turn it on again from Ask.',
   picturesNoKey: 'Its key is gone, so pictures are off',
   picturesNotAllowed: 'Not allowed to spend yet, so pictures are off',

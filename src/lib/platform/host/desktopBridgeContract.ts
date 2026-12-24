@@ -671,6 +671,14 @@ export const DESKTOP_CHANNELS = Object.freeze({
     ),
     response: nothing,
   },
+  // Whether any window holds a run open: a project's Method, a batch or an export takes a hold for as long as it works.
+  'awake.status': {
+    section: 'awake',
+    request: empty,
+    response: (input: unknown): { readonly held: boolean } | undefined => (
+      hasExactKeys(input, ['held']) && typeof input.held === 'boolean' ? { held: input.held } : undefined
+    ),
+  },
   'image.decodeHeic': {
     section: 'image',
     request: (input: unknown): { readonly bytes: Uint8Array } | undefined => (

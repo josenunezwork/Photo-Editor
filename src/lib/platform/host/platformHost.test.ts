@@ -450,6 +450,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     badReplies: [{ token: '' }, { token: 'a b' }, { token: 'x'.repeat(513) }, { token: 'abc', origin: 'x' }],
   },
   'awake.hold': { good: {}, badRequests: [{ reason: 'run' }], goodReply: { id: GRANT }, badReplies: [{ id: 'x' }] },
+  'awake.status': { good: {}, badRequests: [{ id: GRANT }], goodReply: { held: true }, badReplies: [{ held: 1 }, {}] },
   'awake.release': { good: { id: GRANT }, badRequests: [{ id: 'nope' }, {}], goodReply: null, badReplies: [{ released: true }] },
   'image.decodeHeic': {
     good: { bytes: BYTES },

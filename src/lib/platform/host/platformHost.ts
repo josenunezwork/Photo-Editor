@@ -34,6 +34,8 @@ export interface PlatformWindowSection {
 export interface PlatformBackgroundSection {
   readonly hold: Call<'awake.hold'>;
   readonly release: Call<'awake.release'>;
+  /** Whether any window of the app holds a run open now. */
+  readonly status?: Call<'awake.status'>;
 }
 
 /** Folders the person picked in a native dialog, addressed by grant id and relative path only. */
@@ -50,8 +52,9 @@ export interface PlatformFoldersSection {
   onChanged(listener: (change: DesktopEventTable['folders.changed']) => void): Unsubscribe;
 }
 
-/** What a restart for a changed choice came to. Only after `restarted` is the choice in use; `next-start` means nothing was stopped. */
-export type EngineRestartOutcome = 'restarted' | 'next-start' | 'failed';
+/** What a restart for a changed choice came to. Only after `restarted` is the choice in use. After `busy` (work is open) and
+ * `next-start` (nobody could say) nothing was stopped. */
+export type EngineRestartOutcome = 'restarted' | 'busy' | 'next-start' | 'failed';
 /** Restarts the running engine for a person's click and connects this window to it again; only if the engine says nothing is open. */
 export type EngineWindowRestart = (click: { readonly type: string }) => Promise<EngineRestartOutcome>;
 

@@ -101,13 +101,13 @@ export interface DesktopAccountsDialogProps {
 }
 
 const OUTCOME_COPY: Partial<Record<RestartOutcome, string>> = {
-  'next-start': COPY.nextStart, failed: COPY.restartFailed,
+  busy: COPY.nextStart, 'next-start': COPY.nextStart, failed: COPY.restartFailed,
 };
 
 /** One save at a time, then the restart that puts it to use. `phase` names the cards that show it. */
 interface Applying { readonly jobs: readonly Job[]; readonly phase: 'saving' | 'restarting' }
 
-function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | null, setSetup: (setup: DesktopEngineSetup) => void) {
+function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | null, setSetup: (setup: DesktopEngineSetup) => void, reloadSetup: () => Promise<boolean>) {
   const [applying, setApplying] = useState<Applying | null>(null);
   const [note, setNote] = useState<string | null>(null);
   // A ref, not the state: a second click can arrive before React has drawn the first.
@@ -115,14 +115,19 @@ function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | n
   const restart = async (click: Click, jobs: readonly Job[]) => {
     setApplying({ jobs, phase: 'restarting' });
     const outcome = await actions.restartEngine(click);
-    setNote(outcome === REFUSED ? null : OUTCOME_COPY[outcome] ?? null);
-    return outcome === 'restarted' || outcome === 'idle';
+    // Which keys the engine holds changed with it; the reply to the save was from before.
+    if (outcome === 'restarted' || outcome === 'failed') await reloadSetup();
+    return outcome;
   };
-  /** The restart alone, for a key the running engine still holds. True once no engine holds it. */
-  const restartNow = async (click: Click): Promise<boolean> => {
-    if (pending.current) return false;
+  /** The restart alone, for a key the running engine still holds. A no is said by the button that asked. */
+  const restartNow = async (click: Click): Promise<RestartOutcome | typeof REFUSED> => {
+    if (pending.current) return REFUSED;
     pending.current = true; setNote(null);
-    try { return await restart(click, []); } finally { pending.current = false; setApplying(null); }
+    try {
+      const outcome = await restart(click, []);
+      if (outcome === 'failed') setNote(COPY.restartAloneFailed);
+      return outcome;
+    } finally { pending.current = false; setApplying(null); }
   };
   /** True once the choice is saved; the restart goes on behind it. */
   const save = async (click: Click, request: DesktopEngineConfigure): Promise<boolean> => {
@@ -135,7 +140,7 @@ function useApply(actions: DesktopAccountsActions, setup: DesktopEngineSetup | n
     if (next === REFUSED || next === null) { done(); if (next === null) setNote(COPY.choiceFailed); return false; }
     setSetup(next);
     if (engineInputs(next) === engineInputs(setup)) done();
-    else void restart(click, jobs).finally(done);
+    else void restart(click, jobs).then(outcome => { setNote(outcome === REFUSED ? null : OUTCOME_COPY[outcome] ?? null); }).finally(done);
     return true;
   };
   return { applying, note, save, restartNow };
@@ -166,15 +171,17 @@ export function DesktopAccountsDialog({
   const onReplaced = async (provider: DesktopKeyProvider) => {
     if (setup?.keysInUse?.includes(provider)) setOutdated(current => new Set([...current, provider]));
     await reloadKeys();
+    // Together with the new key, so a list never draws the refusal of the old one again.
+    onTested(provider, null);
     setSaves(current => ({ ...current, [provider]: (current[provider] ?? 0) + 1 }));
   };
   const restartNow = async (click: Click) => {
-    const gone = await apply.restartNow(click);
-    if (gone) { setOutdated(new Set()); await reloadKeys(); }
-    return gone;
+    const outcome = await apply.restartNow(click);
+    if (outcome === 'restarted' || outcome === 'idle') { setOutdated(new Set()); await reloadKeys(); }
+    return outcome;
   };
   const paidImagesOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
-  const apply = useApply(actions, setup, setSetup);
+  const apply = useApply(actions, setup, setSetup, reloadSetup);
   const [choosing, setChoosing] = useState<Job | null>(null);
   useEffect(() => { if (!open) { setChoosing(null); setOutdated(new Set()); } }, [open]);
   const cards: Record<Job, RefObject<HTMLButtonElement>> = { thinking: useRef<HTMLButtonElement>(null), pictures: useRef<HTMLButtonElement>(null) };
@@ -379,6 +386,13 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
     (row ?? listRef.current?.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
     setFocusOn(null);
   }, [focusOn]);
+  // Check Again goes once its answer is good, so focus moves to the source, unless the person has moved it meanwhile.
+  const checkedFrom = async (id: Id, check: () => Promise<void>) => {
+    await check();
+    const active = document.activeElement;
+    const row = active?.closest<HTMLElement>('[data-power-choice]')?.dataset.powerChoice;
+    if (row === id || !active?.matches(USEFUL_CONTROL)) setFocusOn({ id });
+  };
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation();
@@ -413,7 +427,7 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, setup, 
         </button> : <div className={CHOICE_ROW}>
           <span className="flex min-w-0 flex-1 items-center gap-3 opacity-dim">{words}</span>
           <StateWords state={state} />
-          <NextStep account={source.account} state={state} checking={checking} actions={actions} onCheck={onCheck} onReadKeys={onStored} ownsEscape
+          <NextStep account={source.account} state={state} checking={checking} actions={actions} onCheck={() => checkedFrom(source.id, onCheck)} onReadKeys={() => checkedFrom(source.id, onStored)} ownsEscape
             onAddKey={adding === source.id ? undefined : () => { setAsking(null); setAdding(source.id); }} />
         </div>}
         {!canChoose(state) && adding === source.id && source.account !== null && 'key' in source.account ? <div className="px-3 pb-2 pl-[52px]">
@@ -557,8 +571,8 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
   outdated: boolean;
   onReplaced: (provider: DesktopKeyProvider) => Promise<void>;
   restarting: boolean;
-  /** Restarts the engine if it is idle; true once the engine that held the key is gone. */
-  onRestart: (click: Click) => Promise<boolean>;
+  /** Restarts the engine if it is idle. */
+  onRestart: (click: Click) => Promise<RestartOutcome | typeof REFUSED>;
 }>) {
   const name = PROVIDER_NAMES[provider];
   const [busy, setBusy] = useState<'test' | 'forget' | null>(null);
@@ -586,7 +600,15 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
   // The running engine keeps the key it was started with, whatever is saved here since.
   const held = setup?.keysInUse?.includes(provider) === true && listed && (!saved || outdated);
   // The offer goes with the engine that held the key, so focus moves to the tile's own control.
-  const restart = async (event: Click) => { if (await onRestart(event)) setFocusNext(saved ? 'test' : 'field'); };
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => { if (!held) setRefusal(null); }, [held]);
+  const restart = async (event: Click) => {
+    setRefusal(null);
+    const outcome = await onRestart(event);
+    if (outcome === 'busy') setRefusal(COPY.engineBusy);
+    else if (outcome === 'next-start') setRefusal(COPY.restartLater);
+    else if (outcome !== REFUSED) setFocusNext(saved ? 'test' : 'field');
+  };
   useEffect(() => { onTested(provider, tested); }, [onTested, provider, tested]);
 
   const test = async (event: Click) => {
@@ -645,6 +667,7 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
     {held ? <div role="group" aria-label={COPY.keyHeld} data-key-held={provider} className="grid justify-items-start gap-1.5">
       <p role="status">{saved ? COPY.oldKeyHeld : COPY.keyHeld}</p>
       <button type="button" className={BUTTON_SECONDARY} {...busyRefusal(restarting, (event: Click) => void restart(event))}>{COPY.restartEngine}</button>
+      <p role="status">{refusal}</p>
     </div> : null}
     {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
     {note ? <p role="status">{note}</p> : null}
