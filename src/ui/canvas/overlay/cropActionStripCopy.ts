@@ -38,6 +38,10 @@ export const cropActionStripCopy = {
   apply: 'Apply crop',
   applyText: 'Apply',
   applyHint: 'Apply crop (Enter)',
+  /** Apply's tooltip while the box is still the whole, unturned photo. */
+  applyIdle: 'Nothing to crop yet',
+  more: 'More crop settings',
+  moreHint: 'Position, Draw horizon and empty corners',
   cancel: 'Cancel crop',
   cancelText: 'Cancel',
   cancelHint: 'Cancel crop (Esc)',
