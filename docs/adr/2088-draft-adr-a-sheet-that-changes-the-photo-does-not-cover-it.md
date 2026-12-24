@@ -1,4 +1,4 @@
-# Draft ADR: a sheet that changes the photo does not cover it
+# ADR 2088 — Draft ADR: a sheet that changes the photo does not cover it
 
 Decided 2026-12-24 in the editor UI round, under the owner's delegation of design choices. Amends "One backdrop" in
 `docs/DESIGN_SYSTEM.md`.
