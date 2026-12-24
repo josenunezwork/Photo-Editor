@@ -12,6 +12,7 @@ import { photoReplacementEpoch, readPhotoReplacement, versionEpochInReplacement 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectDeliverableDocuments, projectDeliveryDiffDocuments, withoutCulledRejects } from '@/ui/projects/projectDeliverableDocuments';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
+import { photoDecided } from './photoDecided';
 
 /** The stages after Added, in order. `blocked` is not a stage: photos no export from this device can hold. */
 export const PROJECT_STAGES = ['chosen', 'edited', 'checked', 'delivered'] as const;
@@ -59,21 +60,21 @@ function hasOwnEdit(ref: LibraryDocumentRef): boolean {
 }
 
 export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
-  const { documents, resolvedStates, fixKinds, receipt, heads } = input;
+  const { documents, resolvedStates, receipt, heads } = input;
   const sameContent = input.sameContent ?? new Set<string>();
   const ids = { chosen: new Set<string>(), edited: new Set<string>(), checked: new Set<string>(), delivered: new Set<string>(), blocked: new Set<string>() };
   const drafts = new Set<string>();
   for (const ref of documents) {
     const { id } = ref;
-    const fix = fixKinds.get(id);
-    if (ref.flag === 'reject' || fix === 'left-out') continue;
+    const decided = photoDecided(ref, input);
+    if (ref.flag === 'reject' || decided === 'left-out') continue;
     ids.chosen.add(id);
     if (ref.source.kind === 'placeholder') ids.blocked.add(id);
     const state = resolvedStates.get(id) ?? 'none';
     if (state === 'ready' || state === 'held') drafts.add(id);
-    if (hasOwnEdit(ref) || state === 'kept' || fix === 'by-hand' || fix === 'ask') ids.edited.add(id);
+    if (hasOwnEdit(ref) || decided === 'kept') ids.edited.add(id);
     // Saving an edit is not a check: only a decision about the photo as it is now counts.
-    if (state === 'kept' || state === 'fixed') ids.checked.add(id);
+    if (decided) ids.checked.add(id);
     if (heads?.heads[id] !== undefined && (heads.heads[id] === photoDeliveryHeadWitness(ref) || sameContent.has(id))) ids.delivered.add(id);
   }
   // The band's own count (`useCatalogueDelivery`), so the tile's number is the one Export Changed carries.
@@ -146,6 +147,7 @@ export function projectNextStep({ overview, waiting, cull }: {
     const cutShort = lastExport === 'partial' || lastExport === 'failed' || lastExport === 'stopped';
     return { kind: cutShort ? 'finish-export' : 'export-changed', count: toDeliver };
   }
-  if (ids.edited.size === 0 && drafts.size === 0 && ids.checked.size === 0 && added >= LOOK_MIN_PHOTOS) return { kind: 'look', count: ids.chosen.size };
+  // With every photo rejected or left out there is no photo a look is missing from.
+  if (ids.chosen.size > 0 && ids.edited.size === 0 && drafts.size === 0 && ids.checked.size === 0 && added >= LOOK_MIN_PHOTOS) return { kind: 'look', count: ids.chosen.size };
   return toDeliver > 0 ? { kind: 'export', count: toDeliver } : null;
 }

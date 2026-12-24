@@ -18,8 +18,10 @@ import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectB
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 import { bandExport, exportSplit, finishedPhotos, ownFixPhotoIds, withoutLeftOut } from './projectExportPlan';
-import { advanceExportFailures, projectStatusBandFillsPrimary, projectStatusBandOffersExport, projectStatusBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, catalogueStatusCounts, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { advanceExportFailures, projectStatusBandFillsPrimary, projectStatusBandOffersExport, projectStatusBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
+import { photoDecidedCounts } from './overview/photoDecided';
+import { runPhotoCounts } from './catalogue-flow/runPhotoCounts';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
@@ -2436,13 +2438,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const captureReviewExportReturn = (): ReviewExportReturn | null => {
     const jobId = methodsOpen?.reviewJobId ?? activeProjectMethodRun(useAutomationJobsStore.getState().jobs, project.id)?.id;
     if (!jobId) return null;
-    let ready = 0;
-    let kept = 0;
-    for (const state of photoLookStates.values()) {
-      if (state === 'ready') ready++;
-      else if (state === 'kept') kept++;
-    }
-    return { jobId, afterRefId: lastReviewCardBefore.current, ready, kept };
+    const ready = [...photoResolvedStates.values()].filter(state => state === 'ready').length;
+    return { jobId, afterRefId: lastReviewCardBefore.current, ready, kept: statusCounts.kept };
   };
   const exportReviewed: ExportReviewedSelection = async (keptIds, originalIds, lookName, hasTransparency) => {
     if (!actions) return;
@@ -3156,21 +3153,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const runDetails = useMemo((): RunDetailsInput | null => {
     const targets = resultRunJob?.plan.projectMethod?.targets;
     if (!resultRunJob || !targets?.length || projectMethodReviewIsLive(resultRunJob)) return null;
-    const counts = { ready: 0, needYou: 0, setAside: 0, kept: 0, decided: 0 };
     const runIds = new Set(targets.map(target => target.documentRefId));
-    for (const id of runIds) {
-      const state = photoResolvedStates.get(id) ?? 'none';
-      if (state === 'ready') counts.ready += 1;
-      // A set-aside result is counted on its own, as the band counts it, never as needing the person.
-      else if (setAside.ids.has(id) && (state === 'needs-check' || state === 'held')) counts.setAside += 1;
-      else if (state === 'needs-check' || state === 'held') counts.needYou += 1;
-      else if (state === 'kept') counts.kept += 1;
-      else if (state === 'fixed') counts.decided += 1;
-    }
+    const counts = runPhotoCounts({ ids: runIds, documents: project.documents, decisions: photoDecisions,
+      resolvedStates: photoResolvedStates, setAsideIds: setAside.ids });
     const leftAlone = [...leftAloneIds].filter(id => !runIds.has(id)).length;
     return { photos: runIds.size + leftAlone, ...counts, measured: runDetailsMeasured, leftAlone, results: targets.length,
       evidence: projectRecordView.evidence };
-  }, [resultRunJob, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence, setAside.ids]);
+  }, [resultRunJob, project.documents, photoDecisions, photoResolvedStates, leftAloneIds, runDetailsMeasured, projectRecordView.evidence, setAside.ids]);
   // After a spot check the person changed (set aside), the band offers Look Through the Rest first, while ready results
   // with no counted look remain. Putting the result back, or looking at the rest, returns Keep to first place.
   const lookThroughFirst = useMemo(() => {
@@ -3201,9 +3190,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       lookName: guard?.lookName,
     }, guard));
   };
-  const statusCounts = useMemo(() => catalogueStatusCounts({
-    documents: project.documents, decisions: photoDecisions, leftAloneIds,
-  }), [project.documents, photoDecisions, leftAloneIds]);
+  const statusCounts = useMemo(() => photoDecidedCounts(project.documents, photoDecisions), [project.documents, photoDecisions]);
   const importSummaryOnPage = Boolean(importNotice && importStatus?.needsLook);
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
@@ -3225,7 +3212,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     waiting,
     secondaryWaiting: waiting ? secondaryWaiting : null,
     cullWaiting,
-    withLook: [...photoLookStates.values()].filter(state => state === 'kept').length,
     keptCount: statusCounts.kept,
     originals: statusCounts.originals,
     leftOut: statusCounts.leftOut,

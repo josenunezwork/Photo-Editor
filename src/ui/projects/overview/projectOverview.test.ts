@@ -5,7 +5,8 @@ import type { ProjectPhotoLookState } from '@/lib/automation/project/jobs/projec
 import { photoDeliveryHeadWitness, type ProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { catalogueStage, catalogueStatusCounts, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
+import { catalogueStage, type CatalogueStageInputs } from '@/ui/projects/catalogue-flow/catalogueStage';
+import { photoDecidedCounts } from './photoDecided';
 import { projectCardDocumentSummary } from '@/ui/projects/browserModel';
 import { EMPTY_PROJECT_PHOTO_QUERY, searchProjectPhotos } from '@/ui/projects/projectPhotoQueryModel';
 import { projectCullWaiting, type ProjectWaiting } from '@/ui/projects/projectWaitingModel';
@@ -191,6 +192,13 @@ describe('projectNextStep', () => {
     expect(projectNextStep({ overview: overviewOf({ documents: photos(6), looksKnown: false }), waiting: null, cull: null })).toBeNull();
   });
 
+  it('never says "0 photos have no look yet" when every photo is out', () => {
+    const documents = photos(6);
+    const fixes = Object.fromEntries(documents.map(ref => [ref.id, 'left-out' as const]));
+    const resolved = Object.fromEntries(documents.map(ref => [ref.id, 'fixed' as const]));
+    expect(projectNextStep({ overview: overviewOf({ documents, resolved, fixes }), waiting: null, cull: null })).toBeNull();
+  });
+
   it('suggests a look only with enough photos to suggest one from', () => {
     expect(projectNextStep({ overview: overviewOf({ documents: photos(3) }), waiting: null, cull: null })).toEqual({ kind: 'look', count: 3 });
     expect(projectNextStep({ overview: overviewOf({ documents: photos(2) }), waiting: null, cull: null })).toEqual({ kind: 'export', count: 2 });
@@ -208,7 +216,7 @@ describe('the tile’s next step and the band’s button', () => {
     const kept = [...overview.ids.checked].length;
     const stage = catalogueStage({
       photoCount: seed.documents.length, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
-      cullWaiting: sortingIsNext(overview) ? cull : null, withLook: kept, keptCount: kept, canChooseLook: true,
+      cullWaiting: sortingIsNext(overview) ? cull : null, keptCount: kept, canChooseLook: true,
       delivery: seed.receipt ? { when: 'today', summary: 's', changed: seed.heads ? overview.toDeliver : null } : null, ...over,
     });
     return { step: step?.kind, button: stage.primary?.kind };
@@ -232,12 +240,12 @@ describe('the overview and the band say the same', () => {
   const lines = (seed: Seed & { documents: readonly LibraryDocumentRef[] }) => {
     const overview = overviewOf(seed);
     const lookStates = new Map(Object.entries(seed.states ?? {}));
-    const counts = catalogueStatusCounts({ documents: seed.documents, decisions: { lookStates, fixKinds: new Map(Object.entries(seed.fixes ?? {})) } });
+    const counts = photoDecidedCounts(seed.documents, { lookStates, fixKinds: new Map(Object.entries(seed.fixes ?? {})) });
     const drafts = Object.values({ ...seed.states, ...seed.resolved }).filter(state => state === 'ready').length;
     const stage = catalogueStage({
       photoCount: seed.documents.length, importing: null, importResult: null, exportRun: null, secondaryWaiting: null, cullWaiting: null,
       waiting: drafts > 0 ? ready(drafts) : null, run: drafts > 0 ? { ready: drafts, held: 0, stopping: false, measured: drafts } : null,
-      withLook: [...lookStates.values()].filter(state => state === 'kept').length, keptCount: counts.kept, originals: counts.originals, leftOut: counts.leftOut,
+      keptCount: counts.kept, originals: counts.originals, leftOut: counts.leftOut,
       exportCount: overview.toDeliver, canChooseLook: true, delivery: null,
     });
     return { overview, counts, edited: overview.ids.edited.size, checked: overview.ids.checked.size, headline: stage.headline, note: stage.secondary };
@@ -278,6 +286,6 @@ describe('the overview and the band say the same', () => {
   });
 
   it('an untouched reject is not settled, so the suggested look keeps its place', () => {
-    expect(catalogueStatusCounts({ documents: rejectedLast, decisions: { lookStates: new Map(), fixKinds: new Map() } })).toEqual({ kept: 0, originals: 0, leftOut: 0 });
+    expect(photoDecidedCounts(rejectedLast, { lookStates: new Map(), fixKinds: new Map() })).toEqual({ kept: 0, originals: 0, leftOut: 0 });
   });
 });
