@@ -35,8 +35,8 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { textStylePatchMatchesToolOptions, textStylePatchToToolOptions } from '@/lib/text/textStylePicker';
-import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
-import { QUICK_MASK_REFUSED_TOOL_IDS, QUICK_MASK_PAINT_HINT, maskHintState, toolTooltipMeta } from '@/lib/shell/toolHintText';
+import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/statusHints';
+import { QUICK_MASK_REFUSED_TOOL_IDS, QUICK_MASK_PAINT_HINT, maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';

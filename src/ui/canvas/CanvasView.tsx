@@ -275,7 +275,7 @@ import {
 } from '@/lib/shell/guides';
 import { selectionHasOutline } from '@/lib/selection/selectionBarCopy';
 import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
-import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/toolHints';
+import { QUICK_MASK_LAYER_EDIT_REFUSAL } from '@/lib/shell/statusHints';
 import {
   conditionNotificationPolicy,
   recoveryStorageFullPolicy,
