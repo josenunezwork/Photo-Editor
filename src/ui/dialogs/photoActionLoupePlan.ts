@@ -5,8 +5,8 @@ import { mergeInsideSelection } from '@/ui/canvas/pixelOps/wholeLayerFilterMerge
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 
 /** The area the loupe shows, in photo pixels and in CSS pixels alike: that equality is what makes it 1:1. */
-export const LOUPE_WIDTH = 192;
-export const LOUPE_HEIGHT = 216;
+export const LOUPE_WIDTH = 308;
+export const LOUPE_HEIGHT = 188;
 
 export interface PixelRect { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 export interface PixelSize { readonly width: number; readonly height: number }

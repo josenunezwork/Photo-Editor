@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
@@ -31,7 +31,10 @@ import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } fro
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { LOUPE_FILTERS } from './photoActionLoupePlan';
-import { rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
+import { photoActionPresets } from './photoActionPresets';
+import { beginPhotoActionApply, rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
+import { PhotoActionValuesContext } from './photoActionSharedState';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 
 /**
  * The one dialog for every parameterised photo action (IMP32).
@@ -64,6 +67,25 @@ function useFirstParamControlRef(container: RefObject<HTMLElement>): RefObject<H
     }),
     [container],
   );
+}
+
+/**
+ * The sheet stands over the panels, so closing it leaves a still pointer on whatever is under Apply: a Look there would
+ * preview itself over the filter's result. A clear patch stays under the pointer until the hand really moves.
+ */
+function holdPointerUntilItMoves(at: { readonly x: number; readonly y: number }): void {
+  const patch = document.createElement('div');
+  patch.setAttribute('aria-hidden', 'true');
+  patch.className = 'fixed z-dialog h-4 w-4 -translate-x-1/2 -translate-y-1/2';
+  patch.style.left = `${String(at.x)}px`;
+  patch.style.top = `${String(at.y)}px`;
+  const move = (event: PointerEvent) => {
+    if (Math.hypot(event.clientX - at.x, event.clientY - at.y) <= 3) return;
+    patch.remove();
+    window.removeEventListener('pointermove', move, true);
+  };
+  window.addEventListener('pointermove', move, true);
+  document.body.append(patch);
 }
 
 /** Slider granularity: integers step by 1, floats get ~100 stops across their declared range. */
@@ -160,6 +182,9 @@ const LABEL_CLASS = 'break-words text-[12px] leading-4 text-secondary';
 const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
 /** Brings the inspector's 11 px seed row up to this dialog's 12 px label and unit. */
 const CUSTOM_ROW_CLASS = '[&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
+
+/** The preview's height by what it holds: neither, presets, a 100% view, both. */
+const PREVIEW_ROOM = ['min-h-7', 'min-h-[114px]', 'min-h-[224px]', 'min-h-[310px]'] as const;
 
 function ParamControl({
   createGesture,
@@ -323,7 +348,19 @@ export function PhotoActionDialog({
   const liveDocument = useEditorStore((state) => state.document);
   const editTarget = useEditorStore((state) => state.activeEditTarget);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
+  const seat = usePhotoSheetOverPanels(open);
+  const valuesPort = useMemo(() => ({ onValuesChange, values }), [onValuesChange, values]);
   const gestures = useValueGestures(method, table, values, onValuesChange);
+  useEffect(() => {
+    if (!open) return;
+    let pointer: { x: number; y: number } | null = null;
+    const follow = (event: PointerEvent) => { pointer = { x: event.clientX, y: event.clientY }; };
+    window.addEventListener('pointermove', follow, true);
+    return () => {
+      window.removeEventListener('pointermove', follow, true);
+      if (pointer) holdPointerUntilItMoves(pointer);
+    };
+  }, [open]);
   // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
   // this session. Reset still returns to the defaults; Cancel never changes what is remembered.
   const restoredFor = useRef<string | null>(null);
@@ -401,6 +438,9 @@ export function PhotoActionDialog({
 
   return (
     <Dialog
+      // A press on the photo compares; it must not throw the settings away. Escape, Cancel and the cross still close.
+      dismissable={false}
+      escapeDismissable
       footer={footer}
       icon={SlidersHorizontal}
       initialFocusRef={initialFocusRef}
@@ -409,8 +449,9 @@ export function PhotoActionDialog({
       scrollHint
       subtitle={subtitle}
       subtitleTitle={subtitle}
-      // Room for the whole picture beside its 100% view; at the default width a wide photo shrank to a strip.
-      surfaceWidthClass={LOUPE_FILTERS[method] ? 'w-[min(560px,calc(100vw-24px))]' : undefined}
+      overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      surfaceStyle={seat}
+      surfaceWidthClass="w-[min(340px,calc(100vw-24px))]"
       title={title ?? label}
       tone="tool"
     >
@@ -432,10 +473,16 @@ export function PhotoActionDialog({
           event.preventDefault();
           if (selectionMissesLayer) return;
           rememberPhotoActionValues(method, values);
+          beginPhotoActionApply();
           onSubmit();
         }}
       >
-        {preview}
+        {preview ? (
+          <PhotoActionValuesContext.Provider value={valuesPort}>
+            {/* Holds the room its pictures will take, so the sliders do not move when they arrive. */}
+            <div className={PREVIEW_ROOM[(LOUPE_FILTERS[method] ? 2 : 0) + (photoActionPresets(method).length > 0 ? 1 : 0)]}>{preview}</div>
+          </PhotoActionValuesContext.Provider>
+        ) : null}
         {selectionMissesLayer ? (
           <p
             className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-4 text-primary"
@@ -473,13 +520,11 @@ export function PhotoActionDialog({
           Keeps native Enter-to-submit and DraftNumberInput's clamp-before-submit guard active
           while the visible primary button stays pinned in Dialog's footer band.
         */}
-        <p className="text-[11px] leading-4 text-muted">
-          {!liveDocument?.selection
-            ? "Changes this layer's pixels. Undo once to put them back."
-            : table.selectionClippable
-              ? 'Changes only the selected part of this layer. Undo once to put it back.'
-              : 'Changes the whole layer, not just the selection. Undo once to put it back.'}
-        </p>
+        {liveDocument?.selection ? (
+          <p className="text-[11px] leading-4 text-secondary">
+            {table.selectionClippable ? 'Changes only the selected part of this layer.' : 'Changes the whole layer, not just the selection.'}
+          </p>
+        ) : null}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
       </form>
     </Dialog>
