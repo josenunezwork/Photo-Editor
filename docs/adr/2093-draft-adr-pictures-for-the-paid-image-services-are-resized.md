@@ -1,4 +1,4 @@
-# Draft ADR: Pictures for the paid image services are resized with a sharper filter
+# ADR 2093 — Draft ADR: Pictures for the paid image services are resized with a sharper filter
 
 - Status: proposed
 - Date: 2026-12-24
