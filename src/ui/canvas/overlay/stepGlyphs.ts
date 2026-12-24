@@ -1,9 +1,9 @@
 import type { LucideIcon } from 'lucide-react';
 
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
-import { Adjustment, AutoColor, AutoContrast, AutoWhiteBalance, FillAndStroke, Look } from '@/ui/icons/glyphs/correct';
+import { Adjustment, AutoColor, AutoContrast, AutoWhiteBalance, FillAndStroke, Hidden, Look, Shown } from '@/ui/icons/glyphs/correct';
 import { Copy, Export, SaveProject } from '@/ui/icons/glyphs/file';
-import { DuplicateLayer, NewLayer, NewText, PlaceImage, Rasterize, Unlocked } from '@/ui/icons/glyphs/layer';
+import { DuplicateLayer, GroupLayers, Locked, MergeDown, NewLayer, NewText, PlaceImage, Rasterize, Unlocked } from '@/ui/icons/glyphs/layer';
 import { MaskFromSelection } from '@/ui/icons/glyphs/mask';
 import { CenterOnCanvas, FitToCanvas, FitView } from '@/ui/icons/glyphs/place';
 import {
@@ -34,7 +34,10 @@ const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.layer.copy-text-html-and-css': CopyAsCode,
   'editor.layer.duplicate-layer': DuplicateLayer,
   'editor.layer.fit-text-to-canvas': FitToCanvas,
+  'editor.layer.duplicate-selected-layers': DuplicateLayer,
+  'editor.layer.group-selected-layers': GroupLayers,
   'editor.layer.layer-via-copy': SelectionToLayer,
+  'editor.layer.merge-layers': MergeDown,
   'editor.layer.new-layer': NewLayer,
   'editor.layer.rasterize-vector-layer': Rasterize,
   'editor.layer.toggle-layer-lock': Unlocked,
@@ -58,6 +61,10 @@ const STEP_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
 const EDITED_GLYPHS = { adjustment: Adjustment, shape: FillAndStroke, text: EditText } as const;
 
 /** The drawing for a next step, or nothing where only words can say it. */
-export function stepGlyph(suggestion: Pick<ContextualCommandSuggestion, 'edits'> & { readonly command: { readonly id: string } }): LucideIcon | undefined {
-  return suggestion.edits ? EDITED_GLYPHS[suggestion.edits] : STEP_GLYPHS[suggestion.command.id];
+export function stepGlyph(suggestion: Pick<ContextualCommandSuggestion, 'edits'> & { readonly command: { readonly id: string; readonly title: string } }): LucideIcon | undefined {
+  const { id, title } = suggestion.command;
+  // These two turn into their opposite, and the drawing with them.
+  if (id === 'editor.layer.toggle-selected-layers') return title.startsWith('Show') ? Shown : Hidden;
+  if (id === 'editor.layer.toggle-selected-layer-locks') return title.startsWith('Unlock') ? Unlocked : Locked;
+  return suggestion.edits ? EDITED_GLYPHS[suggestion.edits] : STEP_GLYPHS[id];
 }

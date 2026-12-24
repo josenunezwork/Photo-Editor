@@ -28,6 +28,8 @@ export interface ContextualEditorContext {
    * (an undo, another edit). Read from state, not from a timer.
    */
   readonly newestChangeLabel?: string | null;
+  /** More than one layer is picked, so a step for one of them is not what is in hand. */
+  readonly severalLayers?: boolean;
   /** The selection leaves no unselected pixel on the canvas (Select All). */
   readonly selectionCoversCanvas?: boolean;
 }
@@ -182,6 +184,15 @@ const NO_ACTIVE_LAYER: readonly Candidate[] = [
     id: 'editor.file.place-as-layer',
     rationale: 'Bring another image into this document.',
   },
+];
+
+/** Only commands that act on the whole set: the menus' Align and photo corrections change the active layer alone. */
+const SEVERAL_LAYERS: readonly Candidate[] = [
+  { id: 'editor.layer.group-selected-layers', label: 'Group Layers', rationale: 'Keep these layers together as one.' },
+  { id: 'editor.layer.duplicate-selected-layers', rationale: 'Make a second copy of each.' },
+  { id: 'editor.layer.toggle-selected-layers', rationale: 'Show or hide them together.' },
+  { id: 'editor.layer.toggle-selected-layer-locks', inMenu: true, rationale: 'Lock or unlock them together.' },
+  { id: 'editor.layer.merge-layers', inMenu: true, rationale: 'Turn these layers into one.' },
 ];
 
 const LOCKED_LAYER: readonly Candidate[] = [
@@ -388,6 +399,10 @@ function candidatePlan(context: ContextualEditorContext): CandidatePlan {
 
   if (context.hasSelection) {
     return { steps: SELECTION, fill: [...(context.isFreshBlankCanvas ? FRESH_BLANK_CANVAS : primaryCandidates(context)), ...FALLBACKS] };
+  }
+
+  if (context.severalLayers) {
+    return { steps: SEVERAL_LAYERS, fill: [] };
   }
 
   if (context.isFreshBlankCanvas || context.activeLayerType === null) {

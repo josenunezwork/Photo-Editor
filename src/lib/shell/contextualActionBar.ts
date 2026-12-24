@@ -169,6 +169,11 @@ export function toolHidesContextualActionBar(tool: ToolId): boolean {
   return toolHasFamily(tool, 'direct-manipulation');
 }
 
+/** With a brush in hand nothing on the strip acts or shows itself on the photo by a stray pass: its steps wait under More. */
+export function toolQuietsContextualActionBar(tool: ToolId): boolean {
+  return toolHasFamily(tool, 'brush-cursor') && !toolHasFamily(tool, 'selection');
+}
+
 export function contextualActionBarVisibilityMeta(
   input: ContextualActionBarVisibilityInput,
 ): ContextualActionBarVisibilityMeta {

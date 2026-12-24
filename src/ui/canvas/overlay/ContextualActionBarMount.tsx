@@ -11,6 +11,7 @@ import {
   contextualPreviewPreset,
   loadContextualActionBarCollapsed,
   persistContextualActionBarCollapsed,
+  toolQuietsContextualActionBar,
 } from '@/lib/shell/contextualActionBar';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { findLayerById } from '@/model/Layer';
@@ -71,6 +72,7 @@ export function ContextualActionBarMount({
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
+  const brushInHand = useEditorStore((state) => toolQuietsContextualActionBar(state.activeTool));
   // Offered only where it opens something: not while a live run holds the
   // workspace, and not while Ask is already open beside the photo.
   const askAvailable = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && !state.liveRunGuard
@@ -163,6 +165,7 @@ export function ContextualActionBarMount({
         if (suggestion.command.id === COPY_SELECTED_ID) void suggestion.command.run();
         else onRun(suggestion);
       }}
+      quiet={brushInHand && !hasSelection}
       suggestions={steps}
     />,
     portal,

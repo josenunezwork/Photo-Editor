@@ -40,6 +40,8 @@ interface ContextualActionBarProps {
    */
   onPreview?: (suggestion: ContextualCommandSuggestion | null) => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
+  /** Every step waits under More. */
+  quiet?: boolean;
   suggestions: readonly ContextualCommandSuggestion[];
 }
 
@@ -73,6 +75,7 @@ export function ContextualActionBar({
   onMoreActions,
   onPreview,
   onRun,
+  quiet = false,
   suggestions,
 }: ContextualActionBarProps) {
   const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
@@ -86,7 +89,7 @@ export function ContextualActionBar({
   const askShown = ask !== null && onAsk !== undefined;
   const askShortens = askShown && ask.label !== ask.shortLabel;
   const stepMetas = contextualActionBarItemMetas(suggestions);
-  const actionMetas = stepMetas.filter(({ suggestion }) => !suggestion.inMenu)
+  const actionMetas = stepMetas.filter(({ suggestion }) => !quiet && !suggestion.inMenu)
     .sort((a, b) => (a.suggestion.seat ?? 0) - (b.suggestion.seat ?? 0))
     .slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS);
   const shownMetas = actionMetas.slice(0, fit.count);
@@ -125,7 +128,7 @@ export function ContextualActionBar({
   // A changed set of suggestions, a collapse or an unmount ends any audition:
   // the photo never keeps showing something the strip no longer offers.
   useEffect(() => endPreview, [collapsed, endPreview, metasKey, fit.count]);
-  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, actionMetas.length);
+  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed, stepMetas.length);
   const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
 
   // The seat, not the bar: the portal it stands in stays when the strip goes.

@@ -4642,11 +4642,11 @@ export function MenuBar() {
         hasSelection,
         isFreshBlankCanvas: documentStartContext === 'blank-canvas',
         newestChangeLabel,
-        selectionCoversCanvas,
+        selectionCoversCanvas, severalLayers: selectedLayerIds.length > 1,
       }, hubScopedPaletteCommands)
     : []), [
     activeLayer, dirty, documentStartContext, experienceMode, hasDocument, hasSelection, hubScopedPaletteCommands,
-    newestChangeLabel, selectionCoversCanvas,
+    newestChangeLabel, selectedLayerIds.length, selectionCoversCanvas,
   ]);
   const contextualActionBarVisible = contextualActionBarVisibilityMeta({
     activeToolHidesBar: activeToolHidesActionBar,
