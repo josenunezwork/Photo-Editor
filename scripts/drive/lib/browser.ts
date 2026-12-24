@@ -71,12 +71,15 @@ export interface DriveBrowserOptions {
   readonly limits?: DriveLimits;
   /** Stops the stand-in engine the take started. */
   readonly stopEngine?: () => Promise<void>;
+  /** Reach the app's own address only, and nothing else on this machine. */
+  readonly onlyApp?: boolean;
 }
 
 export interface DriveBrowser {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly drivePage: DrivePage;
+  readonly profileDir: string;
   /** Closes the browser, then adds its net log to `events.egress`: only a finished log is complete. */
   close(): Promise<void>;
 }
@@ -219,7 +222,7 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
   // The log holds full URLs, so it lives in its own folder and is deleted as soon as it is read.
   const netLogDir = await mkdtemp(join(tmpdir(), 'app-drive-netlog-'));
   const netLogFile = join(netLogDir, 'net.json');
-  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port), `--log-net-log=${netLogFile}`] });
+  const launch = headlessLaunchOptions({ args: [...chromiumArgs(o), ...egressArgs(proxy.port, o.onlyApp ? new URL(origin).host : undefined), `--log-net-log=${netLogFile}`] });
   const context = await chromium.launchPersistentContext(profileDir, {
     ...launch,
     channel: o.browser,
@@ -377,7 +380,7 @@ export async function launchDriveBrowser(o: DriveBrowserOptions, events: RunEven
     await rm(netLogDir, { recursive: true, force: true }).catch(() => undefined);
     if (fresh) await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
   };
-  return { context, page, drivePage, close };
+  return { context, page, drivePage, profileDir, close };
 }
 
 /** Bytes of a seed file as base64 with its type; the name is the file's base name. */
