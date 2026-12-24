@@ -86,6 +86,9 @@ model's yes is not proof.
 - The comparison of finished pictures with their photos is on main, so that Ready means more than it does today. Before the
   switch goes on, make sure that it does not vouch for a picture that keeps a hard shadow: a careful reviewer refuses that
   one as an untouched check, and a batch with only such pictures ends as suggestions.
+- The fixed texts that say an agent's picks are only suggestions change together with the switch, in the same commit:
+  `automation-agent-kit/AGENT_RULES.md`, `src/lib/automation/agent/agentHeadlessKit.ts` and `docs/manual/catalogue.md`. The
+  pack and the output follow the switch by themselves, so an agent would otherwise read two opposite rules.
 
 ## Consequences
 

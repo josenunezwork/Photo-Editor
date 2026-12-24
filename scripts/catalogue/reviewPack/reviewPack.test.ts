@@ -17,7 +17,7 @@ import { runCatalogueRelease } from '../release';
 import { ACCEPTED_BY, reviewerId, type ReviewerKind } from './accepted';
 import { answersText, recordAnswers } from './answers';
 import { confirmPerson, reviewStep, takeReviewFlags } from './command';
-import { FAULTS, isLeftover, seeded, withFault } from './faults';
+import { FAULTS, isLeftover, isPale, seeded, withFault } from './faults';
 import { canShowAt, pictureReader, type Raster } from './picture';
 import { personFinder } from './people';
 import { namedAnswers, namedCounts, refreshNamed } from './report';
@@ -260,6 +260,27 @@ describe('an agent\'s answers', () => {
       expect(far.length / 320 ** 2).toBeGreaterThan(0.025);
       expect(Math.min(...far)).toBeGreaterThanOrEqual(13);
       expect(Math.max(...far)).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it('are tested with a pale patch 14 to 28 levels from the ground, also when the ground is nearly white or nearly black', () => {
+    for (const [ground, photos] of [[255, [255, 240, 60]], [245, [255, 200]], [240, [255, 200]], [12, [0, 60]]] as const) for (const own of photos) {
+      const picture = drawn(0, ground, 320), levels = new Set<number>();
+      for (let seed = 0; seed < 12; seed++) {
+        const made = withFault(picture, drawn(0, own, 320), 'pale-backdrop', seeded(String(seed)));
+        expect(made, `${ground} with a photo on ${own}`).not.toBeNull();
+        for (let at = 0; at < made!.rgba.length; at++) if (made!.rgba[at] !== picture.rgba[at]) levels.add(made!.rgba[at]! - ground);
+      }
+      const far = [...levels].map(Math.abs);
+      expect(Math.min(...far), `${ground} with a photo on ${own}`).toBeGreaterThanOrEqual(14);
+      expect(Math.max(...far), `${ground} with a photo on ${own}`).toBeLessThanOrEqual(28);
+    }
+  });
+
+  it('never have a patch that is too strong, too faint or wrapped around as their pale one', () => {
+    const picture = drawn(0, 245, 40), painted = (color: readonly number[]) => { const rgba = new Uint8Array(picture.rgba); rgba.set(color, 0); return rgba; };
+    for (const [color, pale] of [[[231, 231, 231], true], [[217, 217, 217], true], [[232, 232, 232], false], [[216, 216, 216], false], [[5, 14, 7], false]] as const) {
+      expect(isPale(picture, painted(color), [245, 245, 245]), color.join()).toBe(pale);
     }
   });
 

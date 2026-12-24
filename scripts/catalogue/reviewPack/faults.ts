@@ -121,12 +121,22 @@ const GROUNDS: readonly Color[] = [[168, 170, 173], [150, 112, 78], [205, 186, 1
 
 /** How far a pale leftover is from the picture's ground. Six of fifteen stuck pictures of one real run kept pieces 13 to 29 levels from white. */
 const PALEST = 14, STRONGEST = 28;
-/** A little of the photo's own ground in the picture's, or a gray where the two are alike. */
+/** A little of the photo's own ground in the picture's, or a gray where the two are alike or no color that far lies on that side. */
 function paleColor(background: Color, photo: Raster, random: () => number): Color {
   const own = border(photo), far = apart(own.color, background), levels = PALEST + 1 + (STRONGEST - PALEST - 1) * random();
-  const toward: Color = own.share >= 0.3 && far >= 8 ? own.color : background[1] > 127 ? [0, 0, 0] : [255, 255, 255];
-  const amount = levels / apart(toward, background);
-  return [0, 1, 2].map(channel => Math.round(background[channel]! + amount * (toward[channel]! - background[channel]!))) as unknown as Color;
+  const to = (toward: Color) => background.map((value, channel) => Math.round(value + levels / apart(toward, background) * (toward[channel]! - value))) as unknown as Color;
+  const its = own.share >= 0.3 && far >= 8 ? to(own.color) : null;
+  // From 245, white is only 10 away: 20 further would be 265, which a byte turns into nearly black.
+  return its?.every(value => value >= 0 && value <= 255) ? its : to(background[1] > 127 ? [0, 0, 0] : [255, 255, 255]);
+}
+/** Whether everything that was painted is as far from the ground as a pale leftover, read from the picture itself. */
+export function isPale(before: Raster, after: Uint8Array, background: Color): boolean {
+  for (let pixel = 0; pixel < before.width * before.height; pixel++) {
+    if ([0, 1, 2].every(channel => before.rgba[pixel * 4 + channel] === after[pixel * 4 + channel])) continue;
+    const levels = difference(after, pixel, background);
+    if (levels < PALEST || levels > STRONGEST) return false;
+  }
+  return true;
 }
 /** A strong color all along one part of the outline. */
 function strongColor(background: Color, photo: Raster, random: () => number): Color {
@@ -287,5 +297,6 @@ export function withFault(picture: Raster, photo: Raster, fault: Fault, random: 
     'pale-backdrop': () => oldBackdrop(picture, color, found, photo, true, random), 'hard-shadow': () => hardShadow(picture, found, random), badge: () => badge(picture, color, found, random),
   };
   const rgba = make[fault]();
+  if (rgba && fault === 'pale-backdrop' && !isPale(picture, rgba, color)) return null;
   return rgba && visible(picture, rgba, SEEN[fault], fault === COMMONEST ? PALEST : 24) ? { ...picture, rgba } : null;
 }
