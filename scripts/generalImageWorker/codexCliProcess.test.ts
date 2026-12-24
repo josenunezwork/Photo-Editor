@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexProcessRefusalCause, codexProviderStatusCause, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
+import { CODEX_CLI_DISABLED_FEATURES, CODEX_CLI_INACTIVITY_TIMEOUT_MS, codexCliArguments, codexCliEnvironment, codexProcessRefusalCause, codexProviderStatusCause, runCodexCliProcess, verifyCodexExecutable, type VerifiedClaudeExecutable } from './codexCliProcess';
 const observed = vi.hoisted(() => ({ children: [] as { closed: boolean }[], delayClose: 0 }));
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -111,6 +111,28 @@ describe('Codex process owner', () => {
     expect(result.receipt).toMatchObject({ groupAbsent: true, workspaceRemoved: true });
     await expect(stat(value.home)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(authFile)).resolves.toMatchObject({ size: 2 });
+  });
+  it('runs a codex script with the node beside it, for the version check and the turn', async () => {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
+    // The link is in bin/, as npm makes it; the script it points at is elsewhere, with no node beside it.
+    const bin = join(root, 'bin'), lib = join(root, 'lib'), path = join(bin, 'codex'), script = join(lib, 'codex.js');
+    await mkdir(bin, { mode: 0o755 }); await mkdir(lib, { mode: 0o755 });
+    await writeFile(script, '#!/usr/bin/env node\n'); await chmod(script, 0o755); await symlink(script, path);
+    await writeFile(join(bin, 'node'), '#!/bin/sh\necho "own node"\n'); await chmod(join(bin, 'node'), 0o755);
+    const bytes = await readFile(script), profile = { version: '1', versionLine: 'own node', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const verified = await verifyCodexExecutable(path, new AbortController().signal, performance.now() + 4000, profile);
+    const result = await invoke(verified);
+    expect(result.receipt).toMatchObject({ failure: null, exitCode: 0 });
+    expect(Buffer.from(result.stdout).toString()).toBe('own node\n');
+    const source = { PATH: '/usr/bin:/bin' };
+    expect(codexCliEnvironment(source).PATH).toBe('/usr/bin:/bin');
+    expect(codexCliEnvironment(source, path).PATH).toBe(`${bin}:/usr/bin:/bin`);
+    expect(codexCliEnvironment({}, path).PATH).toBeUndefined();
+    for (const open of [bin, join(bin, 'node'), root]) {
+      await chmod(open, 0o775);
+      expect(codexCliEnvironment(source, path).PATH, open).toBe('/usr/bin:/bin');
+      await chmod(open, 0o755);
+    }
   });
   it('verifies digest and exact version', async () => {
     const executable = await fixture("console.log('fixture 1')"), bytes = await readFile(executable.path);

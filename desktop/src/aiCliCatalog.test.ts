@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi, afterEach, beforeEach } 
 import { parseResponse, DESKTOP_CHANNELS, DESKTOP_EVENTS } from '../../src/lib/platform/host/desktopBridgeContract';
 import {
   candidatePaths,
+  cliSearchPath,
   CODEX_CONFIG_OVERRIDES,
   CODEX_TOOLS_OFF,
   CODEX_TOOLS_PROBE_ARGS,
@@ -34,10 +35,12 @@ import {
   scrubbedEnvironment,
   type CatalogDeps,
   SCRUBBED_PATH,
+  type CliFiles,
 } from './aiCliCatalog';
 import {
   accountCandidates,
   createCliAccounts,
+  nodeCliAccountsDeps,
   OPEN,
   SIGN_IN_ARGV,
   SIGN_IN_CLEANUP_MS,
@@ -368,6 +371,138 @@ describe('rec-polish: the newest installed claude is listed and run', () => {
       probe: async path => versions[path] ?? '', probeCodexTools: async () => fixture(CLEAN_NESTED) }, new Map());
     expect(catalog.clis).toEqual([{ id: 'claude', version: '2.1.346' }]);
     expect(catalog.runnable.get('claude')).toMatchObject({ path: '/h/.local/bin/claude', version: '2.1.346' });
+  });
+});
+
+describe('CLIs installed with a version manager', () => {
+  let person = '';
+  beforeEach(() => { person = realpathSync(mkdtempSync(nodePath.join(tmpdir(), 'ai-managers-test-'))); });
+  afterEach(() => { rmSync(person, { recursive: true, force: true }); });
+
+  const put = (relative: string, body: string, mode = 0o755): string => {
+    const path = nodePath.join(person, relative);
+    mkdirSync(nodePath.dirname(path), { recursive: true, mode: 0o755 });
+    writeFileSync(path, body);
+    chmodSync(path, mode);
+    return path;
+  };
+  /** The real file checks and the real `--version` probe, for files in the fake home only. */
+  const detect = (codexTools: CatalogDeps['probeCodexTools'] = async () => fixture(CLEAN_NESTED)) => {
+    const real = nodeCatalogDeps();
+    return detectAiCatalog({
+      ...real, home: person, platform: 'darwin', probeCodexTools: codexTools,
+      stat: path => (path.startsWith(person) ? real.stat(path) : Promise.resolve(null)),
+    }, new Map());
+  };
+  const says = (version: string) => `#!/bin/sh\necho "${version} (Claude Code)"\n`;
+  const NVM = '.nvm/versions/node';
+
+  it.each([
+    ['nvm', `${NVM}/v22.4.1/bin/claude`],
+    ['fnm', '.local/share/fnm/node-versions/v22.4.1/installation/bin/claude'],
+    ['fnm, older folder', '.fnm/node-versions/v22.4.1/installation/bin/claude'],
+    ['fnm, macOS folder', 'Library/Application Support/fnm/node-versions/v22.4.1/installation/bin/claude'],
+    ['Bun', '.bun/bin/claude'],
+    ['pnpm', 'Library/pnpm/bin/claude'],
+    ['pnpm 10', 'Library/pnpm/claude'],
+    ['the older local install', '.claude/local/claude'],
+  ])('finds claude installed only with %s', async (_name, relative) => {
+    const path = put(relative, says('2.1.346'));
+    const catalog = await detect();
+    expect(catalog.clis).toEqual([{ id: 'claude', version: '2.1.346' }]);
+    expect(catalog.runnable.get('claude')?.path).toBe(path);
+    expect(accountCandidates(person).claude).toContain(path);
+  });
+
+  it('the newest of two copies wins, whichever Node holds it', async () => {
+    put(`${NVM}/v24.0.0/bin/claude`, says('2.1.37'));
+    const newest = put(`${NVM}/v9.9.0/bin/claude`, says('2.1.346'));
+    expect((await detect()).runnable.get('claude')).toMatchObject({ path: newest, version: '2.1.346' });
+  });
+
+  it('lists the newest Node first, by number, and only folders named like a version', () => {
+    for (const name of ['v9.9.0', 'v22.4.1', 'v22.10.0', 'system', 'v1.0.0; x']) put(`${NVM}/${name}/bin/codex`, says('1.0.0'));
+    const found = candidatePaths(person).codex.filter(path => path.includes('/.nvm/')).map(path => path.split('/').at(-3));
+    expect(found).toEqual(['v22.10.0', 'v22.4.1', 'v9.9.0']);
+  });
+
+  it('refuses a file, or any folder on the way to it or to its target, that others can write', async () => {
+    const bin = put(`${NVM}/v22.4.1/bin/claude`, says('2.1.346'));
+    expect(candidatePaths(person).claude).toContain(bin);
+    for (const path of [bin, nodePath.dirname(bin), nodePath.join(person, NVM), nodePath.join(person, '.nvm')]) {
+      for (const mode of [0o775, 0o757]) {
+        chmodSync(path, mode);
+        expect(candidatePaths(person).claude, `${path} ${mode.toString(8)}`).not.toContain(bin);
+        expect((await detect()).clis).toEqual([]);
+      }
+      chmodSync(path, 0o755);
+    }
+    rmSync(bin);
+    const target = put('shared/pkg/cli', says('2.1.346'));
+    symlinkSync(target, bin);
+    expect(candidatePaths(person).claude).toContain(bin);
+    chmodSync(nodePath.dirname(target), 0o777);
+    expect(candidatePaths(person).claude).not.toContain(bin);
+  });
+
+  it('refuses a file another account owns', () => {
+    const files = (owner: number): CliFiles => ({
+      uid: 501,
+      list: path => (path === '/h/.nvm/versions/node' ? ['v22.4.1'] : []),
+      realpath: path => path,
+      stat: path => (/^\/h\/\.nvm\/versions\/node\/v22\.4\.1\/bin\/claude$/u.test(path)
+        ? { isFile: true, mode: 0o100755, uid: owner }
+        : { isFile: false, mode: 0o040755, uid: path === '/' ? 0 : 501 }),
+    });
+    const path = '/h/.nvm/versions/node/v22.4.1/bin/claude';
+    expect(candidatePaths('/h', files(501)).claude).toContain(path);
+    expect(candidatePaths('/h', files(0)).claude).toContain(path);
+    expect(candidatePaths('/h', files(502)).claude).not.toContain(path);
+  });
+
+  it('a script whose node sits beside it answers the version check', async () => {
+    const script = put(`${NVM}/v22.4.1/bin/claude`, '#!/usr/bin/env node\nnot run by a real node\n');
+    put(`${NVM}/v22.4.1/bin/node`, says('2.1.346'));
+    const catalog = await detect();
+    expect(catalog.runnable.get('claude')).toMatchObject({ path: script, version: '2.1.346' });
+    expect(scrubbedEnvironment({ PATH: '/evil' }, script).PATH).toBe(`${nodePath.dirname(script)}:${SCRUBBED_PATH}`);
+  });
+
+  it('never puts a folder first when others can write it or its node', () => {
+    const script = put('.local/bin/claude', says('2.1.346'));
+    const node = put('.local/bin/node', says('1.0.0'));
+    const folder = nodePath.dirname(script);
+    expect(cliSearchPath(script)).toBe(`${folder}:${SCRUBBED_PATH}`);
+    chmodSync(node, 0o777);
+    expect(cliSearchPath(script)).toBe(SCRUBBED_PATH);
+    chmodSync(node, 0o755);
+    chmodSync(folder, 0o777);
+    expect(cliSearchPath(script)).toBe(SCRUBBED_PATH);
+    expect(cliSearchPath('/opt/homebrew/bin/claude')).toBe(SCRUBBED_PATH);
+    expect(cliSearchPath(put('a:b/claude', says('1.0.0')))).toBe(SCRUBBED_PATH);
+  });
+
+  it('runs the program inside the npm codex package, which needs no node', async () => {
+    const root = `${NVM}/v22.4.1`;
+    const script = put(`${root}/lib/node_modules/@openai/codex/bin/codex.js`, '#!/usr/bin/env node\n');
+    mkdirSync(nodePath.join(person, root, 'bin'), { recursive: true });
+    symlinkSync(script, nodePath.join(person, root, 'bin/codex'));
+    const [pkg, triple] = process.arch === 'arm64' ? ['codex-darwin-arm64', 'aarch64-apple-darwin'] : ['codex-darwin-x64', 'x86_64-apple-darwin'];
+    const native = put(`${root}/lib/node_modules/@openai/codex/node_modules/@openai/${pkg}/vendor/${triple}/bin/codex`, '#!/bin/sh\necho "codex-cli 0.174.0"\n');
+    expect((await detect()).runnable.get('codex')).toMatchObject({ path: native, version: '0.174.0' });
+  });
+
+  it('sign-in in Terminal uses the same folder, quoted', () => {
+    const path = put('Library/Application Support/fnm/node-versions/v22.4.1/installation/bin/codex', says('1.0.0'));
+    expect(signInScript(path, 'codex')).toBe(`#!/bin/zsh -f\nexport PATH='${nodePath.dirname(path)}:${SCRUBBED_PATH}'\nexec '${path}' login\n`);
+  });
+
+  it('the sign-in check of a script runs with its own node', async () => {
+    const script = put(`${NVM}/v22.4.1/bin/codex`, '#!/usr/bin/env node\n');
+    put(`${NVM}/v22.4.1/bin/node`, '#!/bin/sh\necho ok\n');
+    const deps = nodeCliAccountsDeps(nodePath.join(person, 'data'));
+    await expect(deps.version(script)).resolves.toBe('ok\n');
+    await expect(deps.sandboxed(script, ['login', 'status'])).resolves.toEqual({ code: 0, stdout: 'ok\n' });
   });
 });
 

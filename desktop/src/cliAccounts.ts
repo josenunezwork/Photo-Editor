@@ -1,7 +1,7 @@
 // Sign-in state of the person's AI command-line tools (claude, codex, gemini, agy), and the one way the app helps them
 // sign in: opening the CLI's own login in Terminal. State only crosses IPC; no credential is ever read by this app.
 //
-// - Candidates: claude, codex and agy at `aiCliCatalog.candidatePaths`; gemini at the same four fixed directories.
+// - Candidates: claude, codex and agy at `aiCliCatalog.candidatePaths`; gemini in the same folders.
 //   A candidate counts only when `isSafeExecutable`; its version comes from `--version` (scrubbed env, 5 s).
 // - Signed-in comes only from a CLI's own offline status subcommand, run under `sandbox-exec` with every network
 //   operation denied and this app's data folder unreadable, from an empty working folder, with the scrubbed
@@ -26,7 +26,7 @@ import {
   type DesktopAccountCliId,
   type DesktopAccountList,
 } from '../../src/lib/platform/host/desktopBridgeContract';
-import { candidatePaths, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment } from './aiCliCatalog';
+import { candidatePaths, cliSearchPath, isSafeExecutable, newestExecutable, parseVersion, SCRUBBED_PATH, scrubbedEnvironment, versionManagerPaths } from './aiCliCatalog';
 import { DesktopSectionError } from './ipcRouter';
 
 export const ACCOUNT_PROBE_TIMEOUT_MS = 5000;
@@ -65,7 +65,9 @@ export function statusSandboxProfile(denyRead: string): string | null {
 export function signInScript(path: string, id: DesktopAccountCliId): string | null {
   if (!SIGN_IN_PATH.test(path) || !nodePath.isAbsolute(path)) return null;
   const argv = SIGN_IN_ARGV[id];
-  return `#!/bin/zsh -f\nexport PATH=${SCRUBBED_PATH}\nexec '${path}'${argv.map(word => ` ${word}`).join('')}\n`;
+  const search = cliSearchPath(path);
+  // Only `path`'s own folder is added, and `path` passed SIGN_IN_PATH, so single quotes hold it.
+  return `#!/bin/zsh -f\nexport PATH=${search === SCRUBBED_PATH ? search : `'${search}'`}\nexec '${path}'${argv.map(word => ` ${word}`).join('')}\n`;
 }
 
 export interface ProbeOutcome {
@@ -100,14 +102,14 @@ interface Found {
   readonly authCommands: boolean;
 }
 
-/** The candidate executables per id: the catalogue's for claude, codex and agy; the same four directories for gemini. */
+/** The candidate executables per id: the catalogue's for claude, codex and agy; the same folders for gemini. */
 export function accountCandidates(home: string): Readonly<Record<DesktopAccountCliId, readonly string[]>> {
   const catalogue = candidatePaths(home);
-  const dirs = catalogue.codex.map(path => nodePath.dirname(path));
+  const dirs = catalogue.agy.map(path => nodePath.dirname(path));
   return Object.freeze({
     claude: catalogue.claude,
     codex: catalogue.codex,
-    gemini: Object.freeze(dirs.map(dir => nodePath.join(dir, 'gemini'))),
+    gemini: Object.freeze([...dirs.map(dir => nodePath.join(dir, 'gemini')), ...versionManagerPaths(home, 'gemini')]),
     agy: catalogue.agy,
   });
 }
@@ -143,12 +145,11 @@ export interface CliAccounts {
 }
 
 export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
-  const candidates = accountCandidates(deps.home);
   const pending = new Map<string, unknown>();
 
   const find = async (id: DesktopAccountCliId): Promise<Found | null> => {
     const installed: string[] = [];
-    for (const path of candidates[id]) {
+    for (const path of accountCandidates(deps.home)[id]) {
       if (!isSafeExecutable(await deps.stat(path))) continue;
       installed.push(path);
       if (id !== 'claude') break;
@@ -224,11 +225,12 @@ export function createCliAccounts(deps: CliAccountsDeps): CliAccounts {
   };
 }
 
-function run(file: string, args: readonly string[], options: { cwd: string }): Promise<ProbeOutcome> {
+/** `cli` is the CLI whose search path applies: `file` itself, or the one `file` (sandbox-exec) starts. */
+function run(file: string, args: readonly string[], options: { cwd: string; cli: string }): Promise<ProbeOutcome> {
   return new Promise(resolve => {
     execFile(file, [...args], {
       timeout: ACCOUNT_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-      env: scrubbedEnvironment(), cwd: options.cwd, encoding: 'utf8',
+      env: scrubbedEnvironment(process.env, options.cli), cwd: options.cwd, encoding: 'utf8',
     }, (error, stdout) => {
       const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' && (error as { killed?: boolean }).killed !== true
         ? (error as { code: number }).code : null;
@@ -251,7 +253,7 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
       }
     },
     version: async (file) => {
-      const outcome = await run(file, ['--version'], { cwd: homedir() });
+      const outcome = await run(file, ['--version'], { cwd: homedir(), cli: file });
       if (outcome.code !== 0) throw new Error('version failed');
       return outcome.stdout;
     },
@@ -259,7 +261,7 @@ export function nodeCliAccountsDeps(denyRead: string): CliAccountsDeps {
       if (profile === null) return { code: null, stdout: '' };
       const folder = await nodeFs.mkdtemp(nodePath.join(tmpdir(), 'gimpshop-account-probe-'));
       try {
-        return await run(SANDBOX_EXEC, ['-p', profile, file, ...args], { cwd: folder });
+        return await run(SANDBOX_EXEC, ['-p', profile, file, ...args], { cwd: folder, cli: file });
       } finally {
         await nodeFs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
       }

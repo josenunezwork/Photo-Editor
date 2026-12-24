@@ -1,6 +1,8 @@
 // The person's installed AI command-line tools (codex, claude, agy) and local model runners (ollama), found at
 // fixed candidate locations only. A GUI app on macOS does not inherit the login shell's PATH, so the shell never
-// searches PATH: it checks the Homebrew, npm-global and `~/.local/bin` locations derived from `homedir()`.
+// searches PATH: it checks the Homebrew, npm-global and `~/.local/bin` locations derived from `homedir()`, then the
+// default folders of nvm, fnm, Bun and pnpm and `~/.claude/local`. No shell file or variable names a folder. A file in
+// those later folders counts only when nobody but this person (or root) can change it or any folder on the way to it.
 //
 // - Detection is a `stat` of each candidate (a regular file, executable, not group- or world-writable) and one
 //   `<cli> --version` with an argument array, no shell, a 5 s timeout and the scrubbed environment `ai.ts` uses.
@@ -16,6 +18,7 @@
 //   A failed or unreadable probe withholds codex.
 
 import { execFile } from 'node:child_process';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import * as nodeFs from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -34,24 +37,110 @@ export const INHERITED_ENV_KEYS = Object.freeze(['HOME', 'USER', 'LOGNAME', 'LAN
 
 export type AiRunnerKind = DesktopAiCli | 'ollama';
 
-/** Fixed executable locations per runner, in order of preference. */
-export function candidatePaths(home: string = homedir()): Readonly<Record<AiRunnerKind, readonly string[]>> {
+/** The file questions the per-user folders need; each answers null or [] when the path cannot be read. */
+export interface CliFiles {
+  /** This person's user id. */
+  readonly uid: number;
+  readonly list: (folder: string) => readonly string[];
+  /** Follows links. */
+  readonly stat: (path: string) => { readonly isFile: boolean; readonly mode: number; readonly uid: number } | null;
+  readonly realpath: (path: string) => string | null;
+}
+
+const NODE_FILES: CliFiles = Object.freeze({
+  uid: process.getuid?.() ?? -1,
+  list: (folder: string) => { try { return readdirSync(folder); } catch { return []; } },
+  stat: (path: string) => {
+    try {
+      const info = statSync(path);
+      return { isFile: info.isFile(), mode: info.mode, uid: info.uid };
+    } catch {
+      return null;
+    }
+  },
+  realpath: (path: string) => { try { return realpathSync(path); } catch { return null; } },
+});
+
+/**
+ * Whether only this person (or root) can change what `path` names: it, every folder above it, and the same for the file
+ * its links lead to, are owned by one of them and not writable by group or others. A sticky folder (`/private/tmp`)
+ * passes, since others cannot replace this person's entries in it.
+ */
+function onlyMineToChange(path: string, files: CliFiles): boolean {
+  const real = files.realpath(path);
+  if (real === null) return false;
+  for (const start of new Set([path, real])) {
+    for (let at = start; ; at = nodePath.dirname(at)) {
+      const info = files.stat(at);
+      if (info === null || (info.uid !== files.uid && info.uid !== 0)) return false;
+      if ((info.mode & 0o022) !== 0 && (info.isFile || (info.mode & 0o1000) === 0)) return false;
+      if (at === nodePath.dirname(at)) break;
+    }
+  }
+  return true;
+}
+
+/** Node versions looked at per version manager, newest first. */
+const MAX_NODE_VERSIONS = 12;
+const NODE_VERSION = /^v\d+\.\d+\.\d+$/u;
+const CODEX_NATIVE = process.arch === 'arm64'
+  ? { pkg: 'codex-darwin-arm64', triple: 'aarch64-apple-darwin' } : { pkg: 'codex-darwin-x64', triple: 'x86_64-apple-darwin' };
+
+/**
+ * `name` in the default per-user folders of the common version managers, only where it is installed and safe to run:
+ * - nvm: `~/.nvm/versions/node/<version>/bin`;
+ * - fnm: `<base>/node-versions/<version>/installation/bin`, its three default bases;
+ * - Bun: `~/.bun/bin`; pnpm on macOS: `~/Library/pnpm/bin`, and `~/Library/pnpm` itself before pnpm 11;
+ * - claude's older local npm install: `~/.claude/local`.
+ * npm's `codex` is a script that needs `node`, so the program inside its package comes first.
+ */
+export function versionManagerPaths(home: string, name: string, files: CliFiles = NODE_FILES): readonly string[] {
+  const versions = (folder: string): string[] => files.list(folder).filter(entry => NODE_VERSION.test(entry))
+    .sort((a, b) => (newerThan(a.slice(1), b.slice(1)) ? -1 : 1)).slice(0, MAX_NODE_VERSIONS).map(entry => nodePath.join(folder, entry));
+  const fnm = [['.local', 'share', 'fnm'], ['.fnm'], ['Library', 'Application Support', 'fnm']];
+  const prefixes = [
+    ...versions(nodePath.join(home, '.nvm', 'versions', 'node')),
+    ...fnm.flatMap(base => versions(nodePath.join(home, ...base, 'node-versions'))).map(folder => nodePath.join(folder, 'installation')),
+  ];
+  const paths = prefixes.flatMap(prefix => [
+    ...(name === 'codex' ? [nodePath.join(prefix, 'lib', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', CODEX_NATIVE.pkg, 'vendor', CODEX_NATIVE.triple, 'bin', name)] : []),
+    nodePath.join(prefix, 'bin', name),
+  ]);
+  paths.push(nodePath.join(home, '.bun', 'bin', name), nodePath.join(home, 'Library', 'pnpm', 'bin', name), nodePath.join(home, 'Library', 'pnpm', name));
+  if (name === 'claude') paths.push(nodePath.join(home, '.claude', 'local', name));
+  return paths.filter(path => isSafeExecutable(files.stat(path)) && onlyMineToChange(path, files));
+}
+
+/** Executable locations per runner, in order of preference: the fixed folders, then the version managers' folders. */
+export function candidatePaths(home: string = homedir(), files: CliFiles = NODE_FILES): Readonly<Record<AiRunnerKind, readonly string[]>> {
   const local = nodePath.join(home, '.local', 'bin');
   const npmGlobal = nodePath.join(home, '.npm-global', 'bin');
   const at = (name: string, extra: readonly string[] = []) => Object.freeze([
     nodePath.join('/opt/homebrew/bin', name), nodePath.join('/usr/local/bin', name), nodePath.join(local, name), nodePath.join(npmGlobal, name), ...extra,
   ]);
   return Object.freeze({
-    codex: at('codex'),
-    claude: at('claude'),
+    codex: at('codex', versionManagerPaths(home, 'codex', files)),
+    claude: at('claude', versionManagerPaths(home, 'claude', files)),
     agy: at('agy'),
     ollama: at('ollama', ['/Applications/Ollama.app/Contents/Resources/ollama']),
   });
 }
 
-/** The environment a CLI runs with: the allowlist above from `source`, and the fixed PATH. */
-export function scrubbedEnvironment(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const env: Record<string, string> = { PATH: SCRUBBED_PATH };
+/**
+ * The search path a CLI runs with: its own folder first, so a script finds the `node` it was installed with, then the
+ * fixed PATH. The fixed PATH alone when others can change that folder or the `node` in it.
+ */
+export function cliSearchPath(file: string, files: CliFiles = NODE_FILES): string {
+  const folder = nodePath.dirname(file);
+  if (!nodePath.isAbsolute(file) || folder.includes(':') || !onlyMineToChange(folder, files)) return SCRUBBED_PATH;
+  const node = nodePath.join(folder, 'node');
+  if (files.stat(node) !== null && !onlyMineToChange(node, files)) return SCRUBBED_PATH;
+  return [folder, ...SCRUBBED_PATH.split(':').filter(entry => entry !== folder)].join(':');
+}
+
+/** The environment a CLI runs with: the allowlist above from `source`, and the fixed PATH (`cliSearchPath` of `file`). */
+export function scrubbedEnvironment(source: NodeJS.ProcessEnv = process.env, file?: string): Record<string, string> {
+  const env: Record<string, string> = { PATH: file === undefined ? SCRUBBED_PATH : cliSearchPath(file) };
   for (const key of INHERITED_ENV_KEYS) {
     const value = source[key];
     if (typeof value === 'string') env[key] = value;
@@ -245,7 +334,7 @@ export function nodeCatalogDeps(): CatalogDeps {
     probe: (file, args, timeoutMs) => new Promise((resolve, reject) => {
       execFile(file, [...args], {
         timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-        env: scrubbedEnvironment(), cwd: homedir(), encoding: 'utf8',
+        env: scrubbedEnvironment(process.env, file), cwd: homedir(), encoding: 'utf8',
       }, (error, stdout) => {
         if (error) reject(new Error('probe failed'));
         else resolve(String(stdout));
@@ -257,7 +346,7 @@ export function nodeCatalogDeps(): CatalogDeps {
         return await new Promise<string>((resolve, reject) => {
           execFile(path, [...args], {
             timeout: CODEX_TOOLS_PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: TOOLS_PROBE_OUTPUT_BUFFER, shell: false, windowsHide: true,
-            env: home === 'throwaway' ? { ...scrubbedEnvironment(), CODEX_HOME: folder } : scrubbedEnvironment(), cwd: folder, encoding: 'utf8',
+            env: home === 'throwaway' ? { ...scrubbedEnvironment(process.env, path), CODEX_HOME: folder } : scrubbedEnvironment(process.env, path), cwd: folder, encoding: 'utf8',
           }, (error, stdout) => {
             if (error) reject(new Error('probe failed'));
             else resolve(String(stdout));

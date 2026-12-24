@@ -1,8 +1,9 @@
 /** Owns one pinned Codex CLI process group and removes its private workspace before returning. */
 import { spawn } from 'node:child_process';
+import { realpathSync, statSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, open, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { generalImageModelRefusalCauseForStatus, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
@@ -41,9 +42,32 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 function active(signal: AbortSignal, deadline: number): void { if (signal.aborted || performance.now() >= deadline) throw new Error('The planner operation was cancelled.'); }
 function groupAbsent(pid: number): boolean { try { process.kill(-pid, 0); return false; } catch (error) { return isRecord(error) && error.code === 'ESRCH'; } }
 function killGroup(pid: number, signal: NodeJS.Signals): void { try { process.kill(-pid, signal); } catch (error) { if (!isRecord(error) || error.code !== 'ESRCH') throw new Error('The planner process group could not be collected.'); } }
-export function codexCliEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/** Whether only this account or root can change `path`, the folders above it, and the target of its links (sticky folders pass). */
+function onlyOwnToChange(path: string): boolean {
+  try {
+    for (const start of new Set([path, realpathSync(path)])) {
+      for (let at = start; ; at = dirname(at)) {
+        const info = statSync(at);
+        if (info.uid !== 0 && info.uid !== process.getuid?.()) return false;
+        if ((info.mode & 0o022) !== 0 && (!info.isDirectory() || (info.mode & 0o1000) === 0)) return false;
+        if (at === dirname(at)) break;
+      }
+    }
+    return true;
+  } catch { return false; }
+}
+/** `searchPath` with the CLI's own folder first, so an npm script finds the `node` it was installed with; unchanged when another account could plant one there. */
+function ownFolderFirst(searchPath: string, executable: string): string {
+  const folder = dirname(executable), node = join(folder, 'node');
+  if (!isAbsolute(executable) || folder.includes(':') || !onlyOwnToChange(folder)) return searchPath;
+  if (statSync(node, { throwIfNoEntry: false }) !== undefined && !onlyOwnToChange(node)) return searchPath;
+  return [folder, ...searchPath.split(':').filter(entry => entry !== folder)].join(':');
+}
+/** `executable` is the path the CLI was asked for by, before links: npm links `bin/codex` beside `node` to a script elsewhere. */
+export function codexCliEnvironment(source: NodeJS.ProcessEnv = process.env, executable?: string): NodeJS.ProcessEnv {
   const value: NodeJS.ProcessEnv = {};
   for (const key of ['HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS', 'CODEX_HOME']) if (source[key] !== undefined) value[key] = source[key];
+  if (executable !== undefined && value.PATH !== undefined) value.PATH = ownFolderFirst(value.PATH, executable);
   return { ...value, NO_COLOR: '1' };
 }
 export async function createCodexSubscriptionHome(workspace: string, authFile: string): Promise<string> {
@@ -62,7 +86,7 @@ export async function verifyCodexExecutable(path: string, signal: AbortSignal, d
   const now = performance.now(), probeDeadline = Math.min(deadline, now + 5000), remaining = probeDeadline - now;
   if (signal.aborted || remaining < 100) throw new Error('The planner operation was cancelled.');
   const workEnd = Math.min(now + 4500, probeDeadline - Math.min(500, remaining / 2));
-  const child = spawn(verified.path, ['--version'], { env: codexCliEnvironment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(verified.path, ['--version'], { env: codexCliEnvironment(process.env, verified.requestedPath), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', size = 0, closed = false, code: number | null = null, failed = false;
   child.stdout.on('data', (chunk: Buffer) => { size += chunk.length; if (size <= 1024) output += chunk.toString('utf8'); else failed = true; });
   child.stderr.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 1024) failed = true; });
@@ -202,7 +226,7 @@ export async function runCodexCliProcess(input: CodexProcessInput, signal: Abort
       await writeFile(imagePath, image.bytes, { mode: 0o600, flag: 'wx' });
       imagePaths.push(imagePath);
     }
-    const env = codexCliEnvironment();
+    const env = codexCliEnvironment(process.env, input.executable.requestedPath);
     if (input.authFile !== undefined) env.CODEX_HOME = await createCodexSubscriptionHome(workspace, input.authFile);
     const args = codexCliArguments({
       model: input.model, effort: input.effort, serviceTier: input.serviceTier, workspace, schemaPath, lastMessagePath, imagePaths,
