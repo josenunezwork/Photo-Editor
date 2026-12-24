@@ -409,3 +409,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 2084 | [Draft ADR: Image edits through the person's own agy sign-in](2084-draft-adr-image-edits-through-the-person-s-own-agy-sign-in.md) |
 | 2085 | [Draft ADR: the brush starts at Flow 100%](2085-draft-adr-the-brush-starts-at-flow-100.md) |
 | 2086 | [Draft ADR: Crop starts its frame when it is picked](2086-draft-adr-crop-starts-its-frame-when-it-is-picked.md) |
+| 2087 | [Draft ADR: a handle under the pointer is larger and tinted](2087-draft-adr-a-handle-under-the-pointer-is-larger-and-tinted.md) |

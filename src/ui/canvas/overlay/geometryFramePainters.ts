@@ -19,6 +19,8 @@ export interface ScreenBox {
 const FRAME_CASING = 'rgba(14,14,16,0.6)';
 const FRAME_INK = '#ffffff';
 const GRIP_LENGTH = 18;
+/** Odd, so a grip covers whole pixels round the frame's centre line. */
+const GRIP_WIDTH = { rest: 3, hover: 7, held: 9 } as const;
 /** Below this side length the middle grips would touch the corner ones, so only the corners are drawn. */
 const MIDDLE_GRIP_MIN_SIDE = 72;
 
@@ -124,7 +126,7 @@ export function drawCropFrame(context: CanvasRenderingContext2D, crop: ScreenBox
   context.strokeRect(box.x, box.y, box.w, box.h);
   context.lineCap = 'square';
   for (const { grip, points } of cropGripPaths(box)) {
-    const width = grip === held ? 5 : grip === hovered ? 4 : 3;
+    const width = grip === held ? GRIP_WIDTH.held : grip === hovered ? GRIP_WIDTH.hover : GRIP_WIDTH.rest;
     tracePath(context, points);
     context.strokeStyle = FRAME_CASING;
     context.lineWidth = width + 2;
