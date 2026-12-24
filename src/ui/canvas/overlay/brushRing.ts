@@ -1,4 +1,4 @@
-import { changedBrushValue, type BrushRingMetrics, type BrushInHand } from '@/lib/shell/brushRingMetrics';
+import { changedBrushValue, type BrushRingMetrics, type BrushInHand } from '@/lib/shell/brushCursorRing';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha } from '@/ui/canvas/overlay/canvasInk';
 import { overlayPulse, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';

@@ -284,7 +284,7 @@ import {
   type NotificationLifetime,
 } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
-import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushRingMetrics';
+import { brushRingMetrics, brushInHand, brushRingMark } from '@/lib/shell/brushCursorRing';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, numberText } from '@/lib/shell/copyFormat';

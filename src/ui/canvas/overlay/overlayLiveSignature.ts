@@ -1,4 +1,4 @@
-import type { BrushRingMark } from '@/lib/shell/brushRingMetrics';
+import type { BrushRingMark } from '@/lib/shell/brushCursorRing';
 import { toolHasFamily } from '@/model/toolRegistry';
 import type { BrushRingState } from './brushRing';
 

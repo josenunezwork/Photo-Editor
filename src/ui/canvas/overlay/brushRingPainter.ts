@@ -1,5 +1,5 @@
 /** Everything a brush tool shows at the pointer, or in the middle of the photo while the ring answers a new size off it. */
-import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushRingMetrics';
+import { brushRingMetrics, type BrushRingMark } from '@/lib/shell/brushCursorRing';
 import type { Document } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { mirrorPoints } from '@/tools/paint/symmetry';

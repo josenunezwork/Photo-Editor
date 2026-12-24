@@ -1,4 +1,4 @@
-import type { BrushRingMetrics } from '@/lib/shell/brushRingMetrics';
+import type { BrushRingMetrics } from '@/lib/shell/brushCursorRing';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 import { drawBrushRing } from './brushRing';
