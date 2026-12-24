@@ -1,5 +1,4 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
-import { DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -168,13 +167,8 @@ import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
-import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
 import { HistoryClearLoadBoundary, HistoryClearLoadFailureNotice } from '@/ui/dialogs/HistoryClearLoadBoundary';
-const MaskCommandDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MaskCommandDialog')).MaskCommandDialog }), 'Mask Properties', 'dialog', { rows: 2, title: null });
-const ClearHistoryDialog = retryableLazy(async () => ({
-  default: (await import('@/ui/dialogs/ClearHistoryDialog')).ClearHistoryDialog,
-}));
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
@@ -214,15 +208,23 @@ import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { usePanelNavigation } from './usePanelNavigation';
 import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCopy';
+import {
+  AboutDialog, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
+  DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterPreviewHost,
+  LayerMaskReviewDialogHost, LayerUngroupDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
+  NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PreferencesDialog, RecentFilesDialog,
+  RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
+  TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
+} from './menuBar/lazyMenuBarDialogs';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
-//   1. Deferred UI boundaries         — Agent Run, export, and palette code stay lazy while preload failures remain recoverable.
-//   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
-//   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
-//   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
+//   1. Deferred UI boundaries         — The Ask button, the command synonyms and the recipe data load on first use; the dialogs are menuBar/lazyMenuBarDialogs.ts.
+//   2. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
+//   3. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
 // Search for "── N." to jump.
 // A chmod-000 audit (SHAPE1 S-B, 2026-09-15) put the real reader set at 30 files; the rest are repo-wide walkers that survive any move. One of them forbids this file
 // from naming its own feature, so it is deliberately unnamed here: the agent-look feature boundary asserts that no eager shell file mentions it at all.
+// 2026-12-24 (ADR 2105): named parts of this file are in menuBar/; the ADR lists them. None of them may import this file back.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Deferred UI boundaries ────────────────────────────────────────────────
@@ -233,20 +235,6 @@ const AskTopBarButton = __AGENT_RUNS__
   ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
-// IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
-// its module graph stays out of the entry chunk. Once mounted it stays mounted
-// (Radix keeps close animations and focus return intact that way).
-const ExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ExportDialog')).ExportDialog }), 'Export', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 8 });
-const LayeredExportDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayeredExportDialog')).LayeredExportDialog }), 'Layered Export', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-32px))]', rows: 5 });
-
-// The palette remains a normal standalone install asset: this boundary removes
-// palette-only ranking, favorites, agent-offer work, and dialog presentation
-// from cold boot. `recentCommands.ts` intentionally remains eager because the
-// next-steps strip shares its MRU persistence contract.
-const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
-const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
-const OpenDocumentsHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/OpenDocumentsHost')).OpenDocumentsHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: OPEN_DOCUMENTS_COPY.title });
-
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
 // it. It loads on the first palette open, and on idle before that, so a cold
@@ -256,56 +244,8 @@ const OpenDocumentsHost = retryableSurface(async () => ({ default: (await import
 export type CommandAliasLookup = (title: string) => string | undefined;
 const importCommandAliases = () => import('@/lib/command/commandAliases');
 
-// ── 2. Dialog and recipe loaders ─────────────────────────────────────────────
-
-// The MenuBar-owned dialogs resolve from one lazy barrel
-// (`menuBarDialogs.ts`), so Rollup emits a single chunk for the group instead
-// of pinning ~55 kB of dialog source into the entry chunk of every cold boot.
-// Like ExportDialog above, the group mounts on first open and then stays
-// mounted; unlike ExportDialog, several open paths flip flags inline and two
-// dialogs are store-driven, so the render gate unions the mount latch with
-// every open request rather than trusting callbacks alone.
-const importMenuBarDialogs = () => import('@/ui/dialogs/menuBarDialogs');
-// Warm the dialog chunk once the browser is idle so the first open resolves
-// from cache (AppShell's `warmEditorSurfaces` precedent).
-const prefetchMenuBarDialogs = (): void => {
-  const warm = () => void importMenuBarDialogs().catch(() => undefined);
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(warm, { timeout: 2000 });
-  } else {
-    window.setTimeout(warm, 300);
-  }
-};
-const DocumentSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DocumentSizeDialog }), 'New Canvas', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5 });
-const NewLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewLayerDialog }), 'New Layer', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]' });
-const NewGroupDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGroupDialog }), 'New Group', 'dialog', { rows: 1 });
-const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).DuplicateLayerDialog }), 'Duplicate Layer', 'inline');
-const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
-const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
-const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
-const RotateImageDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
-const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
-const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
-const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
-const FilterDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterDialog')).FilterDialog }), 'Photo Action', 'dialog', { title: null });
-const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
-const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
-const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
-const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
-// First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
-// on their own first open, under their own Suspense and mount latch, never with the group above.
-const EditorHandoffFallbackDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/EditorHandoffFallbackDialog')).EditorHandoffFallbackDialog }), 'Editor Handoff Fallback', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5, title: 'Full Editor Report' });
-const SaveProjectAsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }), 'Save Project As');
-const PreferencesDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PreferencesDialog')).PreferencesDialog }), 'Preferences', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8 });
-const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
-const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
-const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 /** A logo lands as a mark on the photo, not over it: this share of its width or height, whichever fills first. */
 const BRAND_LOGO_SHARE = 0.4;
-const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
-const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
-// First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
-const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -316,7 +256,7 @@ const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (awai
 // clipboard writes.
 const importAutomationRecipes = () => import('@/lib/automation/recipe/recipes');
 
-// ── 3. Catalog metadata and helpers ──────────────────────────────────────────
+// ── 2. Catalog metadata and helpers ──────────────────────────────────────────
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -552,7 +492,7 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
   actions?.showToast(geometryEditNotReadyMessage, 'refused');
 }
 
-// ── 4. Command and rendering closure ─────────────────────────────────────────
+// ── 3. Command and rendering closure ─────────────────────────────────────────
 
 /**
  * One menu of the bar. The trigger keeps its identity across renders, so the
