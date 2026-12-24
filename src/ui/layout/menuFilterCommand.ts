@@ -6,7 +6,7 @@ import { isEditorCommandParameters } from '@/lib/automation/recipe/editorCommand
  * command names no selection of its own, so it never inherits a leftover selection on the open
  * document); ordinary menu gestures open the filter window.
  */
-export function menuPhotoActionCommand(
+export function menuFilterCommand(
   actions: Partial<WholeLayerFilterActions> | null,
   open: (method: string, label: string) => void,
   method: keyof WholeLayerFilterActions,

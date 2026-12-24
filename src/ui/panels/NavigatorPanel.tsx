@@ -8,7 +8,6 @@ import {
   navigatorViewSummary,
   type NavigatorRect,
 } from '@/lib/shell/navigator';
-import { canvasHudZoomActionLabel, canvasHudZoomActionTooltip } from '@/lib/shell/canvasHud';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import {
@@ -171,12 +170,12 @@ export function NavigatorPanel() {
     tooltip: viewportZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
   const zoomOutMeta = {
-    label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+    label: viewportZoomActionLabel('zoom-out', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
   };
   const zoomInMeta = {
-    label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+    label: viewportZoomActionLabel('zoom-in', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const canFitSelection = hasDocument && selectionBounds !== null;
   const canFitLayer = hasDocument && fitLayerState === 'fits';

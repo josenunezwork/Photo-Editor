@@ -9,7 +9,7 @@ import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, recordedWrite } from '@/state/projectChangeOrder';
+import { newestProjectChange, recordedWrite } from '@/state/projectUndoStack';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { clearSelectedProductDetails } from './organization-lazy/ProjectProductListDialog';
 import { captureProjectDocumentTargets } from './projectDocumentBatch';

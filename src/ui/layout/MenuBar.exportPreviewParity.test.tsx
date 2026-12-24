@@ -62,8 +62,8 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
 }));
 vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
-vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
-  CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null,
+vi.mock('@/ui/canvas/overlay/NextStepsStrip', () => ({
+  NEXT_STEPS_STRIP_PORTAL_ID: 'test-contextual-actions', NextStepsStrip: () => null,
 }));
 
 import { MenuBar } from './MenuBar';

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';

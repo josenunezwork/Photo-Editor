@@ -1,7 +1,7 @@
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { invertedChange, type ProjectChange, type ProjectChangeField, type ProjectChangeUndo } from '@/lib/library/projectChangeUndo';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectChangeOrder';
+import { newestProjectChange, retireProjectChange, settleProjectRedo, takeBackProjectChange } from '@/state/projectUndoStack';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 
 const MARKS = { done: COPY.marksUndone, again: COPY.marksNothingToUndo };

@@ -7,7 +7,7 @@ import {
   type RecentFileEntry,
   recentFilesClearSummary,
   rememberRecentFile,
-} from './recent';
+} from './recentFiles';
 import { filterRecentFiles, recentFilesEmptyState, recentFilesOverviewMeta } from './recentFilesCopy';
 
 const mixedEntries: RecentFileEntry[] = [

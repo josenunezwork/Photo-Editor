@@ -1,23 +1,23 @@
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 
-export interface DocumentNavigatorResult {
+export interface OpenDocumentsResult {
   tab: DocumentTabSummary;
   ordinal: number;
 }
 
-export function documentNavigatorResults(tabs: readonly DocumentTabSummary[], query: string, unsavedOnly: boolean): DocumentNavigatorResult[] {
+export function openDocumentsResults(tabs: readonly DocumentTabSummary[], query: string, unsavedOnly: boolean): OpenDocumentsResult[] {
   const needle = query.trim().toLocaleLowerCase();
   return labeledDocumentTabs(tabs).map((tab, index) => ({ tab, ordinal: index + 1 }))
     .filter(({ tab }) => tab.kind === 'document' && (!unsavedOnly || tab.dirty) && tab.title.toLocaleLowerCase().includes(needle));
 }
 
-export function initialDocumentNavigatorSelection(results: readonly DocumentNavigatorResult[], activeTabId: string | null): string | null {
+export function initialOpenDocumentsSelection(results: readonly OpenDocumentsResult[], activeTabId: string | null): string | null {
   return results.find(({ tab }) => tab.id === activeTabId)?.tab.id ?? results[0]?.tab.id ?? null;
 }
 
 export function navigateDocumentResults(
-  results: readonly DocumentNavigatorResult[],
+  results: readonly OpenDocumentsResult[],
   selectedId: string | null,
   key: string,
   modified: boolean,

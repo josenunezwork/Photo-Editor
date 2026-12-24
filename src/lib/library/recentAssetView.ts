@@ -5,7 +5,7 @@
  * vitest env.
  */
 
-import type { RecentFileEntry } from '@/lib/recent/recent';
+import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 import type { LibraryDocumentFolderSource, LibraryDocumentRef, LibraryProject, RecentAsset } from './types';

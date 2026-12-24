@@ -1,4 +1,4 @@
-import { changedBrushValue, type BrushCursorMetrics, type BrushInHand } from '@/lib/shell/brushCursor';
+import { changedBrushValue, type BrushRingMetrics, type BrushInHand } from '@/lib/shell/brushRingMetrics';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha } from '@/ui/canvas/overlay/canvasInk';
 import { overlayPulse, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
@@ -7,7 +7,7 @@ import { MOTION_MS } from '@/ui/primitives/motion';
 import { brushRingCopy } from './brushRingCopy';
 
 /** What a brush tool shows at the pointer besides its ring. Replaced, never mutated: the overlay compares it by identity. */
-export interface BrushHud {
+export interface BrushRingState {
   /** A size or hardness drag in progress: the ring fills with the dab's softness and the value sits beside it. */
   readonly adjusting: { readonly label: string; readonly hardness: number; readonly linear: boolean } | null;
   /** Where a smoothed stroke has reached, in document pixels, while it catches up with the pointer. */
@@ -32,7 +32,7 @@ const ANSWER_HOLD_MS = 700;
 /** The brush as last seen, and the answer its latest change is owed. Kept in a ref, because every change re-runs the overlay effect. */
 export interface BrushRingAnswer {
   brush: BrushInHand | null;
-  adjusting: BrushHud['adjusting'];
+  adjusting: BrushRingState['adjusting'];
   /** `performance.now()` at the change: the only clock under reduce motion, where a pulse is over at once. */
   at: number;
 }
@@ -120,7 +120,7 @@ export function brushFalloff(distance: number, hardness: number, linear = false)
 }
 
 /** The stamp's outline, `grow` pixels outside its edge: a circle, or the turned oval of a non-square image tip. */
-function traceBrush(context: CanvasRenderingContext2D, center: LocalPoint, { outerRadius, ellipse }: BrushCursorMetrics, grow: number): void {
+function traceBrush(context: CanvasRenderingContext2D, center: LocalPoint, { outerRadius, ellipse }: BrushRingMetrics, grow: number): void {
   context.beginPath();
   if (ellipse) context.ellipse(center.x, center.y, ellipse.radiusX + grow, ellipse.radiusY + grow, ellipse.angle, 0, Math.PI * 2);
   else context.arc(center.x, center.y, outerRadius + grow, 0, Math.PI * 2);
@@ -129,8 +129,8 @@ function traceBrush(context: CanvasRenderingContext2D, center: LocalPoint, { out
 export function drawBrushFalloff(
   context: CanvasRenderingContext2D,
   center: LocalPoint,
-  metrics: BrushCursorMetrics,
-  adjusting: NonNullable<BrushHud['adjusting']>,
+  metrics: BrushRingMetrics,
+  adjusting: NonNullable<BrushRingState['adjusting']>,
   ink: (alpha: number) => string,
 ): void {
   const fill = context.createRadialGradient(center.x, center.y, 0, center.x, center.y, metrics.outerRadius);
@@ -150,11 +150,11 @@ export function drawBrushFalloff(
 export function drawBrushRing(
   context: CanvasRenderingContext2D,
   center: LocalPoint,
-  metrics: BrushCursorMetrics,
+  metrics: BrushRingMetrics,
   light: (alpha: number) => string,
 ): void {
   if (metrics.outerRadius < BRUSH_RING_MIN_RADIUS) return;
-  const outline = (ring: BrushCursorMetrics, grow: number, stroke: string) => {
+  const outline = (ring: BrushRingMetrics, grow: number, stroke: string) => {
     context.strokeStyle = stroke;
     traceBrush(context, center, ring, grow);
     context.stroke();

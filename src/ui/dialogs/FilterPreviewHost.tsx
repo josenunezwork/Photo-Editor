@@ -18,21 +18,21 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
-import { cropPixels, LOUPE_FILTERS, LOUPE_HEIGHT, LOUPE_WIDTH, loupeRegion, mostDetailedPoint, type PixelSize } from './photoActionLoupePlan';
-import { openPhotoActionCanvasPreview, type PhotoActionCanvasPreview } from './photoActionCanvasPreview';
-import { PhotoActionLoupe } from './PhotoActionLoupe';
+import { cropPixels, LOUPE_FILTERS, LOUPE_HEIGHT, LOUPE_WIDTH, loupeRegion, mostDetailedPoint, type PixelSize } from './filterDialogLoupePlan';
+import { openFilterCanvasPreview, type FilterCanvasPreview } from './filterDialogCanvasPreview';
+import { FilterLoupe } from './FilterLoupe';
 import {
   downsamplePreviewRgba,
   drawsPixelMarks,
   leastPreviewEdge,
   paintPreviewPixels,
-  scalePhotoActionPreviewParams,
+  scaleFilterPreviewParams,
   type PreviewFrame,
-} from './photoActionPreviewParams';
-import { photoActionPresets, photoActionPresetValues, WHOLE_PICTURE_PRESETS, type PhotoActionPreset } from './photoActionPresets';
-import { whenPhotoActionApplyEnds } from './photoActionSessionMemory';
-import { PhotoActionValuesContext } from './photoActionSharedState';
-import { createPhotoVeil, type PhotoVeil } from './photoActionVeil';
+} from './filterDialogPreviewParams';
+import { filterDialogPresets, filterDialogPresetValues, WHOLE_PICTURE_PRESETS, type FilterDialogPreset } from './filterDialogPresets';
+import { whenFilterApplyEnds } from './filterDialogSessionMemory';
+import { FilterDialogValuesContext } from './filterDialogSharedState';
+import { createPhotoVeil, type PhotoVeil } from './filterDialogVeil';
 import { isOverCanvas, isPhotoSheetBackdrop } from './photoSheet';
 
 const REFINED_MAX_EDGE = 640;
@@ -223,7 +223,7 @@ function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAi
  * A filter a crop can reproduce exactly also gets a 1:1 view beside it, because the small copy hides what a detail
  * filter does. The small preview then picks the area; one Before button switches both.
  */
-export function PhotoActionPreviewHost({
+export function FilterPreviewHost({
   createWorkerHost = defaultCreateWorkerHost,
   label,
   method,
@@ -234,7 +234,7 @@ export function PhotoActionPreviewHost({
   readonly method: string;
   readonly values: EditorCommandParameters;
 }) {
-  const port = useContext(PhotoActionValuesContext);
+  const port = useContext(FilterDialogValuesContext);
   // The preset under the pointer, shown on the photo until the pointer leaves it.
   const [hovered, setHovered] = useState<EditorCommandParameters | null>(null);
   const values = hovered ?? chosenValues;
@@ -257,7 +257,7 @@ export function PhotoActionPreviewHost({
   const inFlightTierRef = useRef<PreviewTier | null>(null);
   const latestValuesRef = useRef(values);
   /** Set while the preview is drawn on the photo; null while the dialog's own small picture shows it. */
-  const onPhotoRef = useRef<PhotoActionCanvasPreview | null>(null);
+  const onPhotoRef = useRef<FilterCanvasPreview | null>(null);
   const veilRef = useRef<PhotoVeil | null>(null);
   /** What the filter last cost per pixel, which picks the size a drag previews at. */
   const costRef = useRef<number | null>(null);
@@ -372,7 +372,7 @@ export function PhotoActionPreviewHost({
         : photoTier(latestBuffers, nextJob, costRef.current);
       const { coverage } = source;
       const previewEdge = Math.max(source.width, source.height);
-      const scaledParams = scalePhotoActionPreviewParams(
+      const scaledParams = scaleFilterPreviewParams(
         nextJob.method,
         nextJob.values,
         latestBuffers.sourceLongEdge,
@@ -460,7 +460,7 @@ export function PhotoActionPreviewHost({
       setOnPhoto(false);
       veilRef.current?.setWorking(false);
     };
-    const canvasPreview = openPhotoActionCanvasPreview(actionsRef.current?.previewTransientDocument, lost);
+    const canvasPreview = openFilterCanvasPreview(actionsRef.current?.previewTransientDocument, lost);
     const sampled = actionsRef.current?.sampleActiveLayerPixels?.(canvasPreview ? screenEdge() : REFINED_MAX_EDGE) ?? null;
     costRef.current = null;
     sharpForRef.current = null;
@@ -500,7 +500,7 @@ export function PhotoActionPreviewHost({
       veil?.setBefore(false);
       const sheen = window.setTimeout(() => veil?.setWorking(true), APPLY_SHEEN_DELAY_MS);
       const end = () => { window.clearTimeout(sheen); shown?.dispose(); veil?.dispose(); };
-      if (!shown || !whenPhotoActionApplyEnds(end)) end();
+      if (!shown || !whenFilterApplyEnds(end)) end();
     };
   }, [method]);
 
@@ -690,7 +690,7 @@ export function PhotoActionPreviewHost({
     </div>
   );
 
-  const presets = port ? photoActionPresets(method) : [];
+  const presets = port ? filterDialogPresets(method) : [];
   // One row whatever the filter, so Before stands in the same place in every dialog.
   const canCompare = previewState.ready && previewError === null;
   const heading = (
@@ -713,7 +713,7 @@ export function PhotoActionPreviewHost({
     </div>
   );
   const presetRow = port && presets.length > 0 ? (
-    <PhotoActionPresetRow
+    <FilterPresetRow
       createWorkerHost={createWorkerHost}
       method={method}
       onHover={setHovered}
@@ -745,7 +745,7 @@ export function PhotoActionPreviewHost({
   const read = actions?.readActiveLayerPixels;
   const detail = loupe && read ? (
     <div className="relative touch-none cursor-grab active:cursor-grabbing" {...loupeDrag}>
-      <PhotoActionLoupe
+      <FilterLoupe
         before={comparingOriginal}
         center={loupe.center}
         coverage={() => fullSizeCoverage(method, loupe.photo)}
@@ -836,12 +836,12 @@ async function tileSource(
 }
 
 /** The filter's starting points as small pictures of this photo. Under the pointer one shows on the photo; a click keeps it. */
-function PhotoActionPresetRow({ createWorkerHost, method, onHover, onPick, presets, ready, values }: {
+function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, ready, values }: {
   readonly createWorkerHost: () => Promise<WholeLayerFilterWorkerHost>;
   readonly method: string;
   readonly onHover: (values: EditorCommandParameters | null) => void;
   readonly onPick: (values: EditorCommandParameters) => void;
-  readonly presets: readonly PhotoActionPreset[];
+  readonly presets: readonly FilterDialogPreset[];
   /** The main preview has its first frame, so the pictures no longer hold it up. */
   readonly ready: boolean;
   readonly values: EditorCommandParameters;
@@ -869,7 +869,7 @@ function PhotoActionPresetRow({ createWorkerHost, method, onHover, onPick, prese
         const { frame } = source;
         const outcome = await host.run({
           coverage: 'whole', height: frame.height, identity: host.nextIdentity('photo-action-preset', method, 0), method,
-          params: scalePhotoActionPreviewParams(method, photoActionPresetValues(method, preset, {}), source.sourceLongEdge, source.longEdge),
+          params: scaleFilterPreviewParams(method, filterDialogPresetValues(method, preset, {}), source.sourceLongEdge, source.longEdge),
           pixels: new Uint8ClampedArray(frame.data), width: frame.width,
         });
         if (stopped) break;
@@ -888,7 +888,7 @@ function PhotoActionPresetRow({ createWorkerHost, method, onHover, onPick, prese
   return (
     <div className="grid grid-cols-4 gap-1.5" onPointerLeave={() => onHover(null)} role="group" aria-label="Presets">
       {presets.map((preset, index) => {
-        const own = photoActionPresetValues(method, preset, values);
+        const own = filterDialogPresetValues(method, preset, values);
         const chosen = Object.keys(own).every((name) => own[name] === values[name]);
         return (
           <button

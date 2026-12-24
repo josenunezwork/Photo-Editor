@@ -4,8 +4,8 @@ vi.mock('@/lib/library/libraryDb', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/library/libraryDb')>()),
   clearRecentAssets: vi.fn(async () => true),
 }));
-vi.mock('@/lib/recent/recent', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/recent/recent')>()),
+vi.mock('@/lib/recent/recentFiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/recent/recentFiles')>()),
   clearRecentFiles: vi.fn(() => true),
 }));
 

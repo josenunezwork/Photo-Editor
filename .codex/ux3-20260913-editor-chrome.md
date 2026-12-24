@@ -297,7 +297,7 @@ colour utilities that emit no CSS.
 
 Owns: `src/ui/layout/StatusBar.tsx`, `StatusBar.test.tsx`,
 `src/lib/shell/toolOptionControls.ts`, `src/lib/shell/toolStatus.test.ts`,
-`src/lib/shell/statusBar.ts`, `src/lib/shell/toolHints.ts`,
+`src/lib/shell/statusBar.ts`, `src/lib/shell/statusHints.ts`,
 `src/ui/layout/ToolOptionsBar.tsx`, `ToolOptionsBar.test.tsx` and 2 more.
 Docs to apply at integration: docs/manual/accessibility.md — add the tool-switch
 announcement to the 'What a screen reader is told' section, which currently lists five
@@ -860,6 +860,6 @@ verbatim so the spec stays the historical record the playbook requires.
 > deliberately.** The new cheat-sheet rows use `Alt+click`, as the brief specified and as the
 > sheet's own chord column requires — every other chord in that column joins with `+`, including
 > the existing `Shift+drag`. Product prose spells the same gesture `Alt-click`
-> (`src/lib/shell/toolHints.ts:69,77,141,145`; `src/lib/shell/toolOptionControls.ts:103,677,1042`). The
+> (`src/lib/shell/statusHints.ts:69,77,141,145`; `src/lib/shell/toolOptionControls.ts:103,677,1042`). The
 > split is column-vs-prose, not drift, and the `option`→`alt` search alias means a reader finds
 > the rows by either name. Flagged for lane C / root in case the round wants one spelling.

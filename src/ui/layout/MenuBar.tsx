@@ -12,7 +12,7 @@ import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import { projectChangeName } from '@/lib/library/projectChangeNames';
-import { useProjectSteps } from '@/state/projectChangeOrder';
+import { useProjectSteps } from '@/state/projectUndoStack';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
@@ -21,7 +21,7 @@ import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { NO_MENU_ICON, useMenuIcons } from '@/ui/layout/menuBar/useMenuIcons';
 import { foldRefusedSubmenu, menuFamily, refusedWhole } from '@/ui/layout/menuBar/menuFamilies';
-import { photoActionTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
+import { filterTitle, plainRowOriginalLabel, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -56,10 +56,10 @@ import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { canvasDraftRedoLabel, canvasDraftUndoLabel, canvasPathIsOpen, redoCanvasDraft, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
-  contextualActionBarVisibilityMeta,
-  runContextualActionBarSuggestion,
-  toolHidesContextualActionBar,
-} from '@/lib/shell/contextualActionBar';
+  nextStepsStripVisibilityMeta,
+  runNextStepsStripSuggestion,
+  toolHidesNextStepsStrip,
+} from '@/lib/shell/nextStepsStrip';
 import { resolveContextualCommands, selectionCoversWholeCanvas } from '@/lib/shell/contextualCommands';
 import { currentAppliedEffect } from '@/lib/shell/lastAppliedEffect';
 import {
@@ -102,7 +102,7 @@ import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext'
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
-import { endPhotoActionApply, rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
+import { endFilterApply, rememberedFilterDialogValues } from '@/ui/dialogs/filterDialogSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
@@ -129,7 +129,7 @@ import { REPEAT_LAST_FILTER_COPY, recordAppliedPhotoAction, repeatLastFilter, re
 import { HISTOGRAM_COPY } from '@/lib/shell/autoEnhanceCopy';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
-import { recentFilesClearSummary } from '@/lib/recent/recent';
+import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { RECENT_FILES_COPY } from '@/ui/layout/menuBar/recentFilesCopy';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText, savedPaletteReceiptMessage } from '@/lib/shell/savedColors';
@@ -137,7 +137,7 @@ import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import { selectionStatusCopyText } from '@/lib/selection/selectionHud';
+import { selectionStatusCopyText } from '@/lib/selection/selectionBarCopy';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
@@ -151,7 +151,7 @@ import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
-import { ContextualActionBarMount } from '@/ui/canvas/overlay/ContextualActionBarMount';
+import { NextStepsStripMount } from '@/ui/canvas/overlay/NextStepsStripMount';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -160,12 +160,12 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
-import { TopBarBrand, TopBarLaunchers } from '@/ui/layout/TopBarParts';
+import { TopBar } from '@/ui/layout/TopBar';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { menuPhotoActionCommand } from './menuPhotoActionCommand';
+import { menuFilterCommand } from './menuFilterCommand';
 import type { WholeLayerFilterActions } from '@/ui/canvas/pixelOps/wholeLayerFilterActions';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
-import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
+import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -209,9 +209,9 @@ import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
-import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
-import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } from './DocumentNavigatorLoadBoundary';
+import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
+import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
+import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { usePanelNavigation } from './usePanelNavigation';
 import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCopy';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -229,8 +229,8 @@ import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCo
 
 // The shipped keyless Agent Run shortcut is independently gated from the
 // dev-only companion; its workspace boundary remains lazy in AutomationPanel.
-const LocalAgentRunShortcut = __AGENT_RUNS__
-  ? retryableSurface(async () => ({ default: (await import('@/ui/layout/LocalAgentRunShortcut')).LocalAgentRunShortcut }), 'Ask', 'inline')
+const AskTopBarButton = __AGENT_RUNS__
+  ? retryableSurface(async () => ({ default: (await import('@/ui/layout/AskTopBarButton')).AskTopBarButton }), 'Ask', 'inline')
   : null;
 
 // IMP13 Lane B — the export dialog mounts on first open instead of at boot, so
@@ -242,10 +242,10 @@ const LayeredExportDialog = retryableSurface(async () => ({ default: (await impo
 // The palette remains a normal standalone install asset: this boundary removes
 // palette-only ranking, favorites, agent-offer work, and dialog presentation
 // from cold boot. `recentCommands.ts` intentionally remains eager because the
-// contextual action bar shares its MRU persistence contract.
+// next-steps strip shares its MRU persistence contract.
 const CommandPalette = retryableSurface(async () => ({ default: (await import('@/ui/layout/CommandPalette')).CommandPalette }), 'Search Commands', 'dialog', { frameClass: 'fixed left-1/2 top-[12vh] z-dialog flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 8, title: null });
 const MarketplaceBatchDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/marketplace-batch-lazy/MarketplaceBatchDialog')).MarketplaceBatchDialog }), 'Marketplace Batch', 'dialog', { widthClass: 'w-[min(760px,calc(100vw-24px))]', rows: 6 });
-const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
+const OpenDocumentsHost = retryableSurface(async () => ({ default: (await import('@/ui/layout/OpenDocumentsHost')).OpenDocumentsHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: OPEN_DOCUMENTS_COPY.title });
 
 // The curated synonym table is ~24 kB of pure search data that only ranks
 // command palette matches — nothing renders it and nothing outside search reads
@@ -287,8 +287,8 @@ const RotateImageDialog = retryableSurface(async () => ({ default: (await import
 const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
-const PhotoActionDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionDialog')).PhotoActionDialog }), 'Photo Action', 'dialog', { title: null });
-const PhotoActionPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PhotoActionPreviewHost')).PhotoActionPreviewHost }), 'Photo Action Preview', 'inline');
+const FilterDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterDialog')).FilterDialog }), 'Photo Action', 'dialog', { title: null });
+const FilterPreviewHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FilterPreviewHost')).FilterPreviewHost }), 'Photo Action Preview', 'inline');
 const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
 const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
@@ -652,7 +652,7 @@ export function MenuBar() {
   const saveAsSource = useRef<ReturnType<NonNullable<typeof actions>['readProjectSaveDestination']> | null>(null);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   // A boolean, not the tool: the menu bar must not re-render on every tool switch.
-  const activeToolHidesActionBar = useEditorStore((state) => toolHidesContextualActionBar(state.activeTool));
+  const activeToolHidesActionBar = useEditorStore((state) => toolHidesNextStepsStrip(state.activeTool));
   const dirty = useEditorStore((state) => state.dirty);
   const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
@@ -799,8 +799,8 @@ export function MenuBar() {
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
-  const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
-    loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
+  const { visit: openDocumentsVisit, showOpenDocuments, closeOpenDocuments,
+    loadFailed: openDocumentsLoadFailed, failOpenDocumentsLoad, dismissOpenDocumentsLoadFailure } = useOpenDocumentsLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
   const rememberCommandPaletteSearch = useCallback((snapshot: CommandPaletteSearchSnapshot | null) => {
     commandPaletteSearchRef.current = snapshot;
@@ -891,13 +891,13 @@ export function MenuBar() {
    * dialog is descriptor-driven, so there is nothing filter-specific to hold here beyond which
    * filter it is and the values the operator has moved so far.
    */
-  const [photoAction, setPhotoAction] = useState<{ method: string; label: string } | null>(null);
-  const [photoActionValues, setPhotoActionValues] = useState<EditorCommandParameters>({});
+  const [filterDialog, setFilterDialog] = useState<{ method: string; label: string } | null>(null);
+  const [filterDialogValues, setFilterDialogValues] = useState<EditorCommandParameters>({});
 
   /** Opens the parameter dialog for one photo action, seeded with what was last applied for it this session, else its defaults. */
-  const openPhotoAction = useCallback((method: string, label: string) => {
-    setPhotoActionValues(rememberedPhotoActionValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
-    setPhotoAction({ method, label });
+  const openFilterDialog = useCallback((method: string, label: string) => {
+    setFilterDialogValues(rememberedFilterDialogValues(method) ?? { ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}) });
+    setFilterDialog({ method, label });
   }, []);
 
   /**
@@ -907,17 +907,17 @@ export function MenuBar() {
    * leaving the dialog mounted would freeze it visibly mid-dismiss rather than handing the canvas
    * its spinner.
    */
-  const submitPhotoAction = useCallback(() => {
-    const open = photoAction;
+  const submitFilterDialog = useCallback(() => {
+    const open = filterDialog;
     if (!open) return;
-    const values = photoActionValues;
-    setPhotoAction(null);
+    const values = filterDialogValues;
+    setFilterDialog(null);
     const filterActions = actions as Partial<WholeLayerFilterActions> | null;
     const run = filterActions?.[open.method as keyof WholeLayerFilterActions];
     void Promise.resolve(run?.(undefined, values, 'selection')).then((outcome) => {
-      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
-    }).finally(endPhotoActionApply);
-  }, [actions, photoAction, photoActionValues]);
+      if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, filterTitle(open.label), values);
+    }).finally(endFilterApply);
+  }, [actions, filterDialog, filterDialogValues]);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -982,7 +982,7 @@ export function MenuBar() {
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
-    || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
+    || colorRangeDialogOpen || recentDialogOpen || filterDialog !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen || layerUngroupReviewOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
@@ -2688,11 +2688,11 @@ export function MenuBar() {
       disabledReason: bakedFilterRefusal,
     };
     const denoiseItem: DropdownItem = {
-      label: DENOISE_PHOTO_ACTION_COPY.title + '…',
+      label: DENOISE_FILTER_COPY.title + '…',
       opensDialog: true,
       ...bakedFilterAvailability,
-      disabledReason: bakedFilterRefusal ?? (canCutPixels ? undefined : paletteDisabledReason('Image', DENOISE_PHOTO_ACTION_COPY.title)),
-      onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'denoiseImage', DENOISE_PHOTO_ACTION_COPY.title),
+      disabledReason: bakedFilterRefusal ?? (canCutPixels ? undefined : paletteDisabledReason('Image', DENOISE_FILTER_COPY.title)),
+      onSelect: menuFilterCommand(actions, openFilterDialog, 'denoiseImage', DENOISE_FILTER_COPY.title),
     };
 
     const allPanelsItem: DropdownItem = { commandId: 'editor.view.toggle-panels', label: 'All Panels', checked: showPanels, standaloneToggle: true, onSelect: togglePanels };
@@ -3198,38 +3198,38 @@ export function MenuBar() {
           {
             label: 'Repair & Detail',
             children: [
-              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
-              { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'dehazeImage', 'Dehaze') },
+              { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
+              { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
               { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
                 disabled: !canCutPixels || !hasMatchColorReference,
                 disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
                 onSelect: () => actions?.openMatchColorReference() },
               { label: 'Match Color to Layer Below', ...bakedFilterAvailability, disabled: bakedFilterAvailability.disabled || !hasRasterBelow, onSelect: () => actions?.matchColorToBelow() },
-              { label: 'Surface Blur…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'surfaceBlur', 'Surface Blur') },
+              { label: 'Surface Blur…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'surfaceBlur', 'Surface Blur') },
               denoiseItem,
-              { label: 'Retinex (MSRCR)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'retinexImage', 'Retinex (MSRCR)') },
-              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
-              { label: 'Total Variation Denoise…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'tvDenoise', 'Total Variation Denoise') },
-              { label: 'Median Filter…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'medianDenoise', 'Median Filter') },
+              { label: 'Retinex (MSRCR)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'retinexImage', 'Retinex (MSRCR)') },
+              { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
+              { label: 'Total Variation Denoise…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'tvDenoise', 'Total Variation Denoise') },
+              { label: 'Median Filter…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'medianDenoise', 'Median Filter') },
               { label: 'Equalize', ...bakedFilterAvailability, onSelect: () => actions?.equalizeImage() },
             ],
           },
           {
             label: 'Artistic',
             children: [
-              { label: 'Pixel Sort…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelSortImage', 'Pixel Sort') },
-              { label: 'Quantize Colors…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'quantizeColors', 'Quantize Colors') },
-              { label: 'Superpixel Mosaic…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'superpixelMosaic', 'Superpixel Mosaic') },
-              { label: 'Low Poly…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'lowPolyImage', 'Low Poly') },
-              { label: 'Ink Sketch (XDoG)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'inkSketch', 'Ink Sketch (XDoG)') },
-              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'stippleImage', 'Stipple (Weighted Voronoi)') },
-              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
-              { label: 'CMYK Halftone…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'halftoneImage', 'CMYK Halftone') },
-              { label: 'Crosshatch Sketch…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'crosshatchImage', 'Crosshatch Sketch') },
-              { label: 'Pixel Art…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'pixelArtImage', 'Pixel Art') },
+              { label: 'Pixel Sort…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'pixelSortImage', 'Pixel Sort') },
+              { label: 'Quantize Colors…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'quantizeColors', 'Quantize Colors') },
+              { label: 'Superpixel Mosaic…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'superpixelMosaic', 'Superpixel Mosaic') },
+              { label: 'Low Poly…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'lowPolyImage', 'Low Poly') },
+              { label: 'Ink Sketch (XDoG)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'inkSketch', 'Ink Sketch (XDoG)') },
+              { label: 'Stipple (Weighted Voronoi)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'stippleImage', 'Stipple (Weighted Voronoi)') },
+              { label: 'Painterly (Anisotropic Kuwahara)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'oilPaintImage', 'Painterly (Anisotropic Kuwahara)') },
+              { label: 'CMYK Halftone…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'halftoneImage', 'CMYK Halftone') },
+              { label: 'Crosshatch Sketch…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'crosshatchImage', 'Crosshatch Sketch') },
+              { label: 'Pixel Art…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'pixelArtImage', 'Pixel Art') },
               { label: '-' },
-              { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'cannyEdges', 'Canny Edges') },
-              { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'generateNormalMap', 'Normal Map') },
+              { label: 'Canny Edges…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'cannyEdges', 'Canny Edges') },
+              { label: 'Normal Map…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'generateNormalMap', 'Normal Map') },
             ],
           },
           { label: '-' },
@@ -3257,7 +3257,7 @@ export function MenuBar() {
         paletteOnly: [
           // Filter ▸ Stylize ▸ Dither is the one Dither row in the menus; the baked Floyd–Steinberg
           // pass keeps its command id for the palette, search and saved recipes.
-          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuPhotoActionCommand(actions, openPhotoAction, 'ditherImage', 'Dither (Floyd–Steinberg)') },
+          { label: 'Dither (Floyd–Steinberg)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'ditherImage', 'Dither (Floyd–Steinberg)') },
         ],
       },
       {
@@ -4120,10 +4120,10 @@ export function MenuBar() {
           },
           {
             commandId: 'editor.window.open-documents',
-            label: DOCUMENT_NAVIGATOR_COPY.menuLabel,
+            label: OPEN_DOCUMENTS_COPY.menuLabel,
             opensDialog: true,
             sideEffect: 'view',
-            onSelect: openDocumentNavigator,
+            onSelect: showOpenDocuments,
           },
           creativeStudioItem(),
           { label: '-' },
@@ -4239,10 +4239,10 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
+    openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openFilterDialog,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
-    openDocumentNavigator,
+    showOpenDocuments,
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redoLabel, redoNewest, resetLayerTransform, revertRefusal,
@@ -4557,7 +4557,7 @@ export function MenuBar() {
   const documentSelection = document?.selection;
   const selectionCoversCanvas = useMemo(() => selectionCoversWholeCanvas(documentSelection), [documentSelection]);
   // Also memoized: it scans the whole ~330-command list, and a fresh array
-  // every render would make the suggestion strip re-render for nothing.
+  // every render would make the next-steps strip re-render for nothing.
   const contextualSuggestions = useMemo(() => (experienceMode === 'essentials'
     ? resolveContextualCommands({
         activeLayerLocked: activeLayer?.locked ?? false,
@@ -4573,7 +4573,7 @@ export function MenuBar() {
     activeLayer, dirty, documentStartContext, experienceMode, hasDocument, hasSelection, hubScopedPaletteCommands,
     newestChangeLabel, selectedLayerIds.length, selectionCoversCanvas,
   ]);
-  const contextualActionBarVisible = contextualActionBarVisibilityMeta({
+  const nextStepsStripVisible = nextStepsStripVisibilityMeta({
     activeToolHidesBar: activeToolHidesActionBar,
     commandCenterOpen: commandPaletteOpen,
     experienceMode,
@@ -4607,8 +4607,8 @@ export function MenuBar() {
     () => commandNeedsFullPhoto(command.group, command.id, command.automation?.sideEffect),
   );
   const menuAdmission = useStableHandlers({ admitMenuItem });
-  const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
-    if (admitPaletteCommand(suggestion.command)) runContextualActionBarSuggestion(suggestion);
+  const runNextStep = (suggestion: (typeof contextualSuggestions)[number]) => {
+    if (admitPaletteCommand(suggestion.command)) runNextStepsStripSuggestion(suggestion);
   };
 
   // Register the Hub-scoped list so automation can describe commands even when
@@ -4740,14 +4740,14 @@ export function MenuBar() {
       {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} onLoadClose={closeMaskCommand} /></Suspense> : null}
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
-      {documentNavigatorVisit ? (
-        <DocumentNavigatorLoadBoundary key={documentNavigatorVisit.id} visit={documentNavigatorVisit} onFailure={failDocumentNavigatorLoad}>
+      {openDocumentsVisit ? (
+        <OpenDocumentsLoadBoundary key={openDocumentsVisit.id} visit={openDocumentsVisit} onFailure={failOpenDocumentsLoad}>
           <Suspense fallback={null}>
-            <DocumentNavigatorHost onLoadClose={() => closeDocumentNavigator(documentNavigatorVisit)} visit={documentNavigatorVisit} onClose={closeDocumentNavigator} />
+            <OpenDocumentsHost onLoadClose={() => closeOpenDocuments(openDocumentsVisit)} visit={openDocumentsVisit} onClose={closeOpenDocuments} />
           </Suspense>
-        </DocumentNavigatorLoadBoundary>
+        </OpenDocumentsLoadBoundary>
       ) : null}
-      {documentNavigatorLoadFailed ? <DocumentNavigatorLoadFailureNotice onDismiss={dismissDocumentNavigatorLoadFailure} /> : null}
+      {openDocumentsLoadFailed ? <OpenDocumentsLoadFailureNotice onDismiss={dismissOpenDocumentsLoadFailure} /> : null}
       {commandPaletteOpen ? (
           <Suspense fallback={null}>
             <CommandPalette
@@ -4767,22 +4767,41 @@ export function MenuBar() {
           </Suspense>
       ) : null}
       {/* Mount, placement and persistence live with the strip; MenuBar hands over what only the catalog knows. */}
-      <ContextualActionBarMount
+      <NextStepsStripMount
         commandCount={searchPaletteCommands.length}
         onMoreActions={() => setCommandPaletteOpen(true)}
-        onRun={runContextualAction}
+        onRun={runNextStep}
         suggestions={contextualSuggestions}
-        visible={contextualActionBarVisible}
+        visible={nextStepsStripVisible}
       />
-      <header className="flex graphite-top h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app" data-editor-menu-bar="true">
-        <TopBarBrand
-          hubOpen={hubOpen}
-          name={appHeaderName(getPlatformHost())}
-          onOpenHub={() => {
+      <TopBar
+        accountAndAsk={(
+          <>
+            {AskTopBarButton && !hubOpen ? (
+              <Suspense fallback={null}>
+                <AskTopBarButton onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
+              </Suspense>
+            ) : null}
+            {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
+          </>
+        )}
+        brand={{
+          hubOpen,
+          name: appHeaderName(getPlatformHost()),
+          onOpenHub: () => {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub();
             else openProjectHub();
-          }}
-        />
+          },
+        }}
+        launchers={{
+          commandCount: searchPaletteCommands.length,
+          experienceMode,
+          hubOpen,
+          launch: launcherHandlers,
+          paletteLauncherRef: commandPaletteLauncherRef,
+          paletteOpen: commandPaletteOpen,
+        }}
+      >
         {menuRowOverflow.present ? (
           <Tooltip content={MENU_BAR_COPY.earlierMenus} side="bottom">
             <button
@@ -4836,23 +4855,7 @@ export function MenuBar() {
             </button>
           </Tooltip>
         ) : null}
-        <div className="ml-auto flex h-full shrink-0 items-center">
-          {LocalAgentRunShortcut && !hubOpen ? (
-            <Suspense fallback={null}>
-              <LocalAgentRunShortcut onOpen={openAgentRunWorkspace} disabled={legacyRunActive} />
-            </Suspense>
-          ) : null}
-          {import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? <HostedAccountButton /> : null}
-          <TopBarLaunchers
-            commandCount={searchPaletteCommands.length}
-            experienceMode={experienceMode}
-            hubOpen={hubOpen}
-            launch={launcherHandlers}
-            paletteLauncherRef={commandPaletteLauncherRef}
-            paletteOpen={commandPaletteOpen}
-          />
-        </div>
-      </header>
+      </TopBar>
 
       <LayerDuplicateLoadBoundary workflow={layerDuplicateWorkflow}>
         {layerDuplicateWorkflow.review ? <DuplicateLayerDialog workflow={layerDuplicateWorkflow} onLoadClose={() => { if (layerDuplicateWorkflow.review) layerDuplicateWorkflow.close(layerDuplicateWorkflow.review.admission.visit); }} /> : null}
@@ -4964,22 +4967,22 @@ export function MenuBar() {
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
           <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
           <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />
-          <PhotoActionDialog
-            label={photoAction?.label ?? ''}
-            method={photoAction?.method ?? ''}
-            onOpenChange={(next) => { if (!next) setPhotoAction(null); }}
-            onSubmit={submitPhotoAction}
-            onValuesChange={setPhotoActionValues}
-            open={photoAction !== null}
-            preview={photoAction ? (
-              <PhotoActionPreviewHost
-                label={photoActionTitle(photoAction.label)}
-                method={photoAction.method}
-                values={photoActionValues}
+          <FilterDialog
+            label={filterDialog?.label ?? ''}
+            method={filterDialog?.method ?? ''}
+            onOpenChange={(next) => { if (!next) setFilterDialog(null); }}
+            onSubmit={submitFilterDialog}
+            onValuesChange={setFilterDialogValues}
+            open={filterDialog !== null}
+            preview={filterDialog ? (
+              <FilterPreviewHost
+                label={filterTitle(filterDialog.label)}
+                method={filterDialog.method}
+                values={filterDialogValues}
               />
             ) : null}
-            title={photoAction ? photoActionTitle(photoAction.label) : undefined}
-            values={photoActionValues}
+            title={filterDialog ? filterTitle(filterDialog.label) : undefined}
+            values={filterDialogValues}
           />
           <NewGuideDialog
             documentHeight={document?.height ?? null}

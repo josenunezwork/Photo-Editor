@@ -4,14 +4,9 @@ import { ChevronDown, Columns2, Map as MapIcon, ZoomIn, ZoomOut, type LucideIcon
 import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
-import {
-  canvasHudZoomActionLabel,
-  canvasHudZoomActionTooltip,
-  canvasHudZoomInputMeta,
-} from '@/lib/shell/canvasHud';
 import { ariaKeyShortcut, SHORTCUTS } from '@/lib/shell/keymap';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
-import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
+import { formatZoomPercent, VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN, viewportActualSizeButtonLabel, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta, ZOOM_PERCENT_MAX, ZOOM_PERCENT_MIN, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
@@ -262,16 +257,16 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
   const atSmallestZoom = hasDocument && zoom <= VIEWPORT_ZOOM_MIN;
   const atLargestZoom = hasDocument && zoom >= VIEWPORT_ZOOM_MAX;
   const zoomOutMeta = {
-    label: canvasHudZoomActionLabel('zoom-out', hasDocument),
-    tooltip: atSmallestZoom ? CANVAS_VIEW_BAR_COPY.smallestZoom : canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+    label: viewportZoomActionLabel('zoom-out', hasDocument),
+    tooltip: atSmallestZoom ? CANVAS_VIEW_BAR_COPY.smallestZoom : viewportZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
   };
   const zoomInMeta = {
-    label: canvasHudZoomActionLabel('zoom-in', hasDocument),
-    tooltip: atLargestZoom ? CANVAS_VIEW_BAR_COPY.largestZoom : canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+    label: viewportZoomActionLabel('zoom-in', hasDocument),
+    tooltip: atLargestZoom ? CANVAS_VIEW_BAR_COPY.largestZoom : viewportZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
   };
   const fitMeta = {
-    label: canvasHudZoomActionLabel('fit', hasDocument),
-    tooltip: canvasHudZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
+    label: viewportZoomActionLabel('fit', hasDocument),
+    tooltip: viewportZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
   };
   const actualSizeMeta = {
     // WCAG 2.5.3: this control's only visible text is `100%`, so the shared
@@ -279,9 +274,9 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
     // name stays on the meta because rule 12's exemption compares the signals
     // the name reads against the signals the tooltip reads.
     label: viewportActualSizeButtonLabel(hasDocument),
-    tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
+    tooltip: viewportZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
   };
-  const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
+  const zoomInputMeta = viewportZoomInputMeta(hasDocument);
 
   return (
     <>

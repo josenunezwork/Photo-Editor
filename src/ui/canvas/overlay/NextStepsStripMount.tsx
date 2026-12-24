@@ -7,22 +7,22 @@ import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import {
-  contextualActionBarAskMeta,
+  nextStepsStripAskMeta,
   contextualPreviewPreset,
-  loadContextualActionBarCollapsed,
-  persistContextualActionBarCollapsed,
-  toolQuietsContextualActionBar,
-} from '@/lib/shell/contextualActionBar';
+  loadNextStepsStripCollapsed,
+  persistNextStepsStripCollapsed,
+  toolQuietsNextStepsStrip,
+} from '@/lib/shell/nextStepsStrip';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
-import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from './ContextualActionBar';
+import { NextStepsStrip, NEXT_STEPS_STRIP_PORTAL_ID } from './NextStepsStrip';
 import { COPY_SELECTED_ID } from './stepGlyphs';
 import { auditionPlace } from './useStepPreview';
 
-interface ContextualActionBarMountProps {
+interface NextStepsStripMountProps {
   commandCount: number;
   onMoreActions: () => void;
   onRun: (suggestion: ContextualCommandSuggestion) => void;
@@ -36,7 +36,7 @@ interface ContextualActionBarMountProps {
  *
  * The strip is painted over the canvas but its suggestions are read off the
  * command catalog, so its two halves used to have two owners: the placement
- * class here in `ContextualActionBar.tsx`, and the collapsed state, the
+ * class here in `NextStepsStrip.tsx`, and the collapsed state, the
  * persistence write-through and the portal mount inside `MenuBar.tsx`. Every
  * lane that changed the strip therefore had to take MenuBar — the single
  * biggest single-writer file in the shell — for a change that never touched a
@@ -55,14 +55,14 @@ interface ContextualActionBarMountProps {
  * not be forgotten, merely because the strip had nothing to suggest for a
  * moment.
  */
-export function ContextualActionBarMount({
+export function NextStepsStripMount({
   commandCount,
   onMoreActions,
   onRun,
   suggestions,
   visible,
-}: ContextualActionBarMountProps) {
-  const [collapsed, setCollapsed] = useState(loadContextualActionBarCollapsed);
+}: NextStepsStripMountProps) {
+  const [collapsed, setCollapsed] = useState(loadNextStepsStripCollapsed);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   // MAGIC2 N4 — while an Ask draft or engine result is on the photo, waiting
   // for Keep, the strip steps aside: its suggestions would act on the photo
@@ -72,7 +72,7 @@ export function ContextualActionBarMount({
   // Every suggestion would act on the document under text that is still being typed.
   const typingOnCanvas = useCanvasDraftHistoryStore((state) => state.draft !== null);
   const hasSelection = useEditorStore((state) => Boolean(state.document?.selection?.bounds));
-  const brushInHand = useEditorStore((state) => toolQuietsContextualActionBar(state.activeTool));
+  const brushInHand = useEditorStore((state) => toolQuietsNextStepsStrip(state.activeTool));
   // Offered only where it opens something: not while a live run holds the
   // workspace, and not while Ask is already open beside the photo.
   const askAvailable = useAgentWorkspaceStore((state) => __AGENT_RUNS__ && !state.liveRunGuard
@@ -98,7 +98,7 @@ export function ContextualActionBarMount({
   }, [hasSelection, suggestions]);
 
   useEffect(() => {
-    setPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
+    setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
   }, []);
 
   /*
@@ -148,13 +148,13 @@ export function ContextualActionBarMount({
   }
 
   return createPortal(
-    <ContextualActionBar
-      ask={askAvailable ? contextualActionBarAskMeta(hasSelection) : null}
+    <NextStepsStrip
+      ask={askAvailable ? nextStepsStripAskMeta(hasSelection) : null}
       collapsed={collapsed}
       commandCount={commandCount}
       onCollapsedChange={(next) => {
         setCollapsed(next);
-        persistContextualActionBarCollapsed(next);
+        persistNextStepsStripCollapsed(next);
       }}
       onAsk={() => {
         openAskEntry(__AGENT_RUNS__);

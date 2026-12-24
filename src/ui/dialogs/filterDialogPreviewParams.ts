@@ -81,7 +81,7 @@ const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Ob
  * working resolution down to `previewLongEdge` so draft and refined dialog
  * previews match the spatial scale of the full-resolution commit.
  */
-export function scalePhotoActionPreviewParams(
+export function scaleFilterPreviewParams(
   method: string,
   rawParams: EditorCommandParameters,
   sourceLongEdge: number,

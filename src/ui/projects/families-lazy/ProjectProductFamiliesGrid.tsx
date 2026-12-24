@@ -38,7 +38,7 @@ import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
 import { ProjectGridRow, projectGridCellId } from '@/ui/projects/ProjectGridRow';
 import { projectTileSpokenName } from '@/ui/projects/projectTileSpokenName';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
-import { useProjectChanges } from '@/state/projectChangeOrder';
+import { useProjectChanges } from '@/state/projectUndoStack';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { ProjectUndoButton } from '@/ui/projects/ProjectUndoButton';
 import { isGridReviewKey } from '@/ui/projects/useProjectGridInteraction';

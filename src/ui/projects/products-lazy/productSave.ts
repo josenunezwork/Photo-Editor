@@ -3,7 +3,7 @@ import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryProject } from '@/lib/library/types';
 import { invertedPatch, productPatch, stamped, undonePatch, type ProductPatchEntry } from '@/lib/library/products-lazy/productEdits';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordedWrite } from '@/state/projectChangeOrder';
+import { recordedWrite } from '@/state/projectUndoStack';
 
 export interface ProductStep { readonly field: 'products' | 'title'; readonly name: string }
 type ProjectKey = Pick<LibraryProject, 'id' | 'createdAt'>;

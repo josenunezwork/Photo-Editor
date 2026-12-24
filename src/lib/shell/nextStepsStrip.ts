@@ -9,19 +9,19 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 
 /** One worded step and the drawings beside it. */
-export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = 6;
+export const NEXT_STEPS_STRIP_MAX_ITEMS = 6;
 
 /**
  * How long a pointer rests on a suggestion before it is auditioned on the
  * canvas — the Inspector's Looks list waits the same 120 ms, so passing over
  * the strip on the way somewhere else never flickers the photo.
  */
-export const CONTEXTUAL_ACTION_BAR_PREVIEW_DELAY_MS = 120;
+export const NEXT_STEPS_STRIP_PREVIEW_DELAY_MS = 120;
 
-const CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY = 'gimpshop:contextualActionBarCollapsed';
+const NEXT_STEPS_STRIP_COLLAPSED_KEY = 'gimpshop:contextualActionBarCollapsed';
 
 /**
- * Whether the suggestion strip should open collapsed.
+ * Whether the next-steps strip should open collapsed.
  *
  * The strip floats over the bottom-left of the image, so hiding it is a
  * deliberate choice about the picture and not a transient one: held in component
@@ -31,27 +31,27 @@ const CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY = 'gimpshop:contextualActionBarCollaps
  * malformed value and a storage that refuses to be read all leave a fresh
  * profile exactly as it shipped.
  */
-export function loadContextualActionBarCollapsed(): boolean {
+export function loadNextStepsStripCollapsed(): boolean {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY) : null;
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(NEXT_STEPS_STRIP_COLLAPSED_KEY) : null;
     return raw === 'true';
   } catch {
     return false;
   }
 }
 
-export function persistContextualActionBarCollapsed(collapsed: boolean): void {
+export function persistNextStepsStripCollapsed(collapsed: boolean): void {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CONTEXTUAL_ACTION_BAR_COLLAPSED_KEY, collapsed.toString());
+      localStorage.setItem(NEXT_STEPS_STRIP_COLLAPSED_KEY, collapsed.toString());
     }
   } catch {
     // ignore storage quota / availability errors
   }
 }
 
-export type ContextualActionBarEmphasis = 'primary' | 'secondary';
-export type ContextualActionBarHiddenReason =
+export type NextStepsStripEmphasis = 'primary' | 'secondary';
+export type NextStepsStripHiddenReason =
   | 'command-center'
   | 'direct-manipulation'
   | 'experience-mode'
@@ -59,8 +59,8 @@ export type ContextualActionBarHiddenReason =
   | 'no-suggestions'
   | 'zen-mode';
 
-export interface ContextualActionBarVisibilityInput {
-  /** `toolHidesContextualActionBar(activeTool)`; a boolean so a store selector can read it without a re-render per tool switch. */
+export interface NextStepsStripVisibilityInput {
+  /** `toolHidesNextStepsStrip(activeTool)`; a boolean so a store selector can read it without a re-render per tool switch. */
   activeToolHidesBar: boolean;
   commandCenterOpen: boolean;
   experienceMode: ExperienceMode;
@@ -69,14 +69,14 @@ export interface ContextualActionBarVisibilityInput {
   zenMode: boolean;
 }
 
-export interface ContextualActionBarVisibilityMeta {
-  hiddenReason: ContextualActionBarHiddenReason | null;
+export interface NextStepsStripVisibilityMeta {
+  hiddenReason: NextStepsStripHiddenReason | null;
   visible: boolean;
 }
 
-export interface ContextualActionBarItemMeta {
+export interface NextStepsStripItemMeta {
   ariaLabel: string;
-  emphasis: ContextualActionBarEmphasis;
+  emphasis: NextStepsStripEmphasis;
   id: string;
   label: string;
   rationale: string;
@@ -84,18 +84,18 @@ export interface ContextualActionBarItemMeta {
   suggestion: ContextualCommandSuggestion;
 }
 
-export interface ContextualActionBarMoreActionsMeta {
+export interface NextStepsStripMoreActionsMeta {
   ariaLabel: string;
   tooltip: string;
 }
 
-export interface ContextualActionBarDisclosureMeta {
+export interface NextStepsStripDisclosureMeta {
   ariaLabel: string;
   nextCollapsed: boolean;
   tooltip: string;
 }
 
-export interface ContextualActionBarAskMeta {
+export interface NextStepsStripAskMeta {
   ariaLabel: string;
   label: string;
   /** For a strip too narrow for the full label. */
@@ -108,7 +108,7 @@ export interface ContextualActionBarAskMeta {
  * navigation only — the Ask entry opens on the current photo and sends
  * nothing — so the copy says what opens, never that anything changes.
  */
-export function contextualActionBarAskMeta(hasSelection: boolean): ContextualActionBarAskMeta {
+export function nextStepsStripAskMeta(hasSelection: boolean): NextStepsStripAskMeta {
   const label = hasSelection ? 'Ask About This Area…' : 'Ask…';
   const subject = hasSelection ? 'the selected area' : 'this photo';
 
@@ -141,12 +141,12 @@ export function contextualPreviewPreset(
 
 const AUTO_PREVIEW_LABELS = { color: 'Auto Color', contrast: 'Auto Contrast', 'white-balance': 'Auto White Balance' } as const;
 
-export interface ContextualActionBarRecentCommandAdapter {
+export interface NextStepsStripRecentCommandAdapter {
   load: () => readonly string[];
   persist: (ids: readonly string[]) => void;
 }
 
-const browserRecentCommandAdapter: ContextualActionBarRecentCommandAdapter = {
+const browserRecentCommandAdapter: NextStepsStripRecentCommandAdapter = {
   load: loadRecentCommands,
   persist: persistRecentCommands,
 };
@@ -160,24 +160,24 @@ function countLabel(totalCommands: number): string {
   return Number.isFinite(totalCommands) && totalCommands >= 1 ? countNoun(totalCommands, 'command') : 'all commands';
 }
 
-export function contextualActionBarSuggestionCountLabel(suggestionCount: number): string {
+export function nextStepsStripSuggestionCountLabel(suggestionCount: number): string {
   return countNoun(suggestionCount, 'next action');
 }
 
 /** Direct-manipulation tools (crop, transform, ...) keep the canvas clear of the suggestion bar. */
-export function toolHidesContextualActionBar(tool: ToolId): boolean {
+export function toolHidesNextStepsStrip(tool: ToolId): boolean {
   return toolHasFamily(tool, 'direct-manipulation');
 }
 
 /** With a brush in hand nothing on the strip acts or shows itself on the photo by a stray pass: its steps wait under More. */
-export function toolQuietsContextualActionBar(tool: ToolId): boolean {
+export function toolQuietsNextStepsStrip(tool: ToolId): boolean {
   return toolHasFamily(tool, 'brush-cursor') && !toolHasFamily(tool, 'selection');
 }
 
-export function contextualActionBarVisibilityMeta(
-  input: ContextualActionBarVisibilityInput,
-): ContextualActionBarVisibilityMeta {
-  let hiddenReason: ContextualActionBarHiddenReason | null = null;
+export function nextStepsStripVisibilityMeta(
+  input: NextStepsStripVisibilityInput,
+): NextStepsStripVisibilityMeta {
+  let hiddenReason: NextStepsStripHiddenReason | null = null;
 
   if (input.experienceMode !== 'essentials') {
     hiddenReason = 'experience-mode';
@@ -199,9 +199,9 @@ export function contextualActionBarVisibilityMeta(
   };
 }
 
-export function contextualActionBarItemMetas(
+export function nextStepsStripItemMetas(
   suggestions: readonly ContextualCommandSuggestion[],
-): ContextualActionBarItemMeta[] {
+): NextStepsStripItemMeta[] {
   return suggestions.map((suggestion, index) => {
     const { command } = suggestion;
     const label = suggestion.label?.trim() || command.title;
@@ -221,10 +221,10 @@ export function contextualActionBarItemMetas(
   });
 }
 
-export function contextualActionBarMoreActionsMeta(
+export function nextStepsStripMoreActionsMeta(
   totalCommands: number,
   shortcut: string,
-): ContextualActionBarMoreActionsMeta {
+): NextStepsStripMoreActionsMeta {
   const commands = countLabel(totalCommands);
   const normalizedShortcut = shortcut.trim() || null;
   const shortcutAria = normalizedShortcut ? ', shortcut ' + normalizedShortcut : '';
@@ -237,9 +237,9 @@ export function contextualActionBarMoreActionsMeta(
 }
 
 /** Both states are drawings, so the accessible name carries the count the pill once printed. */
-export function contextualActionBarDisclosureMeta(collapsed: boolean, suggestionCount: number): ContextualActionBarDisclosureMeta {
+export function nextStepsStripDisclosureMeta(collapsed: boolean, suggestionCount: number): NextStepsStripDisclosureMeta {
   if (collapsed) {
-    const countLabel = contextualActionBarSuggestionCountLabel(suggestionCount);
+    const countLabel = nextStepsStripSuggestionCountLabel(suggestionCount);
 
     return {
       ariaLabel: 'Show contextual actions, ' + countLabel,
@@ -255,9 +255,9 @@ export function contextualActionBarDisclosureMeta(collapsed: boolean, suggestion
   };
 }
 
-export function runContextualActionBarSuggestion(
+export function runNextStepsStripSuggestion(
   suggestion: ContextualCommandSuggestion,
-  recentCommands: ContextualActionBarRecentCommandAdapter = browserRecentCommandAdapter,
+  recentCommands: NextStepsStripRecentCommandAdapter = browserRecentCommandAdapter,
 ): boolean {
   if (!suggestion.command.enabled) {
     return false;

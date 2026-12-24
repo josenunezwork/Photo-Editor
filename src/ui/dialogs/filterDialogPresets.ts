@@ -1,17 +1,17 @@
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 
-export interface PhotoActionPreset {
+export interface FilterDialogPreset {
   readonly label: string;
   /** Laid over the filter's defaults; empty is the default itself. */
   readonly values: EditorCommandParameters;
 }
 
-const STANDARD: PhotoActionPreset = { label: 'Standard', values: {} };
-const colors = (count: number): PhotoActionPreset => ({ label: `${String(count)} colors`, values: { colors: count } });
+const STANDARD: FilterDialogPreset = { label: 'Standard', values: {} };
+const colors = (count: number): FilterDialogPreset => ({ label: `${String(count)} colors`, values: { colors: count } });
 
 /** Starting points, mildest first. A filter with one short control has none. */
-const PRESETS: Readonly<Record<string, readonly PhotoActionPreset[]>> = {
+const PRESETS: Readonly<Record<string, readonly FilterDialogPreset[]>> = {
   adaptiveEqualize: [{ label: 'Gentle', values: { clipLimit: 1.5 } }, STANDARD, { label: 'Strong', values: { clipLimit: 5 } }, { label: 'Local', values: { tiles: 16, clipLimit: 4 } }],
   anisotropicSmooth: [{ label: 'Subtle', values: { iterations: 8, kappa: 12 } }, STANDARD, { label: 'Smooth', values: { iterations: 25, kappa: 30 } }, { label: 'Painted', values: { iterations: 30, kappa: 70, lambda: 0.25 } }],
   cannyEdges: [{ label: 'Detailed', values: { sigma: 0.8, highPercentile: 0.6 } }, STANDARD, { label: 'Clean', values: { sigma: 2, highPercentile: 0.8, lowRatio: 0.5 } }, { label: 'Outline', values: { sigma: 3.5, highPercentile: 0.88, lowRatio: 0.5 } }],
@@ -34,12 +34,12 @@ const PRESETS: Readonly<Record<string, readonly PhotoActionPreset[]>> = {
   tvDenoise: [{ label: 'Light', values: { lambda: 6 } }, STANDARD, { label: 'Strong', values: { lambda: 28, iterations: 60 } }, { label: 'Flat', values: { lambda: 50, iterations: 80 } }],
 };
 
-export function photoActionPresets(method: string): readonly PhotoActionPreset[] {
+export function filterDialogPresets(method: string): readonly FilterDialogPreset[] {
   return PRESETS[method] ?? [];
 }
 
 /** Every value the preset sets. The seed stays the person's: it is which roll, not how it looks. */
-export function photoActionPresetValues(method: string, preset: PhotoActionPreset, current: EditorCommandParameters): EditorCommandParameters {
+export function filterDialogPresetValues(method: string, preset: FilterDialogPreset, current: EditorCommandParameters): EditorCommandParameters {
   return {
     ...(WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}), ...preset.values,
     ...(current.seed === undefined ? {} : { seed: current.seed }),

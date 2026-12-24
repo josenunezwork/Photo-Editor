@@ -20,7 +20,7 @@ import {
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
-import { recentFileKindLabel, recentFileProjectLabel, type RecentFileEntry } from '@/lib/recent/recent';
+import { recentFileKindLabel, recentFileProjectLabel, type RecentFileEntry } from '@/lib/recent/recentFiles';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { Tooltip } from '@/ui/primitives/Tooltip';

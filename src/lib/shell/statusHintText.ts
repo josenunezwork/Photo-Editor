@@ -1,7 +1,7 @@
 import { type SelectionToolId, isSelectionTool } from '@/lib/selection/selectionInteraction';
 import { shortcutAccessibleLabel } from '@/lib/shell/shortcutAria';
 import { shortcutGlyphLabel, SHORTCUTS, currentPlatformLabel, shortcutPlatform, altKeyName, TOOL_SHORTCUTS } from '@/lib/shell/shortcutLabels';
-import { AskAreaHintMode, AskAreaFinderState, ToolHintContext, QUICK_MASK_REFUSAL_HINT, GRADIENT_TARGET_REQUIRED_HINT, ToolTooltipMeta, ToolHintStatusMeta } from '@/lib/shell/toolHints';
+import { AskAreaHintMode, AskAreaFinderState, StatusHintContext, QUICK_MASK_REFUSAL_HINT, GRADIENT_TARGET_REQUIRED_HINT, ToolTooltipMeta, StatusHintMeta } from '@/lib/shell/statusHints';
 import { type ToolId, toolHasFamily, TOOL_LABELS, toolsInFamily } from '@/model/toolRegistry';
 
 
@@ -49,27 +49,27 @@ function effectBrushAction(tool: ToolId, platform: string): string {
 }
 /** The `maskState` of a layer's own mask. Off wins: a disabled mask shows no stroke, inverted or not. */
 
-export function maskHintState(layer: { maskEnabled: boolean; maskProperties?: { inverted?: boolean; }; } | null): ToolHintContext['maskState'] {
+export function maskHintState(layer: { maskEnabled: boolean; maskProperties?: { inverted?: boolean; }; } | null): StatusHintContext['maskState'] {
   return !layer ? undefined : !layer.maskEnabled ? 'off' : layer.maskProperties?.inverted ? 'inverted' : undefined;
 }
-function canEditRasterLayer(context: ToolHintContext): boolean {
+function canEditRasterLayer(context: StatusHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
 /** Any unlocked layer's mask takes paint: an adjustment or a group has no pixels, but its mask does. */
-function canPaintTarget(context: ToolHintContext): boolean {
+function canPaintTarget(context: StatusHintContext): boolean {
   return context.editingMask ? Boolean(context.activeLayer && !context.activeLayer.locked) : canEditRasterLayer(context);
 }
-function targetName(context: ToolHintContext): string {
+function targetName(context: StatusHintContext): string {
   return context.editingMask ? 'mask' : 'pixels';
 }
-function selectionClearHint(context: ToolHintContext): string {
+function selectionClearHint(context: StatusHintContext): string {
   return context.hasSelection ? ' ' + shortcutGlyphLabel(SHORTCUTS.selectNone) + ' deselects.' : '';
 }
 /**
  * Idle selection hints. With nothing selected they name the keys that shape the outline; with a selection,
  * Shift and Alt combine instead, so the hint names that and the way to deselect.
  */
-function selectionToolHint(tool: SelectionToolId, context: ToolHintContext, alt: string): string {
+function selectionStatusHint(tool: SelectionToolId, context: StatusHintContext, alt: string): string {
   const combine = 'Shift adds, ' + alt + ' subtracts.' + selectionClearHint(context);
   const startWith = 'start with Shift to add, ' + alt + ' to subtract.' + selectionClearHint(context);
 
@@ -123,7 +123,7 @@ function selectionToolHint(tool: SelectionToolId, context: ToolHintContext, alt:
  * `platform` spells the modifier key and exists for tests.
  */
 
-export function toolHintText(activeTool: ToolId, context: ToolHintContext, platform = currentPlatformLabel()): string {
+export function statusHintText(activeTool: ToolId, context: StatusHintContext, platform = currentPlatformLabel()): string {
   const alt = altKeyName(platform);
 
   if (!context.hasDocument) {
@@ -205,7 +205,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to heal.';
     }
 
-    return healToolHint(platform, context.healSampled, context.retouchSourceSet);
+    return healStatusHint(platform, context.healSampled, context.retouchSourceSet);
   }
 
   if (activeTool === 'liquify') {
@@ -229,11 +229,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to transform.';
     }
 
-    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformsSet ? 'scale' : context.transformMode, platform);
+    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformStatusHint(context.transformsSet ? 'scale' : context.transformMode, platform);
   }
 
   if (isSelectionTool(activeTool)) {
-    return selectionToolHint(activeTool, context, alt);
+    return selectionStatusHint(activeTool, context, alt);
   }
 
   if (activeTool === 'crop') {
@@ -290,20 +290,20 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   return 'Choose a tool or command to continue editing.';
 }
 
-export function toolTooltipMeta(tool: ToolId, context: ToolHintContext): ToolTooltipMeta {
+export function toolTooltipMeta(tool: ToolId, context: StatusHintContext): ToolTooltipMeta {
   const label = TOOL_LABELS[tool];
   const shortcut = TOOL_SHORTCUTS[tool];
 
   return {
     ariaLabel: shortcutAccessibleLabel(label, shortcut),
-    hint: toolHintText(tool, context),
+    hint: statusHintText(tool, context),
     label,
     shortcut,
   };
 }
 
-export function toolHintStatusMeta(tool: ToolId, context: ToolHintContext): ToolHintStatusMeta {
-  const hint = toolHintText(tool, context);
+export function statusHintMeta(tool: ToolId, context: StatusHintContext): StatusHintMeta {
+  const hint = statusHintText(tool, context);
 
   return {
     ariaLabel: 'Tool hint: ' + hint,
@@ -325,7 +325,7 @@ export function cloneSourceRoutesHint(platform: string): string {
 }
 /** Spot Healing finds its own texture; Sampled needs a source first, then keeps it. */
 
-export function healToolHint(platform = currentPlatformLabel(), sampled = false, sourceSet = false): string {
+export function healStatusHint(platform = currentPlatformLabel(), sampled = false, sourceSet = false): string {
   if (!sampled) return `Click a speck to remove it, or drag along a scratch; ${altKeyName(platform)}-click picks a source instead.`;
   return sourceSet
     ? `Drag to heal, Shift-click for a line; ${altKeyName(platform)}-click picks a new source.`
@@ -335,7 +335,7 @@ export function healToolHint(platform = currentPlatformLabel(), sampled = false,
 export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.';
 /** Transform's idle hints. Esc and Enter belong to Distort only. */
 
-export function transformToolHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
+export function transformStatusHint(mode: 'scale' | 'distort' | undefined, platform = currentPlatformLabel()): string {
   if (mode === 'distort') {
     return 'Drag a corner to distort; Enter applies, Esc cancels; release applies, Undo reverts.';
   }

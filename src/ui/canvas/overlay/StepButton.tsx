@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 import type { LucideIcon } from 'lucide-react';
 
-import type { ContextualActionBarItemMeta } from '@/lib/shell/contextualActionBar';
+import type { NextStepsStripItemMeta } from '@/lib/shell/nextStepsStrip';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
 import { iconButtonClassName } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -41,7 +41,7 @@ function StepLook({ Glyph, presetId }: { readonly Glyph: LucideIcon; readonly pr
 
 interface StepButtonProps {
   readonly endPreview: () => void;
-  readonly meta: ContextualActionBarItemMeta;
+  readonly meta: NextStepsStripItemMeta;
   readonly onRun: (suggestion: ContextualCommandSuggestion) => void;
   readonly schedulePreview: (suggestion: ContextualCommandSuggestion) => void;
   /** Its name beside the drawing. A step with no drawing always has it. */
