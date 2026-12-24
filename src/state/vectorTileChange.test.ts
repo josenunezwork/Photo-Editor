@@ -1,14 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
-import type { RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
-import * as vector from '@/lib/vector/vector';
+import { tileRectsForDirtyRect, type RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
+import { vectorPaintBounds, vectorPathBounds } from '@/lib/vector/vector';
 import { createRasterLayer } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent } from '@/model/VectorContent';
 
 import type { LayerResourceBridge } from './layerResourceBridge';
-import { prepareVectorTileChange, VECTOR_BLOCK_BYTES_PER_PIXEL, writeVectorTiles } from './vectorTileChange';
-
-afterEach(() => { vi.restoreAllMocks(); });
+import { prepareVectorTileChange, VECTOR_BLOCK_BYTES_PER_PIXEL, writeVectorTiles, type VectorDrawing } from './vectorTileChange';
 
 const shape = (x: number, y: number, w: number, h: number, level: number): VectorContent => ({ shapes: [{
   id: 'shape', path: shapePathFromRect('rect', { x, y, w, h }), fill: createVectorFill({ alpha: level / 255 }), stroke: createVectorStroke(),
@@ -46,8 +44,8 @@ function sparseCanvas() {
       layers.set(id, pixels);
     }),
   };
-  vi.spyOn(vector, 'renderVectorToPixels').mockImplementation((content, w, h, origin = { x: 0, y: 0 }) => {
-    const box = vector.vectorPathBounds(content.shapes[0]!.path)!;
+  const render: VectorDrawing['render'] = (content, w, h, origin = { x: 0, y: 0 }) => {
+    const box = vectorPathBounds(content.shapes[0]!.path)!;
     const bytes = new Uint8ClampedArray(w * h * 4);
     for (let y = Math.max(0, box.y - origin.y); y < Math.min(h, box.y + box.h - origin.y); y += 1) {
       for (let x = Math.max(0, box.x - origin.x); x < Math.min(w, box.x + box.w - origin.x); x += 1) {
@@ -55,9 +53,9 @@ function sparseCanvas() {
       }
     }
     return bytes;
-  });
+  };
   return { bridge: bridge as unknown as Parameters<typeof prepareVectorTileChange>[0]['bridge'] & LayerResourceBridge,
-    write: bridge.restoreDrawableTilesChecked, shown: () => new Map(layers.get('shape')) };
+    drawing: { render, paintBounds: vectorPaintBounds, tileRects: tileRectsForDirtyRect }, write: bridge.restoreDrawableTilesChecked, shown: () => new Map(layers.get('shape')) };
 }
 
 it('counts a shape for its own area whatever the photo, and Undo of a drag returns the pixels it began with', () => {
@@ -65,7 +63,7 @@ it('counts a shape for its own area whatever the photo, and Undo of a drag retur
   const layerOf = (width: number, height: number) => createRasterLayer({ id: 'shape', name: 'Shape', width, height });
   const prepare = (width: number, height: number, next: VectorContent, base: Parameters<typeof prepareVectorTileChange>[0]['base'] = null, ceiling = Infinity) => {
     const asked: [number, number][] = [];
-    const change = prepareVectorTileChange({ bridge: canvas.bridge, layer: layerOf(width, height), next, base, stageId: 'stage',
+    const change = prepareVectorTileChange({ bridge: canvas.bridge, drawing: canvas.drawing, layer: layerOf(width, height), next, base, stageId: 'stage',
       admit: (kept, working) => { asked.push([kept, working]); return kept + working <= ceiling; } });
     return { change, asked, most: Math.max(...asked.map(([kept, working]) => kept + working)) };
   };

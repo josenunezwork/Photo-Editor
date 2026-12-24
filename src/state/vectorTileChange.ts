@@ -1,5 +1,4 @@
-import { rawTileGlY, tileRectsForDirtyRect, type RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
-import { renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
+import type { RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 
@@ -48,6 +47,15 @@ export interface VectorTileChange {
   /** Holds every pixel of the layer that is not empty. */
   readonly box: Box | null;
   readonly bytes: number;
+}
+
+/** Drawing and tile helpers, handed in by the store: importing them here would make the start-up and store chunks load each other. */
+export interface VectorDrawing {
+  render: (content: VectorContent, width: number, height: number, origin?: { x: number; y: number }) => Uint8ClampedArray;
+  /** A box no painted pixel can fall outside of. */
+  paintBounds: (content: VectorContent) => Box | null;
+  /** The history's tile grid over a box, clamped to the layer. */
+  tileRects: (box: Box, width: number, height: number, tileSize: number) => Rect[];
 }
 
 export function canChangeVectorTiles(bridge: LayerResourceBridge): bridge is TileBridge {
@@ -178,7 +186,8 @@ function storeDrawn(bridge: TileBridge, layer: Layer, stageId: string, drawn: Ui
     new Uint8Array(drawn.buffer, drawn.byteOffset, drawn.byteLength), block.width, block.height, rest);
   const height = layerSourceSize(layer).h;
   return rects.map((rect, index) => {
-    const place = { ...rect, glY: rawTileGlY(height, rect.y, rect.height) };
+    // The canvas counts rows from the bottom, as `rawTileGlY` does for every other tile.
+    const place = { ...rect, glY: height - (rect.y + rect.height) };
     const run = runs[index];
     if (!run) return keepTile({ ...converted.shift()!, ...place });
     const kept = new Uint32Array(run.length / 2 * (1 + step));
@@ -230,8 +239,9 @@ function blocksOf<T extends { x: number; y: number }>(tiles: readonly T[]): T[][
  * Draws `next` beside the layer and works out which tiles change, without touching the layer. `base` is the change this
  * one replaces within a drag, whose Undo pixels it takes over. Null when `admit` refuses: nothing has changed then.
  */
-export function prepareVectorTileChange({ bridge, layer, next, base, stageId, admit }: {
+export function prepareVectorTileChange({ bridge, drawing, layer, next, base, stageId, admit }: {
   bridge: TileBridge;
+  drawing: VectorDrawing;
   layer: Layer;
   next: VectorContent;
   base: VectorTileChange | null;
@@ -242,8 +252,8 @@ export function prepareVectorTileChange({ bridge, layer, next, base, stageId, ad
   const size = layerSourceSize(layer);
   const start = new Map(base?.steps.map(step => [tileKey(step.before.tile), step.before]));
   // The layer's own pixels are measured, not derived: an archived shape may have been drawn by an older version.
-  const box = union([base ? base.box : bridge.readLayerPixelBounds(layer), vectorPaintBounds(next)]);
-  const blocks = blocksOf(box ? tileRectsForDirtyRect(box, size.w, size.h, TILE_SIZE) : []);
+  const box = union([base ? base.box : bridge.readLayerPixelBounds(layer), drawing.paintBounds(next)]);
+  const blocks = blocksOf(box ? drawing.tileRects(box, size.w, size.h, TILE_SIZE) : []);
   const shown = new Map<string, KeptTile>();
   const steps: TileStep[] = [];
   const firstSteps: TileStep[] = [];
@@ -254,7 +264,7 @@ export function prepareVectorTileChange({ bridge, layer, next, base, stageId, ad
     const width = last.x + last.width - x, height = last.y + last.height - y;
     working = Math.max(working, width * height * VECTOR_BLOCK_BYTES_PER_PIXEL);
     if (!admit(bytes, working)) return null;
-    const drawn = renderVectorToPixels(next, width, height, { x, y });
+    const drawn = drawing.render(next, width, height, { x, y });
     const after = storeDrawn(bridge, layer, stageId, drawn, { x, y, width, height }, rects);
     const live = new Map(base?.shown);
     const unread = rects.filter(rect => !live.has(tileKey(rect)));

@@ -1,12 +1,12 @@
-import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { VectorContent } from '@/model/VectorContent';
 
 import type { LayerResourceBridge } from './layerResourceBridge';
-import { canChangeVectorTiles, prepareVectorTileChange, writeVectorTiles, type VectorTileChange } from './vectorTileChange';
+import { canChangeVectorTiles, prepareVectorTileChange, writeVectorTiles, type VectorDrawing, type VectorTileChange } from './vectorTileChange';
 
 interface VectorSourceHistoryPorts {
+  drawing: VectorDrawing;
   getBridge: () => LayerResourceBridge | null;
   /** The session's byte guard; it publishes its own refusal. */
   admit: (layer: Layer, keptBytes: number, workingBytes: number, undoDocument?: Document) => boolean;
@@ -51,7 +51,7 @@ export function createVectorSourceHistory(ports: VectorSourceHistoryPorts) {
     const base = held && held.content === layer.vector ? held : null;
     const ownStep = rebased && !base;
     const previousLayer = ownStep ? layer : edit.previousLayer;
-    let change = prepareVectorTileChange({ bridge, layer, next, base, stageId: createId('vector-stage'),
+    let change = prepareVectorTileChange({ bridge, drawing: ports.drawing, layer, next, base, stageId: createId('vector-stage'),
       admit: (kept, working) => ports.admit(layer, kept, working, ownStep ? undefined : undoDocument) });
     if (!change) return 'refused';
     let applied = false;
@@ -136,7 +136,7 @@ export function createVectorSourceHistory(ports: VectorSourceHistoryPorts) {
         }
         try {
           if (bridge.copyLayerChecked(sourceId, beforeId) !== true) throw new Error('Vector source could not be retained exactly.');
-          const rendered = renderVectorToPixels(nextLayer.vector, w, h);
+          const rendered = ports.drawing.render(nextLayer.vector, w, h);
           const pixels = new Uint8Array(rendered.buffer, rendered.byteOffset, rendered.byteLength);
           afterPixels = pixels.byteLength === pixels.buffer.byteLength ? pixels : pixels.slice();
           installAfter(bridge, nextLayer, afterPixels);

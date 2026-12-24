@@ -13,6 +13,7 @@ import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
+import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { createTextSourceHistory } from './textSourceHistory';
 import { createVectorSourceHistory } from './vectorSourceHistory';
 import { layerUngroupLockedReason, projectLayerUngroup, ungroupSelectionIds } from '@/lib/layer/layerUngroup';
@@ -168,7 +169,7 @@ import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector/vector';
+import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
@@ -2792,6 +2793,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   };
 
   const vectorSourceHistory = createVectorSourceHistory({
+    drawing: { render: (...region) => renderVectorToPixels(...region), paintBounds: vectorPaintBounds, tileRects: tileRectsForDirtyRect },
     getBridge: () => get().resourceBridge,
     admit: (layer, keptBytes, workingBytes, undoDocument) => admitSourceHistoryOrWarn(layer, keptBytes, 0, undoDocument, workingBytes),
     refusal: () => get().documentByteAdmissionWarning!.message,
