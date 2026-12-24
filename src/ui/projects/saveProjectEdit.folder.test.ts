@@ -74,10 +74,11 @@ describe('editor save Keep and Ask-set Undo on a folder-linked photo', () => {
     expect('originalFolder' in restored).toBe(false);
     // The kept result stays stored as a version; everything else is the row as it was before Keep.
     expect(restored.versions).toEqual([expect.objectContaining({ id: 'archived-kept', tileDocumentId: 'saved-edit' })]);
-    // As for a handle photo, the Ask-set Undo drops the import hash and stores the thumbnail under a new key.
-    const { versions: _versions, sourceByteHash: _hash, originalHandle: _handle, storageBytes: _bytes, thumbnail: _thumb, ...rest } = restored;
+    // As for a handle photo, the Ask-set Undo drops the import hash and stores the thumbnail under a new key. Keep opened it.
+    const { versions: _versions, sourceByteHash: _hash, originalHandle: _handle, storageBytes: _bytes, thumbnail: _thumb, lastOpenedAt, ...rest } = restored;
     const { sourceByteHash: _beforeHash, thumbnail: _beforeThumb, ...beforeRest } = ref;
     expect(rest).toEqual(beforeRest);
+    expect(lastOpenedAt).toBeGreaterThan(0);
   });
 
   it('keeps a handle-only photo free of any originalFolder key through the same steps', async () => {
@@ -86,12 +87,12 @@ describe('editor save Keep and Ask-set Undo on a folder-linked photo', () => {
     expect(saved.originalHandle).toEqual(handle);
     expect('originalFolder' in saved).toBe(false);
     expect(Object.keys(saved)).toEqual(['id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'thumbnail', 'source', 'revisionAtAdd',
-      'originalHandle', 'storageBytes']);
+      'originalHandle', 'storageBytes', 'lastOpenedAt']);
     const restored = await askUndo(receiptFor(ref, saved));
     expect(restored.source).toEqual({ kind: 'handle', handle });
     expect('originalFolder' in restored).toBe(false);
     expect(Object.keys(restored)).toEqual(['id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'thumbnail', 'source', 'revisionAtAdd',
-      'originalHandle', 'storageBytes', 'versions']);
+      'originalHandle', 'storageBytes', 'lastOpenedAt', 'versions']);
   });
 });
 

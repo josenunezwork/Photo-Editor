@@ -68,6 +68,7 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
+import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
   type EditorState,
@@ -1534,6 +1535,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
       field,
       gridScale: grid.width / target.width,
       lastLayerPoint: layerPoint,
+      holdPoint: layerPoint,
       ...liquifyStrokeOptions(target, grid, event.altKey),
     };
     const initialDirty = ports.applyPath(session, layerPoint, layerPoint);
@@ -1546,12 +1548,15 @@ export const liquifySessionMachine = createLayerSessionMachine<
       ),
       afterApply: () => {
         ports.dirtyRef.current = true;
+        holdLiquify(session, sessionRef, getTarget, ports.dirtyRef);
       },
     };
   },
   motion: {
     kind: 'direct',
     advance: (ports, session, _target, layerPoint) => {
+      session.holdPoint = layerPoint;
+      if (isLiquifyHoldStep(session)) return;
       const dirty = ports.applyPath(session, session.lastLayerPoint, layerPoint);
       session.lastLayerPoint = layerPoint;
       if (!dirty) return;

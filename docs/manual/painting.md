@@ -637,6 +637,7 @@ Alt reverses Grow, Shrink and Twirl; [/] changes size."*
 - **Grow** — swells pixels out from the brush center. Hold Alt (Option on a Mac) as you press to shrink.
 - **Shrink** — pinches pixels in to the brush center. Hold Alt to grow.
 - **Twirl** — turns pixels counterclockwise. Hold Alt to turn clockwise.
+- Hold the button to keep growing, shrinking or turning, also with the pointer still. One hold is one undo step.
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
 - **Strength** (1–100, default 50) — *How strongly each pass warps the pixels.*
 
@@ -689,7 +690,8 @@ the mask instead of the pixels.
 For Brush, Pencil, and Bucket Fill the mask is single-channel, so the foreground color contributes its
 **luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. The
 Eraser removes mask coverage regardless of the foreground color. **Hide** and **Reveal** in the options
-bar pick the color for you, and **X** swaps them; on an inverted mask white hides and black reveals. A Gradient placed on a mask is
+bar pick the color for you, and **X** swaps them. An inverted mask works the same way: white
+always reveals and black always hides, as its thumbnail shows. A Gradient placed on a mask is
 composited through the compositor's dedicated mask path rather than as color.
 
 Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify refuse while a mask

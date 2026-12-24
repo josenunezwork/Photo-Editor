@@ -1,16 +1,20 @@
 // One `app:drive` run end to end: server, browser, scenario, run.json, cleanup. The CLI is a thin
 // wrapper over `driveScenario`; an agent's own script can call it too, or use the pieces directly.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import type { Page } from '@playwright/test';
 
 import type {} from '@/driver/driverApi';
 import type { DriveOptions } from './args';
 import { launchDriveBrowser, seedFileFrom, type DriveBrowser } from './browser';
 import { refuseHeldOutPath, refuseOutDir } from './guards';
-import { emptyRunEvents, runScenario, type RunRecord, type SeedFile } from './runner';
-import { SAMPLE_FILE, parseScenario, type DriveScenario } from './scenario';
+import { emptyRunEvents, runScenario, type DrivePicture, type RunRecord, type SeedFile } from './runner';
+import { SAMPLE_FILE, parseScenario, type DriveScenario, type DriveStep } from './scenario';
 import { freeLoopbackPort, startDevServer, type DevServer } from './server';
+import { pairPictures, pairSheet } from './sheet';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const SCENARIO_DIR = join(REPO_ROOT, 'scripts/drive/scenarios');
@@ -31,6 +35,29 @@ export async function loadScenario(nameOrPath: string): Promise<DriveScenario> {
     throw new Error(`No scenario "${nameOrPath}". Scenarios: ${(await listScenarios()).join(', ')}.`);
   }
   return parseScenario(text, basename(file));
+}
+
+/** What an agent's own script is given: Playwright's page, and `play`, which runs one scenario step. */
+export interface DriveScriptTools {
+  readonly page: Page;
+  readonly play: (step: DriveStep) => Promise<void>;
+  readonly outDir: string;
+}
+
+/** The default export of a script file passed to `app:drive`. */
+export type DriveScript = (tools: DriveScriptTools) => Promise<void>;
+
+const SCRIPT_FILE = /\.[cm]?[jt]s$/u;
+
+/**
+ * A script by path. Node loads it, not vite-node, which refuses any file outside the repo; so it gets the library
+ * through its argument instead of importing it, and may import only its own files and Node's.
+ */
+function loadScript(path: string): DriveScript {
+  const file = resolve(refuseHeldOutPath(path, 'script'));
+  const loaded = createRequire(import.meta.url)(file) as { default?: unknown };
+  if (typeof loaded.default !== 'function') throw new Error(`${basename(file)} needs "export default async ({ page, play }) => { ... }".`);
+  return loaded.default as DriveScript;
 }
 
 /** Reads a committed sample by its scenario name (`samples/<file>`); refuses anything else. */
@@ -57,13 +84,64 @@ async function buildSha(url: string): Promise<string | null> {
 export interface DriveResult {
   readonly outDir: string;
   readonly record: RunRecord;
+  /** With `beforeUrl`: that run's record, the sheets of pairs, and why there are none. */
+  readonly before?: { readonly record: RunRecord; readonly sheets: readonly string[]; readonly failure: string | null };
 }
 
-/** Runs one scenario with the parsed options; always stops what it started. */
+const PAIRS_PER_SHEET = 6;
+
+/** Lays the pairs out in the browser that took the second half of them. Returns the sheets' paths. */
+async function photographPairs(browser: DriveBrowser, outDir: string, before: readonly DrivePicture[], after: readonly DrivePicture[]): Promise<string[]> {
+  const pairs = pairPictures(before, after);
+  const sheets: string[] = [];
+  const bytes = (picture: DrivePicture | null, side: string): Promise<Buffer | null> => (picture ? readFile(join(outDir, side, picture.file)) : Promise.resolve(null));
+  for (let start = 0; start < pairs.length; start += PAIRS_PER_SHEET) {
+    const some = await Promise.all(pairs.slice(start, start + PAIRS_PER_SHEET)
+      .map(async (pair) => ({ ...pair, beforeBytes: await bytes(pair.before, 'before'), afterBytes: await bytes(pair.after, 'after') })));
+    const file = join(outDir, start === 0 ? 'before-after.png' : `before-after-${(start / PAIRS_PER_SHEET + 1).toString()}.png`);
+    await browser.drivePage.photographSheet(file, pairSheet('Before and after', some));
+    sheets.push(file);
+  }
+  return sheets;
+}
+
+/** Runs one scenario or script with the parsed options, on both apps when there is a `beforeUrl`; always stops what it started. */
 export async function driveScenario(options: DriveOptions, log: (line: string) => void = (line) => console.log(line)): Promise<DriveResult> {
-  const scenario = await loadScenario(options.scenario!);
+  const script = SCRIPT_FILE.test(options.scenario!) ? loadScript(options.scenario!) : null;
+  const scenario = script ? scriptScenario(options.scenario!) : await loadScenario(options.scenario!);
+  const outDir = refuseOutDir(options.out ?? join('.tmp/drive', `${scenario.name}-${stamp(new Date())}`), REPO_ROOT);
+  if (options.beforeUrl === null) return { outDir, record: await driveOnce(scenario, script, options, outDir, log) };
+  if (scenario.engine) throw new Error('A scenario with an engine starts its own server, so it has no --before-url.');
+  log(`before: ${options.beforeUrl}`);
+  const before = await driveOnce(scenario, script, { ...options, url: options.beforeUrl }, join(outDir, 'before'), log);
+  log(`after: ${options.url!}`);
+  let sheets: string[] = [];
+  let failure = null as string | null;
+  const record = await driveOnce(scenario, script, options, join(outDir, 'after'), log, async (browser, pictures) => {
+    try {
+      sheets = await photographPairs(browser, outDir, before.pictures, pictures);
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+  });
+  return { outDir, record, before: { record: before, sheets, failure } };
+}
+
+/** A script's run has a name and no steps of its own. */
+function scriptScenario(path: string): DriveScenario {
+  const name = basename(path).replace(SCRIPT_FILE, '').toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 48) || 'script';
+  return { name, description: 'A script.', steps: [] };
+}
+
+/** True when a step moves the pointer in a way its picture should show. */
+function showsPointer(step: DriveStep): boolean {
+  return step.step === 'hover' || step.step === 'drag' || step.step === 'record' || ('strip' in step && step.strip !== undefined);
+}
+
+async function driveOnce(scenario: DriveScenario, script: DriveScript | null, asked: DriveOptions, outDir: string, log: (line: string) => void,
+  beforeClose?: (browser: DriveBrowser, pictures: readonly DrivePicture[]) => Promise<void>): Promise<RunRecord> {
+  const options = { ...asked, cursor: asked.cursor || script !== null || scenario.steps.some(showsPointer) };
   const startedAt = new Date();
-  const outDir = refuseOutDir(options.out ?? join('.tmp/drive', `${scenario.name}-${stamp(startedAt)}`), REPO_ROOT);
   await mkdir(outDir, { recursive: true });
 
   let server = null as DevServer | null;
@@ -100,10 +178,16 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
     const sha = await buildSha(url);
     const events = emptyRunEvents([...(scenario.allowHosts ?? []), ...options.allowHosts]);
     browser = await launchDriveBrowser({ ...options, ...(scenario.limits ? { limits: scenario.limits } : {}), stopEngine }, events, new URL(url).origin, log);
+    const opened = browser;
     await browser.page.goto(engine?.link ?? url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     // The driver installs after the app mounts; give it the time a cold dev server needs.
     await browser.page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: 60_000 }).catch(() => undefined);
-    const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log, settle: browser.close });
+    const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log,
+      ...(script ? { script: (play: (step: DriveStep) => Promise<void>) => script({ page: opened.page, play, outDir }) } : {}),
+      settle: async (pictures) => {
+        await beforeClose?.(opened, pictures);
+        await opened.close();
+      } });
     const runJson = {
       ...record,
       startedAt: startedAt.toISOString(),
@@ -119,7 +203,7 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
       totalMs: Date.now() - startedAt.getTime(),
     };
     await writeFile(join(outDir, 'run.json'), `${JSON.stringify(runJson, null, 2)}\n`);
-    return { outDir, record };
+    return record;
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);

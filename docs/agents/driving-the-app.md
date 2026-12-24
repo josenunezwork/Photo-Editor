@@ -116,7 +116,10 @@ npm run app:drive -- project-grid --serve dev
 npm run app:drive -- editor-layers --url http://127.0.0.1:<port>/ --cursor
 ```
 
-Pass a scenario (a name under `scripts/drive/scenarios/` or a path to a `.json` file) and exactly one of:
+`npm run app:drive -- --help` is one page with five commands to copy: a slider drag as a strip, a panel in both themes, a
+menu opening, a before/after pair and the whole window at two sizes.
+
+Pass a scenario (a name under `scripts/drive/scenarios/`, or a path to a `.json` file or a script, below) and exactly one of:
 
 - `--serve dev`: starts a Vite dev server on a free loopback port for this run and stops it afterwards.
 - `--url <url>`: an app that is already running and has the driver (a dev server or a driver build). A hostname
@@ -124,12 +127,13 @@ Pass a scenario (a name under `scripts/drive/scenarios/` or a path to a `.json` 
 
 | Option | Default | Meaning |
 | --- | --- | --- |
+| `--before-url <url>` | none | A second running app, without your change. The same steps run there first; see [before and after](#before-and-after). |
 | `--out <dir>` | `.tmp/drive/<scenario>-<time>/` | Output folder. Refused under `.artifacts/` (committed) and for held-out or fixture-photo paths. |
 | `--size <w>x<h>` | `1440x900` | Viewport in CSS pixels, 320x320 to 3840x2160. |
 | `--scale <n>` | `2` | Device scale factor, 1 to 3. |
 | `--scheme dark\|light` | `dark` | Colour scheme. |
 | `--profile <dir>` | fresh | Reuses a browser profile so cached on-device models survive. Stale service workers and shell caches are cleared first; the model cache is kept. |
-| `--cursor` | off | Draws a pointer that follows the real mouse. Added by the script, never by the app. |
+| `--cursor` | when needed | Draws the pointer in every picture: the cursor the app asks for at its hotspot, else an arrow, and nothing where the app draws its own (a brush ring). It is on by itself when a step hovers, drags, films a strip or records, and for a script. Added by the tool, never by the app. |
 | `--allow-host <host>` | none | Lets the app reach one more host, by exact name; repeatable. There is no wildcard. |
 | `--headed` | off | Shows the browser window. |
 | `--browser chrome\|chromium` | `chrome` | The installed Google Chrome, or Playwright's Chromium. |
@@ -141,6 +145,31 @@ marks, page and console errors, driver errors, `allowHosts`, `blockedRequests`, 
 
 Exit code: `0` all steps passed; `1` a step failed, the page threw, or the app tried to reach a host outside
 this machine that the run does not allow; `2` bad arguments or the build has no driver.
+
+### Before and after
+
+`--before-url` plays the same steps against both apps, one after the other, into `before/` and `after/`, then lays the
+pictures out in pairs on `before-after.png` (six pairs a sheet), photographed by the same browser. Pictures much wider
+than high stand above each other. Two byte-equal files are marked identical. It refuses to pair pictures from windows of
+different sizes, scales or themes and exits `1`; a part may differ in size, and each label gives its size.
+
+### Your own script
+
+A path ending in `.ts`, `.mts`, `.js` or `.mjs`, anywhere on this machine, is a script. Its default export gets `page`
+(Playwright's page), `play` (runs one step below, with the same checks and the same `run.json`) and `outDir`:
+
+```ts
+export default async ({ page, play }) => {
+  await play({ step: 'seed', seed: 'openImage', file: 'samples/scene.png' });
+  await play({ step: 'goto', screen: 'editor', workspace: 'pro', ask: 'closed' });
+  await play({ step: 'idle' });
+  await page.getByRole('row', { name: 'scene' }).click({ button: 'right' });
+  await play({ step: 'shot', name: 'row-menu', of: { role: 'menu' }, margin: 16 });
+};
+```
+
+Node loads the file itself, because `vite-node` refuses a file outside the repo. So it may import its own files and Node's,
+but not the app's or `scripts/drive/lib`; a script inside the repo may import the library as before.
 
 ### Network
 
@@ -173,6 +202,10 @@ Chromium; without the variable it is skipped.
 | `project-grid` | The Sample products project on its photo grid, every thumbnail painted. |
 | `project-tour` | Sample products from its suggested look to its export: Use This Look, See Them Together, Keep, Export. The drawn photos need no look model, so it runs with no download and no engine. |
 | `editor-layers` | A sample photo in the Pro workspace with a text layer added through the Text tool; records a screencast. |
+| `example-slider-strip` | To copy: the layer opacity slider dragged, eight frames in one picture. |
+| `example-panel-themes` | To copy: the Layers panel, dark and light. |
+| `example-menu-open` | To copy: the Image menu opening as a strip, and its picture. |
+| `example-two-sizes` | To copy: the whole window at 1440x900 and 1280x720. |
 | `ask-empty` | A sample photo with Ask open on its empty state. |
 | `automation-recorded` | Two edits recorded through History's record control, then Stop with the automation sheet open. |
 | `failure-ask-engine-stopped` | Ask with an engine that stopped answering. Nothing is sent: the request waits for Reconnect. |
@@ -224,8 +257,8 @@ location of the problem. `project-grid` is a complete example:
 ```
 
 A pointer step (`click`, `hover`) takes exactly one target: `anchor`, `photo` (`[fx, fy]` fractions of the open
-photo), or `role` plus `name` (the accessible name; `"exact": false` matches a case-insensitive part of it). Roles
-are button, menuitem, tab, checkbox, radio, switch, link, option, textbox, combobox, slider, heading, dialog and a few
+photo), `testId`, or `role` with `name` (the accessible name; `"exact": false` matches a case-insensitive part of it;
+without a name, the first visible one). Roles are button, menuitem, menu, tab, slider, separator, row, region, dialog and
 others; the validator lists them. Prefer an anchor; use role and name only where no anchor exists, and expect it to
 need updating when copy changes.
 
@@ -238,22 +271,28 @@ need updating when copy changes.
 | `idle` | `quietMs?`, `timeoutMs?`, `models?` | Waits for the app to settle (see `idle()`); fails the step on timeout. |
 | `still` | `caret?`, `scrollbars?`, `off?` | Freezes transitions and hides the caret; `"off": true` undoes it. |
 | `clearToasts` | none | Dismisses toasts. |
-| `click` | a target, `double?`, `ms?`, `timeoutMs?` | Moves the real mouse to the target (scrolling it into view) and clicks. |
+| `click` | a target, `double?`, `ms?`, `timeoutMs?`, `strip?` | Moves the real mouse to the target (scrolling it into view) and clicks. |
 | `clickAgain` | none | Presses the mouse where it already is, at once: a late or second click after something changed under the pointer. |
-| `hover` | a target, `ms?`, `timeoutMs?` | Moves the real mouse to the target. |
+| `hover` | a target, `ms?`, `timeoutMs?`, `strip?` | Moves the real mouse to the target. |
 | `type` | `text`, `perCharMs?` | Types with the real keyboard, character by character. |
-| `key` | `key` | One key press such as `Enter`, `Escape`, `ArrowLeft`, `t` or `Meta+a`. |
-| `drag` | `photo`: 2 to 200 `[fx, fy]` points, `ms?` | Presses at the first point, moves along the rest, releases. |
+| `key` | `key`, `strip?` | One key press such as `Enter`, `Escape`, `ArrowLeft`, `t` or `Meta+a`. |
+| `drag` | `photo`: 2 to 200 `[fx, fy]` points; or a target with `at?` and one of `by` (`[dx, dy]` pixels), `to` (a target with `at?`) or `slide` (0 to 1 of a slider's range); `ms?`, `steps?`, `strip?` | Presses at the first point, moves along the rest in `steps` pointer moves (default one per 16 ms), releases. `at` is where on the element, as fractions of its box. `slide` is for horizontal sliders. |
 | `wait` | `anchor` or `text`, `state?` (`present` default, `absent`), `timeoutMs?` | Polls until the anchor, or any text containing these words, is on screen (or gone). Default 30 s. |
 | `folder` | `name`, `files` (`samples/<file>` list) | The next folder or file picker answers with these files as real handles, so a project links to them. |
 | `fault` | `fault`: `storage-full`, `offline`, `linked-file-missing`, `linked-file-locked` or `engine-stopped`; `off?` | Makes that go wrong from now on; `"off": true` undoes it. A stopped engine stays stopped, and `reload` clears the storage and linked-file faults. |
 | `reload` | none | Loads the page again and waits for the driver. |
 | `probe` | `name` | Records in `run.json` where focus is, each visible message (box, in view, covered, clipped), open dialogs, and what live regions announced since the last probe. |
-| `views` | `name` | A screenshot and a probe at 1440x900 and 1280x720, Dark and Light, without reloading. |
-| `shot` | `name`, `anchor?` | Saves a PNG at device scale; with `anchor`, only that element. |
+| `views` | `name`, `only?`, `of?`, `margin?` | A screenshot and a probe at 1440x900 and 1280x720, Dark and Light, without reloading; `only` picks from `1440-dark`, `1440-light`, `1280-light` and `1280-dark`. |
+| `shot` | `name`, `anchor?` or `of?`, `margin?`, `scale?` (1 or 2) | Saves a PNG at device scale. `of` cuts it to one part: a target (not `photo`) or `{ "box": [x, y, width, height] }`; `margin` adds CSS pixels around it. |
 | `record` | `action`: `start` or `stop` | Starts or stops a screencast into `frames/`. A recording must stop before another starts; one still running at the end is stopped for you. |
 | `mark` | `label` | Notes a label with a timestamp on the screencast clock, for cutting later. |
 | `pause` | `ms` | Waits, at most 10 s. |
+
+`strip` is `{ "name", "frames"?, "ms"?, "of"?, "margin"? }`: frames of that movement in one picture, the time under each
+(8 frames by default). A drag is filmed from press to release and `ms` more (default 0); a click from its press, a key from
+its press and a hover from its arrival, for `ms` (default 400). `of` is measured before and after, and the strip covers
+both. The browser sends a frame only when it paints, so a moment with nothing new says `(same frame)`; under heavy load
+frames are also dropped. Strips are laid out after the last step.
 
 `"engine": "stand-in"` on the scenario starts the scripted engine (`scripts/standin/`) and opens the app connected to it;
 it needs `--serve dev`. `"limits"` lowers a size limit, in bytes, for the whole take, so a small sample goes over it:
@@ -261,8 +300,7 @@ it needs `--serve dev`. `"limits"` lowers a size limit, in bytes, for the whole 
 page; the sentence on screen then names the lower limit. None of this is in `src/`, so none of it can be in a build.
 
 There is deliberately no step that evaluates code or calls the automation bridge. If a take needs more, write a
-script against `scripts/drive/lib/` (`driveScenario`, `runScenario`, `launchDriveBrowser`) rather than widening the
-scenario format.
+[script](#your-own-script) rather than widening the scenario format.
 
 A step that fails stops the run, saves `failed.png` and reports the step number. Name the thing you are waiting
 for (`wait` on an anchor, then `idle`) rather than `pause`; fixed sleeps are what this tool replaces.
@@ -272,8 +310,9 @@ for (`wait` on an anchor, then `idle`) rather than `pause`; fixed sleeps are wha
 Frames are taken at the device scale (default 2). The script launches Chromium with `--force-device-scale-factor`
 because a context-level `deviceScaleFactor` alone leaves a screencast at 1x. `shot` captures at device scale, and the
 screencast is requested at viewport times scale. For a clean frame: `seed`, `goto`, `wait` on the screen's anchor,
-`idle`, `clearToasts`, `still`, then `shot`. Headless Chromium has no GPU, so GPU-heavy features such as the object
-finder are slow there; use `--headed` for them.
+`idle`, `clearToasts`, `still`, then `shot`. On a Mac the browser gets `--use-angle=metal`, so WebGL2 runs on
+the GPU without a window too; `GIMPSHOP_BROWSER_GPU=0` restores the software path. Other systems get no such flag. `gpu` in
+`run.json` names what drew: if it says SwiftShader, timings and GPU-heavy features are not those of a real screen.
 
 ## Rules
 

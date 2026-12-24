@@ -630,7 +630,7 @@ const SYSTEM_KEYS = new Set([
   'Cmd+Z', 'Cmd+Shift+Z', 'Cmd+X', 'Cmd+C', 'Cmd+V', 'Alt+Cmd+Shift+V', 'Cmd+A',
 ]);
 /** The words of the rows macOS and main draw. A row or submenu of the page may not pass for one. */
-const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
+const SYSTEM_WORDS = /^(?:about|quit|hide|services|settings|preferences|hide others|show all|close|close photo|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
 
 /** As in Photoshop for the Mac: Cmd+M is Curves, and main's own Minimize takes Control+Cmd+M. */
 const CURVES = { id: 'editor.image.curves', key: 'Cmd+M' };

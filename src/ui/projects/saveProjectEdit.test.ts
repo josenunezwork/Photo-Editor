@@ -20,11 +20,15 @@ import { addCurrentDocument } from './addCurrentDocument';
 import { rememberProjectDocumentLink, projectDocumentLink, clearProjectDocumentLinks, getProjectDocumentLink, projectPhotoIsStale } from './projectDocumentLinkage';
 import { PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { documentTabHasUnsavedWork, readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
-import { saveCurrentDocument } from './saveLinkedProjectDocument';
+import { saveCurrentDocument as saveOpenDocument } from './saveLinkedProjectDocument';
+import { photoWhileOpen } from './savePhotoWhileOpen';
 import { useProjectDocumentLinkStore } from './projectDocumentLinkState';
 import { resolveProjectCollectionSaveStatus } from './projectCollectionSaveStatus';
 
 const editor = useEditorStore.getState(), library = useLibraryStore.getState();
+/** Save with a renderer that reads the open photo when the write asks for it. */
+const saveCurrentDocument = (ports: Omit<Parameters<typeof saveOpenDocument>[0], 'capturePhotoAtSave'>) =>
+  saveOpenDocument({ ...ports, capturePhotoAtSave: taken => photoWhileOpen(taken, ports) });
 const thumbnail = 'data:image/png;base64,YQ==';
 const handle = { kind: 'file', name: 'photo.jpg' } as FileSystemFileHandle;
 let ref: LibraryDocumentRef, project: LibraryProject;
@@ -205,8 +209,7 @@ describe('save a project photo edit', () => {
     const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true), showToast: vi.fn(), captureLibrarySnapshot: capture };
 
     const saving = saveCurrentDocument(ports);
-    await expect(saveCurrentDocument(ports)).resolves.toBe(false);
-    await expect(saving).resolves.toBe(true);
+    await expect(Promise.all([saving, saveCurrentDocument(ports)])).resolves.toEqual([true, true]);
     const created = (await loadProjectsStrict()).find(item => item.id !== project.id)!;
     expect(created.name).toBe('Photos (2)');
     expect(created.documents).toHaveLength(1);
@@ -236,7 +239,7 @@ describe('save a project photo edit', () => {
     expect(reopened?.maskPixels).toEqual(new Map([[overlay.id, mask]]));
   });
 
-  it.each(['document changed', 'project write aborted'])('leaves Projects and the tab unlinked when the first save is refused (%s)', async failure => {
+  it('leaves Projects and the tab unlinked when the first save cannot be written', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange);
     useEditorStore.setState({ document, hubOpen: false });
     const before = await loadProjectsStrict();
@@ -244,7 +247,7 @@ describe('save a project photo edit', () => {
     let aborted = false;
     const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
       const request = put.call(this, value, key);
-      if (failure === 'project write aborted' && typeof value === 'object' && value?.id?.startsWith('library-project-')) {
+      if (typeof value === 'object' && value?.id?.startsWith('library-project-')) {
         request.addEventListener('success', () => {
           aborted = true;
           this.transaction.abort();
@@ -254,18 +257,16 @@ describe('save a project photo edit', () => {
     });
     const capture = vi.fn(async () => {
       const pixels = { width: document.width, height: document.height, data: new Uint8Array(document.width * document.height * 4) };
-      const saved = await saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite: pixels,
+      return saveProjectDocumentSnapshotAtIdV1({ document, fidelity: 'editable', composite: pixels,
         readLayerPixels: () => pixels }, 'refused-first-save');
-      if (failure === 'document changed') useEditorStore.setState({ document: { ...document } });
-      return saved;
     });
     const ports = { ...actions, saveProject: vi.fn().mockResolvedValue(true), showToast: vi.fn(), captureLibrarySnapshot: capture };
     try {
       await expect(saveCurrentDocument(ports)).resolves.toBe(false);
       expect(capture).toHaveBeenCalledOnce();
-      expect(aborted).toBe(failure === 'project write aborted');
+      expect(aborted).toBe(true);
       expect(ports.saveProject).not.toHaveBeenCalled();
-      expect(ports.showToast).toHaveBeenCalledWith(failure === 'document changed' ? COPY.firstSaveChanged : COPY.firstSaveFailed, 'error');
+      expect(ports.showToast.mock.lastCall?.slice(0, 2)).toEqual([COPY.firstSaveFailed, 'error']);
       expect(getProjectDocumentLink(document.id)).toBeUndefined();
       expect(await loadProjectsStrict()).toEqual(before);
       expect(await loadProjectDocumentSnapshotHeader('refused-first-save')).toBeNull();

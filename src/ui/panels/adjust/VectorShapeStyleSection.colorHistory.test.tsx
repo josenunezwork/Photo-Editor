@@ -16,6 +16,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { AdjustPanel } from '@/ui/panels/AdjustPanel';
 import { TooltipProvider } from '@/ui/primitives';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
 
 import { undoColorPick } from './undoColorPick';
 import { VECTOR_STYLE_COPY as COPY } from './vectorSectionCopy';
@@ -120,8 +121,13 @@ describe('Vector colour pick history', () => {
   it('leaves no entry when Escape cancels the pick, and the control is ready for the next one', () => {
     renderShapeInspector();
     const before = labels();
-    pickTicks(input(COPY.fillColor), ['#110000', '#220000']);
-    act(() => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' }); });
+    // Tried on the square, not typed and entered: Enter would confirm it.
+    act(() => { fireEvent.click(input(COPY.fillColor)); });
+    const square = screen.getByRole('slider', { name: colorPickerCopy.square });
+    act(() => { fireEvent.keyDown(square, { key: 'PageDown' }); });
+    act(() => { fireEvent.keyDown(square, { key: 'PageDown' }); });
+    expect(shape().fill.color).not.toBe('#ff0000');
+    act(() => { fireEvent.keyDown(square, { key: 'Escape' }); });
     expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
     expect(shape().fill.color).toBe('#ff0000');
     expect(labels()).toEqual(before);

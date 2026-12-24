@@ -14,15 +14,15 @@ export function refuseHeldOutPath(value: string, what = 'path'): string {
 }
 
 /** Only http(s) URLs on this machine. Returns the normalised href, always ending in `/` for a bare origin. */
-export function requireDriveUrl(raw: string): string {
+export function requireDriveUrl(raw: string, flag = '--url'): string {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error(`--url is not a URL: ${raw}`);
+    throw new Error(`${flag} is not a URL: ${raw}`);
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('--url must be http(s).');
-  if (!isLoopbackHost(url.hostname)) throw new Error('--url must point at this machine (127.0.0.1, localhost or [::1]).');
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`${flag} must be http(s).`);
+  if (!isLoopbackHost(url.hostname)) throw new Error(`${flag} must point at this machine (127.0.0.1, localhost or [::1]).`);
   return url.href;
 }
 

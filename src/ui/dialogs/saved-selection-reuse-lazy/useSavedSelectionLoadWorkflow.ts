@@ -11,14 +11,13 @@ import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices
 import { LOAD_MESSAGES } from '@/ui/dialogs/savedSelectionDialogCopy';
 import { captureLoadClaim, exactLoadClaim, loadEnvironment, loadFacts, loadHistorySuccessor, loadPresentationCurrent,
   loadRows, loadSelectionSuccessor, type LoadClaim, type LoadState, type LoadView } from './savedSelectionLoadReviewModel';
-import { SAVED_SELECTION_LOAD_REVIEW_COPY as COPY, savedSelectionLoadOutcome } from './savedSelectionLoadReviewCopy';
+import { SAVED_SELECTION_LOAD_REVIEW_COPY as COPY } from './savedSelectionLoadReviewCopy';
 
 interface Visit {
   view: LoadView;
   claim: LoadClaim | null;
   canvas: WeakRef<HTMLElement> | null;
   retired: boolean;
-  sequence: number;
   stop: () => void;
   drain: () => boolean;
   dispatch: ((state: LoadState, previous?: LoadState) => boolean) | null;
@@ -28,10 +27,11 @@ interface WorkflowProps {
   surfaceRef: RefObject<HTMLElement>;
   admit: () => boolean;
   renewed: (request: SavedSelectionDialogRequest) => void;
+  loaded: () => void;
 }
 
-/** One consumed UI decision calls native Load once; only exact native publication permits renewal. */
-export function useSavedSelectionLoadWorkflow({ request, surfaceRef, admit, renewed }: WorkflowProps) {
+/** One consumed UI decision calls native Load once; only its exact native publication closes the dialog. */
+export function useSavedSelectionLoadWorkflow({ request, surfaceRef, admit, renewed, loaded }: WorkflowProps) {
   const [view, setView] = useState<LoadView>(() => {
     const rows = loadRows(request);
     return { decision: {}, rows, sourceId: rows[0]?.id ?? '', mode: 'replace', invert: false,
@@ -134,7 +134,7 @@ export function useSavedSelectionLoadWorkflow({ request, surfaceRef, admit, rene
     const state = useEditorStore.getState(), canvas = globalThis.document.getElementById('canvas-workspace');
     const claim = admit() ? captureLoadClaim(state, request) : null;
     const visit: Visit = { view: { ...view, ready: !!claim, message: claim ? null : COPY.retired }, claim,
-      canvas: canvas ? new WeakRef(canvas) : null, retired: !claim, sequence: 0,
+      canvas: canvas ? new WeakRef(canvas) : null, retired: !claim,
       stop: () => undefined, drain: () => true, dispatch: null };
     visitRef.current = visit; watch(visit); publish(visit, visit.view);
     return () => { mountedRef.current = false; visit.retired = true; visit.claim = null; visit.dispatch = null; visit.stop(); visitRef.current = null; };
@@ -179,7 +179,7 @@ export function useSavedSelectionLoadWorkflow({ request, surfaceRef, admit, rene
     const claim = visit.claim, before = useEditorStore.getState(), source = before.document;
     const row = visit.view.rows.find((candidate) => candidate.id === visit.view.sourceId);
     if (!claim || !source || !row || !exactLoadClaim(claim, before)) { retire(visit); return; }
-    const mode = visit.view.mode, invert = visit.view.invert, sequence = ++visit.sequence;
+    const mode = visit.view.mode, invert = visit.view.invert;
     let resultDocument: Document | null = null, resultHistory: HistoryState | null = null;
     let resultSelectedLayers: string[] | null = null;
     visit.dispatch = (sample, previous) => {
@@ -229,16 +229,13 @@ export function useSavedSelectionLoadWorkflow({ request, surfaceRef, admit, rene
       retire(visit);
       return;
     }
-    publish(visit, { ...visit.view, ...loadFacts(after), ready: false, message: null,
-      applyOutcome: savedSelectionLoadOutcome(sequence, row.name, threw) });
-    // Keep all four departure observers through the separate request-minting edge.
-    const fresh = renew(visit, after, claim);
+    if (threw) {
+      publish(visit, { ...visit.view, ...loadFacts(after), applyOutcome: COPY.loadedWithError });
+      retire(visit);
+      return;
+    }
     visit.stop();
-    const renewedState = useEditorStore.getState();
-    const nextClaim = fresh ? captureLoadClaim(renewedState, fresh) : null;
-    if (!nextClaim || !fresh) { retire(visit, COPY.renewedFailed); return; }
-    visit.claim = nextClaim; visit.retired = false; renewed(fresh); watch(visit);
-    publish(visit, { ...visit.view, decision: {}, ready: true });
-  }, [publish, renew, renewed, retire, watch]);
+    loaded();
+  }, [loaded, publish, retire]);
   return { view, change, review, apply };
 }

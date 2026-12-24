@@ -96,6 +96,12 @@ function exact(claim: Claim, state: State): boolean {
     && state.history === claim.history.deref() && state.history.undoStack.length === claim.undoCount
     && state.history.redoStack.length === claim.redoCount;
 }
+/** The reviewed selection is still the one on this photo, whatever else about the photo or the shell moved. */
+function holdsSelection(claim: Claim, state: State): boolean {
+  const selection = claim.selection.deref();
+  return !!selection && state.document?.selection === selection && state.documentReplacementEpoch === claim.epoch
+    && useDocumentTabsStore.getState().activeTabId === claim.tabId;
+}
 function facts(state: State) {
   return { source: state.document?.selection ?? null, name: state.document?.name ?? '', width: state.document?.width ?? null,
     height: state.document?.height ?? null, bounds: state.document?.selection?.bounds ? { ...state.document.selection.bounds } : null,
@@ -160,6 +166,24 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     visit.stop();
     publish(visit, { ...visit.view, ready: false, preview: null, previewBusy: false, applied: false, message });
   }, [publish]);
+  /**
+   * Something moved around the review. A changed selection ends it; anything else (a saved selection, a
+   * rename, a stroke, Ask opening) is followed. While the editor is busy the next change looks again.
+   */
+  const settle = useCallback((visit: Visit) => {
+    const claim = visit.claim, state = useEditorStore.getState();
+    if (!claim) return;
+    if (!holdsSelection(claim, state)) { retire(visit); return; }
+    if (exact(claim, state)) return;
+    const next = capture(state);
+    if (!next) return;
+    const { view } = visit;
+    const photoMoved = claim.document.deref()?.layers !== state.document?.layers;
+    visit.claim = next;
+    if (!view.applied && (view.previewBusy || !view.preview || (photoMoved && view.kind === 'edge'))) {
+      publish(visit, { ...view, decision: {}, preview: null, previewBusy: true, message: null });
+    }
+  }, [publish, retire]);
   const close = useCallback((token: object, restore = true) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token) return;
@@ -187,41 +211,32 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
   }, []);
 
   const watch = useCallback((visit: Visit) => {
-    const claim = visit.claim;
-    if (!claim) return;
+    if (!visit.claim) return;
     const stopStore = useEditorStore.subscribe((notified, previous) => {
       if (visitRef.current !== visit || !visit.claim) return;
       const live = useEditorStore.getState();
       if (visit.dispatch) {
         if (![previous, notified, live].every((sample) => visit.dispatch?.(sample, previous))) visit.departed = true;
-      } else if (![previous, notified, live].every((sample) => exact(claim, sample))) retire(visit);
+      } else settle(visit);
     });
-    // These independent shell stores can leave and return before an editor notification.
-    const stopTabs = useDocumentTabsStore.subscribe((next, previous) => {
-      if ([previous, next, useDocumentTabsStore.getState()].some((state) => state.activeTabId !== claim.tabId
-        || state.busy || state.transitioning || state.automationLease || state.automationIsolation)) retire(visit);
-    });
-    const stopAsk = useAgentWorkspaceStore.subscribe((next, previous) => {
-      if ([previous, next, useAgentWorkspaceStore.getState()].some((state) => state.open !== claim.askOpen
-        || state.surface !== claim.askSurface || state.editorPanelsVisible !== claim.askPanels)) retire(visit);
-    });
-    const stopStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => {
-      if (previous.open || next.open || useCreativeStudioLayoutStore.getState().open) retire(visit);
-    });
+    const stopTabs = useDocumentTabsStore.subscribe(() => settle(visit));
+    const stopAsk = useAgentWorkspaceStore.subscribe(() => settle(visit));
+    const stopStudio = useCreativeStudioLayoutStore.subscribe(() => settle(visit));
     const observer = new MutationObserver((records) => {
-      if (!presentationCurrent(visit, records)) retire(visit);
-      else focusOpening(visit);
+      if (presentationCurrent(visit, records)) focusOpening(visit);
+      else settle(visit);
     });
     if (visit.canvas.deref()) observer.observe(globalThis.document.body, { subtree: true, attributes: true, attributeOldValue: true,
       attributeFilter: ['inert', 'hidden', 'aria-hidden', 'data-transient-document-preview-active', 'data-history-scrub-active'] });
     visit.drain = () => {
-      if (!presentationCurrent(visit, observer.takeRecords())) retire(visit);
+      observer.takeRecords();
+      settle(visit);
     };
     visit.stop = () => {
       stopStore(); stopTabs(); stopAsk(); stopStudio(); observer.disconnect();
       visit.stop = () => undefined; visit.drain = () => undefined;
     };
-  }, [retire]);
+  }, [settle]);
 
   const open = useCallback((kind: RefinementKind) => {
     if (!mountedRef.current) return;
@@ -312,10 +327,12 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const kind = visit.view.kind, radius = visit.view.radii[kind];
     visit.drain();
     const claim = visit.claim, before = useEditorStore.getState(), source = before.document;
-    if (!claim || !source || !exact(claim, before)) {
+    if (!claim || !source) {
       retire(visit, refinementApplyOutcomeText(kind, radius, 'retired'));
       return;
     }
+    if (!exact(claim, before)) { publish(visit, { ...visit.view, message: COPY.busy }); return; }
+    if (visit.view.decision !== decision) return;
     const label = `${COPY.operations[kind]} selection`;
     const historyMatches = (history: HistoryState): boolean => {
       const command = history.undoStack.at(-1), prefixLength = history.undoStack.length - 1;
@@ -371,7 +388,8 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || visit.dispatch) return;
     visit.drain();
     const claim = visit.claim, state = useEditorStore.getState();
-    if (!claim || !exact(claim, state) || !state.document?.selection?.bounds) { retire(visit); return; }
+    if (!claim || !state.document?.selection?.bounds) { retire(visit); return; }
+    if (!exact(claim, state)) { publish(visit, { ...visit.view, message: COPY.busy }); return; }
     publish(visit, { ...visit.view, ready: false });
     visit.stopOpening();
     if (visit.departed || !exact(claim, useEditorStore.getState())) { retire(visit); return; }
@@ -390,7 +408,9 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready) return;
     if (visit.view.applied && mask) return;
     visit.drain();
-    if (!visit.claim || !exact(visit.claim, useEditorStore.getState())) { retire(visit); return; }
+    if (!visit.claim) { retire(visit); return; }
+    // Busy: settling afterwards asks for this preview again.
+    if (visit.view.decision !== decision || !exact(visit.claim, useEditorStore.getState())) return;
     publish(visit, { ...visit.view, preview: mask, previewBusy: draft, message: mask ? visit.view.message : COPY.previewFailed });
   }, [publish, retire]);
   const mode = useCallback((token: object, mode: RefinementViewMode) => {

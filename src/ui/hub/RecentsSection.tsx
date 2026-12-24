@@ -1,7 +1,7 @@
-import { useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
-import { FolderOpen, PackageCheck, PackageX } from 'lucide-react';
+import { FolderOpen, Image as OriginalIcon, PackageCheck, PackageX, type LucideIcon } from 'lucide-react';
 
 import {
   projectExportReceiptStatus,
@@ -20,25 +20,34 @@ import {
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
-import { recentFileKindLabel, recentFileProjectLabel, type RecentFileEntry } from '@/lib/recent/recentFiles';
+import { recentFileKindLabel, type RecentFileEntry } from '@/lib/recent/recentFiles';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
 import { moveHubCardFocus } from './hubCardKeys';
 import { RECENT_FILE_KIND_ICON } from './recentFileKindIcon';
-import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
+import type { RecentUnder, RecentWork } from './recentWork';
+import type { StoredPicture as LoadedPicture } from './StoredPicture';
+import { RECENTS_SECTION_COPY as COPY } from './recentsSectionCopy';
 import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 export interface RecentsSectionProps {
-  /** Recent-file entries to show, newest first (cap enforced by the caller). */
-  recentPreview: RecentFileEntry[];
+  /** The pieces of work to list, from `recentWork`. */
+  works: readonly RecentWork[];
   /** Library side-table (thumbnails + re-grantable handles), keyed by entry id. */
   recentAssets: Record<string, RecentAsset>;
   /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
   onOpenRecent: (entry: RecentFileEntry) => void;
+  /** Shows an open tab and leaves the hub. */
+  onShowTab: (tabId: string) => void;
+  /** Restores the one waiting copy, or opens the review of several. */
+  onRestoreUnsaved?: () => void;
   /** Open the shared photo picker from the empty state. */
   onOpenFilePicker: () => void;
   /** When given and there are projects, the empty state also leads to them. */
@@ -115,27 +124,83 @@ function ProjectExportList({ receipts, projects }: { receipts: readonly ProjectE
   );
 }
 
-interface RecentCardSource {
-  readonly canReopen: boolean;
-  readonly projectName?: string;
-  readonly thumbnail?: string;
+interface RecentCardFace {
+  readonly meta: string;
+  /** A stored thumbnail, inline or by reference. */
+  readonly thumbnail?: string | null;
+  /** An open tab's own picture, which an `<img>` shows as it is. */
+  readonly live?: string;
+  readonly label: string;
+  readonly icon: LucideIcon;
 }
 
-function useRecentCardSources(
-  entries: readonly RecentFileEntry[],
-  recentAssets: Record<string, RecentAsset>,
-  projects: readonly LibraryProject[],
-): ReadonlyMap<string, RecentCardSource> {
-  // Focus and expansion re-render the grid; a catalogue-sized library is searched only when it changes.
-  return useMemo(() => new Map(entries.map((entry) => {
-    const ownHandle = recentAssetHasHandle(recentAssets, entry);
-    const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
-    return [entry.id, {
-      canReopen: ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects),
-      projectName: photo?.projectName,
-      thumbnail: recentAssetThumbnail(recentAssets, entry) ?? photo?.thumbnail,
-    }] as const;
-  })), [entries, recentAssets, projects]);
+function cardFace(work: RecentWork, recentAssets: Record<string, RecentAsset>, projects: readonly LibraryProject[]): RecentCardFace {
+  const when = formatRecentWhen(work.at);
+  switch (work.kind) {
+    case 'photo':
+      return { meta: `${when} · ${COPY.inProject(work.project.name)}`, thumbnail: work.ref.thumbnail, label: COPY.openLabel(work.name), icon: RECENT_FILE_KIND_ICON.image };
+    case 'project':
+      return { meta: `${when} · ${recentFileKindLabel('project')}, ${countNoun(work.project.documents.length, 'photo')}`,
+        thumbnail: work.project.documents.find(ref => ref.thumbnail)?.thumbnail, label: COPY.openProjectLabel(work.name), icon: FolderOpen };
+    case 'unsaved': {
+      // A recovery copy keeps no picture, so its card shows the last one of the same photo.
+      const under = work.under && 'id' in work.under ? cardFace(work.under, recentAssets, projects).thumbnail : undefined;
+      return {
+        meta: work.tab ? `${COPY.unsaved} · ${COPY.openNow}` : `${COPY.unsaved} · ${when} · ${COPY.inBrowser}`,
+        thumbnail: under,
+        live: work.tab?.preview,
+        label: work.tab ? COPY.openLabel(work.name) : COPY.restoreLabel(work.name),
+        icon: RECENT_FILE_KIND_ICON.image,
+      };
+    }
+    case 'file': {
+      const { entry } = work;
+      const ownHandle = recentAssetHasHandle(recentAssets, entry);
+      const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
+      const reopens = ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
+      const where = !reopens ? COPY.pickAgainNote : photo?.projectName ? COPY.inProject(photo.projectName) : COPY.onComputer;
+      return {
+        // Most cards are photos and show it; only a project file or an export needs its kind named.
+        meta: entry.kind === 'export' ? `${recentFileKindLabel(entry.kind)} · ${when} · ${where}` : `${when} · ${where}`,
+        thumbnail: recentAssetThumbnail(recentAssets, entry) ?? photo?.thumbnail,
+        label: reopens ? COPY.reopenLabel(entry.name) : COPY.pickAgainLabel(entry.name),
+        icon: RECENT_FILE_KIND_ICON[entry.kind],
+      };
+    }
+  }
+}
+
+type OpenWorkProps = Pick<RecentsSectionProps, 'recentAssets' | 'onOpenRecent' | 'onRestoreUnsaved' | 'onShowTab'>;
+
+const loadOpener = () => import('./openRecentWork');
+
+/** One click opens exactly what the card stands for, with every edit. */
+function useOpenWork({ recentAssets, onOpenRecent, onRestoreUnsaved, onShowTab }: OpenWorkProps) {
+  const actions = useOptionalCanvasActions();
+  const run = (open: (opener: Awaited<ReturnType<typeof loadOpener>>, actions: CanvasActions) => Promise<void>) => {
+    if (actions) loadOpener().then(opener => open(opener, actions)).catch(() => actions.showToast(COPY.openFailed, 'error'));
+  };
+  const openWork = (work: RecentWork) => {
+    if (work.kind === 'file') onOpenRecent(work.entry);
+    else if (work.kind === 'photo') run((opener, canvas) => opener.openRecentPhoto(work, canvas));
+    else if (work.kind === 'project') openProjectHub({ section: 'projects', projectId: work.project.id });
+    else if (work.tab) onShowTab(work.tab.id);
+    else onRestoreUnsaved?.();
+  };
+  const openUnder = (under: RecentUnder) => {
+    if (under.kind === 'photo') { openWork(under); return; }
+    if (under.kind === 'file') {
+      const handle = recentAssets[under.entry.id]?.handle;
+      if (handle && under.entry.kind === 'image') run((opener, canvas) => opener.openRecentOriginal({ kind: 'handle', handle }, canvas));
+      else onOpenRecent(under.entry);
+      return;
+    }
+    run(async (opener, canvas) => {
+      const source = opener.originalSource(under.ref);
+      if (source) await opener.openRecentOriginal(source, canvas);
+    });
+  };
+  return { openWork, openUnder };
 }
 
 /** A picture card's cover: it lifts under the pointer and settles under the press. Only `transform` moves. */
@@ -152,31 +217,43 @@ function fitCover(image: HTMLImageElement) {
   image.style.objectFit = Math.min(shape, 1 / shape) < 0.74 ? 'contain' : 'cover';
 }
 
-/** One recent file: its picture, name and time. The whole card reopens it, or asks for the file again. */
-function RecentCard({ entry, source, id, onOpen, onFocus, tabIndex }: {
-  entry: RecentFileEntry;
-  source: RecentCardSource;
+const COVER_IMAGE = 'block h-full w-full object-cover';
+// Without its picture a card still opens, so a failed load leaves the frame empty.
+const StoredPicture = lazy<typeof LoadedPicture>(() => import('./StoredPicture')
+  .then(module => ({ default: module.StoredPicture }), () => ({ default: () => null })));
+const UNDER_BUTTON = 'absolute right-2 top-2 !bg-panel-raised opacity-0 shadow-floating transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 focus-visible:opacity-100 motion-safe:group-hover:-translate-y-1 [@media(pointer:coarse)]:opacity-100';
+
+/** One piece of work: its picture as it is now, its name, when, and where it lives. */
+function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: {
+  work: RecentWork;
+  face: RecentCardFace;
   /** Prefix for the ids that describe the button. */
   id: string;
-  onOpen: (entry: RecentFileEntry) => void;
+  onOpen: (work: RecentWork) => void;
+  onOpenUnder: (under: RecentUnder) => void;
   onFocus: () => void;
   tabIndex: number;
 }) {
-  const { canReopen: hasHandle, projectName, thumbnail } = source;
-  const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
-  const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
-  const exactTime = formatRecentExactTime(entry.timestamp);
-  const when = formatRecentWhen(entry.timestamp);
-  // Most cards are photos and show it; only a project file or an export needs its kind named.
-  const metaLine = entry.kind === 'image' ? when : `${recentFileKindLabel(entry.kind)} · ${when}`;
-  const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
+  const { icon: KindIcon } = face;
+  const picture = face.live ?? face.thumbnail;
+  // A stored thumbnail is a reference to be read; every other picture is one an `<img>` can show.
+  const stored = !face.live && picture && !picture.startsWith('data:') ? picture : null;
+  const noPicture = (
+    <span className="grid h-full w-full place-items-center text-muted">
+      <KindIcon aria-hidden="true" className="h-8 w-8" />
+    </span>
+  );
+  const exactTime = formatRecentExactTime(work.at);
+  const under = work.kind === 'project' ? undefined : work.under;
+  const underIsSaved = under?.kind === 'photo' || (under?.kind === 'file' && under.entry.kind === 'project');
+  const underLabel = underIsSaved ? COPY.openSaved : COPY.openOriginal;
 
   return (
-    <div className="group min-w-0" data-recent-card-wrap={entry.id} role="listitem">
+    <div className="group relative min-w-0" data-recent-card-wrap={work.id} role="listitem">
       <Tooltip
         content={(
           <span className="block max-w-[320px]">
-            <span className="block break-words">{entry.name}</span>
+            <span className="block break-words">{work.name}</span>
             {exactTime ? <span className="numeric block text-secondary">{exactTime}</span> : null}
           </span>
         )}
@@ -184,11 +261,12 @@ function RecentCard({ entry, source, id, onOpen, onFocus, tabIndex }: {
       >
         <button
           aria-describedby={`${id}-when`}
-          aria-label={action}
+          aria-label={face.label}
           className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
           data-hub-card=""
-          data-recent-card={entry.id}
-          onClick={() => onOpen(entry)}
+          data-recent-card={work.id}
+          data-recent-kind={work.kind}
+          onClick={() => onOpen(work)}
           onFocus={() => { warmEditorEntry(); onFocus(); }}
           onPointerDown={warmEditorEntry}
           onPointerEnter={warmEditorEntry}
@@ -196,104 +274,116 @@ function RecentCard({ entry, source, id, onOpen, onFocus, tabIndex }: {
           type="button"
         >
           <span className={`${HUB_CARD_COVER} block aspect-[4/3]`} data-recent-card-cover-frame="">
-            {thumbnail ? (
-              <img alt="" className="block h-full w-full object-cover" draggable={false} onLoad={event => fitCover(event.currentTarget)} src={thumbnail} />
-            ) : (
-              <span className="grid h-full w-full place-items-center text-muted">
-                <KindIcon aria-hidden="true" className="h-8 w-8" />
-              </span>
-            )}
+            {stored ? (
+              <Suspense fallback={null}>
+                <StoredPicture className={COVER_IMAGE} none={noPicture} onLoad={event => fitCover(event.currentTarget)} reference={stored} />
+              </Suspense>
+            ) : picture ? (
+              <img alt="" className={COVER_IMAGE} draggable={false} onLoad={event => fitCover(event.currentTarget)} src={picture} />
+            ) : noPicture}
           </span>
           <span className="flex w-full min-w-0 flex-col gap-0.5 px-1 pb-1 pt-2.5">
-            <span className="min-w-0 truncate text-[13px] font-medium text-primary">
-              {entry.name}
+            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-primary">
+              {work.kind === 'unsaved' ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
+              <span className="min-w-0 truncate">{work.name}</span>
             </span>
-            <span className="numeric min-w-0 truncate text-[11px] text-secondary" data-recent-card-meta={entry.id} id={`${id}-when`}>
-              {metaLine}{note ? ` · ${note}` : null}
+            <span className="numeric min-w-0 truncate text-[11px] text-secondary" data-recent-card-meta={work.id} id={`${id}-when`}>
+              {face.meta}
             </span>
           </span>
         </button>
       </Tooltip>
+      {under ? (
+        <Tooltip content={underLabel} side="top">
+          <IconButton className={UNDER_BUTTON} data-recent-under={under.kind} label={`${underLabel}: ${work.name}`} onClick={() => onOpenUnder(under)}
+            onFocus={onFocus} size="sm" tabIndex={tabIndex}>
+            {underIsSaved ? <FolderOpen aria-hidden="true" className="h-4 w-4" /> : <OriginalIcon aria-hidden="true" className="h-4 w-4" />}
+          </IconButton>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }
 
-/** Recent files as one grid and one Tab stop; the page's `moveHubCardFocus` moves between the cards. */
-function RecentCards({ entries, recentAssets, onOpenRecent, labelledBy, grid = CARD_GRID }: {
+/** Recent work as one grid and one Tab stop; the page's `moveHubCardFocus` moves between the cards. */
+function RecentCards({ works, labelledBy, grid = CARD_GRID, ...open }: OpenWorkProps & {
   grid?: string;
-  entries: readonly RecentFileEntry[];
-  recentAssets: Record<string, RecentAsset>;
-  onOpenRecent: (entry: RecentFileEntry) => void;
+  works: readonly RecentWork[];
   labelledBy: string;
 }) {
   const projects = useLibraryStore(state => state.projects);
-  const cardSources = useRecentCardSources(entries, recentAssets, projects);
+  const { recentAssets } = open;
+  // Focus re-renders the grid; a catalogue-sized library is searched only when it changes.
+  const faces = useMemo(() => works.map(work => cardFace(work, recentAssets, projects)), [works, recentAssets, projects]);
+  const { openWork, openUnder } = useOpenWork(open);
   const id = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
-  const stopId = entries.some(entry => entry.id === activeId) ? activeId : entries[0]?.id;
+  const stopId = works.some(work => work.id === activeId) ? activeId : works[0]?.id;
   return (
     <div aria-labelledby={labelledBy} className={`${grid} ${HUB_CARDS_ARRIVE}`} data-recents-grid="true" role="list">
-      {entries.map((entry, index) => (
-        <RecentCard entry={entry} id={`${id}-${index.toString()}`} key={entry.id} onFocus={() => setActiveId(entry.id)} onOpen={onOpenRecent}
-          source={cardSources.get(entry.id)!} tabIndex={entry.id === stopId ? 0 : -1} />
+      {works.map((work, index) => (
+        <RecentCard face={faces[index]!} id={`${id}-${index.toString()}`} key={work.id} onFocus={() => setActiveId(work.id)} onOpen={openWork}
+          onOpenUnder={openUnder} tabIndex={work.id === stopId ? 0 : -1} work={work} />
       ))}
     </div>
   );
 }
 
-/** Start's own recent files: the newest as the same cards Recents shows, with a way to the rest. */
-export function StartRecentRow({ entries, recentAssets, count, onOpenRecent, onShowAll }: {
-  entries: readonly RecentFileEntry[];
-  recentAssets: Record<string, RecentAsset>;
+/** Start's own recent work: the newest as the same cards Recents shows, with a way to the rest. */
+export function StartRecentRow({ works, count, onShowAll, ...open }: OpenWorkProps & {
+  works: readonly RecentWork[];
   /** How many to show: two rows, or one when the person's projects follow. */
   count: number;
-  onOpenRecent: (entry: RecentFileEntry) => void;
   onShowAll: () => void;
 }) {
   const headingId = useId();
-  const shown = useMemo(() => entries.slice(0, count), [count, entries]);
+  const shown = useMemo(() => works.slice(0, count), [count, works]);
   return (
     <section aria-labelledby={headingId} data-start-recent-row="true">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{RECENTS_SECTION_COPY.startHeading}</h3>
-        {entries.length > count ? (
-          <button aria-label={RECENTS_SECTION_COPY.showAllLabel} className={TEXT_LINK} data-start-recent-all="true" onClick={onShowAll} type="button">
-            {RECENTS_SECTION_COPY.showAll}
+        <h3 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{COPY.startHeading}</h3>
+        {works.length > count ? (
+          <button aria-label={COPY.showAllLabel} className={TEXT_LINK} data-start-recent-all="true" onClick={onShowAll} type="button">
+            {COPY.showAll}
           </button>
         ) : null}
       </div>
-      <RecentCards entries={shown} grid={START_CARD_GRID} labelledBy={headingId} onOpenRecent={onOpenRecent} recentAssets={recentAssets} />
+      <RecentCards {...open} grid={START_CARD_GRID} labelledBy={headingId} works={shown} />
     </section>
   );
 }
 
 /**
- * The Project Hub's recent-activity grid pairs each entry with its thumbnail,
- * kind, and relative time. Its accessible action distinguishes a stored handle
- * from a file that needs picking again. The empty state opens the same photo picker as Start.
+ * Where a person finds what they worked on last: every piece of work once, newest first, as it looks now. The empty
+ * state opens the same photo picker as Start.
  */
 export function RecentsSection({
-  recentPreview,
+  works,
   recentAssets,
+  onRestoreUnsaved,
+  onShowTab,
   onOpenRecent,
   onOpenFilePicker,
   onOpenProjects,
 }: RecentsSectionProps) {
   const projects = useLibraryStore(state => state.projects);
+  const libraryRead = useLibraryStore(state => state.hydrationStatus !== 'loading');
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
 
+  // Until the projects are read the list would show originals that their saved work is about to replace.
+  if (!libraryRead) return null;
   const exportList = exports.length > 0 ? <ProjectExportList projects={projects} receipts={exports} /> : null;
-  if (recentPreview.length === 0) {
+  if (works.length === 0) {
     return (
       <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'} data-activity-clearance={exportList ? 'true' : undefined}>
         <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
-            description={RECENTS_SECTION_COPY.emptyDescription}
+            description={COPY.emptyDescription}
             ghost={onOpenProjects && projects.some(project => project.archivedAt === undefined && project.deletedAt === undefined)
-              ? { 'data-recents-projects': 'true', label: RECENTS_SECTION_COPY.projectsAction, onClick: onOpenProjects } : undefined}
+              ? { 'data-recents-projects': 'true', label: COPY.projectsAction, onClick: onOpenProjects } : undefined}
             spot="recents"
-            primary={{ 'data-recents-open': 'true', icon: FolderOpen, label: RECENTS_SECTION_COPY.startAction, onClick: onOpenFilePicker }}
-            title={RECENTS_SECTION_COPY.emptyTitle}
+            primary={{ 'data-recents-open': 'true', icon: FolderOpen, label: COPY.startAction, onClick: onOpenFilePicker }}
+            title={COPY.emptyTitle}
             wrapperProps={{ 'data-recents-empty': 'true' }}
           />
         </div>
@@ -304,9 +394,9 @@ export function RecentsSection({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
-      <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-files">{RECENTS_SECTION_COPY.activityHeading}</h2>
+      <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-files">{COPY.activityHeading}</h2>
       <div className="mt-3">
-        <RecentCards entries={recentPreview} labelledBy="recents-files" onOpenRecent={onOpenRecent} recentAssets={recentAssets} />
+        <RecentCards labelledBy="recents-files" onOpenRecent={onOpenRecent} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={works} />
       </div>
       {exportList}
     </div>

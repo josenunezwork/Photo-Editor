@@ -61,8 +61,9 @@ export function commandPaletteAskOffer(
 
 /**
  * Where the Ask row sits among `matches` (an index into them; `matches.length` means after the last).
- * A served request is the first result, or the second when the best command names the words itself
- * (a title hit, a shortcut, or an alias carrying the whole phrase) — the command first, Ask second.
+ * A served request is the first result, unless the best command names the words itself (a title hit, a
+ * shortcut, or an alias carrying the whole phrase): then it follows that command, and every further one the
+ * whole phrase leads to ("brighter": Brightness-Contrast, Exposure, Levels, Curves, then Ask).
  * Everything else, and any list long enough to page, keeps the row last, as before.
  */
 export function commandPaletteAskOfferIndex(
@@ -73,7 +74,9 @@ export function commandPaletteAskOfferIndex(
   if (!offer.served || matches.length + 1 > pageSize) return matches.length;
   const top = matches[0];
   if (!top) return 0;
-  const namesIt = top.ranges.length > 0 || top.matchHint?.kind === 'shortcut'
-    || (top.matchHint?.kind === 'keyword' && top.matchHint.label.toLowerCase() === offer.goal.toLowerCase());
-  return namesIt ? 1 : 0;
+  const citesGoal = (match: PaletteCommandMatch) => match.matchHint?.kind === 'keyword' && match.matchHint.label.toLowerCase() === offer.goal.toLowerCase();
+  if (top.ranges.length === 0 && top.matchHint?.kind !== 'shortcut' && !citesGoal(top)) return 0;
+  // Class 0 is a phrase kept for the command; a loose keyword hit below it does not push Ask further down.
+  const next = matches.findIndex((match, index) => index > 0 && !(match.matchClass === 0 && citesGoal(match)));
+  return next < 0 ? matches.length : next;
 }

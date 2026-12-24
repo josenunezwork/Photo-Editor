@@ -1,0 +1,12 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "example-panel-themes",
+  "description": "To copy: the Layers panel, dark and light.",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "wait", "anchor": "layers-panel" },
+    { "step": "idle", "timeoutMs": 60000 },
+    { "step": "views", "name": "layers", "of": { "role": "region", "name": "Layers" }, "margin": 8, "only": ["1440-dark", "1440-light"] }
+  ]
+}

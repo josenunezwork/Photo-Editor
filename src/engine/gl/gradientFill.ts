@@ -26,6 +26,8 @@ export interface GradientFillSpec {
   readonly reverse: boolean;
   readonly linearBlend: boolean;
   readonly dither: boolean;
+  /** The mask filled is inverted: store the complement, so the ramp shows as drawn. */
+  readonly maskInverted?: boolean;
   readonly stopCount: number;
   /** `GRADIENT_FILL_MAX_STOPS` rgba tuples: sRGB-encoded colour, straight alpha. */
   readonly stopColors: Float32Array;
@@ -143,10 +145,11 @@ export const gradientFillFragmentShader = (clipped: boolean): string => [
   '  paint.a = clamp(paint.a, 0.0, 1.0) * sel;',
   '  float opacity = clamp(uOpacity, 0.0, 1.0);',
   '  if (paint.a * opacity <= 0.0) { outColor = dst; return; }',
-  '  if (uMode == 2) {',
+  '  if (uMode >= 2) {',
   // Mask coverage is the luma of the sRGB-encoded colour, as a brush or fill writes it,
   // so a perceptual white-to-black ramp is a straight line in coverage.
   '    float coverage = dot(linear_to_srgb(clamp(paint.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));',
+  '    if (uMode == 3) coverage = 1.0 - coverage;',
   '    float value = mix(dst.r, coverage, paint.a * opacity);',
   '    outColor = vec4(vec3(value), 1.0);',
   '  } else {',
@@ -199,7 +202,7 @@ export class GradientFillPrograms {
     program.setUniform('uStopColors', { kind: 'vec4Array', value: spec.stopColors });
     program.setUniform('uStopOffsets', { kind: 'floatArray', value: spec.stopOffsets });
     program.setUniform('uOpacity', opacity);
-    program.setUniform('uMode', { kind: 'int', value: mask ? 2 : 0 });
+    program.setUniform('uMode', { kind: 'int', value: mask ? spec.maskInverted ? 3 : 2 : 0 });
     quad.drawFullscreen(program);
   }
 

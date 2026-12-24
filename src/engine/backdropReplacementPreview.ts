@@ -3,13 +3,16 @@ import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
+import { layersWithPhotoMask, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 
 /** Synthetic draft-only layer id for live Background Replacement preview. */
 export const BACKDROP_PREVIEW_LAYER_ID = '__gimpshop_backdrop_preview__';
 
 export interface BackdropReplacementPreviewSpec {
-  /** Active raster layer id being previewed over the backdrop. */
+  /** The layer, or the group of the photo's layers, being previewed over the backdrop. */
   layerId: string;
+  /** Holds `layerId` when it is a group the open document does not have yet. */
+  target?: PhotoMaskTarget;
   /** Pending subject selection in document coordinates (null when the layer already has a mask). */
   subjectSelection: Selection | null;
   /** Solid hex backdrop color (e.g. '#ffffff'), or null for a transparent cutout preview. */
@@ -37,13 +40,14 @@ const VALID_HEX_COLOR = /^#[0-9a-f]{6}$/i;
  * without mutating the store or canonical layer resources.
  */
 export function buildBackdropReplacementPreview(
-  document: Document,
+  source: Document,
   spec: BackdropReplacementPreviewSpec,
   cachedMask?: BackdropReplacementMaskCache | null,
 ): { plan: BackdropReplacementPreviewPlan; maskCache: BackdropReplacementMaskCache | null } | null {
+  const document = spec.target?.document ?? source;
   const layerIndex = document.layers.findIndex(entry => entry.id === spec.layerId);
   const layer = layerIndex >= 0 ? document.layers[layerIndex] : null;
-  if (!layer || layer.type !== 'raster' || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)) {
+  if (!layer || !(layer.type === 'raster' || (spec.target && layer.type === 'group')) || layer.clipToBelow || (layer.hasMask && !layer.maskEnabled)) {
     return null;
   }
   const color = spec.color !== null && VALID_HEX_COLOR.test(spec.color) ? spec.color : null;
@@ -93,10 +97,8 @@ export function buildBackdropReplacementPreview(
         id: BACKDROP_PREVIEW_LAYER_ID,
       };
   const backdropFill = color === null ? null : rgbaToLinearTuple(hexToRgba(color));
-  const targetLayer: Layer = layer.hasMask
-    ? layer
-    : { ...layer, hasMask: true, maskEnabled: true, maskLinked: true, maskProperties: undefined };
-  const layers = document.layers.map(candidate => (candidate === layer ? targetLayer : candidate));
+  const layers = layersWithPhotoMask(document.layers, layer, color === null ? spec.target?.copiesBelow : undefined);
+  const targetLayer = layers[layerIndex]!;
   if (backdropLayer) {
     layers.splice(layerIndex, 0, backdropLayer);
   }

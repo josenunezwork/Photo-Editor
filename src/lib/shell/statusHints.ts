@@ -22,11 +22,8 @@ export interface StatusHintLayer {
 export interface StatusHintContext {
   activeLayer: StatusHintLayer | null;
   editingMask: boolean;
-  /**
-   * How the mask being painted behaves: `off` when it is disabled, `inverted` when black reveals
-   * and white hides. Optional so callers without a mask to describe keep the plain mask hint.
-   */
-  maskState?: 'off' | 'inverted';
+  /** `off` when the mask being painted is disabled. Optional so callers without a mask to describe keep the plain mask hint. */
+  maskState?: 'off';
   hasDocument: boolean;
   hasSelection: boolean;
   /**
