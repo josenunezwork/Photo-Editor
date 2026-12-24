@@ -12,6 +12,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TEST_GROUPS, scriptGroupSelection, selectUnitFiles, unitFallback } from '../gate.mjs';
 import { scanSourceFiles, selectFastTests } from '../gate/testFast.mjs';
+import { LANDING_PINS } from '../gate/landingPins.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -20,9 +21,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
  * is left. It never drops a changed test, a contract test or a test named after a changed file.
  */
 export const RELATED_FILE_LIMIT = 300;
-
-/** Every landing rewrites these; the mandatory guards and the static checks read them. */
-const LANDING_PINS = new Set(['scripts/featureProjects/workingSet/editor-source.json', 'scripts/bundle-baseline.json']);
 
 /**
  * @param {{ changed: string[], files?: string[], root?: string }} input
