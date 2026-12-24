@@ -90,7 +90,7 @@ describe('summarizeStartupResidency', () => {
   it('charges a shared chunk once, to the first root that reaches it', () => {
     const { artifacts, report } = fixture({
       artifacts: {
-        'assets/lazyEditorChrome-mno.js': 'import{a}from"./recipe-catalog-jkl.js";export const E=a;',
+        'assets/lazyEditorSurfaces-mno.js': 'import{a}from"./recipe-catalog-jkl.js";export const E=a;',
       },
       report: {
         chunkGzipBytes: {
@@ -98,18 +98,18 @@ describe('summarizeStartupResidency', () => {
           'vendor-def.js': 100 * KB,
           'AutomationRoot-ghi.js': 20 * KB,
           'recipe-catalog-jkl.js': 30 * KB,
-          'lazyEditorChrome-mno.js': 40 * KB,
+          'lazyEditorSurfaces-mno.js': 40 * KB,
         },
       },
     });
     const summary = summarizeStartupResidency(report, artifacts, [
       ...automationRoot,
-      { chunkPathPrefix: 'assets/lazyEditorChrome-', reason: 'warmed from a bare mount effect' },
+      { chunkPathPrefix: 'assets/lazyEditorSurfaces-', reason: 'warmed from a bare mount effect' },
     ]);
 
     expect(summary.roots[0]?.addedGzipBytes).toBe(50 * KB);
-    // recipe-catalog is already resident, so lazyEditorChrome is charged 40, not 70.
-    expect(summary.roots[1]?.addedChunkPaths).toEqual(['assets/lazyEditorChrome-mno.js']);
+    // recipe-catalog is already resident, so lazyEditorSurfaces is charged 40, not 70.
+    expect(summary.roots[1]?.addedChunkPaths).toEqual(['assets/lazyEditorSurfaces-mno.js']);
     expect(summary.roots[1]?.addedGzipBytes).toBe(40 * KB);
     expect(summary.residentGzipBytes).toBe(390 * KB);
   });

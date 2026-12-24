@@ -32,7 +32,7 @@ function Thrower({ error }: { error: Error }): never {
 }
 
 function chunkError(): Error {
-  return new TypeError('Failed to fetch dynamically imported module: /assets/lazyEditorChrome-a1b2c3.js');
+  return new TypeError('Failed to fetch dynamically imported module: /assets/lazyEditorSurfaces-a1b2c3.js');
 }
 
 beforeEach(() => {

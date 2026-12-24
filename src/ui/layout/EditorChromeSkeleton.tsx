@@ -2,7 +2,7 @@
  * The editor chrome's Suspense seat.
  *
  * The five chrome surfaces (`ToolOptionsBar`, `Toolbar`, `DocumentTabStrip`,
- * `PanelDock`, `StatusBar`) all resolve from the one `lazyEditorChrome` chunk.
+ * `PanelDock`, `StatusBar`) all resolve from the one `lazyEditorSurfaces` chunk.
  * The tracks that hold them are not the problem: `.app-chrome` templates
  * `var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)`
  * and the editor `<main>` templates `var(--toolbar-w) minmax(0, 1fr) 4px <dock>px`
