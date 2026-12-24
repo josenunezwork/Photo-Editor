@@ -108,7 +108,7 @@
   --button-well: rgba(0, 0, 0, 0.28);
   --button-disabled-fill: rgba(255, 255, 255, 0.05);
   --button-disabled-text: #929296;
-  /* How far an unavailable menu row or control fades. Dark ink on light needs less fade to stay at 3:1. */
+  /* How far an unavailable menu row or control fades. Dark ink on light needs less fade, so the reason under a row stays readable. */
   --dim-opacity: 0.55;
   --ruler-ink: #8b8b90;
   /* Radius follows size and nesting (docs/DESIGN_SYSTEM.md, Surfaces and chrome). Inner is a row in a floating surface: 10 less its 4 px frame. */
@@ -278,8 +278,8 @@
   --button-solid-sheen: rgba(255, 255, 255, 0.1);
   --button-well: rgba(0, 0, 0, 0.16);
   --button-disabled-fill: rgba(0, 0, 0, 0.06);
-  --button-disabled-text: #78787c;
-  --dim-opacity: 0.7;
+  --button-disabled-text: #68686c;
+  --dim-opacity: 0.76;
   --ruler-ink: #5e5e5e;
   --bg-floating: var(--bg-panel-raised);
   --material-highlight: rgba(255, 255, 255, 0.6);
@@ -291,8 +291,8 @@
   --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06), 0 14px 32px -10px rgba(0, 0, 0, 0.24);
   --scrim: rgba(0, 0, 0, 0.34);
   --hairline-fine: rgba(0, 0, 0, 0.2);
-  --scroll-thumb: rgba(0, 0, 0, 0.24);
-  --scroll-thumb-hover: rgba(0, 0, 0, 0.4);
+  --scroll-thumb: rgba(0, 0, 0, 0.46);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.6);
   --checker-tint: rgba(0, 0, 0, 0.06);
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
