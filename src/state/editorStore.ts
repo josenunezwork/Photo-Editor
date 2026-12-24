@@ -9,7 +9,7 @@ import { createGroupFoldHistory } from './groupFoldHistory';
 import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -4269,12 +4269,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
     const styles = instantiateStylePreset(preset);
     for (const style of styles) presetStyleIds.add(style.id);
-    const kept = (current: Layer) => (swap ? current.styles.filter((style) => !presetStyleIds.has(style.id)) : current.styles);
     runDocumentCommand('Apply ' + preset.label, (document) => {
       const layer = activeLayerOf(document);
       return !layer || layer.type !== 'raster'
         ? document
-        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...kept(current), ...styles] }));
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles.filter((style) => !swap || !presetStyleIds.has(style.id)), ...styles] }));
     }, undefined, undefined, undefined, undefined, options);
   };
 
@@ -7741,6 +7740,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }, size.w, size.h) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
             const keptY = request.layout?.y;
+            if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, document.layers, finalText, request.layout);
             if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text)) {
               result.status = 'unchanged';

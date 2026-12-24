@@ -108,6 +108,8 @@ export interface ToolDefinition {
   readonly toolbarGroup: 'essentials' | 'more';
   /** Tools of one family stand together in `TOOL_DEFINITIONS`: the Pro rail parts them, the More list heads them. */
   readonly railFamily: ToolRailFamily;
+  /** Shares the Pro rail slot of the tool declared before it; without it a tool has a slot of its own. */
+  readonly sharesSlot?: true;
   readonly families: readonly ToolFamily[];
 }
 
@@ -128,6 +130,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'chord', chord: 'Cmd+T' },
     toolbarGroup: 'essentials',
     railFamily: 'arrange',
+    sharesSlot: true,
     families: ['direct-manipulation', 'essentials-group-end'],
   },
   {
@@ -154,6 +157,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'w', shift: true },
     toolbarGroup: 'more',
     railFamily: 'select',
+    sharesSlot: true,
     families: [],
   },
   {
@@ -173,6 +177,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'q', exactShift: true },
     toolbarGroup: 'more',
     railFamily: 'select',
+    sharesSlot: true,
     families: ['selection', 'brush-cursor'],
   },
   {
@@ -197,6 +202,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'n' },
     toolbarGroup: 'more',
     railFamily: 'paint',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'basic-paint', 'channel-restricted'],
   },
   {
@@ -222,6 +228,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'g' },
     toolbarGroup: 'essentials',
     railFamily: 'fill',
+    sharesSlot: true,
     families: ['quick-mask-paused', 'channel-unrestricted', 'essentials-group-end'],
   },
   {
@@ -242,6 +249,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'j' },
     toolbarGroup: 'more',
     railFamily: 'retouch',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
@@ -258,6 +266,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'o', shift: true },
     toolbarGroup: 'more',
     railFamily: 'retouch',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-restricted', 'layer-pixels-only'],
   },
   {
@@ -276,6 +285,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'u' },
     toolbarGroup: 'more',
     railFamily: 'retouch',
+    sharesSlot: true,
     families: ['paint-dab', 'brush-cursor', 'effect-brush', 'quick-mask-paused', 'channel-unrestricted', 'layer-pixels-only'],
   },
   {
@@ -313,6 +323,7 @@ export const TOOL_DEFINITIONS = [
     shortcut: { kind: 'key', key: 'a' },
     toolbarGroup: 'more',
     railFamily: 'draw',
+    sharesSlot: true,
     families: [],
   },
   {
@@ -384,6 +395,18 @@ for (const tool of DEFINITIONS) {
     members.add(tool.id);
     families.set(family, members);
   }
+}
+
+/** The Pro rail's slots in order: each holds one tool, or the related tools that take turns in it. */
+export function toolRailSlots(): readonly (readonly ToolId[])[] {
+  const slots: ToolId[][] = [];
+
+  for (const tool of DEFINITIONS) {
+    if (tool.sharesSlot) slots[slots.length - 1].push(tool.id);
+    else slots.push([tool.id]);
+  }
+
+  return slots;
 }
 
 /** Every tool id, in toolbar order. */

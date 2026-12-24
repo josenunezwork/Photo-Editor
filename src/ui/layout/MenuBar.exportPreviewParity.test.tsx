@@ -5,7 +5,7 @@
 // pixels, the browser canvas (jsdom has none) and the browser download are stand-ins.
 import { Blob as NodeBlob } from 'node:buffer';
 
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { encode as encodeJpegJs } from 'jpeg-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCompositeExport, type CompositeExportPorts } from '@/ui/canvas/hooks/useCompositeExport';
 import { EXPORT_FLOW_COPY } from '@/ui/dialogs/exportFlowCopy';
-import { exportSelectedActionLabel } from '@/ui/dialogs/exportWorkspaceCopy';
+import { EXPORT_MORE_OPTIONS_LABEL } from '@/ui/dialogs/exportMoreOptions';
 import { TooltipProvider } from '@/ui/primitives';
 
 const WIDTH = 600, HEIGHT = 200;
@@ -123,6 +123,8 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); useEdi
 
 const PRESET_SIZE: Record<string, { width: number; height: number }> = { shop: { width: 2000, height: 2000 } };
 
+afterEach(() => localStorage.removeItem('gimpshop:exportMoreOptions'));
+
 describe.each([['in the worker', true], ['without a worker', false]])('export preview, encoded %s', (_name, worker) => {
   it.each(QUICK_EXPORT_PRESETS.map((preset) => preset.id))('shows the file the %s preset saves', async (presetId) => {
     if (worker) vi.stubGlobal('Worker', class {});
@@ -139,12 +141,13 @@ describe.each([['in the worker', true], ['without a worker', false]])('export pr
     render(<TooltipProvider><MenuBar /></TooltipProvider>);
     await user.click(screen.getByRole('menuitem', { name: 'File' }));
     await user.click(await screen.findByRole('menuitem', { name: new RegExp('^' + EXPORT_IMAGE_COPY.menu) }));
-    const presets = await screen.findByRole('combobox', { name: EXPORT_FLOW_COPY.presets }, { timeout: 10_000 });
-    presets.focus();
-    await user.keyboard('{ArrowDown}');
-    fireEvent.keyDown(await screen.findByRole('option', { name: QUICK_EXPORT_PRESETS.find((preset) => preset.id === presetId)!.name }), { key: 'Enter' });
+    const presets = await screen.findByRole('group', { name: EXPORT_FLOW_COPY.presets }, { timeout: 10_000 });
+    // The File menu locks the page's pointer until it has finished closing.
+    await waitFor(() => expect(getComputedStyle(presets).pointerEvents).not.toBe('none'), { timeout: 10_000 });
+    await user.click(presets.querySelector(`[data-export-preset="${presetId}"]`)!);
     const details = presetId !== 'webp'; // WebP files carry no author.
     if (details) {
+      await user.click(screen.getByRole('button', { name: EXPORT_MORE_OPTIONS_LABEL }));
       await user.click(screen.getByRole('button', { name: /Author and copyright/u }));
       await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Example Author');
       await user.tab();
@@ -160,7 +163,7 @@ describe.each([['in the worker', true], ['without a worker', false]])('export pr
       expect(document.querySelector('[data-export-encoded-bytes]')?.getAttribute('data-export-encoded-bytes')).toBe(String(preview.bytes.size));
     }, { timeout: 10_000 });
 
-    await user.click(screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await user.click(screen.getByRole('button', { name: /^Export (?:PNG|JPEG|WebP),/u }));
     await waitFor(() => expect(seam.saved).toHaveLength(1), { timeout: 10_000 });
     const saved = seam.saved[0]!;
     expect(await fileSize(preview.bytes)).toEqual(await fileSize(saved));

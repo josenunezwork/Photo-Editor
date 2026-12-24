@@ -266,8 +266,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(199);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(199);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(200);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(200);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -2077,6 +2077,12 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportMoreOptions.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportFlowSettings.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewToolbar.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewViewport.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportQuickPresetChips.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewStatus.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportPreviewView.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportPreviewEncodes.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportDeliveryReceipt.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportDeliveryReceiptModel.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportSourceReview.ts' },

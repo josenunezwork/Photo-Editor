@@ -1,7 +1,7 @@
 import { AccountsDialogWait } from './accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { KeyRound, RotateCcw } from 'lucide-react';
+import { KeyRound, Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import {
@@ -28,6 +28,10 @@ import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFER
 
 // Desktop only: loads when a person opens it, never in the web build's path.
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
+
+const THEME_ICONS = {
+  dark: <Moon aria-hidden="true" size={13} />, light: <Sun aria-hidden="true" size={13} />, system: <Monitor aria-hidden="true" size={13} />,
+} as const;
 
 /** The button at a row's right edge: Reset Workspace and Power… look the same. */
 const ROW_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
@@ -191,12 +195,13 @@ export function PreferencesDialog({
               <span className="sr-only" id="preferences-experience-parity">{COPY.modeParity}</span>
             </PreferenceRow>
             <PreferenceRow
-              description={appearance.theme === 'system' ? COPY.themeFollowing(resolvedSystemTheme) : undefined}
+              description={appearance.theme === 'system' ? COPY.themeFollowing(resolvedSystemTheme) : COPY.themeFixed[appearance.theme]}
               label={COPY.appearance}
             >
               <ToggleGroup
                 coarse="floor"
                 items={(['system', 'light', 'dark'] as const).map((mode) => ({
+                  icon: THEME_ICONS[mode],
                   label: COPY.themes[mode],
                   value: mode,
                 }))}

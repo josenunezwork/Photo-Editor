@@ -79,6 +79,9 @@ function selectPen() {
   render(<TooltipProvider><Toolbar /><Keymap /><Canvas /></TooltipProvider>);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   const rail = screen.getByRole('toolbar', { name: 'Editor tools' });
+  // The slot shows the tool used last in it, so use Pen once and put it down.
+  act(() => useEditorStore.getState().setActiveTool('pen'));
+  act(() => useEditorStore.getState().setActiveTool('move'));
   const penTool = screen.getByRole('button', { name: new RegExp(`^${TOOL_LABELS.pen} tool`) });
   rail.scrollTo = vi.fn();
   canvas.setPointerCapture = vi.fn();

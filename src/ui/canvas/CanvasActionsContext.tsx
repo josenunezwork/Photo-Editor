@@ -19,6 +19,7 @@ import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardCopyScope, ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
+import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type {
   TransientDocumentPreviewActionResult,
   TransientDocumentPreviewRequest,
@@ -482,6 +483,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   extractImagePalette: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (request: LayerBlendModePreviewRequest) => boolean;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
+  /** Lends the renderer for small off-screen pictures of the photo (`requestSmallPhotoPictures`). Null until it is ready. */
+  smallPhotoSource?: () => SmallPhotoSource | null;
   previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   /**
    * Shows one caller-supplied speculative `Document` on the live canvas, or

@@ -235,7 +235,7 @@ export const TAKES = {
       await s.pause(1000);
       await s.slide(s.role('slider', 'Export quality'), [0.35, 0.7], 1000, 500);
       await s.pause(900);
-      await s.click(s.role('button', /^Export 1 File/), 900);
+      await s.click(s.role('button', /^Export (?:PNG|JPEG|WebP)/), 900);
       await s.page.getByText(/^Sent to your browser/).first().waitFor({ timeout: 30_000 });
       await s.pause(2200);
     },

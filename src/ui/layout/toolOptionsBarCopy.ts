@@ -139,7 +139,6 @@ export const toolOptionsBarCopy = {
     { value: 'conical', label: 'Conical' },
     { value: 'reflected', label: 'Reflected' },
   ],
-  cropAspectRatio: 'Crop aspect ratio',
   cropStartCaption: 'Frame',
   cropStartCanvas: 'Reset',
   cropStartCanvasAria: 'Reset the crop frame',
