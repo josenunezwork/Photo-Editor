@@ -1,13 +1,14 @@
-import { LINEAR, percentile, type ExposureEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
+import { isStudioLightBackground } from './photoCorrection';
+import { LINEAR, type ExposureEvidence, type PhotoSampleDimensions, type PhotoStatistics } from './photoStatistics';
 
-/** A blown pixel is bright and has a channel at its limit: a vivid red label reaches 255 without being blown out. */
-const BLOWN_BYTE = 254, BLOWN_MIN_LUMINANCE = 0.6;
-/** Bytes a backdrop pixel may differ from the backdrop's own tone: a studio sweep falls off this much. */
-const BACKDROP_TOLERANCE = 28;
+type Backdrop = Omit<ExposureEvidence, 'clear'>;
+const NO_BACKDROP: Backdrop = Object.freeze({ maybeWhitePaper: false, lightEdge: false });
 
 /**
- * Adds the exposure evidence to statistics measured from the same pixels. Only Ask's open photo calls this: without it
- * `autoCorrection` keeps the rule that catalogue batches and project sets run on, so never call it for those.
+ * Adds to statistics measured from the same pixels what a vague request ("fix this") has to know about the backdrop. Only
+ * Ask's open photo calls this: catalogue batches and project sets run on the numbers without it, so never call it for
+ * those. A marked area (`coverage`) has no backdrop to look at. Each limit here is the widest that left no generated
+ * scene at or below its right exposure further from the right photo than the batch rule does.
  */
 export function withExposureEvidence(
   stats: PhotoStatistics | null,
@@ -16,51 +17,45 @@ export function withExposureEvidence(
   dimensions?: PhotoSampleDimensions,
 ): PhotoStatistics | null {
   if (!stats) return null;
-  const pixels = rgba.length / 4;
-  const seen = (i: number) => rgba[i * 4 + 3] !== 0 && !(coverage && coverage[i] === 0);
-  const lightOf = (i: number) => 0.2126 * LINEAR[rgba[i * 4]!]! + 0.7152 * LINEAR[rgba[i * 4 + 1]!]! + 0.0722 * LINEAR[rgba[i * 4 + 2]!]!;
-  let blown = 0;
-  for (let i = 0; i < pixels; i++) {
-    if (seen(i) && Math.max(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!) >= BLOWN_BYTE && lightOf(i) >= BLOWN_MIN_LUMINANCE) blown++;
-  }
-  const backdrop = !coverage && dimensions && dimensions.width * dimensions.height === pixels
-    ? measureEvenBackdrop(rgba, dimensions, seen, lightOf) : { backdropLuminance: null, product: null };
-  return Object.freeze({ ...stats, exposureEvidence: Object.freeze({ blownFraction: blown / stats.sampleCount, ...backdrop }) });
+  const whole = !coverage && !!dimensions && dimensions.width > 0 && dimensions.width * dimensions.height === rgba.length / 4;
+  const backdrop = whole ? measureBackdrop(rgba, dimensions) : NO_BACKDROP, { lowLuminance: low, medianLuminance: mid } = stats;
+  const clear = whole && (isStudioLightBackground(stats) ? low < 0.04 && stats.highlightChannel < 1
+    : backdrop.maybeWhitePaper && (low < 0.2 * mid || mid > 0.32 && stats.colourfulFraction > 0.02));
+  return Object.freeze({ ...stats, exposureEvidence: Object.freeze({ ...backdrop, clear }) });
 }
 
-function measureEvenBackdrop(
-  rgba: Uint8Array | Uint8ClampedArray,
-  { width, height }: PhotoSampleDimensions,
-  seen: (i: number) => boolean,
-  lightOf: (i: number) => number,
-): Pick<ExposureEvidence, 'backdropLuminance' | 'product'> {
-  const none = { backdropLuminance: null, product: null };
-  const inBorder = (i: number) => {
+function measureBackdrop(rgba: Uint8Array | Uint8ClampedArray, { width, height }: PhotoSampleDimensions): Backdrop {
+  const edge = Math.max(1, Math.round(Math.min(width, height) * 0.02));
+  const lightOf = (i: number) => 0.2126 * LINEAR[rgba[i * 4]!]! + 0.7152 * LINEAR[rgba[i * 4 + 1]!]! + 0.0722 * LINEAR[rgba[i * 4 + 2]!]!;
+  const channels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)], tops = new Uint32Array(256), border: number[] = [];
+  let seen = 0, borderSize = 0, edgeSize = 0, lightOnEdge = 0;
+  for (let i = 0; i < width * height; i++) {
     const x = i % width, y = Math.floor(i / width);
-    return x < width * 0.1 || x >= width * 0.9 || y < height * 0.1 || y >= height * 0.9;
-  };
-  const channels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-  let border = 0;
-  for (let i = 0; i < width * height; i++) {
-    if (!inBorder(i) || !seen(i)) continue;
-    border++;
-    channels.forEach((histogram, c) => { histogram[rgba[i * 4 + c]!]!++; });
+    const inBorder = x < width * 0.1 || x >= width * 0.9 || y < height * 0.1 || y >= height * 0.9;
+    const onEdge = x < edge || x >= width - edge || y < edge || y >= height - edge;
+    if (inBorder) borderSize++;
+    if (onEdge) edgeSize++;
+    if (rgba[i * 4 + 3] === 0) continue;
+    const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, top = Math.max(r, g, b);
+    seen++; tops[top]!++;
+    if (onEdge && r + g + b >= 585 && top - Math.min(r, g, b) <= top * 0.16) lightOnEdge++;
+    if (inBorder) { border.push(i); channels[0]![r]!++; channels[1]![g]!++; channels[2]![b]!++; }
   }
-  if (border < 16) return none;
-  const tone = channels.map(histogram => Math.round(percentile(histogram, border, 0.5) * 255));
-  const subject = new Uint32Array(4096);
-  let evenBorder = 0, standing = 0, total = 0;
-  for (let i = 0; i < width * height; i++) {
-    if (!seen(i)) continue;
-    total++;
-    if (tone.every((byte, c) => Math.abs(rgba[i * 4 + c]! - byte) <= BACKDROP_TOLERANCE)) { if (inBorder(i)) evenBorder++; continue; }
-    standing++;
-    subject[Math.round(lightOf(i) * 4095)]!++;
-  }
-  if (evenBorder < border * 0.75) return none;
-  return {
-    backdropLuminance: 0.2126 * LINEAR[tone[0]!]! + 0.7152 * LINEAR[tone[1]!]! + 0.0722 * LINEAR[tone[2]!]!,
-    product: standing < total * 0.05 ? null
-      : Object.freeze({ medianLuminance: percentile(subject, standing, 0.5), highLuminance: percentile(subject, standing, 0.95) }),
-  };
+  const lightEdge = lightOnEdge >= edgeSize * 0.6;
+  if (border.length < borderSize * 0.75) return { maybeWhitePaper: false, lightEdge };
+  const [r, g, b] = channels.map(counts => { let byte = 0; for (let sum = counts[0]!; sum * 2 <= border.length; sum += counts[byte]!) byte++; return byte; }) as [number, number, number];
+  const light = 0.2126 * LINEAR[r]! + 0.7152 * LINEAR[g]! + 0.0722 * LINEAR[b]!, brightest = LINEAR[Math.max(r, g, b)]! * 1.35;
+  const most = (test: (i: number) => boolean) => border.filter(test).length >= border.length * 0.75;
+  // White paper is even, has no colour but its light's, and is the lightest thing in the photo. A photo that clips is not dark.
+  const maybeWhitePaper = tops[254]! + tops[255]! < seen * 0.02
+    && tops.reduce((sum, count, byte) => LINEAR[byte]! > brightest ? sum + count : sum, 0) <= seen * 0.05
+    && most(i => { const own = lightOf(i); return own >= light * 0.7 && own <= light * 1.4; })
+    && most(i => colouredByLight(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!));
+  return { maybeWhitePaper, lightEdge };
+}
+
+/** White under a lamp or in the shade: its channels run in order from red to blue, or from blue to red. A green or a pink wall's do not. */
+function colouredByLight(r: number, g: number, b: number): boolean {
+  const top = Math.max(r, g, b), saturation = top === 0 ? 0 : (top - Math.min(r, g, b)) / top;
+  return saturation <= 0.06 || saturation <= 0.35 && (r + 6 >= g && g + 6 >= b || b + 6 >= g && g + 6 >= r);
 }

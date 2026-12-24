@@ -9,7 +9,9 @@ export function measuredEnhancement(stats: PhotoStatistics, wish: MeasuredWish):
   const range = linearToSrgbUnit(stats.highLuminance) - linearToSrgbUnit(stats.lowLuminance);
   const dark = stats.medianLuminance < 0.09;
   const strength = wish === 'nicer' ? 0.8 : 1;
-  const out: CreativeAssignmentOperationValueV1[] = wish === 'professional' ? autoCorrection(stats).filter(op => op.kind !== 'exposure' || op.exposureMilliEv > 0) : [];
+  // The evidence about white paper is for “fix this”. Here the light is only ever lifted, so it would do no more than move the contrast.
+  const out: CreativeAssignmentOperationValueV1[] = wish === 'professional'
+    ? autoCorrection({ ...stats, exposureEvidence: undefined }).filter(op => op.kind !== 'exposure' || op.exposureMilliEv > 0) : [];
   const has = (kind: CreativeAssignmentOperationValueV1['kind']) => out.some(op => op.kind === kind);
   const contrast = wish === 'vitality'
     ? Math.round(Math.max(135, Math.min(200, (1.05 - range * 0.65) * 260)) * strength)

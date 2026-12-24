@@ -35,14 +35,13 @@ export interface PhotoStatistics {
   /** Only the photo open in Ask carries this (`withExposureEvidence`); a batch's numbers never do. */
   readonly exposureEvidence?: ExposureEvidence;
 }
-/** What a vague request ("fix this") has to know before it may move the exposure. */
 export type ExposureEvidence = Readonly<{
-  /** Share of the photo that is blown out. The percentiles above cannot tell a glint from a blown area. */
-  blownFraction: number;
-  /** The light of an even backdrop, however bright: dim white paper and a grey wall measure the same. Null without one. */
-  backdropLuminance: number | null;
-  /** What stands on that backdrop. Null when it is no more than a speck or a shadow, or too close to the backdrop's tone. */
-  product: Readonly<{ medianLuminance: number; highLuminance: number }> | null;
+  /** The backdrop may be white paper photographed dark. A lit grey wall measures the same, so nothing here says which it is. */
+  maybeWhitePaper: boolean;
+  /** White or maybe-white paper with real darks or a vivid colour on it, so no haze: a contrast stretch would only darken those. */
+  clear: boolean;
+  /** The outermost edge of the photo is light: a light backdrop, not a white product that fills the frame. */
+  lightEdge: boolean;
 }>;
 export type AutoCorrectionKind = 'all' | 'light' | 'colour';
 export type PhotoSampleDimensions = Readonly<{ width: number; height: number }>;
@@ -53,7 +52,7 @@ export type WhiteBalanceEstimate = Readonly<{ status: 'balanced' | 'uncertain' }
 
 export const linear = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 export const LINEAR = Float64Array.from({ length: 256 }, (_, i) => linear(i / 255));
-export function percentile(histogram: Uint32Array, count: number, fraction: number): number {
+function percentile(histogram: Uint32Array, count: number, fraction: number): number {
   const rank = Math.max(1, Math.ceil(count * fraction));
   let total = 0;
   for (let i = 0; i < histogram.length; i++) {

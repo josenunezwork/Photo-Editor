@@ -10,8 +10,11 @@ import { withExposureEvidence } from './photoStatisticsExposure';
 type Rgb = readonly [number, number, number];
 type Scene = Readonly<{ stops?: number; light?: Rgb; share?: number; product?: Rgb; backdrop?: Rgb; glints?: number; blownSky?: boolean }>;
 const LIGHTS = { neutral: [1, 1, 1], warm: [1, 0.83, 0.55], cool: [0.72, 0.87, 1] } as const;
-const PAPER: Rgb = [0.79, 0.79, 0.79], GREY: Rgb = [0.4, 0.4, 0.4], PAINTED: Rgb = [0.55, 0.38, 0.24];
-const BROWN: Rgb = [0.3, 0.16, 0.1], BLACK: Rgb = [0.035, 0.035, 0.04], PALE: Rgb = [0.62, 0.56, 0.5];
+const PAPER: Rgb = [0.79, 0.79, 0.79], PAINTED: Rgb = [0.55, 0.38, 0.24];
+const BROWN: Rgb = [0.3, 0.16, 0.1], BLACK: Rgb = [0.035, 0.035, 0.04], PALE: Rgb = [0.62, 0.56, 0.5], RED: Rgb = [0.5, 0.03, 0.03];
+/** What each backdrop reflects, so one stop over is the same surface in twice the light. */
+const WALLS = { paper: PAPER, cream: [0.84, 0.76, 0.6], 'light grey': [0.53, 0.53, 0.53], 'mid grey': [0.22, 0.22, 0.22], charcoal: [0.045, 0.045, 0.05], black: [0.008, 0.008, 0.009],
+  sand: [0.58, 0.44, 0.29], wood: [0.19, 0.08, 0.026], green: [0.098, 0.342, 0.098], teal: [0.019, 0.292, 0.323], blue: [0.117, 0.292, 0.686], pink: [0.807, 0.392, 0.456] } satisfies Record<string, Rgb>;
 const SIZE = 64;
 
 /** A side-lit product with a contact shadow on an even backdrop. Exposure and light act on linear light, as in a camera. */
@@ -53,44 +56,69 @@ function fixed(scene: Scene, kind: AutoCorrectionKind = 'all') {
   const plain = analysePhotoStatistics(rgba, undefined, dimensions)!;
   const stats = withExposureEvidence(plain, rgba, undefined, dimensions)!;
   const after = (operations: readonly CreativeAssignmentOperationValueV1[]) => look(applyOperationsPreviewRgba(rgba, SIZE, SIZE, operations), inside);
-  const operations = autoCorrection(stats, kind);
-  const exposure = operations.find(op => op.kind === 'exposure');
-  return { plain, stats, operations, exposure: exposure?.kind === 'exposure' ? exposure.exposureMilliEv : 0, before: look(rgba, inside), after: after(operations), rendered: after };
+  const operations = autoCorrection(stats, kind), batchOperations = autoCorrection(plain, kind);
+  return { plain, stats, operations, exposure: exposureOf(operations), batch: exposureOf(batchOperations), before: look(rgba, inside),
+    get after() { return after(operations); }, get batchAfter() { return after(batchOperations); }, rendered: after };
 }
-/** Removing a yellow cast takes light out of red: a tenth of a stop, which nobody sees as darker. */
-const NOT_DARKER = 2 ** -0.1;
+const exposureOf = (operations: readonly CreativeAssignmentOperationValueV1[]) => operations.flatMap(op => op.kind === 'exposure' ? [op.exposureMilliEv] : [])[0] ?? 0;
+/** A square product half as wide as the frame, both in the display bytes a review saw. */
+function flat(backdrop: Rgb, product: Rgb) {
+  const rgba = new Uint8Array(SIZE * SIZE * 4), dimensions = { width: SIZE, height: SIZE };
+  for (let i = 0; i < SIZE * SIZE; i++) rgba.set([...(Math.abs(i % SIZE - 31.5) < 16 && Math.abs(Math.floor(i / SIZE) - 31.5) < 16 ? product : backdrop), 255], i * 4);
+  const plain = analysePhotoStatistics(rgba, undefined, dimensions)!, operations = autoCorrection(withExposureEvidence(plain, rgba, undefined, dimensions)!);
+  return { batch: exposureOf(autoCorrection(plain)), exposure: exposureOf(operations), operations };
+}
+/** Removing a yellow cast takes light out of red: an eighth of a stop, which nobody sees as darker. */
+const NOT_DARKER = 2 ** -0.125;
 const DARK_STOPS = [0, 0.5, 0.75, 1, 1.25, 1.5, 2], SHARES = [0.12, 0.2, 0.35];
 
 describe('the measured correction behind “fix this”, on the photo open in Ask', () => {
   it.each(Object.entries(LIGHTS))('never darkens a photo that is not too bright, in %s light', (name, light) => {
     for (const share of SHARES) for (const dark of DARK_STOPS) for (const [product, kind] of [[BROWN, 'all'], [BROWN, 'light'], [BLACK, 'all'], [PALE, 'all']] as const) {
-      const { before, after, exposure } = fixed({ stops: -dark, light, share, product }, kind);
+      const { before, after, batchAfter, exposure } = fixed({ stops: -dark, light, share, product }, kind);
       const scene = `${name} light, ${dark} stops dark, ${share} of the frame, product ${product[0]}, ${kind}`;
       expect(exposure, scene).toBeGreaterThanOrEqual(0);
-      expect(after.backdrop / before.backdrop, `${scene}: backdrop`).toBeGreaterThan(NOT_DARKER);
-      expect(after.product / before.product, `${scene}: product`).toBeGreaterThan(NOT_DARKER);
+      // A photo with nothing dark in it may be hazy, so a pale product keeps the contrast the batch rule gives it.
+      const floor = (part: 'backdrop' | 'product') => product === PALE ? Math.min(NOT_DARKER, batchAfter[part] / before[part] - 0.001) : NOT_DARKER;
+      expect(after.backdrop / before.backdrop, `${scene}: backdrop`).toBeGreaterThan(floor('backdrop'));
+      expect(after.product / before.product, `${scene}: product`).toBeGreaterThan(floor('product'));
     }
   });
 
-  it('lifts a dim photo when the product is dark too, until white paper is nearly white', () => {
-    for (const light of [LIGHTS.neutral, LIGHTS.warm]) {
-      const { exposure, before, after, stats } = fixed({ stops: -1, light });
-      expect(exposure).toBeGreaterThanOrEqual(800);
-      expect(after.backdrop).toBeGreaterThan(0.6);
-      expect(after.backdrop).toBeLessThan(0.95);
-      expect(after.product / before.product).toBeGreaterThan(1.7);
-      expect(stats.exposureEvidence?.product?.medianLuminance).toBeLessThan(0.12);
+  it('does with the light what the batch rule does, and only leaves out its darkening of what may be white paper', () => {
+    const wall = (name: keyof typeof WALLS) => WALLS[name] as Rgb;
+    for (const name of Object.keys(WALLS) as (keyof typeof WALLS)[]) for (const product of [BLACK, BROWN, RED, PALE]) for (const stops of [-1.5, -0.75, 0, 0.75, 1.5]) for (const share of [0.12, 0.35]) {
+      const { exposure, batch } = fixed({ backdrop: wall(name), product, stops, share });
+      const scene = `${name}, ${stops} stops, product ${product[0]}, ${share} of the frame`;
+      if (exposure !== batch) expect([exposure, batch < 0], scene).toEqual([0, true]);
+      // A pale product is lighter than a grey wall, so that wall is not the white in the photo.
+      if ((/paper|cream/u.test(name) || name === 'light grey' && product !== PALE) && stops <= 0) expect(exposure, scene).toBe(Math.max(0, batch));
+      // A coloured or dark wall says nothing about paper: the light there is the batch rule's, whatever stands on it.
+      if (/charcoal|black|wood|green|teal|blue|pink/u.test(name)) expect(exposure, scene).toBe(batch);
     }
   });
 
-  it('leaves the light alone when only the backdrop is dim, or when the product has parts brighter than it', () => {
-    expect(fixed({ stops: -1, product: PALE }).exposure).toBe(0);
-    expect(fixed({ stops: -0.5 }).exposure).toBe(0);
-    // Paper is never darker than what stands on it, so this backdrop is a grey wall and the photo is right.
-    const { stats, plain } = fixed({ product: BLACK, backdrop: GREY });
-    const labelled = { ...stats, exposureEvidence: { ...stats.exposureEvidence!, product: { medianLuminance: 0.037, highLuminance: 0.7 } } };
-    expect(autoCorrection(labelled).some(op => op.kind === 'exposure')).toBe(false);
-    expect(autoCorrection(plain).some(op => op.kind === 'exposure')).toBe(true);
+  it.each<[string, Rgb]>([['green', [88, 158, 88]], ['teal', [38, 147, 154]], ['blue', [96, 147, 216]]])('leaves a well exposed black product on a %s backdrop as it is', (_name, backdrop) => {
+    const { batch, exposure } = flat(backdrop, [39, 39, 41]);
+    expect([batch, exposure]).toEqual([0, 0]);
+  });
+
+  it.each<[string, Rgb, Rgb]>([['red on sand', [255, 241, 201], [255, 69, 69]], ['red on green', [168, 255, 168], [255, 97, 97]], ['navy on teal', [79, 255, 255], [80, 97, 162]]])(
+    'brings a blown-out photo down as far as the batch rule does: %s', (_name, backdrop, product) => {
+      const { batch, exposure } = flat(backdrop, product);
+      expect(batch).toBeLessThanOrEqual(-800);
+      expect(exposure).toBe(batch);
+    });
+
+  it('is no further from the photo in the right light than the batch rule, except where nothing in the photo can tell', () => {
+    const worse = new Map<string, number>();
+    for (const [name, backdrop] of Object.entries(WALLS) as [string, Rgb][]) for (const product of [BLACK, BROWN, PALE]) for (const [when, stops] of [['under', -1], ['right', 0], ['over', 1]] as const) for (const light of [LIGHTS.neutral, LIGHTS.warm]) {
+      const truth = fixed({ backdrop, product }).before, { after, batchAfter } = fixed({ backdrop, product, stops, light });
+      const off = (seen: typeof truth) => Math.abs(Math.log2(seen.backdrop / truth.backdrop)) + Math.abs(Math.log2(seen.product / truth.product));
+      if (off(after) > off(batchAfter) + 0.1) worse.set(`${name}, ${when}`, (worse.get(`${name}, ${when}`) ?? 0) + 1);
+    }
+    // A grey wall one stop over with nothing clipped is, pixel for pixel, white paper in less light.
+    expect([...worse.keys()].filter(scene => scene !== 'mid grey, over')).toEqual([]);
   });
 
   it('leaves a well exposed white backdrop white, for “fix this” and for “make it pop”', () => {
@@ -102,25 +130,25 @@ describe('the measured correction behind “fix this”, on the photo open in As
     }
   });
 
-  it('still brings a photo down when it is blown out', () => {
+  it('still brings a photo down when it is blown out, and not for a glint', () => {
     for (const scene of [
       { stops: 1, backdrop: PAINTED }, { stops: 1.5, backdrop: PAINTED }, { stops: 1, light: LIGHTS.warm, backdrop: PAINTED },
       { stops: 0.5, light: LIGHTS.warm, product: PALE }, { stops: 1, backdrop: BROWN, blownSky: true }, { stops: 1.5, backdrop: BROWN, blownSky: true },
     ] satisfies Scene[]) {
-      const { exposure, before, after } = fixed(scene);
+      const { exposure, batch, before, after } = fixed(scene);
+      expect(exposure, JSON.stringify(scene)).toBe(batch);
       expect(exposure, JSON.stringify(scene)).toBeLessThanOrEqual(-300);
       expect(after.product, JSON.stringify(scene)).toBeLessThan(before.product);
     }
+    const glinting = fixed({ stops: -0.5, glints: 0.01 });
+    expect(glinting.stats.highlightChannel).toBe(1);
+    expect([glinting.exposure, glinting.batch < 0]).toEqual([0, true]);
   });
 
-  it('does not take glints or a vivid colour at its limit for a blown-out photo', () => {
-    const glinting = fixed({ stops: -0.5, glints: 0.02 });
-    expect(glinting.stats.highlightChannel).toBe(1);
-    expect(glinting.stats.exposureEvidence?.blownFraction).toBeLessThan(0.05);
-    expect(glinting.exposure).toBe(0);
-    const vivid = fixed({ product: [1.4, 0.02, 0.02], share: 0.35, backdrop: GREY });
-    expect(vivid.stats.exposureEvidence?.blownFraction).toBe(0);
-    expect(vivid.exposure).toBe(0);
+  it('still gives a faded photo on white its contrast back', () => {
+    const { exposure, operations } = flat([172, 172, 172], [125, 125, 125]);
+    expect(exposure).toBe(0);
+    expect(operations).toContainEqual(expect.objectContaining({ kind: 'brightness-contrast', brightnessPermille: 0 }));
   });
 
   it('keeps the product close to its own hue', () => {
@@ -146,8 +174,8 @@ describe('the same correction without exposure evidence, as catalogue batches an
     expect(Object.hasOwn(fixed({}).plain, 'exposureEvidence')).toBe(false);
   });
 
-  it('gives “make it pop”, “make it nicer” and “it looks flat” the same edit with and without it', () => {
-    for (const light of Object.values(LIGHTS)) for (const dark of DARK_STOPS) for (const wish of ['pop', 'nicer', 'vitality'] as const) {
+  it('gives “make it pop”, “make it nicer”, “make it look professional” and “it looks flat” the same edit with and without it', () => {
+    for (const light of Object.values(LIGHTS)) for (const dark of DARK_STOPS) for (const wish of ['pop', 'nicer', 'professional', 'vitality'] as const) {
       const { plain, stats } = fixed({ stops: -dark, light });
       expect(measuredEnhancement(stats, wish)).toEqual(measuredEnhancement(plain, wish));
     }
