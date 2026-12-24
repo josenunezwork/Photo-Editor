@@ -7,13 +7,15 @@ import { readRegularMethodFile } from './methodFileIO';
 import { releaseForm, releaseRoot } from './releaseState';
 import { parseSpec } from './spec';
 import { inside } from './storage';
+import { acceptedFolder } from './reviewPack/accepted';
+import type { NamedPicks } from './reviewPack/report';
 
 /** One release folder's sheet: `review.html`, `review.json` and `.batch-thumbnails/`, all inside the folder. */
 export const RELEASE_REVIEW_STEM = 'review';
 
 const IMAGE_OUTPUT = /\.(png|jpe?g|webp)$/iu;
 
-interface ReleaseReviewRow {
+interface ReleaseReviewRow extends NamedPicks {
   source: string;
   status: 'released' | 'held';
   route: 'prepare' | 'method' | null;
@@ -47,6 +49,16 @@ function action(row: ReleaseReviewRow): string {
   if (row.status === 'held') return row.draft ? `Held: not released. The draft is from ${DRAFT_STAGE[row.draft.stage]}` : 'Held';
   if (row.route === 'prepare') return 'Released by Prepare';
   return row.paidOutline ? 'Released by Method with a paid outline' : 'Released by Method';
+}
+
+/**
+ * A named reviewer's pick, in words. The photo stays in the group that needs a look: only the person's own answer settles
+ * it, and nothing here says Ready.
+ */
+function namedText(row: ReleaseReviewRow): string {
+  const { acceptedBy, suggestedBy } = row;
+  return acceptedBy ? `Accepted by ${acceptedBy.name} (${acceptedBy.kind}): goes in the package under ${acceptedFolder(acceptedBy.name)}. Your answer here replaces it. `
+    : suggestedBy ? `Suggested by ${suggestedBy.name} (${suggestedBy.kind}), not accepted. ` : '';
 }
 
 /** Hashes a non-image output (Method's `.gimpshop`) against the report; it has no thumbnail to show a mismatch. */
@@ -98,11 +110,11 @@ export async function releaseReviewRows(out: string, answers?: readonly ReleaseD
       status: held && row.reasons.includes('run-incomplete') ? 'failed' : answered?.disputed ? 'review' : answered?.decision === 'reject' ? 'rejected'
         : answered ? 'completed' : held || marked || note.length ? 'review' : 'completed',
       stage: row.route ?? 'held',
-      action: (answered ? answered.decision === 'accept' ? 'Accepted by you: goes in the package. ' : 'Rejected by you: left out of the package. ' : '') + action(row),
+      action: (answered ? answered.decision === 'accept' ? 'Accepted by you: goes in the package. ' : 'Rejected by you: left out of the package. ' : namedText(row)) + action(row),
       reasons: [...new Set([...note, ...row.reasons, ...extra])],
       // The card lists these: why each stage held the photo, then what the sheet itself found.
       rowReasons: [...new Set([...note, ...(held ? row.reasons : []), ...row.prepareReasons, ...row.methodReasons, ...extra])],
-      severity: [held ? 1 : 0, row.reasons.length + outputChanged.length, marked || note.length ? 1 : 0],
+      severity: [row.suggestedBy && !answered ? 1 : 0, held ? 1 : 0, row.reasons.length + outputChanged.length, marked || note.length ? 1 : 0],
       ...(images.length && report.complete !== false ? { answer: { source: row.source, sourceSha256: row.sourceSha256 ?? null, pictures: images.map(image => image.sha256),
         ...(answered ? { saved: { decision: answered.decision, decidedAt: answered.decidedAt } } : {}) } } : {}),
     });
