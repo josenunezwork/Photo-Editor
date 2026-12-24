@@ -1575,6 +1575,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/surgicalRepair.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/targetColorResolver.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/throughInkHardware.ts': ['agent-image-kernels', 'agent-image-core'],
+  'src/lib/automation/generalImage/throughInkRoundPart.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/upscale.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/upscaleLiteRt.ts': ['local-upscale', 'agent-image-core'],
