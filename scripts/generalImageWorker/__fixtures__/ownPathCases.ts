@@ -10,9 +10,9 @@ const acl = (entry: string, path: string): void => { execFileSync('/bin/chmod', 
 export interface OwnPathCase {
   readonly name: string;
   readonly macOnly?: true;
-  /** Builds the files under `root`; answers the path to ask about and the real path expected, null when refused. */
   /** What the app's version check answers by running `path` (null: it must run nothing). Absent: not run. */
   readonly answers?: string | null;
+  /** Builds the files under `root`; answers the path to ask about and the real path expected, null when refused. */
   readonly build: (root: string) => { readonly path: string; readonly real: string | null };
 }
 
