@@ -537,6 +537,7 @@ a field-specific error. Every field below is required except `stages` and `shado
 - `margin` is the per-side margin on the subject's longest axis of the intermediate square:
   fill = `1 - 2 × margin`. It is between 0 and 0.475. Differently shaped products do not receive
   equal margins on all four sides. Rectangular targets contain that square, adding white padding.
+  A long shadow cast to one side stays in the picture but does not count toward the size or the middle.
 - Supply 1–32 named sizes, each up to 4000 px per side and 8 MP. The longest-side square master
   must also fit graphics pack's 16 MP source limit. Names are unique ignoring case.
   Images run independently so a catalog can exceed the inner tools' directory-entry limits.

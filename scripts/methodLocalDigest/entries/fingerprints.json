@@ -17,7 +17,7 @@
   }
  },
  "parts": {
-  "look": "d2f64e2850eed645080a3f5e279bbd7e17452a9953a5b55126abca7493272385",
+  "look": "813d0dae46e6525cf1550b41c23aff27c8f23512992dbc7721a49c464e96ec79",
   "tone": "5e3fd37af7fc88d3da66b299eeb97a4828911751a172d71148849f68c0ab86a8",
   "program": "a3fa4026966770bee7188b828e07aa1fb9807fa3e163ed086b2ef58ba3484eb4",
   "role": "10629d430e47c81cbc5a283ba06fafe206a18efcb75f0bc69a994d04142153c3",
@@ -676,11 +676,28 @@
    }
   },
   {
+   "file": "src/lib/automation/generalImage/methodLocalCastShadow.ts",
+   "part": "look",
+   "row": "2126df54104511a6c92f33b22c7ff3afab20c416b46ba52836d3d5973e1d8e9d",
+   "known": {
+    "2126df54104511a6c92f33b22c7ff3afab20c416b46ba52836d3d5973e1d8e9d": "2126df54104511a6c92f33b22c7ff3afab20c416b46ba52836d3d5973e1d8e9d"
+   }
+  },
+  {
    "file": "src/lib/automation/generalImage/methodLocalFraming.ts",
    "part": "look",
-   "row": "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9",
+   "row": "b15be74708dc44eebb02fbfab33223af3e1d1dfef9059e39fc8e3869d0d4b613",
    "known": {
-    "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9": "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9"
+    "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9": "82b550ecd84b5bae30d0a5bd3a5c37f48b44b337b798e6601820c1160369e5a9",
+    "b15be74708dc44eebb02fbfab33223af3e1d1dfef9059e39fc8e3869d0d4b613": "b15be74708dc44eebb02fbfab33223af3e1d1dfef9059e39fc8e3869d0d4b613"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts",
+   "part": "look",
+   "row": "54ecf393d1bd1f82bfcd0623de32b9c0b0cd59a4e18658d5a0c5fc5e91cb87a7",
+   "known": {
+    "54ecf393d1bd1f82bfcd0623de32b9c0b0cd59a4e18658d5a0c5fc5e91cb87a7": "54ecf393d1bd1f82bfcd0623de32b9c0b0cd59a4e18658d5a0c5fc5e91cb87a7"
    }
   },
   {
@@ -694,26 +711,37 @@
   {
    "file": "src/lib/automation/generalImage/methodLocalPixels.ts",
    "part": "look",
-   "row": "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c",
+   "row": "afc938b0f3be7a6e3615c5314c308dc2d65f4a88aa9aa1d8369f831a861e4f64",
    "known": {
-    "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c": "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c"
+    "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c": "c0747f14f4947365936567d381e1c0ebfa632a5b4d75f680d26848db3056bd4c",
+    "afc938b0f3be7a6e3615c5314c308dc2d65f4a88aa9aa1d8369f831a861e4f64": "afc938b0f3be7a6e3615c5314c308dc2d65f4a88aa9aa1d8369f831a861e4f64"
+   }
+  },
+  {
+   "file": "src/lib/automation/generalImage/methodLocalPrintedPanel.ts",
+   "part": "look",
+   "row": "d4df36292d8ca3b8285f1ef5ed45685b56510976366dc001b598a8e8469d3b64",
+   "known": {
+    "d4df36292d8ca3b8285f1ef5ed45685b56510976366dc001b598a8e8469d3b64": "d4df36292d8ca3b8285f1ef5ed45685b56510976366dc001b598a8e8469d3b64"
    }
   },
   {
    "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
    "part": "look",
-   "row": "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834",
+   "row": "12c27faa2cfe17efe983df0fcac58556612876e88a9fb9236f1b30a39a17fbf5",
    "known": {
     "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834": "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834",
-    "0d86a82b285829d2e68c2ee269fc604e08332a91b1bddefa3df73bfdc1b0a14a": "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834"
+    "0d86a82b285829d2e68c2ee269fc604e08332a91b1bddefa3df73bfdc1b0a14a": "1a804e6df1bb6ff70c08d11469bd685ea3a87b8a0a0569f4547e312a00476834",
+    "12c27faa2cfe17efe983df0fcac58556612876e88a9fb9236f1b30a39a17fbf5": "12c27faa2cfe17efe983df0fcac58556612876e88a9fb9236f1b30a39a17fbf5"
    }
   },
   {
    "file": "src/lib/automation/generalImage/methodLocalSam.ts",
    "part": "look",
-   "row": "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3",
+   "row": "eed32153ef393b4c920cca49569096515442074e0c188f857db5751ee75a73fb",
    "known": {
-    "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3": "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3"
+    "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3": "56bff2c25509587a9ab6d63e688b4086068ed416bfd5cde3644eb58160ea9bf3",
+    "eed32153ef393b4c920cca49569096515442074e0c188f857db5751ee75a73fb": "eed32153ef393b4c920cca49569096515442074e0c188f857db5751ee75a73fb"
    }
   },
   {
@@ -725,11 +753,20 @@
    }
   },
   {
+   "file": "src/lib/automation/generalImage/methodLocalSourceAlpha.ts",
+   "part": "look",
+   "row": "5258de43d474ce5b2624c557dda480255bc398275b2412b6417afd352b39f369",
+   "known": {
+    "5258de43d474ce5b2624c557dda480255bc398275b2412b6417afd352b39f369": "5258de43d474ce5b2624c557dda480255bc398275b2412b6417afd352b39f369"
+   }
+  },
+  {
    "file": "src/lib/automation/generalImage/methodLocalSubject.ts",
    "part": "look",
-   "row": "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571",
+   "row": "d597f08ea178086582666564fcd2014bb4444fe0d1a8ac356de0de6f9d141e2d",
    "known": {
-    "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571": "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571"
+    "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571": "28ddc7d20190951e7a6884c40e6796bbe64366df5b95ef7c8684dbaeacc9a571",
+    "d597f08ea178086582666564fcd2014bb4444fe0d1a8ac356de0de6f9d141e2d": "d597f08ea178086582666564fcd2014bb4444fe0d1a8ac356de0de6f9d141e2d"
    }
   },
   {
@@ -1274,9 +1311,10 @@
   {
    "file": "src/lib/automation/project/jobs/projectMethodNativePixels.ts",
    "part": "look",
-   "row": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832",
+   "row": "daddd7006c0f983ad0d79779deb5cacf838f5dd9140f71cfa14951858d184a32",
    "known": {
-    "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832"
+    "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832": "8f0747b7b967c4583e7a9a81010612be1ff968962ee1ee932a278ffe3842c832",
+    "daddd7006c0f983ad0d79779deb5cacf838f5dd9140f71cfa14951858d184a32": "daddd7006c0f983ad0d79779deb5cacf838f5dd9140f71cfa14951858d184a32"
    }
   },
   {
@@ -1923,6 +1961,14 @@
    }
   },
   {
+   "file": "src/lib/selection/areaAverage.ts",
+   "part": "look",
+   "row": "093490d5ec10cb5ce727587d43a1336d19ef279f5d6c61a9541cc1a45923fcd0",
+   "known": {
+    "093490d5ec10cb5ce727587d43a1336d19ef279f5d6c61a9541cc1a45923fcd0": "093490d5ec10cb5ce727587d43a1336d19ef279f5d6c61a9541cc1a45923fcd0"
+   }
+  },
+  {
    "file": "src/lib/selection/areaMaskFeather.ts",
    "part": "look",
    "row": "707b6df38aded65da21d29ff5a9663624b5063b5fb4a628d07c7070347d698ec",
@@ -1947,6 +1993,22 @@
    }
   },
   {
+   "file": "src/lib/selection/keptShadowTears.ts",
+   "part": "look",
+   "row": "43de1468a466d3174391dd1ffc642e875afd9e6afa71e1baedf47931b5b5ffa4",
+   "known": {
+    "43de1468a466d3174391dd1ffc642e875afd9e6afa71e1baedf47931b5b5ffa4": "43de1468a466d3174391dd1ffc642e875afd9e6afa71e1baedf47931b5b5ffa4"
+   }
+  },
+  {
+   "file": "src/lib/selection/sourceAlphaCoverage.ts",
+   "part": "look",
+   "row": "0aa6a3204d98a31dca6277f1f83b6db71afb2f2539ebced3ce6f323058e6c107",
+   "known": {
+    "0aa6a3204d98a31dca6277f1f83b6db71afb2f2539ebced3ce6f323058e6c107": "0aa6a3204d98a31dca6277f1f83b6db71afb2f2539ebced3ce6f323058e6c107"
+   }
+  },
+  {
    "file": "src/lib/selection/subjectBackgroundColours.ts",
    "part": "role",
    "row": "8a2d6adc09463319369b860610f31c1ca8960297227aa0d209a03c27394bd11f",
@@ -1957,10 +2019,11 @@
   {
    "file": "src/lib/selection/subjectBackgroundFill.ts",
    "part": "look",
-   "row": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b",
+   "row": "a88e438d1ed843496591192a216c24bcc8257f2c968261ce43621cdcc26a2ece",
    "known": {
     "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b",
-    "1c3a8297ebdcfabb628fd9c4c4aba66d69c386a4047be42bfa664266eb79c5c3": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b"
+    "1c3a8297ebdcfabb628fd9c4c4aba66d69c386a4047be42bfa664266eb79c5c3": "1379a55f34f5dd4514cc1dd0126d4b91c65bfc386fc4b80d4824ac26f1231b2b",
+    "a88e438d1ed843496591192a216c24bcc8257f2c968261ce43621cdcc26a2ece": "a88e438d1ed843496591192a216c24bcc8257f2c968261ce43621cdcc26a2ece"
    }
   },
   {

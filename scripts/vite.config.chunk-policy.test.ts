@@ -474,6 +474,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         'src/lib/segmentation/localSamRaster.ts',
         'src/lib/automation/generalImage/methodSamProtocol.ts',
         'src/lib/automation/generalImage/methodLocalSam.ts',
+        'src/lib/automation/generalImage/methodLocalPrintedPanel.ts',
         'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts',
         'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts',
       ]) {
@@ -1427,14 +1428,18 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/methodLearning.ts': ['project-method-contracts', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLibrary.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method-engine', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalCastShadow.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalPrintedPanel.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-core'],
+  'src/lib/automation/generalImage/methodLocalSourceAlpha.ts': ['agent-set-pixels', 'agent-image-core'],
   'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method-engine', 'agent-image-core'],
   'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-core'],
@@ -2619,7 +2624,7 @@ it('keeps worker entrypoints out of the Ask UI barrel and keeps eager scheduling
 });
 
 it('keeps shared local method pixel helpers in the set worker graph', () => {
-  for (const file of ['methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels']) {
+  for (const file of ['methodLocalCastShadow', 'methodLocalFraming', 'methodLocalOperations', 'methodLocalPixels', 'methodLocalSourceAlpha']) {
     expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-set-pixels');
   }
 });
