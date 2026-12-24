@@ -1,13 +1,13 @@
 import { useEffect } from 'react';
 
 import type { Document } from '@/model/Document';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-/** Presentation selection waits for native admission and never crosses its captured document. */
-export function useInspectorEffectSelection(document: Document | null, layer: Layer | null, selectedId: string | null) {
+/** Selects `node`, the first adjustment listed, when none is: it waits for native admission and never crosses its captured document. */
+export function useInspectorEffectSelection(document: Document | null, layer: Layer | null, selectedId: string | null, node: AdjustmentNode | null) {
   useEffect(() => {
-    const node = layer?.effects[0];
     if (!document || !layer || selectedId || !node) return;
     const epoch = useEditorStore.getState().documentReplacementEpoch;
     let frame: number | null = null;
@@ -15,7 +15,7 @@ export function useInspectorEffectSelection(document: Document | null, layer: La
       const state = useEditorStore.getState();
       if (state.document !== document || state.documentReplacementEpoch !== epoch || state.activeLayerId !== layer.id
         || state.document.layers.find((entry) => entry.id === layer.id) !== layer
-        || layer.effects[0] !== node || state.selectedEffectId !== null) return;
+        || state.selectedEffectId !== null) return;
       try {
         state.assertDocumentTransitionIdle();
         state.assertDocumentMutationAuthority();
@@ -27,5 +27,5 @@ export function useInspectorEffectSelection(document: Document | null, layer: La
     };
     select();
     return () => { if (frame !== null) window.cancelAnimationFrame(frame); };
-  }, [document, layer, selectedId]);
+  }, [document, layer, node, selectedId]);
 }

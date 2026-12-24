@@ -11,8 +11,8 @@ import {
   createBrandMarkLearner,
   encodeApprovedMarginMarkPng,
   encodeReplacementMarkPng,
-  withLookPresentation,
 } from '@/lib/automation/generalImage/methodBrandMarks';
+import { withLookPresentation } from '@/lib/automation/generalImage/methodLookPresentation';
 import { prepareProjectLookReproof } from './projectMethodReproof';
 import * as localRunner from '@/lib/automation/generalImage/methodLocalRunner';
 import { listProjectMethods, saveProjectRecipeMethod } from '@/lib/automation/generalImage/methodLibrary';

@@ -185,7 +185,15 @@ const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
 const CUSTOM_ROW_CLASS = '[&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
 
 /** The preview's height by what it holds: neither, presets, a 100% view, both. */
-const PREVIEW_ROOM = ['min-h-7', 'min-h-[114px]', 'min-h-[224px]', 'min-h-[310px]'] as const;
+const PREVIEW_ROOM = [
+  'min-h-7', 'min-h-[114px]',
+  'min-h-[224px] [@media(max-height:779px)]:min-h-[180px]', 'min-h-[310px] [@media(max-height:779px)]:min-h-[266px]',
+] as const;
+
+/** On a low window Ink Sketch's line and tone pairs share a row, so all five sliders show without scrolling. */
+const PARAM_ROWS: Readonly<Record<string, string>> = {
+  inkSketch: 'space-y-3 [@media(max-height:779px)]:grid [@media(max-height:779px)]:grid-cols-2 [@media(max-height:779px)]:gap-x-4 [@media(max-height:779px)]:gap-y-3 [@media(max-height:779px)]:space-y-0 [@media(max-height:779px)]:[&>:nth-child(3)]:col-span-2',
+};
 
 function ParamControl({
   createGesture,
@@ -496,7 +504,7 @@ export function FilterDialog({
           </p>
         ) : null}
         <div className="space-y-3">
-          <div className="space-y-3" ref={paramsRef}>
+          <div className={PARAM_ROWS[method] ?? 'space-y-3'} ref={paramsRef}>
             {filterParamsInOrder(method).map((spec) => {
               const seed = seedSpec(method, table, spec);
               return seed ? (

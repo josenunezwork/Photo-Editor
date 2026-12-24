@@ -545,12 +545,12 @@ src/ui/automation/agentRun/creative/partner/host/ stable Ask subscription and pr
 src/ui/canvas/agent/partner/                   lazy private Ask session and native canvas composition
 src/ui/automation/aiTreatment/                 editor overlay for CLI treatment runs
 src/ui/automation/jobs/                        durable-job and current-run presentation
-src/ui/automation/projectMission/              project recipe runner and batch model
+src/ui/automation/applyRecordedSteps/          project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
-src/ui/projects/catalogue-check-lazy/          on-device photo measurements and the Check Consistency dialog
+src/ui/projects/consistency/                   on-device photo measurements and the Check Consistency dialog
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
-src/ui/projects/deliverables-lazy/             project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
+src/ui/projects/destinations/                  project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
 src/ui/projects/home-lazy/                     project templates and the long projects list
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs

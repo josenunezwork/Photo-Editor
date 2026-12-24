@@ -4,6 +4,8 @@ import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
+import { SystemMenuSeat } from './SystemMenuSeat';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
 import { useLostFocusReturn } from './useLostFocusReturn';
 import { usePhotoPressFocus } from './usePhotoPressFocus';
@@ -1306,6 +1308,7 @@ export function AppShell() {
             </Suspense>
           ) : null}
           <ScheduledRunsSeat />
+          {getPlatformHost().window.systemMenu ? <SystemMenuSeat /> : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
@@ -2665,11 +2668,14 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
   }, []);
 
   return (
-    <EditorNotice>
-      <span className="sr-only" role="status">
-        {showHint ? 'Zen mode. Press F or Esc to exit.' : ''}
-      </span>
-      <div className="ml-auto">
+    <>
+      <EditorNotice>
+        <span className="sr-only" role="status">
+          {showHint ? 'Zen mode. Press F or Esc to exit.' : ''}
+        </span>
+      </EditorNotice>
+      {/* In the window's own corner: the notice seat is a centred column, so a button in it lands on the photo. */}
+      <div className="absolute right-3 top-3 z-page">
         <Tooltip content="Exit Zen Mode (F or Esc)" letterKeys side="left">
           <IconButton
             className="border-border bg-panel opacity-50 shadow-lg shadow-black/20 backdrop-blur-sm transition-opacity duration-150 ease-pro hover:opacity-100 focus-visible:opacity-100"
@@ -2681,6 +2687,6 @@ function ZenModeChrome({ onExit }: { onExit: () => void }) {
           </IconButton>
         </Tooltip>
       </div>
-    </EditorNotice>
+    </>
   );
 }

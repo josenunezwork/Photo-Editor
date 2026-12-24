@@ -18,7 +18,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
-import { cropPixels, LOUPE_FILTERS, LOUPE_HEIGHT, LOUPE_WIDTH, loupeRegion, mostDetailedPoint, type PixelSize } from './filterDialogLoupePlan';
+import { cropPixels, LOUPE_FILTERS, LOUPE_WIDTH, loupeHeightFor, loupeRegion, mostDetailedPoint, type PixelSize } from './filterDialogLoupePlan';
 import { openFilterCanvasPreview, type FilterCanvasPreview } from './filterDialogCanvasPreview';
 import { FilterLoupe } from './FilterLoupe';
 import {
@@ -34,6 +34,7 @@ import { whenFilterApplyEnds } from './filterDialogSessionMemory';
 import { FilterDialogValuesContext } from './filterDialogSharedState';
 import { createPhotoVeil, type PhotoVeil } from './filterDialogVeil';
 import { isOverCanvas, isPhotoSheetBackdrop } from './photoSheet';
+import { usePhotoSheetPreviewHold } from './usePhotoSheetPreviewHold';
 
 const REFINED_MAX_EDGE = 640;
 const DRAFT_MAX_EDGE = 256;
@@ -127,6 +128,8 @@ function defaultCreateWorkerHost(): Promise<WholeLayerFilterWorkerHost> {
 
 interface LoupeAim {
   readonly center: { readonly x: number; readonly y: number };
+  /** How tall the 100% view stands, settled when the dialog opens. */
+  readonly height: number;
   readonly photo: PixelSize;
 }
 
@@ -151,13 +154,13 @@ const AIM_KEYS: Readonly<Record<string, readonly [number, number]>> = {
 
 /** Lies over the small preview's picture: click, drag or arrow keys choose the area shown at 100%. */
 function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAim: (center: LoupeAim['center']) => void }) {
-  const { center, photo } = aim;
+  const { center, height, photo } = aim;
   const dragging = useRef<number | null>(null);
-  const region = loupeRegion(center, photo);
+  const region = loupeRegion(center, photo, height);
   const ratio = photo.width / photo.height;
   /** Aims at the middle of the area really shown, so a step back from an edge moves at once. */
   const aimAt = (x: number, y: number) => {
-    const next = loupeRegion({ x, y }, photo);
+    const next = loupeRegion({ x, y }, photo, height);
     if (next.x !== region.x || next.y !== region.y) onAim({ x: next.x + next.w / 2, y: next.y + next.h / 2 });
   };
   const aimAtPointer = (event: PointerEvent<HTMLElement>) => {
@@ -234,6 +237,7 @@ export function FilterPreviewHost({
   readonly method: string;
   readonly values: EditorCommandParameters;
 }) {
+  usePhotoSheetPreviewHold();
   const port = useContext(FilterDialogValuesContext);
   // The preset under the pointer, shown on the photo until the pointer leaves it.
   const [hovered, setHovered] = useState<EditorCommandParameters | null>(null);
@@ -483,11 +487,12 @@ export function FilterPreviewHost({
     setHasSample(true);
     const photo = { width: sampled.sourceWidth, height: sampled.sourceHeight };
     // A photo that fits the loupe whole gains nothing from a second view.
+    const height = loupeHeightFor(window.innerHeight);
     const wantsLoupe = LOUPE_FILTERS[method] !== undefined && actionsRef.current?.readActiveLayerPixels !== undefined
-      && Math.min(photo.width, photo.height) > 1 && (photo.width > LOUPE_WIDTH || photo.height > LOUPE_HEIGHT);
+      && Math.min(photo.width, photo.height) > 1 && (photo.width > LOUPE_WIDTH || photo.height > height);
     const covered = refined.coverage;
     setLoupe(wantsLoupe
-      ? { center: mostDetailedPoint(refined, photo, typeof covered === 'string' ? null : covered.rect), photo }
+      ? { center: mostDetailedPoint(refined, photo, typeof covered === 'string' ? null : covered.rect), height, photo }
       : null);
     setPreviewState({ ready: false, seq: 0, shown: null, tier: 'pending' });
     if (!readyRef.current) {
@@ -666,7 +671,7 @@ export function FilterPreviewHost({
         ref={canvasRef}
         style={fitPicture(ratio)}
       /></div>
-      {loupe ? <LoupeAreaPicker aim={loupe} onAim={(center) => setLoupe({ center, photo: loupe.photo })} /> : null}
+      {loupe ? <LoupeAreaPicker aim={loupe} onAim={(center) => setLoupe({ ...loupe, center })} /> : null}
       {comparingOriginal && !inset ? <BeforePill className="left-2 top-2" /> : null}
       {previewError && !inset ? (
         <p
@@ -699,7 +704,7 @@ export function FilterPreviewHost({
       <Tooltip content={comparingOriginal ? BEFORE_COPY.backTip : onPhoto ? 'Click to compare. Or hold the photo' : BEFORE_COPY.tip} side="top"><button
         aria-pressed={comparingOriginal}
         className={
-          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-50 '
+          'focus-ring mo-press inline-flex h-7 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim '
           + (comparingOriginal ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
         }
         data-photo-action-preview-compare={comparingOriginal ? 'before' : 'after'}
@@ -729,15 +734,15 @@ export function FilterPreviewHost({
     onLostPointerCapture: () => { loupeGrab.current = null; },
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (event.button > 0 || !loupe || (event.target as Element).closest('[data-photo-action-loupe-map]')) return;
-      const region = loupeRegion(loupe.center, loupe.photo);
+      const region = loupeRegion(loupe.center, loupe.photo, loupe.height);
       loupeGrab.current = { fromX: event.clientX + region.x + region.w / 2, fromY: event.clientY + region.y + region.h / 2, id: event.pointerId };
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* A synthetic pointer has no capture. */ }
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const grab = loupeGrab.current;
       if (!grab || !loupe || grab.id !== event.pointerId) return;
-      const region = loupeRegion({ x: grab.fromX - event.clientX, y: grab.fromY - event.clientY }, loupe.photo);
-      setLoupe({ center: { x: region.x + region.w / 2, y: region.y + region.h / 2 }, photo: loupe.photo });
+      const region = loupeRegion({ x: grab.fromX - event.clientX, y: grab.fromY - event.clientY }, loupe.photo, loupe.height);
+      setLoupe({ ...loupe, center: { x: region.x + region.w / 2, y: region.y + region.h / 2 } });
     },
     onPointerUp: () => { loupeGrab.current = null; },
   };
@@ -750,6 +755,7 @@ export function FilterPreviewHost({
         center={loupe.center}
         coverage={() => fullSizeCoverage(method, loupe.photo)}
         createWorkerHost={createWorkerHost}
+        height={loupe.height}
         label={label}
         method={method}
         photo={loupe.photo}

@@ -365,6 +365,30 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     badReplies: [{ version: 2, sections: [] }, { version: 1, sections: ['shell'] }, { version: 1, sections: ['window', 'window'] }, { version: 1, sections: [], x: 1 }],
   },
   'window.focus': { good: {}, badRequests: [{ force: true }], goodReply: null, badReplies: [{}, false] },
+  'window.menu': {
+    good: { menu: 'Layer', rows: [{ id: 'editor.layer.new-layer', label: 'New Layer…', enabled: true, shortcut: 'Shift+Cmd+N' }, { id: 'editor.image.curves', label: 'Curves…', enabled: true, shortcut: 'Cmd+M' }, null, { id: 'editor.layer.align-layer-left', label: 'Pinch / Bulge', enabled: false, folder: 'Align & Snap › Align to Canvas' }] },
+    badRequests: [
+      { menu: 'Services', rows: [] },
+      ...[
+        { id: 'quit' }, { id: 'editor.x; rm' }, { label: '/etc/passwd' }, { label: 'gimpshop://app' }, { label: '' }, { label: 'x'.repeat(81) },
+        { shortcut: 'Q' }, { shortcut: 'Cmd+Tab' }, { shortcut: 'Cmd+Cmd+K' }, { shortcut: 'Cmd+Q' }, { shortcut: 'Shift+Cmd+Q' },
+        { shortcut: 'Cmd+Alt+H' }, { shortcut: 'Cmd+M' }, { shortcut: 'Cmd+,' }, { shortcut: 'Cmd+V' }, { shortcut: 'Alt+Shift+Cmd+V' }, { shortcut: 'Ctrl+Cmd+F' },
+        { id: 'text.paste' }, { id: 'editor.edit.paste-place-image' }, { id: 'editor.select.all' }, { label: 'Quit GIMPshop' }, { label: ' Quit  GIMPshop… ' }, { label: 'Settings…' }, { label: 'Paste' },
+        { folder: 'Services' }, { shortcut: undefined, folder: 1 }, { folder: 'a/b' }, { folder: 'a › b › c › d' }, { role: 'quit' }, { enabled: 1 },
+      ].map(wrong => ({ menu: 'File', rows: [{ id: 'editor.file.open', label: 'Open…', enabled: true, ...wrong }] })),
+      { menu: 'File', rows: [1, 2].map(() => ({ id: 'editor.file.open', label: 'Open…', enabled: true })) },
+      { menu: 'File', rows: new Array(251).fill(null) },
+      { menu: 'File', rows: new Array(3) },
+      { menu: 'File', rows: Array.from({ length: 41 }, (_, at) => ({ id: `editor.a.b${at}`, label: 'x', enabled: true, folder: `f${at}` })) },
+      { menu: 'File', rows: [Object.defineProperty({ label: 'x', enabled: true }, 'id', { enumerable: true, get: () => 'editor.file.open' })] },
+    ],
+    goodReply: null, badReplies: [{}, false],
+  },
+  'window.editing': {
+    good: { typing: false, marked: true, on: ['editor.edit.undo', 'editor.select.all'] },
+    badRequests: [{ typing: 1, marked: false, on: [] }, { typing: true, on: [] }, { typing: true, marked: false, on: ['editor.file.open'] }, { typing: true, marked: false, on: ['editor.edit.undo', 'editor.edit.undo'] }, { typing: true, marked: false, on: new Array(1) }, { typing: true, marked: false, on: [], label: 'x' }],
+    goodReply: null, badReplies: [{}, false],
+  },
   'folders.pick': {
     good: {}, badRequests: [{ path: '/' }],
     goodReply: { id: GRANT, name: 'Shoots' },
@@ -761,6 +785,9 @@ describe('channel parsers', () => {
     expect(parseEvent('engine.changed', { state: 'running' })).toEqual({ state: 'running' });
     expect(parseEvent('engine.changed', { state: 'running', token: 'x' })).toBeUndefined();
     expect(parseEvent('folders.changed', { grantId: GRANT, paths: ['a/../b'] })).toBeUndefined();
+    expect(parseEvent('window.menuCommand', { id: 'editor.file.open' })).toEqual({ id: 'editor.file.open' });
+    expect(parseEvent('window.menuCommand', { id: 'editor.file.open', path: '/etc/passwd' })).toBeUndefined();
+    expect(parseEvent('window.menuCommand', { id: 'alert(1)' })).toBeUndefined();
   });
 });
 

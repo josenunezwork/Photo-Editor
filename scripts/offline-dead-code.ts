@@ -362,7 +362,7 @@ export const OFFLINE_DEAD_CODE_ALLOWANCES: readonly OfflineDeadCodeAllowance[] =
   { source: 'src/engine/ops/edgeSafeDetail.ts', bytes: 1_500, reason: LOOK_IDENTITY },
   { source: 'src/lib/library/projectGridDerivativeStore.ts', bytes: 1_200, reason: 'Its reader and writer share one database definition with the deletion the installed app runs.' },
   { source: 'src/lib/automation/project/aiTreatmentPlan.ts', bytes: 9_700, reason: BRIDGE_HALF },
-  { source: 'src/ui/automation/projectMission/projectAutomationModel.ts', bytes: 4_300, reason: BRIDGE_HALF },
+  { source: 'src/ui/automation/applyRecordedSteps/projectAutomationModel.ts', bytes: 4_300, reason: BRIDGE_HALF },
   { source: 'src/lib/library/projectPhotoTriage.ts', bytes: 3_100, reason: BRIDGE_HALF },
   { source: 'src/lib/automation/recipe/recipeStorage.ts', bytes: 2_200, reason: BRIDGE_HALF },
   { source: 'src/lib/automation/recipe/recipeVariables.ts', bytes: 2_000, reason: BRIDGE_HALF },

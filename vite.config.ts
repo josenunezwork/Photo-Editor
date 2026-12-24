@@ -468,13 +468,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // offline; without a pin Rollup gives it an `assets/` chunk of its own, which every install then stores for nothing.
   // First, because folder prefixes below would claim some of them.
   ...([
-    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogModel.ts'],
-    ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsDialogCopy.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/activityDialogModel.ts'],
+    ['automation-jobs-dialog', 'src/ui/automation/jobs/activityDialogCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobsHealthCopy.ts'],
     ['automation-jobs-dialog', 'src/ui/automation/jobs/automationJobControlOutcomeCopy.ts'],
     ['automation-jobs-dialog', 'src/lib/automation/project/jobs/planningReceipt.ts'],
-    ['automation-panel', 'src/lib/automation/recipe/automationRunReports.ts'],
-    ['automation-panel', 'src/lib/automation/recipe/automationPanelReports.ts'],
     ['automation-panel', 'src/lib/automation/recipe/automationBridgeHealth.ts'],
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderRun.ts'],
     ['menu-rare-desktop-runs', 'src/lib/automation/project/hotFolder/hotFolderLedger.ts'],
@@ -874,7 +872,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/regionSuggestionText.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/shared/BatchTreatmentJourney.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectVisualAnalysis.ts' },
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/projectAutomationWorkspaceCopy.ts' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/projectAutomationWorkspaceCopy.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/automationCurrentRunCopy.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSelectionContext.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/lib/automation/agent/agentProviderDeclarationBudget.ts' },
@@ -1189,7 +1187,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   //
   // Reference-image types and the image dimension parser stay in assets for
   // their editor consumers.
-  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx' },
+  { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/applyRecordedSteps/ProjectAutomationWorkspace.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/ui/automation/jobs/AutomationCurrentRun.tsx' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/project/projectIntentTreatmentHandoff.ts' },
   { chunk: 'project-automation', match: 'exact', path: 'src/lib/automation/spatial/localSpatialReview.ts' },
@@ -1282,14 +1280,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/projectDocumentSelectionInspectorModel.ts' },
   { chunk: 'library-organization', match: 'exact', path: 'src/ui/projects/ProjectDocumentSelectionResults.tsx' },
   { chunk: 'project-duplicates', match: 'prefix', path: 'src/ui/projects/duplicates-lazy/' },
-  { chunk: 'project-deliverables-window', match: 'prefix', path: 'src/ui/projects/deliverables-lazy/window/' },
+  { chunk: 'project-deliverables-window', match: 'prefix', path: 'src/ui/projects/destinations/window/' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/destinationSettings.ts' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/preflight.ts' },
   { chunk: 'project-deliverables-window', match: 'exact', path: 'src/lib/library/deliverables/deliveryReport.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/ProjectDeliverables.tsx' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliverablesCopy.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/deliveryReports.ts' },
-  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/deliverables-lazy/useProjectDeliveries.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/ProjectDeliverables.tsx' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliverablesCopy.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/deliveryReports.ts' },
+  { chunk: 'project-deliverables', match: 'exact', path: 'src/ui/projects/destinations/useProjectDeliveries.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/destination.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
@@ -1505,7 +1503,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     .map(file => ({ chunk: 'project-methods' as const, match: 'exact' as const, path: `src/ui/projects/group-engine/${file}` as const })),
   // The catalogue check strip and the method live stage are its only readers.
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/SettleIn.tsx' },
-  { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/catalogue-check-lazy/' },
+  { chunk: 'catalogue-check', match: 'prefix', path: 'src/ui/projects/consistency/' },
   { chunk: 'catalogue-check', match: 'exact', path: 'src/lib/library/projectConsistencyStore.ts' },
   // Restoring and rendering an existing LUT stays offline. Parsing a newly
   // selected `.cube` file is the optional first-use work in this root.
@@ -2111,6 +2109,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // project-method (w-bundlereds2, w-methodchunk).
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodInvocation.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodBrandMarks.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLookPresentation.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodCapabilitySessions.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalRunner.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalSam.ts' },
@@ -2124,6 +2123,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The object fallback reads saved-method matte checks. Warming selection must not load that graph.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/segmentation/localObjectSubject.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleProof.ts' },
+  { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/automation/core/methodSampleWitness.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodSampleSelection.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/generalImage/methodVersionModel.ts' },
   // The Hub compares saved look identities without loading the pixel runner or the image task.
@@ -2158,6 +2158,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/compositionProtocol.ts',
     'src/lib/automation/generalImage/methodProtocol.ts',
     'src/lib/automation/generalImage/methodRecipeProtocol.ts',
+    'src/lib/automation/generalImage/methodCredentialSafePng.ts',
     'src/lib/automation/generalImage/methodTypes.ts',
     'src/lib/automation/generalImage/methodReferenceWitness.ts',
     'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts',

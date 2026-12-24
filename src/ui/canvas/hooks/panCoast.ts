@@ -40,34 +40,27 @@ export function flickVelocity(trail: readonly PanSample[], releasedAt: number): 
 
 /**
  * Runs the coast from `startedAt`, the time of the drag's last move, so the photo never pauses at the release. `moveTo` gets the whole distance from the release and answers false when the view is no longer the
- * coast's to move. `takesPress` says whether the press that stops it should do nothing else.
+ * coast's to move. Any press stops it first and then does its own work, so a stroke begins where the pointer went down.
  */
 export function startPanCoast(
   velocity: LocalPoint,
   startedAt: number,
   moveTo: (distance: LocalPoint) => boolean,
-  takesPress: (event: globalThis.PointerEvent) => boolean,
 ): () => void {
   if (!viewportMayGlide()) return () => undefined;
   const reach = Math.hypot(velocity.x, velocity.y) * COAST_DECAY_MS;
   let frame = 0;
   const stop = () => {
     window.cancelAnimationFrame(frame);
-    window.removeEventListener('pointerdown', press, true);
+    window.removeEventListener('pointerdown', stop, true);
   };
-  function press(event: globalThis.PointerEvent) {
-    stop();
-    if (!takesPress(event)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }
   const tick = () => {
     const left = Math.exp(-(performance.now() - startedAt) / COAST_DECAY_MS);
     const travelled = COAST_DECAY_MS * (1 - left);
     if (!moveTo({ x: velocity.x * travelled, y: velocity.y * travelled }) || reach * left < COAST_END_PX) stop();
     else frame = window.requestAnimationFrame(tick);
   };
-  window.addEventListener('pointerdown', press, true);
+  window.addEventListener('pointerdown', stop, true);
   frame = window.requestAnimationFrame(tick);
   return stop;
 }

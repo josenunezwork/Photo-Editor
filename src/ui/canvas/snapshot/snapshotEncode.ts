@@ -79,7 +79,7 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-type SnapshotEncodeCanvas = HTMLCanvasElement | OffscreenCanvas;
+export type SnapshotEncodeCanvas = HTMLCanvasElement | OffscreenCanvas;
 
 export interface PreparedBoundedPngSource {
   canvas: SnapshotEncodeCanvas;
@@ -98,7 +98,7 @@ function createSnapshotEncodeCanvas(width: number, height: number): SnapshotEnco
   return canvas;
 }
 
-function snapshotCanvas2dContext(
+export function snapshotCanvas2dContext(
   canvas: SnapshotEncodeCanvas,
   options: CanvasRenderingContext2DSettings,
 ): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null {
@@ -108,9 +108,9 @@ function snapshotCanvas2dContext(
   return (canvas as HTMLCanvasElement).getContext('2d', options);
 }
 
-function snapshotCanvasToPngBlob(canvas: SnapshotEncodeCanvas): Promise<Blob> {
+export function snapshotCanvasToBlob(canvas: SnapshotEncodeCanvas, type: string, quality?: number): Promise<Blob> {
   if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
-    return canvas.convertToBlob({ type: 'image/png' });
+    return canvas.convertToBlob({ type, quality });
   }
 
   return new Promise((resolve, reject) => {
@@ -120,7 +120,7 @@ function snapshotCanvasToPngBlob(canvas: SnapshotEncodeCanvas): Promise<Blob> {
         return;
       }
       reject(new Error('The browser could not encode the snapshot image.'));
-    }, 'image/png');
+    }, type, quality);
   });
 }
 
@@ -140,34 +140,41 @@ export function prepareBoundedPngSource(pixels: ReadbackPixels): PreparedBounded
   return { canvas, height: pixels.height, width: pixels.width };
 }
 
-export function encodePreparedBoundedPng(
+/** The prepared picture at `scale`, over `matte` when one is given: the source canvas itself when nothing has to be drawn. */
+export function drawPreparedBoundedCanvas(
   source: PreparedBoundedPngSource,
   scale: number,
-  matte: readonly [number, number, number],
-  flattenAlpha: boolean,
-): Promise<Blob> {
+  matte?: readonly [number, number, number],
+): SnapshotEncodeCanvas {
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
 
-  if (!flattenAlpha && width === source.width && height === source.height) {
-    return snapshotCanvasToPngBlob(source.canvas);
-  }
+  if (!matte && width === source.width && height === source.height) return source.canvas;
 
   const canvas = createSnapshotEncodeCanvas(width, height);
-  const context = snapshotCanvas2dContext(canvas, { alpha: !flattenAlpha });
+  const context = snapshotCanvas2dContext(canvas, { alpha: !matte });
 
   if (!context) {
-    return Promise.reject(new Error('Unable to encode snapshot: 2D canvas context is unavailable.'));
+    throw new Error('Unable to encode snapshot: 2D canvas context is unavailable.');
   }
 
-  if (flattenAlpha) {
+  if (matte) {
     context.fillStyle = `rgb(${matte[0].toString()} ${matte[1].toString()} ${matte[2].toString()})`;
     context.fillRect(0, 0, width, height);
   }
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
   context.drawImage(source.canvas, 0, 0, width, height);
-  return snapshotCanvasToPngBlob(canvas);
+  return canvas;
+}
+
+export async function encodePreparedBoundedPng(
+  source: PreparedBoundedPngSource,
+  scale: number,
+  matte: readonly [number, number, number],
+  flattenAlpha: boolean,
+): Promise<Blob> {
+  return snapshotCanvasToBlob(drawPreparedBoundedCanvas(source, scale, flattenAlpha ? matte : undefined), 'image/png');
 }
 
 export function recoveryRgbaToMask(pixels: Uint8Array, width: number, height: number): Float32Array {

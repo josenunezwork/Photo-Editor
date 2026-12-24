@@ -101,7 +101,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
   'src/state/automationJobsStore.ts',
-  'src/ui/automation/projectMission/projectAutomationModel.ts',
+  'src/ui/automation/applyRecordedSteps/projectAutomationModel.ts',
   'src/ui/automation/shared/recordedStepLabel.ts',
   'src/ui/projects/projectAskPhotoHistory.ts',
   'src/ui/projects/projectDocumentLinkage.ts',
@@ -139,6 +139,9 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/automation/recipe/agentCapabilities.ts',
     'src/lib/automation/recipe/agentCommandSchema.ts',
     'src/lib/automation/recipe/agentPlaybook.ts',
+    // The panel's report texts come along: `reports.ts` and they import each other.
+    'src/lib/automation/recipe/automationPanelReports.ts',
+    'src/lib/automation/recipe/automationRunReports.ts',
     'src/lib/automation/recipe/briefs.ts',
     'src/lib/automation/recipe/commands.ts',
     'src/lib/automation/recipe/creativeBriefPlan.ts',
@@ -1061,7 +1064,7 @@ export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-awar
  * ships, just in a precached `assets/` chunk.
  */
 export const AUTOMATION_JOBS_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
-  'src/ui/automation/jobs/AutomationJobsDialog.tsx',
+  'src/ui/automation/jobs/ActivityDialog.tsx',
   'src/ui/automation/jobs/AutomationJobsHistorySearch.tsx',
   'src/ui/automation/jobs/automationJobsHistoryFilter.ts',
   'src/ui/automation/jobs/RunStarterNote.tsx',

@@ -123,7 +123,7 @@ export function BrandKitColors({ colors, max, disabled, onChange }: {
           disabled={disabled} onClick={() => remove(index)} type="button"><X aria-hidden="true" className="h-2.5 w-2.5" /></button>
       </li>)}
     </ul> : null}
-    <div className={clsx(TILE, colors.length >= max && 'opacity-40')} ref={add}>
+    <div className={clsx(TILE, colors.length >= max && 'opacity-dim')} ref={add}>
       <ColorSwatch className={FILL} disabled={disabled || colors.length >= max} disabledReason={disabled ? undefined : COPY.errors.tooManySwatches} fill hideLabel
         label={COPY.addColor} onChange={color => setPicked({ at: 'new', color })} onClose={color => commit('new', color)}
         value={picked?.at === 'new' ? picked.color : colors.at(-1) ?? FIRST_PICK} />

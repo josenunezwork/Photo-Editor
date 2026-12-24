@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DESKTOP_CHANNELS, DESKTOP_EVENTS, DESKTOP_SECTIONS } from '../../src/lib/platform/host/desktopBridgeContract';
+import { createAppMenu } from './appMenu';
 import {
   createEmitter,
   createRoute,
@@ -29,6 +30,7 @@ import {
   type SectionContext,
 } from './ipcRouter';
 import { createSection as createAccountsSection } from './sections/accounts';
+import { windowTitleParts } from './windowChrome';
 import {
   ALLOWED_PERMISSIONS,
   appPathSegments,
@@ -747,7 +749,81 @@ describe('IPC router', () => {
     emit('engine.changed', { state: 'exploded' } as never);
     emit('folders.changed', { grantId: GRANT, paths: ['a.jpg', '../b.jpg'] });
     emit('nope' as never, {} as never);
+    fake.mainFrame.url = 'https://example.com/';
+    emit('engine.changed', { state: 'running' });
+    fake.mainFrame.url = APP;
     expect(fake.sent).toEqual([['engine.changed', { state: 'running' }]]);
+  });
+});
+
+describe('the system menu', () => {
+  const setUp = () => {
+    const calls: string[] = [];
+    const clock = { now: 0 };
+    interface Item { id?: string; label?: string; role?: string; accelerator?: string; enabled?: boolean; submenu?: Item[]; click?: (item: unknown, window: unknown, event: { metaKey: boolean }) => void }
+    const all = (items: Item[]): Item[] => items.flatMap(item => [item, ...all(item.submenu ?? [])]);
+    const built: Item[][] = [];
+    const menu = createAppMenu(
+      { openSettings: () => undefined, isPackaged: true, choose: id => calls.push(id), editText: action => calls.push(`text ${action}`) },
+      {
+        buildFromTemplate: template => { built.push(all(template as Item[])); return { getMenuItemById: (id: string) => built.at(-1)!.find(item => item.id === id) } as never; },
+        setApplicationMenu: () => undefined,
+      },
+      () => clock.now,
+    );
+    const press = (label: string, byKey: boolean) => {
+      calls.length = 0;
+      built.at(-1)!.find(item => item.label === label)!.click!(undefined, undefined, { metaKey: byKey });
+      return [...calls];
+    };
+    return { menu, built, clock, press };
+  };
+
+  it('edits text from its own rows only, and leaves a key to the page that already had it', () => {
+    const { menu, clock, press } = setUp();
+    expect(press('Paste', false)).toEqual(['text paste']);
+    clock.now += 100;
+    menu.show({ menu: 'Layer', rows: [{ id: 'editor.layer.layer-via-copy', label: 'Layer via Copy', enabled: true, shortcut: 'Cmd+J' }] });
+    clock.now += 100;
+    menu.setEditing({ typing: false, marked: true, on: ['editor.edit.paste-place-image', 'editor.edit.copy-composite'] });
+    expect(press('Layer via Copy', false)).toEqual(['editor.layer.layer-via-copy']);
+    expect(press('Layer via Copy', true)).toEqual([]);
+    expect(press('Paste', false)).toEqual(['editor.edit.paste-place-image']);
+    expect(press('Paste', true)).toEqual(['text paste']);
+    expect(press('Copy', false)).toEqual(['text copy']);
+    menu.clear();
+    expect(menu.offers('editor.layer.layer-via-copy')).toBe(false);
+  });
+
+  it('keeps every system row whatever the page sends, and holds a flood to one redraw at a time', () => {
+    vi.useFakeTimers();
+    try {
+      const { menu, built, clock } = setUp();
+      const system = () => built.at(-1)!.filter(item => item.role !== undefined || item.id?.startsWith('text.')).map(item => [item.role, item.id, item.accelerator]);
+      const before = system();
+      clock.now += 100;
+      const drawn = built.length;
+      for (let at = 0; at < 1000; at += 1) menu.show({ menu: 'Edit', rows: at % 2 ? [null] : [{ id: 'editor.edit.x', label: `x${at}`, enabled: true }] });
+      expect(built.length - drawn).toBe(1);
+      vi.runAllTimers();
+      expect(built.length - drawn).toBe(2);
+      expect(system()).toEqual(before);
+      menu.setEditing({ typing: false, marked: false, on: [] });
+      vi.runAllTimers();
+      const paste = () => built.at(-1)!.find(item => item.id === 'text.paste')!.enabled;
+      expect(paste()).toBe(false);
+      const quiet = built.length;
+      for (let at = 0; at < 1000; at += 1) menu.setEditing({ typing: at % 2 === 0, marked: false, on: [] });
+      expect(paste()).toBe(true);
+      expect(built.length - quiet).toBe(1);
+      const rows = (name: string) => Array.from({ length: 250 }, (_, at) => ({ id: `editor.${name}.a${at}`, label: 'x', enabled: true }));
+      expect([menu.show({ menu: 'File', rows: rows('file') }), menu.show({ menu: 'Layer', rows: rows('layer') }), menu.show({ menu: 'Image', rows: rows('image') })]).toEqual([true, true, false]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cleans and shortens the window title a photo name makes', () => {
+    expect(windowTitleParts('• a\u202egnp.\u0007b — GIMPshop Web', 'GIMPshop')).toEqual({ title: 'agnp.b', edited: true });
+    expect([...windowTitleParts('x'.repeat(5000), 'GIMPshop').title]).toHaveLength(120);
   });
 });
 
