@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "add309c7cb0afc6f20479302349f6920a780968c",
-  "editorRevision": "add309c7cb0afc6f20479302349f6920a780968c",
+  "qualifiedBase": "d283e2a35b457a22a17df37143163dae08d42ae4",
+  "editorRevision": "d283e2a35b457a22a17df37143163dae08d42ae4",
   "files": [
     {
       "path": "index.html",
@@ -3046,8 +3046,8 @@
     },
     {
       "path": "src/driver/parts/navigate.part.ts",
-      "sha256": "39a5b5f883ee434cf885ae115cab01a5d162b99cce76f10fdd29e1df84701761",
-      "bytes": 8439
+      "sha256": "be4953841688b18f9c0a09ba0fc5d36d1c9b8ba402557416d3f499b3986e100b",
+      "bytes": 8766
     },
     {
       "path": "src/driver/parts/seed.part.ts",
@@ -22071,8 +22071,8 @@
     },
     {
       "path": "src/ui/projects/ProjectDetail.tsx",
-      "sha256": "3a22b249d6e368212177d2d41668e73edaea74300ac0567182d622b408a30c3c",
-      "bytes": 347208
+      "sha256": "cc92d0e37b679fbe06fda032703ec9281c58d557884436db7671b61baae4990f",
+      "bytes": 348074
     },
     {
       "path": "src/ui/projects/ProjectDocumentOpenStatus.tsx",
@@ -23343,6 +23343,11 @@
       "path": "src/ui/projects/openProjectPhotoGuard.ts",
       "sha256": "e0a41ae3e55acec2ce17e7cb3e326d2b85808777f8f6905353c5aeb11a74743d",
       "bytes": 5911
+    },
+    {
+      "path": "src/ui/projects/openProjectPhotoTab.ts",
+      "sha256": "f50fafa2981ad8a346fffbbacc546d76802816fb09f6f52d02db5e3847fbe4ca",
+      "bytes": 2384
     },
     {
       "path": "src/ui/projects/organization-lazy/ProjectArchiveReceiptDialog.tsx",
@@ -24755,19 +24760,24 @@
       "bytes": 10994
     },
     {
+      "path": "src/ui/projects/showProjectPhotoTab.ts",
+      "sha256": "d36ac853b20f5745aca8ca8860ec98efde2df443cf766b5f7611da699717a4a0",
+      "bytes": 1827
+    },
+    {
       "path": "src/ui/projects/snapshot-open-lazy/ProjectSnapshotOpenDialog.tsx",
       "sha256": "44ff2af3a1959e78d17e59c479b31bd459144d9d4cd42e2da7d7c885806d5477",
       "bytes": 14749
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/snapshotOpenCoordinator.ts",
-      "sha256": "01712a390d85f35633e38598e6609df13f90044457372ff06532565d886dcbe3",
-      "bytes": 8064
+      "sha256": "d32ea19c6d2c387f4158e2110a62c067e19c71289923099ef93391c29d724438",
+      "bytes": 8778
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/snapshotOpenModel.ts",
-      "sha256": "480e67c5cb6c50511f74dea499230f29a4931804ededc18b4b33f85cec910c3d",
-      "bytes": 1889
+      "sha256": "93d352f31c6c58dfc9bec9c2b1d19506f8142701e8aba95121a3a2b2d8344c22",
+      "bytes": 2134
     },
     {
       "path": "src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts",
@@ -24871,8 +24881,8 @@
     },
     {
       "path": "src/ui/projects/useProjectDocumentOpenWorkflow.ts",
-      "sha256": "6007ea6177e508e31def7ef0ed18ace3257170e05d4d70594a6cc11ffe3c6243",
-      "bytes": 7679
+      "sha256": "fbe4b6b4ce3051b7793f0eaff5296c1dcc1a5697c576292c077dc25071d03ca3",
+      "bytes": 7915
     },
     {
       "path": "src/ui/projects/useProjectDocumentSelection.ts",
@@ -24966,8 +24976,8 @@
     },
     {
       "path": "src/ui/projects/useProjectSnapshotOpenWorkflow.ts",
-      "sha256": "530827f42f11c8f45d63f0e9df6dad903b2f6cd1bc2b984fba27f1d013f310d1",
-      "bytes": 12020
+      "sha256": "1cd0930c066049e6964d8a0ecf864fb2786b4bc6a5fe4f7d2790760ae1cf1706",
+      "bytes": 12116
     },
     {
       "path": "src/ui/projects/useProjectSourceRecoveryWorkflow.ts",
